@@ -56,7 +56,7 @@ import {
 } from '../../src/entrypoints/api.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import { createLogger } from '../../src/infra/logger.ts';
-import { compThumbnailKey, derivedAssetKey, exportKey, projectCompFilmstripKey, thumbnailKey } from '../../src/infra/storage.ts';
+import { compThumbnailKey, derivedAssetKey, exportKey, projectCompFilmstripKey, thumbnailKey, workspaceBlobKey } from '../../src/infra/storage.ts';
 import { InMemoryMcpSessionStore } from '../../src/mcp/index.ts';
 import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
 import { ProjectArchiveService } from '../../src/services/project-archive-service.ts';
@@ -107,6 +107,7 @@ class ApiTestPgClient {
       'project_files',
       'project_versions',
       'project_version_files',
+      'project_text_revisions',
       'project_history_entries',
       'workspace_blobs',
       'catalog_templates',
@@ -932,7 +933,8 @@ describe('Cloud read ownership', () => {
       const width = label === 'a' ? 320 : 640;
       const duration = label === 'a' ? 2 : 4;
       const missingImage = `missing-${label}.png`;
-      const source = `<!doctype html><title>Project ${label}</title>
+      const title = `Private workspace project ${label}`;
+      const source = `<!doctype html><title>${title}</title>
 <div data-composition-id="ownership-${label}" data-root="true" data-width="${width}" data-height="180" data-duration="${duration}">
   <img src="${missingImage}" alt="Fixture">
 </div>`;
@@ -944,7 +946,7 @@ describe('Cloud read ownership', () => {
       const imageSha = createHash('sha256').update(jpeg).digest('hex');
       const peaks = { peaks: label === 'a' ? [0.25] : [0.75] };
       const project = await services.workspace.createProject(auth, {
-        title: `Project ${label}`,
+        title,
         initialFiles: [
           { path: 'index.html', content: source },
           { path: videoPath, data: video, mimeType: 'video/mp4', metadata: { width, height: 180, hasAudio: true } },
@@ -1163,8 +1165,8 @@ describe('Cloud read ownership', () => {
         [`${session}/messages`, b.message],
         [studio, 'index.html'],
         [`${studio}/files`, b.project.revision],
-        [`${studio}/files/index.html`, 'Project b'],
-        [`${studio}/file-source?path=index.html`, 'Project b'],
+        [`${studio}/files/index.html`, b.project.title],
+        [`${studio}/file-source?path=index.html`, b.project.title],
         [`${studio}/history`, b.project.versionId],
         [`${studio}/signature`, b.project.revision],
         [`${studio}/media/metadata?path=index.html`, 'index.html'],
@@ -1209,6 +1211,39 @@ describe('Cloud read ownership', () => {
           assert.equal((await other.get(history + suffix)).status, 404, suffix);
           assert.equal((await other.get(otherHistory + suffix)).status, 404, suffix);
         }
+      }
+    });
+
+    await t.test('history blob aliases require an authorized version reference to a text checkpoint', async () => {
+      const body = Buffer.from('Archived text checkpoint for project B');
+      const checkpoint = createHash('sha256').update(body).digest('hex');
+      const patch = createHash('sha256').update('Patch revision for project B').digest('hex');
+      const { workspaceId } = b.auth;
+      const sibling = await services.workspace.createProject(b.auth, { title: 'Unrelated project in workspace B', selectActive: false });
+      pgClient.seed('project_text_revisions', {
+        id: patch, workspace_id: workspaceId, project_id: b.project.projectId, checkpoint_sha: checkpoint,
+      });
+      pgClient.seed('project_version_files', {
+        workspace_id: workspaceId, project_id: b.project.projectId, version_id: b.project.versionId,
+        path: 'archived.txt', blob_scope: 'patch', sha256: patch, mime_type: 'text/plain', size_bytes: body.byteLength,
+      });
+      await storage.putObject(workspaceBlobKey(workspaceId, checkpoint), body, 'text/plain');
+      const checkpoints = Object.assign(storage, {
+        async ensureTextCheckpoint() { return assert.fail('The checkpoint is already materialized'); },
+      });
+      try {
+        for (const suffix of [`/blob/${checkpoint}`, `/blob?hash=${checkpoint}`]) {
+          const reference = `/api/projects/${b.project.projectId}/history${suffix}`;
+          const own = await b.get(reference);
+          assert.equal(own.status, 200, suffix);
+          assert.deepEqual(Buffer.from(await own.arrayBuffer()), body);
+          assert.equal((await a.get(reference)).status, 404, suffix);
+          const indirect = `/api/projects/${a.project.projectId}/history${suffix}`;
+          assert.equal((await a.get(indirect)).status, 404, suffix);
+          assert.equal((await b.get(`/api/projects/${sibling.projectId}/history${suffix}`)).status, 404, suffix);
+        }
+      } finally {
+        Reflect.deleteProperty(checkpoints, 'ensureTextCheckpoint');
       }
     });
 
