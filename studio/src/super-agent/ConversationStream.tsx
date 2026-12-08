@@ -149,11 +149,21 @@ import {
 import { CreationHome } from './CreationHome';
 import { getCachedCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { startAccountLogin } from '../motion/accountLogin';
+import { currentReturnToPath } from '../motion/authRecoveryStore';
+import { hasEntitlementModalListeners, openEntitlementModal } from '../motion/entitlementModalBus';
 import { newTrackingId, send as sendMotionReport } from '../motion/reporting';
 
-// A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277).
+// A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277 / OPEND-6439 / OPEND-6463).
 const GUEST_SEND_DRAFT_KEY = 'om:sa-guest-send-draft';
-type GuestSendDraft = { text: string; example: boolean; gameTemplate: GameCard | null };
+const GUEST_SEND_DRAFT_TTL_MS = 30 * 60_000;
+type GuestSendDraft = {
+  text: string;
+  example: boolean;
+  gameTemplate: GameCard | null;
+  modeId?: SuperAgentCreationModeId | null;
+  autoSend?: boolean;
+  savedAt?: number;
+};
 
 const PRIMARY_PROJECT_ARTIFACT_KINDS = new Set<SuperAgentArtifact['kind']>([
   'game-project',
@@ -985,6 +995,13 @@ export function ConversationStream({
   const signInToSend = cloudGuest && !editingQueuedId;
   const canSubmit = hasDraft && !signInToSend && !waitingForBriefRuntime && !sending && !stopping && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
   const [startingSignIn, setStartingSignIn] = useState(false);
+  const [pendingGuestAutoSend, setPendingGuestAutoSend] = useState(false);
+  const pendingGuestAutoSendRef = useRef<{ text: string } | null>(null);
+  const clearPendingGuestAutoSend = useCallback(() => {
+    if (!pendingGuestAutoSendRef.current) return;
+    pendingGuestAutoSendRef.current = null;
+    setPendingGuestAutoSend(false);
+  }, []);
   async function startSignInToSend() {
     const hookId = 'studio_generate';
     const entryId = newTrackingId();
@@ -997,14 +1014,32 @@ export function ConversationStream({
       entry_id: entryId,
       ...(studioId ? { studio_id: studioId } : {}),
     });
+    const draft: GuestSendDraft = {
+      text,
+      example: Boolean(text.trim()) && text === gameExampleDraftRef.current,
+      gameTemplate: activeMode?.id === 'game' ? modeOptions.gameTemplate : null,
+      modeId: activeMode?.id ?? null,
+      autoSend: true,
+      savedAt: Date.now(),
+    };
+    const hasSavedDraft = Boolean(draft.text.trim() || draft.gameTemplate);
     try {
-      const draft: GuestSendDraft = {
-        text,
-        example: Boolean(text.trim()) && text === gameExampleDraftRef.current,
-        gameTemplate: activeMode?.id === 'game' ? modeOptions.gameTemplate : null,
-      };
-      if (draft.text.trim() || draft.gameTemplate) sessionStorage.setItem(GUEST_SEND_DRAFT_KEY, JSON.stringify(draft));
+      if (hasSavedDraft) sessionStorage.setItem(GUEST_SEND_DRAFT_KEY, JSON.stringify(draft));
     } catch { /* storage unavailable: sign in without keeping the draft */ }
+    if (hasEntitlementModalListeners()) {
+      openEntitlementModal({
+        mode: 'guest',
+        hookId,
+        entryId,
+        returnTo: currentReturnToPath(),
+        ...(studioId ? { attribution: { studioId } } : {}),
+        autoSendDraft: hasSavedDraft,
+        onAuthCancel: () => {
+          try { sessionStorage.removeItem(GUEST_SEND_DRAFT_KEY); } catch { /* ignore */ }
+        },
+      });
+      return;
+    }
     setStartingSignIn(true);
     try {
       await startAccountLogin({ hookId, entryId, ...(studioId ? { studioId } : {}) });
@@ -1190,6 +1225,7 @@ export function ConversationStream({
 
   // Back from the sign-in page started by the send button: put the guest's draft back once (OPEND-6277),
   // with its picked template and, for a prefilled "make a game based on …", the same replaceable example.
+  // When the user completed sign-in (no longer a cloud guest and not cancelled), arm one-shot auto-submit (OPEND-6439).
   useEffect(() => {
     let saved: GuestSendDraft | null = null;
     try {
@@ -1206,19 +1242,35 @@ export function ConversationStream({
       updateModeOptions({ gameTemplate: picked });
       firstSendRef.current = null;
       selectedRemix.current = gameRemixIntent(picked);
+    } else if (saved.modeId) {
+      setActiveModeId(saved.modeId);
     }
+    let restoredText = '';
     if (saved.example) {
       // Still the prefilled example (template or genre): restore it as one, so a later pick replaces it.
-      setGameExampleDraft(picked ? getGameRemixPrompt(picked) : saved.text);
+      restoredText = picked ? getGameRemixPrompt(picked) : saved.text;
+      setGameExampleDraft(restoredText);
     } else if (saved.text.trim()) {
+      restoredText = saved.text;
       setText(saved.text);
       composerRef.current?.setPlainText(saved.text);
+    }
+    const authCancelled = typeof window !== 'undefined'
+      && new URLSearchParams(window.location.search).get('auth_cancelled') === '1';
+    const fresh = typeof saved.savedAt !== 'number'
+      || Date.now() - saved.savedAt <= GUEST_SEND_DRAFT_TTL_MS;
+    if (saved.autoSend && fresh && !authCancelled && !cloudGuest && (picked || restoredText.trim())) {
+      pendingGuestAutoSendRef.current = { text: restoredText };
+      setPendingGuestAutoSend(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
+      if (pendingGuestAutoSendRef.current && snap.text !== pendingGuestAutoSendRef.current.text) {
+        clearPendingGuestAutoSend();
+      }
       if (snap.text !== gameExampleDraftRef.current || snap.mentions.length > 0) {
         gameExampleDraftRef.current = null;
       }
@@ -1241,7 +1293,7 @@ export function ConversationStream({
         onAttachmentsChange([...filtered, ...added].slice(0, 30));
       }
     },
-    [onAttachmentsChange],
+    [clearPendingGuestAutoSend, onAttachmentsChange],
   );
 
   const handleComposerTriggerChange = useCallback((trig: ComposerMentionTrigger) => {
@@ -2143,6 +2195,16 @@ export function ConversationStream({
     if (!canSubmit || submittingRef.current) return;
     void handleSubmitRef.current();
   }, [autoSendPromptTick, canSubmit]);
+  useEffect(() => {
+    if (!pendingGuestAutoSend) return;
+    if (cloudGuest || chat?.messages.length) {
+      clearPendingGuestAutoSend();
+      return;
+    }
+    if (!active || !canSubmit || submittingRef.current) return;
+    clearPendingGuestAutoSend();
+    void handleSubmitRef.current();
+  }, [pendingGuestAutoSend, active, cloudGuest, chat?.messages.length, canSubmit, clearPendingGuestAutoSend]);
 
   /**
    * Uploads picked or dropped files. Only as many as still fit the message are added, and one failed file does

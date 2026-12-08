@@ -62,6 +62,7 @@ export interface EntitlementPromoModalProps {
   attribution?: EntitlementAttributionContext;
   returnTo?: string;
   preferPopup?: boolean;
+  autoSendDraft?: boolean;
   pendingRedirectDraft?: Omit<AuthPendingDraft, 'returnTo' | 'idempotencyKey' | 'savedAt' | 'homeDraftSnapshot'>;
   onAuthSuccess?: () => void | Promise<void>;
   onCompleted?: () => void;
@@ -78,6 +79,7 @@ export function EntitlementPromoModal({
   attribution,
   returnTo,
   preferPopup = false,
+  autoSendDraft = false,
   pendingRedirectDraft,
   onAuthSuccess,
   onCompleted,
@@ -341,7 +343,11 @@ export function EntitlementPromoModal({
                       <div className="om-epm-giftbar">
                         <div className="om-epm-gm">
                           <b>{t('Sign in for starter trial credits')}</b>
-                          <span>{t('Create your first game, website, or motion video in one prompt')}</span>
+                          <span>
+                            {autoSendDraft
+                              ? t('Your prompt is saved and will send automatically after sign-in.')
+                              : t('Create your first game, website, or motion video in one prompt')}
+                          </span>
                         </div>
                         <div className="om-epm-fan">
                           <img src={mediaUrl('graphic-1-thumb.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
@@ -355,7 +361,7 @@ export function EntitlementPromoModal({
                   ) : null}
 
                   <Button variant="plain" type="button" className="om-epm-cta" disabled={busy} onClick={() => handlePrimaryCta()}>
-                    {busy ? t('Connecting…') : isGuest ? t('Sign in now') : t('Upgrade now')}
+                    {busy ? t('Connecting…') : isGuest ? t(autoSendDraft ? 'Sign in & send' : 'Sign in now') : t('Upgrade now')}
                   </Button>
                 </div>
 
