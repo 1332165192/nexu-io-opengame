@@ -35,12 +35,6 @@ function diskChatStore(store: WorkspaceStore, root: string): ChatStore {
   };
   return {
     read,
-    async readFields(chatId) {
-      const found = await read(chatId);
-      if (!found) return null;
-      const { messages: _messages, ...fields } = found.chat;
-      return { fields, version: found.version };
-    },
     async list() {
       const names = await readdir(path.join(root, 'chats')).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return [] as string[];

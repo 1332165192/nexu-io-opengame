@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, notInArray, sql, type SQL } from 'drizzle-orm';
 import {
   CHAT_SAVE_CONFLICT,
   CHAT_TURN_HELD_ELSEWHERE,
@@ -16,27 +16,62 @@ import type { Database } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import { agentChatMessages, agentChats, agentPreferences, agentUploads } from '../db/schema/agent-conversations.ts';
 import { agentTurns } from '../db/schema/agent-turns.ts';
-import { PROCESS_TURN_HOLDER, staleBefore } from './agent-turns.ts';
+import { PROCESS_TURN_HOLDER } from './agent-turns.ts';
 
-/** How many conversations' message fingerprints a process remembers to tell which messages a save changed. */
+/** How many conversations' messages a process remembers, to tell which messages a save changed. */
 const REMEMBERED_CHATS = 500;
 
-/** A message's fingerprint: its place and content, so a save writes only the messages that changed. */
-function fingerprint(position: number, message: StoredChatMessage): string {
-  return createHash('sha1').update(`${position}\n${JSON.stringify(message)}`).digest('base64');
+/**
+ * JSON text PostgreSQL's jsonb accepts. JSON.stringify writes U+0000 and an unpaired surrogate (left by cutting text
+ * between the halves of an emoji) as `\u` escapes that jsonb refuses; the first is dropped, the second becomes U+FFFD.
+ * Only an escape preceded by an even number of backslashes is a character; any other is literal text.
+ */
+export function jsonbText(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /(?<!\\)((?:\\\\)*)\\u(0000|d[89a-f][0-9a-f]{2})/gi,
+    (_match, backslashes: string, code: string) => backslashes + (code === '0000' ? '' : '\\ufffd'),
+  );
+}
+
+/** JSON with keys in order, so a message gives the same text however jsonb reordered its keys. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(item => item === undefined ? 'null' : canonicalJson(item)).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort()
+      .filter(key => record[key] !== undefined)
+      .map(key => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** A message's fingerprint, the same before and after it is kept in jsonb. */
+function fingerprint(message: StoredChatMessage): string {
+  return createHash('sha1').update(jsonbText(JSON.parse(canonicalJson(message)))).digest('base64');
+}
+
+/** A value for a jsonb column, in a form jsonb accepts. */
+const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
+
+/** How this process last read or saved one message. */
+interface KnownMessage {
+  fingerprint: string;
+  position: number;
 }
 
 /**
  * Keeps every person's conversations, Agent preferences and upload records in PostgreSQL (OPEND-6399), so any API
  * replica serves them. A conversation is one `agent_chats` row plus one `agent_chat_messages` row per message: a
  * save writes the conversation row and only the messages that changed since this process last read or saved it.
- * `holder` names this process as in `createPgPilotTurnStores`; tests pass one per simulated process.
+ * A message keeps its position while the messages around it change, so dropping the oldest message rewrites no
+ * other. `holder` names this process; `createPgPilotTurnStores` must be given the same name.
  */
 export function createPgConversationStores(db: Database, options: { holder?: string } = {}): ConversationStoresByOwner {
   const holder = options.holder ?? PROCESS_TURN_HOLDER;
-  /** Per conversation, the fingerprint of each message as this process last read or saved it. */
-  const known = new Map<string, Map<string, string>>();
-  const remember = (key: string, messages: Map<string, string>) => {
+  /** Per conversation, each message as this process last read or saved it. */
+  const known = new Map<string, Map<string, KnownMessage>>();
+  const remember = (key: string, messages: Map<string, KnownMessage>) => {
     known.delete(key);
     known.set(key, messages);
     if (known.size > REMEMBERED_CHATS) known.delete(known.keys().next().value!);
@@ -60,27 +95,25 @@ export function createPgConversationStores(db: Database, options: { holder?: str
 
       const chats: ChatStore = {
         async read(chatId) {
-          const [found] = await db
-            .select({ version: agentChats.version, data: agentChats.data })
-            .from(agentChats)
-            .where(chatRow(chatId));
-          if (!found) return null;
-          const rows = await db
-            .select({ data: agentChatMessages.data })
-            .from(agentChatMessages)
-            .where(messageRows(chatId))
-            .orderBy(asc(agentChatMessages.position), asc(agentChatMessages.messageId));
-          const messages = rows.map(row => row.data as StoredChatMessage);
-          remember(keyOf(chatId), new Map(messages.map((message, index) => [message.id, fingerprint(index, message)])));
-          return { chat: assemble(found.data, chatId, messages), version: found.version };
-        },
-
-        async readFields(chatId) {
-          const [found] = await db
-            .select({ version: agentChats.version, data: agentChats.data })
-            .from(agentChats)
-            .where(chatRow(chatId));
-          return found ? { fields: found.data, version: found.version } : null;
+          // One snapshot, so the messages are those of the version read.
+          return db.transaction(async tx => {
+            const [found] = await tx
+              .select({ version: agentChats.version, data: agentChats.data })
+              .from(agentChats)
+              .where(chatRow(chatId));
+            if (!found) return null;
+            const rows = await tx
+              .select({ data: agentChatMessages.data, position: agentChatMessages.position })
+              .from(agentChatMessages)
+              .where(messageRows(chatId))
+              .orderBy(asc(agentChatMessages.position), asc(agentChatMessages.messageId));
+            const messages = rows.map(row => row.data as StoredChatMessage);
+            remember(keyOf(chatId), new Map(rows.map((row, index) => [
+              messages[index].id,
+              { fingerprint: fingerprint(messages[index]), position: row.position },
+            ])));
+            return { chat: assemble(found.data, chatId, messages), version: found.version };
+          }, { isolationLevel: 'repeatable read' });
         },
 
         async list() {
@@ -109,19 +142,26 @@ export function createPgConversationStores(db: Database, options: { holder?: str
         async save(chat, { version, turn }) {
           const { messages, ...data } = chat;
           const key = keyOf(chat.id);
-          const before = known.get(key) ?? new Map<string, string>();
-          const after = new Map(messages.map((message, index) => [message.id, fingerprint(index, message)]));
-          const changed = messages
-            .map((message, position) => ({ message, position }))
-            .filter(({ message }) => before.get(message.id) !== after.get(message.id));
-          // Only messages this process knew of and no longer has are removed; one another replica added is kept.
-          const removed = [...before.keys()].filter(id => !after.has(id));
+          const before = known.get(key);
+          // A message keeps its position while it stays after the messages before it; any other takes the next one.
+          const after = new Map<string, KnownMessage>();
+          let last = -1;
+          for (const message of messages) {
+            const kept = before?.get(message.id)?.position;
+            last = kept !== undefined && kept > last ? kept : last + 1;
+            after.set(message.id, { fingerprint: fingerprint(message), position: last });
+          }
+          const changed = messages.filter(message => {
+            const was = before?.get(message.id);
+            const now = after.get(message.id)!;
+            return was?.fingerprint !== now.fingerprint || was.position !== now.position;
+          });
 
           const saved = await db.transaction(async tx => {
             if (turn) {
-              // Locks the turn row against a concurrent take-over until the save commits.
+              // Only the turn's holder saves it; the lock keeps the hold from moving until the save commits.
               const [held] = await tx
-                .select({ holder: agentTurns.holder, fresh: sql<boolean>`${agentTurns.heartbeatAt} >= ${staleBefore}` })
+                .select({ holder: agentTurns.holder })
                 .from(agentTurns)
                 .where(and(
                   eq(agentTurns.workspaceId, owner.workspaceId),
@@ -129,25 +169,33 @@ export function createPgConversationStores(db: Database, options: { holder?: str
                   eq(agentTurns.chatId, chat.id),
                 ))
                 .for('share');
-              if (held?.holder && held.holder !== holder && held.fresh) throw new Error(CHAT_TURN_HELD_ELSEWHERE);
+              if (held?.holder !== holder) throw new Error(CHAT_TURN_HELD_ELSEWHERE);
             }
             const next = version === null
               ? await tx
                 .insert(agentChats)
-                .values(asInsert(agentChats, { ...owner, chatId: chat.id, version: 1, data }))
+                .values(asInsert(agentChats, { ...owner, chatId: chat.id, version: 1, data: jsonb(data) }))
                 .onConflictDoNothing()
                 .returning({ version: agentChats.version })
               : await tx
                 .update(agentChats)
-                .set(asUpdate(agentChats, { data, version: sql`${agentChats.version} + 1`, updatedAt: sql`now()` }))
+                .set(asUpdate(agentChats, { data: jsonb(data), version: sql`${agentChats.version} + 1`, updatedAt: sql`now()` }))
                 .where(and(chatRow(chat.id), eq(agentChats.version, version)))
                 .returning({ version: agentChats.version });
             if (!next.length) throw new Error(CHAT_SAVE_CONFLICT);
+            // `chat` has every message the conversation had at `version`: a message it does not have was removed.
+            await tx.delete(agentChatMessages).where(messages.length
+              ? and(messageRows(chat.id), notInArray(agentChatMessages.messageId, messages.map(message => message.id)))
+              : messageRows(chat.id));
             if (changed.length) {
               await tx
                 .insert(agentChatMessages)
-                .values(changed.map(({ message, position }) => asInsert(agentChatMessages, {
-                  ...owner, chatId: chat.id, messageId: message.id, position, data: message,
+                .values(changed.map(message => asInsert(agentChatMessages, {
+                  ...owner,
+                  chatId: chat.id,
+                  messageId: message.id,
+                  position: after.get(message.id)!.position,
+                  data: jsonb(message),
                 })))
                 .onConflictDoUpdate({
                   target: [agentChatMessages.workspaceId, agentChatMessages.userId, agentChatMessages.chatId, agentChatMessages.messageId],
@@ -157,9 +205,6 @@ export function createPgConversationStores(db: Database, options: { holder?: str
                     updatedAt: sql`now()`,
                   }),
                 });
-            }
-            if (removed.length) {
-              await tx.delete(agentChatMessages).where(and(messageRows(chat.id), inArray(agentChatMessages.messageId, removed)));
             }
             return next[0].version;
           });
@@ -190,10 +235,10 @@ export function createPgConversationStores(db: Database, options: { holder?: str
           async write(preferences) {
             await db
               .insert(agentPreferences)
-              .values(asInsert(agentPreferences, { ...owner, data: preferences }))
+              .values(asInsert(agentPreferences, { ...owner, data: jsonb(preferences) }))
               .onConflictDoUpdate({
                 target: [agentPreferences.workspaceId, agentPreferences.userId],
-                set: asUpdate(agentPreferences, { data: preferences, updatedAt: sql`now()` }),
+                set: asUpdate(agentPreferences, { data: sql`excluded.data`, updatedAt: sql`now()` }),
               });
           },
         },
@@ -205,10 +250,10 @@ export function createPgConversationStores(db: Database, options: { holder?: str
           async save(upload) {
             await db
               .insert(agentUploads)
-              .values(asInsert(agentUploads, { ...owner, uploadId: upload.id, data: upload }))
+              .values(asInsert(agentUploads, { ...owner, uploadId: upload.id, data: jsonb(upload) }))
               .onConflictDoUpdate({
                 target: [agentUploads.workspaceId, agentUploads.userId, agentUploads.uploadId],
-                set: asUpdate(agentUploads, { data: upload, updatedAt: sql`now()` }),
+                set: asUpdate(agentUploads, { data: sql`excluded.data`, updatedAt: sql`now()` }),
               });
           },
         },

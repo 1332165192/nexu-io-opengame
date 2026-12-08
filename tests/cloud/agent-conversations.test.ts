@@ -34,6 +34,9 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
           [owner.workspaceId, owner.userId, chatId],
         )).rows as { message_id: string; position: number; updated_at: Date }[];
 
+      const turnsA = createPgPilotTurnStores(handle.db, devConfig, { holder: 'replica-a' }).forOwner(owner);
+      const turnsB = createPgPilotTurnStores(handle.db, devConfig, { holder: 'replica-b' }).forOwner(owner);
+
       // Creating, reading and listing.
       const created = chatWith('chat-1', 'First', [message('m-1', 'hello'), message('m-2', 'there')]);
       const v1 = await a.chats.save(created, { version: null });
@@ -44,9 +47,9 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
       assert.equal(await b.chats.read('chat-missing'), null);
       assert.deepEqual((await a.chats.list()).map(item => item.chat.id), ['chat-1']);
       assert.deepEqual(await createPgConversationStores(handle.db).forOwner(other).chats.list(), [], 'another person sees none of them');
-      assert.deepEqual(await b.chats.readFields('chat-1'), { fields: { id: 'chat-1', title: 'First', state: 'idle', artifacts: [], createdAt: 1, updatedAt: 1 }, version: 1 });
 
       // A streamed reply rewrites only its own message.
+      assert.equal(await turnsA.hold('chat-1'), true);
       const [first] = await messageRows('chat-1');
       await new Promise(resolve => setTimeout(resolve, 20));
       const streaming = chatWith('chat-1', 'First', [message('m-1', 'hello'), message('m-2', 'there, more')]);
@@ -56,35 +59,78 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
       assert.equal(afterStream[0].updated_at.getTime(), first.updated_at.getTime(), 'an unchanged message is not written again');
       assert.ok(afterStream[1].updated_at.getTime() > first.updated_at.getTime());
 
-      // Another replica renames the conversation it read; the turn's next save over the older version is refused,
-      // and taking over the new version keeps both changes.
+      // Another replica renames the conversation and presents an artifact; the turn's save over the older version
+      // is refused, and saving what it read since keeps both changes.
       const renamed = (await b.chats.read('chat-1'))!;
-      const v3 = await b.chats.save({ ...renamed.chat, title: 'Renamed' }, { version: renamed.version });
+      const v3 = await b.chats.save({
+        ...renamed.chat, title: 'Renamed', messages: [...renamed.chat.messages, message('presentation:x', '')],
+      }, { version: renamed.version });
       await assert.rejects(a.chats.save({ ...streaming, state: 'running' }, { version: v2, turn: true }), { message: CHAT_SAVE_CONFLICT });
-      const fields = (await a.chats.readFields('chat-1'))!;
-      assert.equal(fields.version, v3);
-      assert.equal(fields.fields.title, 'Renamed');
-      await a.chats.save({ ...streaming, title: 'Renamed', state: 'running' }, { version: fields.version, turn: true });
+      const latest = (await a.chats.read('chat-1'))!;
+      assert.equal(latest.version, v3);
+      const v4 = await a.chats.save({ ...latest.chat, state: 'running' }, { version: latest.version, turn: true });
+      assert.deepEqual((await b.chats.read('chat-1'))!.chat.messages.map(item => item.id), ['m-1', 'm-2', 'presentation:x']);
       assert.equal((await b.chats.read('chat-1'))!.chat.title, 'Renamed');
 
-      // A message another replica added is kept by the turn's saves; one the turn removes is removed.
-      const latest = (await b.chats.read('chat-1'))!;
-      const presented = { ...latest.chat, messages: [...latest.chat.messages, message('presentation:x', '')] };
-      const v5 = await b.chats.save(presented, { version: latest.version });
-      const trimmed = chatWith('chat-1', 'Renamed', [message('m-2', 'there, more'), message('m-3', 'done')]);
-      await a.chats.save(trimmed, { version: v5, turn: true });
-      assert.deepEqual((await messageRows('chat-1')).map(row => row.message_id).sort(), ['m-2', 'm-3', 'presentation:x']);
+      // Dropping the oldest message and adding one moves no other message and rewrites none.
+      const beforeTrim = await messageRows('chat-1');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const v5 = await a.chats.save(
+        chatWith('chat-1', 'Renamed', [message('m-2', 'there, more'), message('presentation:x', ''), message('m-3', 'done')]),
+        { version: v4, turn: true },
+      );
+      const afterTrim = await messageRows('chat-1');
+      assert.deepEqual(afterTrim.map(row => row.message_id), ['m-2', 'presentation:x', 'm-3']);
+      for (const id of ['m-2', 'presentation:x']) {
+        const was = beforeTrim.find(row => row.message_id === id)!;
+        const now = afterTrim.find(row => row.message_id === id)!;
+        assert.equal(now.position, was.position, `${id} keeps its position`);
+        assert.equal(now.updated_at.getTime(), was.updated_at.getTime(), `${id} is not written again`);
+      }
 
-      // A process that lost the turn to a live holder cannot save it; once that hold goes stale it can again.
-      const turnsB = createPgPilotTurnStores(handle.db, devConfig, { holder: 'replica-b' }).forOwner(owner);
-      assert.equal(await turnsB.hold('chat-1'), true);
+      // A process that does not remember the conversation's messages still removes one its save does not have.
+      const c = createPgConversationStores(handle.db, { holder: 'replica-a' }).forOwner(owner);
+      const v6 = await c.chats.save(
+        chatWith('chat-1', 'Renamed', [message('presentation:x', ''), message('m-3', 'done')]),
+        { version: v5, turn: true },
+      );
+      assert.deepEqual((await b.chats.read('chat-1'))!.chat.messages.map(item => item.id), ['presentation:x', 'm-3']);
+
+      // Only the process holding the turn saves it: not while another holds it, nor after that one let it go.
+      assert.equal(await turnsA.hold('chat-1'), true);
+      await pool.query("UPDATE agent_turns SET heartbeat_at = now() - interval '1 hour' WHERE chat_id = 'chat-1' AND user_id = $1", [owner.userId]);
+      assert.equal(await turnsB.hold('chat-1'), true, 'replica B takes over the stale hold');
       const current = (await a.chats.read('chat-1'))!;
+      assert.equal(current.version, v6);
       await assert.rejects(a.chats.save({ ...current.chat, state: 'failed' }, { version: current.version, turn: true }), { message: CHAT_TURN_HELD_ELSEWHERE });
+      await turnsB.release('chat-1');
+      await assert.rejects(a.chats.save({ ...current.chat, state: 'failed' }, { version: current.version, turn: true }), { message: CHAT_TURN_HELD_ELSEWHERE },
+        'a process that lost the turn cannot save it after the new holder let it go');
       assert.equal((await b.chats.read('chat-1'))!.chat.state, 'idle', 'nothing was saved');
       const saved = await a.chats.save({ ...current.chat, title: 'Not a turn' }, { version: current.version });
       assert.equal(saved, current.version + 1, 'a save outside a turn is not fenced');
-      await pool.query("UPDATE agent_turns SET heartbeat_at = now() - interval '1 hour' WHERE chat_id = 'chat-1' AND user_id = $1", [owner.userId]);
-      await a.chats.save({ ...current.chat, state: 'failed' }, { version: saved, turn: true });
+
+      // Text jsonb cannot keep is saved as close as it can: U+0000 dropped, half an emoji replaced.
+      const halfEmoji = '😀'.slice(0, 1);
+      const odd = chatWith('chat-2', `title${halfEmoji}`, [
+        message('m-1', `a\u0000b${halfEmoji}`),
+        message('m-2', 'kept as typed: \\u0000 and \\ud83d'),
+      ]);
+      const oddVersion = await a.chats.save(odd, { version: null });
+      const oddRead = (await b.chats.read('chat-2'))!.chat;
+      assert.equal(oddRead.title, 'title\ufffd');
+      assert.deepEqual(oddRead.messages.map(item => item.text), ['ab\ufffd', 'kept as typed: \\u0000 and \\ud83d']);
+      const oddRows = await messageRows('chat-2');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await a.chats.save(odd, { version: oddVersion });
+      assert.deepEqual((await messageRows('chat-2')).map(row => row.updated_at.getTime()), oddRows.map(row => row.updated_at.getTime()),
+        'saving the same messages again writes none of them');
+      await a.preferences.write({ note: `x\u0000${halfEmoji}` });
+      assert.deepEqual(await b.preferences.read(), { note: 'x\ufffd' });
+      await a.uploads.save({ id: 'u-odd', name: `file${halfEmoji}\u0000.png` });
+      assert.deepEqual(await b.uploads.read('u-odd'), { id: 'u-odd', name: 'file\ufffd.png' });
+      await pool.query('DELETE FROM agent_preferences WHERE workspace_id = $1 AND user_id = $2', [owner.workspaceId, owner.userId]);
+      await b.chats.remove('chat-2');
 
       // Removing a conversation removes its messages.
       await b.chats.remove('chat-1');

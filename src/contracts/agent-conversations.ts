@@ -31,20 +31,16 @@ export const CHAT_TURN_HELD_ELSEWHERE = 'CHAT_TURN_HELD_ELSEWHERE';
 export interface ChatStore {
   /** The conversation, or null when there is none. */
   read(chatId: string): Promise<VersionedChat | null>;
-  /**
-   * The conversation without its messages, and its version: what a running turn reads after `CHAT_SAVE_CONFLICT`
-   * to take over another process's changes, such as a new title, while keeping its own messages.
-   */
-  readFields(chatId: string): Promise<{ fields: Record<string, unknown>; version: number } | null>;
   /** Every conversation of this person. */
   list(): Promise<VersionedChat[]>;
   /**
    * Saves the conversation and returns its new version. `version` is the version it was read or last saved at,
    * null for a new conversation; when it was saved by someone else since, nothing is saved and
-   * `CHAT_SAVE_CONFLICT` is thrown. A store that keeps one copy per machine may not track versions.
+   * `CHAT_SAVE_CONFLICT` is thrown. `chat` has every message the conversation had at `version` that it keeps: a
+   * message it does not have is removed. A store that keeps one copy per machine may not track versions.
    *
-   * `turn` marks the save of a running turn: when another process now holds that turn, nothing is saved and
-   * `CHAT_TURN_HELD_ELSEWHERE` is thrown, so a process that lost the turn cannot overwrite its new holder.
+   * `turn` marks the save of a running turn: unless this process holds that turn, nothing is saved and
+   * `CHAT_TURN_HELD_ELSEWHERE` is thrown, so a process that lost the turn cannot overwrite the conversation.
    */
   save(chat: StoredChat, options: { version: number | null; turn?: boolean }): Promise<number>;
   /** Removes the conversation and its messages; nothing happens when there is none. */

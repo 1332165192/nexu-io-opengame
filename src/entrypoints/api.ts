@@ -154,7 +154,7 @@ import { MotionWebPublishService } from '../services/motion-web-publish.ts';
 import { MotionShareStorage } from '../services/motion-share-storage.ts';
 import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
-import { createPgPilotTurnStores } from '../services/agent-turns.ts';
+import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
@@ -651,8 +651,9 @@ export function loadCloudBridge(config: Pick<AppConfig,
               AUTH_MODE: config.AUTH_MODE,
               ALLOW_INSECURE_DEV_AUTH: config.ALLOW_INSECURE_DEV_AUTH ?? false,
               NODE_ENV: config.NODE_ENV ?? 'production',
-            }),
-            conversations: createPgConversationStores(db),
+            }, { holder: PROCESS_TURN_HOLDER }),
+            // The same holder: a turn's save checks that this process still holds the turn.
+            conversations: createPgConversationStores(db, { holder: PROCESS_TURN_HOLDER }),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),

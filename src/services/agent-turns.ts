@@ -16,7 +16,7 @@ import type { AppConfig } from '../infra/config.ts';
 import { openSecret, sealSecret, secretBoxKey } from '../infra/secret-box.ts';
 
 /** Heartbeats older than this belong to a process that is gone. Compared with the database clock. */
-export const staleBefore = sql`now() - make_interval(secs => ${Math.ceil(PILOT_TURN_HOLD_TTL_MS / 1000)}::int)`;
+const staleBefore = sql`now() - make_interval(secs => ${Math.ceil(PILOT_TURN_HOLD_TTL_MS / 1000)}::int)`;
 
 /** This process's name as a turn holder; the conversation store checks it before a turn's save. */
 export const PROCESS_TURN_HOLDER = `${hostname()}:${process.pid}:${randomUUID()}`;

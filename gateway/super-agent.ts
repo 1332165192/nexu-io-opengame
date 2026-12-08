@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { mkdir, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { pluginRoot } from '../hyperframes.ts';
 import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { zip } from '../scripts/zip.mjs';
@@ -2320,26 +2321,130 @@ async function closeRpcAndWait(rpc?: AssetAgentRpc): Promise<void> {
   }
 }
 
+/** Preferences as stored, leaving out every value that is not valid; none stored gives the defaults. */
+function normalizePreferences(record: Record<string, unknown> | null): SuperAgentPreferences {
+  const stored: Partial<SuperAgentPreferences> = record ?? DEFAULT_SUPER_AGENT_PREFERENCES;
+  const cloudModel = typeof stored?.cloudModel === 'string' && splitModelValue(stored.cloudModel) ? stored.cloudModel : undefined;
+  const validPolicy = isPaidGenerationPolicy(stored?.paidGenerationPolicy)
+    ? stored.paidGenerationPolicy
+    : undefined;
+  const validTimeout = typeof stored?.approvalTimeoutMs === 'number'
+    && Number.isFinite(stored.approvalTimeoutMs)
+    && stored.approvalTimeoutMs >= MIN_SUPER_AGENT_APPROVAL_TIMEOUT_MS
+    && stored.approvalTimeoutMs <= MAX_SUPER_AGENT_APPROVAL_TIMEOUT_MS
+    ? Math.floor(stored.approvalTimeoutMs)
+    : undefined;
+  const validFailFast = typeof stored?.failFastOnApproval === 'boolean'
+    ? stored.failFastOnApproval
+    : undefined;
+  const normalized: SuperAgentPreferences = {
+    autoMultimodalGeneration: validPolicy !== undefined
+      ? validPolicy === 'auto'
+      : stored?.autoMultimodalGeneration !== false,
+    ...(validPolicy !== undefined ? { paidGenerationPolicy: validPolicy } : {}),
+    ...(validTimeout !== undefined ? { approvalTimeoutMs: validTimeout } : {}),
+    ...(validFailFast !== undefined ? { failFastOnApproval: validFailFast } : {}),
+    ...(cloudModel ? { cloudModel } : {}),
+  };
+  return normalized;
+}
+
 const TURN_HELD_ELSEWHERE = 'This task is running in another window. Control it from that window or wait until it finishes.';
 /** How many times a change to a conversation is applied when other requests keep saving it first. */
-const CHAT_SAVE_ATTEMPTS = 3;
+const CHAT_SAVE_ATTEMPTS = 5;
 
-/**
- * Takes over what a request handled by another process may change while a turn runs here: the title, pin and
- * permission mode, and artifacts it added. The turn keeps everything else, its messages included.
- */
-function adoptStoredChatFields(chat: SuperAgentChat, fields: Record<string, unknown>): void {
-  const stored = fields as Partial<SuperAgentChat>;
-  if (typeof stored.title === 'string') chat.title = stored.title;
-  if (stored.titleCustomized) chat.titleCustomized = true;
-  else delete chat.titleCustomized;
-  if (stored.pinned !== undefined) chat.pinned = stored.pinned;
-  else delete chat.pinned;
-  if (stored.permissionMode) chat.permissionMode = stored.permissionMode;
-  for (const artifact of stored.artifacts ?? []) {
-    if (!chat.artifacts.some(item => item.id === artifact.id)) chat.artifacts.push(artifact);
+/** A conversation as the store had it at a version: what a running turn merges another process's changes against. */
+interface StoredChatBase {
+  version: number;
+  /** The conversation's JSON without its messages. */
+  fields: string;
+  messageIds: string[];
+}
+
+function storedChatBase(chat: { messages: { id: string }[] }, version: number): StoredChatBase {
+  const { messages, ...fields } = chat;
+  return { version, fields: JSON.stringify(fields), messageIds: messages.map(message => message.id) };
+}
+
+/** Whether two values are the same once kept as JSON, whatever the order of their keys. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const kept = (value: unknown) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  return isDeepStrictEqual(kept(a), kept(b));
+}
+
+type Item = { id: string };
+const isItemList = (value: unknown): value is Item[] =>
+  Array.isArray(value) && value.every(item => Boolean(item) && typeof (item as Item).id === 'string');
+
+/** Puts each of `added` after the item that precedes it in `order` and is in `list`, or first when none is. */
+function insertInOrder<T extends Item>(list: T[], added: T[], order: T[]): void {
+  for (const item of added) {
+    const before = order.slice(0, order.indexOf(item)).reverse().find(previous => list.some(kept => kept.id === previous.id));
+    list.splice(before ? list.findIndex(kept => kept.id === before.id) + 1 : 0, 0, item);
   }
 }
+
+/**
+ * Merges a list of items with IDs that `base` turned into `stored` elsewhere and into `ours` here: an item removed
+ * elsewhere is removed, one added elsewhere is added, and one changed only elsewhere takes that change.
+ */
+function mergeItems<T extends Item>(base: T[], stored: T[], ours: T[]): T[] {
+  const was = new Map(base.map(item => [item.id, item]));
+  const now = new Map(stored.map(item => [item.id, item]));
+  const merged: T[] = [];
+  for (const item of ours) {
+    const before = was.get(item.id);
+    const after = now.get(item.id);
+    if (before && !after) continue;
+    merged.push(before && after && !sameJson(after, before) && sameJson(item, before) ? structuredClone(after) : item);
+  }
+  insertInOrder(merged, stored.filter(item => !was.has(item.id) && !merged.some(kept => kept.id === item.id)).map(item => structuredClone(item)), stored);
+  return merged;
+}
+
+/**
+ * Takes into a running turn's conversation what requests handled by other processes saved since `base`, the
+ * version the turn last read or saved: each field they changed and the turn did not, items they added to or
+ * removed from a list (artifacts, queued messages), and messages they added or removed. Where both changed the
+ * same field or item the turn's stays, except a title the person set.
+ */
+function mergeStoredChat(chat: SuperAgentChat, base: StoredChatBase, stored: StoredChat): void {
+  const record = chat as unknown as Record<string, unknown>;
+  const { messages: storedMessages, ...storedFields } = stored as StoredChat & Record<string, unknown>;
+  const baseFields = JSON.parse(base.fields) as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(baseFields), ...Object.keys(storedFields)])) {
+    if (key === 'id') continue;
+    const was = baseFields[key];
+    const now = storedFields[key];
+    const ours = record[key];
+    if (sameJson(now, was)) continue;
+    if (sameJson(ours, was)) {
+      if (now === undefined) delete record[key];
+      else record[key] = structuredClone(now);
+    } else if ([was, now, ours].every(value => value === undefined || isItemList(value))) {
+      const merged = mergeItems((was ?? []) as Item[], (now ?? []) as Item[], (ours ?? []) as Item[]);
+      if (merged.length || ours !== undefined) record[key] = merged;
+    }
+  }
+  if (storedFields.titleCustomized && !baseFields.titleCustomized && typeof storedFields.title === 'string') {
+    chat.title = storedFields.title;
+    chat.titleCustomized = true;
+  }
+  const baseIds = new Set(base.messageIds);
+  const storedIds = new Set(storedMessages.map(message => message.id));
+  const messages = chat.messages.filter(message => !baseIds.has(message.id) || storedIds.has(message.id));
+  const added = (storedMessages as unknown as SuperAgentMessage[])
+    .filter(message => !baseIds.has(message.id) && !messages.some(kept => kept.id === message.id));
+  insertInOrder(messages, added, storedMessages as unknown as SuperAgentMessage[]);
+  chat.messages = messages;
+  // An artifact removed elsewhere leaves no reference behind.
+  const storedArtifacts = new Set(((storedFields.artifacts ?? []) as Item[]).map(item => item.id));
+  const removedArtifacts = new Set(((baseFields.artifacts ?? []) as Item[])
+    .map(item => item.id)
+    .filter(id => !storedArtifacts.has(id)));
+  if (removedArtifacts.size) removeChatArtifacts(chat, removedArtifacts);
+}
+
 /** How often a process renews its holds on running turns; well within `PILOT_TURN_HOLD_TTL_MS`. */
 const PILOT_TURN_HEARTBEAT_MS = 15_000;
 
@@ -2349,8 +2454,8 @@ export class SuperAgentConversations {
   private readonly turns: PilotTurnStore;
   /** Where conversations, preferences and upload records are kept: the disk, or PostgreSQL in the cloud. */
   private readonly stores: ConversationStores;
-  /** The version each conversation object was read or last saved at, so a save does not overwrite a newer one. */
-  private readonly chatVersions = new WeakMap<SuperAgentChat, number>();
+  /** Each conversation object's stored version when it was read or last saved, so a save does not overwrite a newer one. */
+  private readonly chatBases = new WeakMap<SuperAgentChat, StoredChatBase>();
   /** When renewing a running turn's hold started failing; cleared once it succeeds. */
   /** When each running turn's hold was last confirmed, so a turn whose renewals fail is let go in time. */
   private readonly holdRenewedAt = new WeakMap<ActiveSuperAgentChat, number>();
@@ -2446,7 +2551,11 @@ export class SuperAgentConversations {
       if (!this.holdRenewedAt.has(active)) this.holdRenewedAt.set(active, renewedAt);
       held = Date.now() + PILOT_TURN_HEARTBEAT_MS - renewedAt < PILOT_TURN_HOLD_TTL_MS;
     }
-    if (held) return;
+    if (!held) await this.letTurnGo(id, active);
+  }
+
+  /** Lets go of a turn another process took over, leaving it running for that process. */
+  private async letTurnGo(id: string, active: ActiveSuperAgentChat): Promise<void> {
     if (active.stopped || this.active.get(id) !== active) return;
     console.warn('[super-agent] Another process took over the turn', { chatId: id });
     if (active.runtimeId === PILOT_RUNTIME_ID) await this.detachPilot(active).catch(() => {});
@@ -2520,34 +2629,24 @@ export class SuperAgentConversations {
 
   async getPreferences(): Promise<SuperAgentPreferences> {
     try {
-      const stored: Partial<SuperAgentPreferences> = (await this.stores.preferences.read()) ?? DEFAULT_SUPER_AGENT_PREFERENCES;
-      const cloudModel = typeof stored?.cloudModel === 'string' && splitModelValue(stored.cloudModel) ? stored.cloudModel : undefined;
-      const validPolicy = isPaidGenerationPolicy(stored?.paidGenerationPolicy)
-        ? stored.paidGenerationPolicy
-        : undefined;
-      const validTimeout = typeof stored?.approvalTimeoutMs === 'number'
-        && Number.isFinite(stored.approvalTimeoutMs)
-        && stored.approvalTimeoutMs >= MIN_SUPER_AGENT_APPROVAL_TIMEOUT_MS
-        && stored.approvalTimeoutMs <= MAX_SUPER_AGENT_APPROVAL_TIMEOUT_MS
-        ? Math.floor(stored.approvalTimeoutMs)
-        : undefined;
-      const validFailFast = typeof stored?.failFastOnApproval === 'boolean'
-        ? stored.failFastOnApproval
-        : undefined;
-      const normalized: SuperAgentPreferences = {
-        autoMultimodalGeneration: validPolicy !== undefined
-          ? validPolicy === 'auto'
-          : stored?.autoMultimodalGeneration !== false,
-        ...(validPolicy !== undefined ? { paidGenerationPolicy: validPolicy } : {}),
-        ...(validTimeout !== undefined ? { approvalTimeoutMs: validTimeout } : {}),
-        ...(validFailFast !== undefined ? { failFastOnApproval: validFailFast } : {}),
-        ...(cloudModel ? { cloudModel } : {}),
-      };
-      return normalized;
+      return normalizePreferences(await this.stores.preferences.read());
     } catch {
       // Fail closed on corrupt or unreadable preferences, so paid generation requires confirmation until they are
       // readable again or explicitly updated.
       return { autoMultimodalGeneration: false };
+    }
+  }
+
+  /**
+   * The preferences an update applies to. Preferences that can never be read are replaced by the update; when the
+   * store cannot be read right now the update fails, so it does not drop the preferences the store keeps.
+   */
+  private async preferencesToUpdate(): Promise<SuperAgentPreferences> {
+    try {
+      return normalizePreferences(await this.stores.preferences.read());
+    } catch (error) {
+      if ((error as { cause?: unknown }).cause instanceof SyntaxError) return { autoMultimodalGeneration: false };
+      throw error;
     }
   }
 
@@ -2588,7 +2687,7 @@ export class SuperAgentConversations {
   }
 
   private async applyPreferencesPatch(record: Record<string, unknown>): Promise<SuperAgentPreferences> {
-    const current = await this.getPreferences();
+    const current = await this.preferencesToUpdate();
     const cloudModel = typeof record.cloudModel === 'string' ? record.cloudModel : current.cloudModel;
     let nextPolicy: PaidGenerationPolicy | undefined = current.paidGenerationPolicy;
     if (record.paidGenerationPolicy === null) {
@@ -2737,52 +2836,89 @@ export class SuperAgentConversations {
     const found = await this.stores.chats.read(id);
     if (!found) throw new Error('CONVERSATION_NOT_FOUND');
     const chat = found.chat as unknown as SuperAgentChat;
-    this.chatVersions.set(chat, found.version);
+    this.chatBases.set(chat, storedChatBase(chat, found.version));
     return chat;
   }
 
   /**
-   * Saves a conversation. One read from the store is saved over the version it was read at, and `CHAT_SAVE_CONFLICT`
-   * is thrown when another request saved it since; one this process did not read is saved over the stored version.
-   * `versionOf` is the conversation whose version a copy saves; `turn` marks a running turn's save, which is refused
-   * when another process now holds the turn.
+   * Saves a conversation read from the store over the version it was read at; `CHAT_SAVE_CONFLICT` is thrown when
+   * another request saved it since, or when it was not read from the store here. `versionOf` is the conversation
+   * whose version a copy saves; `turn` marks a running turn's save, which is refused unless this process holds the turn.
    */
   private async saveChat(
     chat: SuperAgentChat,
     options: { versionOf?: SuperAgentChat; created?: boolean; turn?: boolean } = {},
   ): Promise<void> {
     const versionOf = options.versionOf ?? chat;
-    let version = options.created ? null : this.chatVersions.get(versionOf);
-    if (version === undefined) {
-      const stored = await this.stores.chats.readFields(chat.id);
-      if (!stored) throw new Error('CONVERSATION_NOT_FOUND');
-      version = stored.version;
-    }
-    const saved = await this.stores.chats.save(chat as unknown as StoredChat, { version, turn: options.turn });
-    this.chatVersions.set(versionOf, saved);
+    const base = this.chatBases.get(versionOf);
+    if (!options.created && !base) throw new Error(CHAT_SAVE_CONFLICT);
+    const version = await this.stores.chats.save(chat as unknown as StoredChat, {
+      version: options.created ? null : base!.version,
+      turn: options.turn,
+    });
+    this.chatBases.set(versionOf, storedChatBase(chat, version));
   }
 
   /**
-   * Saves a running turn's conversation. A request handled by another process may have changed its title, pin,
-   * permission mode or artifacts meanwhile; the turn takes those over and saves again.
+   * Saves a running turn's conversation. When a request handled by another process saved it meanwhile, the turn
+   * takes over that request's changes and saves again; when another process now holds the turn, or the
+   * conversation was deleted, the turn ends here.
    */
   private async saveTurnChat(active: ActiveSuperAgentChat, snapshot: SuperAgentChat): Promise<void> {
-    try {
-      await this.saveChat(snapshot, { versionOf: active.chat, turn: true });
-      return;
-    } catch (error) {
-      const code = error instanceof Error ? error.message : '';
-      // This process lost the turn: checking the hold lets the turn go.
-      if (code === CHAT_TURN_HELD_ELSEWHERE) void this.renewHold(active.chat.id, active);
-      if (code !== CHAT_SAVE_CONFLICT) throw error;
+    const id = active.chat.id;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.saveChat(snapshot, { versionOf: active.chat, turn: true });
+        return;
+      } catch (error) {
+        const code = error instanceof Error ? error.message : '';
+        if (code === CHAT_TURN_HELD_ELSEWHERE) {
+          void this.letTurnGo(id, active);
+          return;
+        }
+        if (code !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
+      }
+      const stored = await this.stores.chats.read(id);
+      if (!stored) {
+        this.endTurnOfDeletedChat(active);
+        return;
+      }
+      const base = this.chatBases.get(active.chat) ?? storedChatBase(stored.chat, stored.version);
+      mergeStoredChat(active.chat, base, stored.chat);
+      mergeStoredChat(snapshot, base, stored.chat);
+      this.chatBases.set(active.chat, storedChatBase(stored.chat, stored.version));
+      this.scheduleNotify(active, true);
     }
-    const stored = await this.stores.chats.readFields(active.chat.id);
-    if (!stored) throw new Error('CONVERSATION_NOT_FOUND');
-    adoptStoredChatFields(active.chat, stored.fields);
-    adoptStoredChatFields(snapshot, stored.fields);
-    this.chatVersions.set(active.chat, stored.version);
-    await this.saveChat(snapshot, { versionOf: active.chat, turn: true });
-    this.scheduleNotify(active, true);
+  }
+
+  /** Ends a turn whose conversation a request handled by another process deleted. */
+  private endTurnOfDeletedChat(active: ActiveSuperAgentChat): void {
+    if (active.deleted) return;
+    console.warn('[super-agent] The conversation of a running turn was deleted elsewhere', { chatId: active.chat.id });
+    active.deleted = true;
+    void this.stop(active.chat.id, undefined, 'cancelled', { userCancelled: true }).catch(() => {});
+  }
+
+  /**
+   * Applies a change to a conversation and saves it. A turn running here takes the change at once; otherwise the
+   * conversation is read from the store, and when another request saves it first the change is applied again to
+   * that version. `change` returns false when there is nothing to save.
+   */
+  private async changeChat(
+    id: string,
+    change: (chat: SuperAgentChat, live: ActiveSuperAgentChat | undefined) => boolean | void | Promise<boolean | void>,
+  ): Promise<SuperAgentChat> {
+    for (let attempt = 1; ; attempt += 1) {
+      const live = this.active.get(id);
+      const chat = live ? live.chat : await this.get(id);
+      if ((await change(chat, live)) === false) return live ? structuredClone(live.chat) : chat;
+      try {
+        return await this.persistChatState(chat, live);
+      } catch (error) {
+        if (live || !(error instanceof Error) || error.message !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
+        await delay(Math.floor(Math.random() * 50 * attempt));
+      }
+    }
   }
 
   /** Marks a stored turn that no process runs as interrupted, and fills in what is derived from the conversation. */
@@ -2837,7 +2973,7 @@ export class SuperAgentConversations {
     return Promise.all(stored.map(({ chat: storedChat, version }) => {
       if (this.active.has(storedChat.id)) return this.readChat(storedChat.id, false);
       const chat = storedChat as unknown as SuperAgentChat;
-      this.chatVersions.set(chat, version);
+      this.chatBases.set(chat, storedChatBase(chat, version));
       return this.prepareStoredChat(chat, false);
     }));
   }
@@ -2961,7 +3097,13 @@ export class SuperAgentConversations {
           return await this.readChat(id, false);
         } catch (error) {
           if ((error as Error).message !== 'CONVERSATION_NOT_FOUND') throw error;
-          return this.createChat(input, id, evalSkillsVersion);
+        }
+        try {
+          return await this.createChat(input, id, evalSkillsVersion);
+        } catch (error) {
+          // Another replica created it for the same request meanwhile.
+          if ((error as Error).message !== CHAT_SAVE_CONFLICT) throw error;
+          return this.readChat(id, false);
         }
       })();
       this.creatingChats.set(id, created);
@@ -3113,33 +3255,25 @@ export class SuperAgentConversations {
   private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
     const file = await this.file(conversationId);
     return withProcessLock(`${file}.presentation.lock`, async () => {
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          const snapshot = await this.readChat(conversationId, false);
-          const draft = await resolve(snapshot);
-          const { id } = draft;
-          const live = this.active.get(conversationId);
-          const chat = live?.chat ?? snapshot;
-          const existing = chat.artifacts.find(item => item.id === id);
-          const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
-          const artifact = upsertChatArtifact(chat, {
-            ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
-          });
-          const messageId = `presentation:${id}`;
-          if (!chat.messages.some(message => message.id === messageId)) {
-            chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
-          }
-          if (live) {
-            (live.presentedArtifactIds ??= new Set()).add(id);
-            (live.turnArtifactIds ??= new Set()).add(id);
-          }
-          await this.persistChatState(chat, live);
-          return { presented: true, conversationId, artifact };
-        } catch (error) {
-          // Another request saved the conversation since it was read here: present the artifact on that version.
-          if (!(error instanceof Error) || error.message !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
+      const draft = await resolve(await this.readChat(conversationId, false));
+      const { id } = draft;
+      let artifact!: SuperAgentArtifact;
+      await this.changeChat(conversationId, (chat, live) => {
+        const existing = chat.artifacts.find(item => item.id === id);
+        const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
+        artifact = upsertChatArtifact(chat, {
+          ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
+        });
+        const messageId = `presentation:${id}`;
+        if (!chat.messages.some(message => message.id === messageId)) {
+          chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
         }
-      }
+        if (live) {
+          (live.presentedArtifactIds ??= new Set()).add(id);
+          (live.turnArtifactIds ??= new Set()).add(id);
+        }
+      });
+      return { presented: true, conversationId, artifact };
     });
   }
 
@@ -3155,19 +3289,10 @@ export class SuperAgentConversations {
       removeArtifactId?: string;
     },
   ): Promise<SuperAgentChat> {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await this.applyUpdate(id, patch);
-      } catch (error) {
-        // Another request saved the conversation since it was read: the patch is applied again to that version.
-        if (!(error instanceof Error) || error.message !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
-      }
-    }
+    return this.changeChat(id, chat => this.applyUpdate(chat, patch));
   }
 
-  private async applyUpdate(id: string, patch: Parameters<SuperAgentConversations['update']>[1]): Promise<SuperAgentChat> {
-    const live = this.active.get(id);
-    const chat = live ? live.chat : await this.get(id);
+  private async applyUpdate(chat: SuperAgentChat, patch: Parameters<SuperAgentConversations['update']>[1]): Promise<void> {
     if (patch.title !== undefined) {
       const title = normalizeSuperAgentTitle(patch.title);
       if ((patch.intent ?? chat.intent) === 'game') await this.renameChatGame(chat, title);
@@ -3201,16 +3326,7 @@ export class SuperAgentConversations {
           ? patch.activeArtifactId
           : chat.activeArtifactId;
     }
-    trimChatArtifacts(chat);
-    chat.updatedAt = Date.now();
     this.syncProjectDir(chat);
-    if (live) {
-      await this.persist(live, true);
-      return structuredClone(live.chat);
-    }
-    await this.saveChat(chat);
-    this.broadcast(chat.id, chat);
-    return chat;
   }
 
   async remove(id: string, pilotAccess?: Pick<PilotAccess, 'discard'>): Promise<void> {
@@ -4359,39 +4475,45 @@ export class SuperAgentConversations {
     const sanitizedSegments = sanitizePromptSegments(input.segments);
     const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
     await this.assertNotOwnedExternally(id);
-    const live = this.active.get(id);
-    const chat = live ? live.chat : await this.get(id);
-    if (chat.queuedMessages?.some(item => item.requestId === input.requestId)) {
-      return live ? structuredClone(live.chat) : chat;
+    let queuedId: string | undefined;
+    try {
+      return await this.changeChat(id, chat => {
+        if (chat.queuedMessages?.some(item => item.requestId === input.requestId)) return false;
+        if ((chat.queuedMessages?.length ?? 0) >= 50) {
+          throw new Error('Queue limit reached (max 50 messages)');
+        }
+        const now = Date.now();
+        const trimmedModel = typeof input.model === 'string' ? input.model.trim() : undefined;
+        const trimmedReasoning = typeof input.reasoning === 'string' ? input.reasoning.trim() : undefined;
+        const trimmedDir = clientDirectory(input.workingDir);
+        const item: SuperAgentQueuedMessage = {
+          id: randomUUID(),
+          requestId: input.requestId,
+          text: input.text,
+          ...(input.hiddenInstructions?.trim() ? { hiddenInstructions: input.hiddenInstructions.trim() } : {}),
+          ...(input.mode ? { mode: input.mode } : {}),
+          ...(trimmedDir ? { workingDir: trimmedDir } : {}),
+          ...(input.runtimeId?.trim() ? { runtimeId: input.runtimeId.trim() } : {}),
+          ...(input.engine ? { engine: input.engine } : {}),
+          ...(trimmedModel && trimmedModel !== 'default' ? { model: trimmedModel } : {}),
+          ...(trimmedReasoning && trimmedReasoning !== 'default' ? { reasoning: trimmedReasoning } : {}),
+          ...(input.permissionMode === 'on-request' || input.permissionMode === 'auto' ? { permissionMode: input.permissionMode } : {}),
+          ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
+          ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
+          ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        // A retry queues a new item; the Pilot access recorded for the earlier one goes with it.
+        if (queuedId) this.queuedPilot.delete(queuedId);
+        queuedId = item.id;
+        if (pilotAccess) this.queuedPilot.set(item.id, { chatId: id, access: pilotAccess });
+        chat.queuedMessages = [...(chat.queuedMessages ?? []), item];
+      });
+    } catch (error) {
+      if (queuedId) this.queuedPilot.delete(queuedId);
+      throw error;
     }
-    if ((chat.queuedMessages?.length ?? 0) >= 50) {
-      throw new Error('Queue limit reached (max 50 messages)');
-    }
-    const now = Date.now();
-    const trimmedModel = typeof input.model === 'string' ? input.model.trim() : undefined;
-    const trimmedReasoning = typeof input.reasoning === 'string' ? input.reasoning.trim() : undefined;
-    const trimmedDir = clientDirectory(input.workingDir);
-    const item: SuperAgentQueuedMessage = {
-      id: randomUUID(),
-      requestId: input.requestId,
-      text: input.text,
-      ...(input.hiddenInstructions?.trim() ? { hiddenInstructions: input.hiddenInstructions.trim() } : {}),
-      ...(input.mode ? { mode: input.mode } : {}),
-      ...(trimmedDir ? { workingDir: trimmedDir } : {}),
-      ...(input.runtimeId?.trim() ? { runtimeId: input.runtimeId.trim() } : {}),
-      ...(input.engine ? { engine: input.engine } : {}),
-      ...(trimmedModel && trimmedModel !== 'default' ? { model: trimmedModel } : {}),
-      ...(trimmedReasoning && trimmedReasoning !== 'default' ? { reasoning: trimmedReasoning } : {}),
-      ...(input.permissionMode === 'on-request' || input.permissionMode === 'auto' ? { permissionMode: input.permissionMode } : {}),
-      ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
-      ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
-      ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (pilotAccess) this.queuedPilot.set(item.id, { chatId: id, access: pilotAccess });
-    chat.queuedMessages = [...(chat.queuedMessages ?? []), item];
-    return this.persistChatState(chat, live);
   }
 
   async updateQueuedMessage(
@@ -4402,78 +4524,75 @@ export class SuperAgentConversations {
     const hasContextTags = Array.isArray(patch.contextTags);
     const sanitizedContextTags = validateTurnInput(patch, { requireRequestId: false });
     await this.assertNotOwnedExternally(id);
-    const live = this.active.get(id);
-    const chat = live ? live.chat : await this.get(id);
-    const item = chat.queuedMessages?.find(entry => entry.id === queueId);
-    if (!item) throw new Error('Queued message is no longer pending');
+    return this.changeChat(id, chat => {
+      const item = chat.queuedMessages?.find(entry => entry.id === queueId);
+      if (!item) throw new Error('Queued message is no longer pending');
 
-    item.text = patch.text!;
-    if (patch.hiddenInstructions !== undefined) {
-      const trimmed = patch.hiddenInstructions.trim();
-      if (trimmed) item.hiddenInstructions = trimmed;
-      else delete item.hiddenInstructions;
-    }
-    if (patch.attachments !== undefined) {
-      const sanitizedAttachments = sanitizeSuperAgentAttachments(patch.attachments);
-      if (sanitizedAttachments?.length) item.attachments = sanitizedAttachments;
-      else delete item.attachments;
-    }
-    if (patch.segments !== undefined) {
-      const sanitizedSegments = sanitizePromptSegments(patch.segments);
-      if (sanitizedSegments?.length) item.segments = sanitizedSegments;
-      else delete item.segments;
-    }
-    if (hasContextTags) {
-      if (sanitizedContextTags?.length) item.contextTags = sanitizedContextTags;
-      else delete item.contextTags;
-    }
-    if (patch.mode !== undefined) {
-      if (patch.mode) item.mode = patch.mode;
-      else delete item.mode;
-    }
-    if (patch.workingDir !== undefined) {
-      const trimmedDir = clientDirectory(patch.workingDir);
-      if (trimmedDir) item.workingDir = trimmedDir;
-      else delete item.workingDir;
-    }
-    if (patch.runtimeId !== undefined) {
-      const trimmedRt = patch.runtimeId.trim();
-      if (trimmedRt) item.runtimeId = trimmedRt;
-      else delete item.runtimeId;
-    }
-    if (patch.engine !== undefined) {
-      if (patch.engine) item.engine = patch.engine;
-      else delete item.engine;
-    }
-    if (patch.model !== undefined) {
-      const trimmedModel = patch.model.trim();
-      if (trimmedModel && trimmedModel !== 'default') item.model = trimmedModel;
-      else delete item.model;
-    }
-    if (patch.reasoning !== undefined) {
-      const trimmedReasoning = patch.reasoning.trim();
-      if (trimmedReasoning && trimmedReasoning !== 'default') item.reasoning = trimmedReasoning;
-      else delete item.reasoning;
-    }
-    if (patch.permissionMode === 'on-request' || patch.permissionMode === 'auto') {
-      item.permissionMode = patch.permissionMode;
-    }
-    item.updatedAt = Date.now();
-    return this.persistChatState(chat, live);
+      item.text = patch.text!;
+      if (patch.hiddenInstructions !== undefined) {
+        const trimmed = patch.hiddenInstructions.trim();
+        if (trimmed) item.hiddenInstructions = trimmed;
+        else delete item.hiddenInstructions;
+      }
+      if (patch.attachments !== undefined) {
+        const sanitizedAttachments = sanitizeSuperAgentAttachments(patch.attachments);
+        if (sanitizedAttachments?.length) item.attachments = sanitizedAttachments;
+        else delete item.attachments;
+      }
+      if (patch.segments !== undefined) {
+        const sanitizedSegments = sanitizePromptSegments(patch.segments);
+        if (sanitizedSegments?.length) item.segments = sanitizedSegments;
+        else delete item.segments;
+      }
+      if (hasContextTags) {
+        if (sanitizedContextTags?.length) item.contextTags = sanitizedContextTags;
+        else delete item.contextTags;
+      }
+      if (patch.mode !== undefined) {
+        if (patch.mode) item.mode = patch.mode;
+        else delete item.mode;
+      }
+      if (patch.workingDir !== undefined) {
+        const trimmedDir = clientDirectory(patch.workingDir);
+        if (trimmedDir) item.workingDir = trimmedDir;
+        else delete item.workingDir;
+      }
+      if (patch.runtimeId !== undefined) {
+        const trimmedRt = patch.runtimeId.trim();
+        if (trimmedRt) item.runtimeId = trimmedRt;
+        else delete item.runtimeId;
+      }
+      if (patch.engine !== undefined) {
+        if (patch.engine) item.engine = patch.engine;
+        else delete item.engine;
+      }
+      if (patch.model !== undefined) {
+        const trimmedModel = patch.model.trim();
+        if (trimmedModel && trimmedModel !== 'default') item.model = trimmedModel;
+        else delete item.model;
+      }
+      if (patch.reasoning !== undefined) {
+        const trimmedReasoning = patch.reasoning.trim();
+        if (trimmedReasoning && trimmedReasoning !== 'default') item.reasoning = trimmedReasoning;
+        else delete item.reasoning;
+      }
+      if (patch.permissionMode === 'on-request' || patch.permissionMode === 'auto') {
+        item.permissionMode = patch.permissionMode;
+      }
+      item.updatedAt = Date.now();
+    });
   }
 
   async removeQueuedMessage(id: string, queueId: string): Promise<SuperAgentChat> {
     await this.assertNotOwnedExternally(id);
-    const live = this.active.get(id);
-    const chat = live ? live.chat : await this.get(id);
-    const prev = chat.queuedMessages ?? [];
-    const remaining = prev.filter(item => item.id !== queueId);
-    if (remaining.length === prev.length) {
-      return live ? structuredClone(live.chat) : chat;
-    }
+    const saved = await this.changeChat(id, chat => {
+      const prev = chat.queuedMessages ?? [];
+      const remaining = prev.filter(item => item.id !== queueId);
+      if (remaining.length === prev.length) return false;
+      chat.queuedMessages = remaining.length ? remaining : undefined;
+    });
     this.queuedPilot.delete(queueId);
-    chat.queuedMessages = remaining.length ? remaining : undefined;
-    return this.persistChatState(chat, live);
+    return saved;
   }
 
   async sendQueuedMessageNow(
@@ -4505,12 +4624,11 @@ export class SuperAgentConversations {
       await this.start(id, queuedItemToTurnInput(next), { ...runtime, pilotAccess }, { consumeQueuedId: next.id });
     } catch (error) {
       if (!this.active.has(id)) {
-        const current = await this.get(id).catch(() => null);
-        if (current) {
+        await this.changeChat(id, (current, live) => {
+          if (live) return false;
           current.state = 'failed';
           current.error = error instanceof Error ? error.message : 'Could not start queued message';
-          await this.persistChatState(current).catch(() => {});
-        }
+        }).catch(() => {});
       }
     }
   }
@@ -5803,16 +5921,18 @@ export class SuperAgentConversations {
    */
   private async stopDetachedPilot(id: string): Promise<void> {
     if (this.starting.has(id)) return;
-    const chat = await this.readChat(id, false).catch(() => null);
-    const record = chat?.remote?.activeInput;
-    if (!chat || !record || !pilotTurnResumable(chat)) return;
-    record.stopRequested = true;
-    chat.state = 'cancelled';
-    chat.turnActivity = undefined;
-    for (const message of chat.messages) {
-      if (message.status === 'streaming') message.status = 'completed';
-    }
-    await this.persistChatState(chat);
+    await this.changeChat(id, (chat, live) => {
+      const record = chat.remote?.activeInput;
+      if (live || !record || !pilotTurnResumable(chat)) return false;
+      record.stopRequested = true;
+      chat.state = 'cancelled';
+      chat.turnActivity = undefined;
+      for (const message of chat.messages) {
+        if (message.status === 'streaming') message.status = 'completed';
+      }
+    }).catch(error => {
+      if ((error as Error)?.message !== 'CONVERSATION_NOT_FOUND') throw error;
+    });
   }
 
   /**
@@ -5876,7 +5996,7 @@ export class SuperAgentConversations {
       if (stored === undefined) return;
       if (stored && (!chat || !record || !pilotTurnResumable(chat) || stored.requestId !== record.requestId)) {
         // The grant's turn has ended or was never sent. One saved a moment ago may still be starting elsewhere. A
-        // conversation missing here may be kept by another process (until conversations move to PostgreSQL), and
+        // conversation missing here may be kept by another process when each keeps conversations on its own disk, and
         // deleting a conversation revokes its grant, so the grant of a missing one goes only once its turn would
         // have reached its limit.
         const lasts = chat ? PILOT_GRANT_ADOPT_GRACE_MS : pilotTurnLimitMs() + PILOT_GRANT_ADOPT_GRACE_MS;
@@ -9449,27 +9569,30 @@ export class SuperAgentConversations {
     if (this.active.has(id) || this.starting.has(id)) {
       throw new Error('Cannot compact while the Agent is running');
     }
-    const chat = await this.get(id);
-    const substantive = chat.messages.filter(m => m.role === 'user' || m.role === 'assistant');
-    if (substantive.length === 0) {
-      throw new Error('No conversation history to compact yet');
-    }
+    let summary = '';
+    let compactedCount = 0;
+    const saved = await this.changeChat(id, (chat, live) => {
+      if (live) throw new Error('Cannot compact while the Agent is running');
+      const substantive = chat.messages.filter(m => m.role === 'user' || m.role === 'assistant');
+      if (substantive.length === 0) {
+        throw new Error('No conversation history to compact yet');
+      }
 
-    const summary = conversationDigest(chat);
-    const compactedCount = chat.messages.length;
+      summary = conversationDigest(chat);
+      compactedCount = chat.messages.length;
 
-    chat.compactedSummary = summary;
-    chat.compactedAt = Date.now();
-    chat.threadId = undefined;
-    chat.threadUsage = undefined;
-    chat.messages.push({
-      id: randomUUID(),
-      role: 'assistant',
-      text: `Compacted ${compactedCount} messages into a concise context summary. Your next message will continue seamlessly on a fresh thread.`,
-      createdAt: Date.now(),
-      status: 'completed',
+      chat.compactedSummary = summary;
+      chat.compactedAt = Date.now();
+      chat.threadId = undefined;
+      chat.threadUsage = undefined;
+      chat.messages.push({
+        id: randomUUID(),
+        role: 'assistant',
+        text: `Compacted ${compactedCount} messages into a concise context summary. Your next message will continue seamlessly on a fresh thread.`,
+        createdAt: Date.now(),
+        status: 'completed',
+      });
     });
-    const saved = await this.persistChatState(chat);
     return { conversation: saved, compactedCount, summary };
   }
 
@@ -9603,14 +9726,7 @@ export class SuperAgentConversations {
 
       let savedTurnFeedback: SuperAgentTurnFeedback | null = null;
       if (chat) {
-        if (turnRating === 'clear') {
-          if (chat.turnFeedback && Object.hasOwn(chat.turnFeedback, turnId)) {
-            const nextMap = { ...chat.turnFeedback };
-            delete nextMap[turnId];
-            chat.turnFeedback = Object.keys(nextMap).length > 0 ? nextMap : undefined;
-            await this.persistChatState(chat);
-          }
-        } else {
+        if (turnRating !== 'clear') {
           savedTurnFeedback = {
             rating: turnRating,
             ...(reasons.length ? { reasons } : {}),
@@ -9618,28 +9734,37 @@ export class SuperAgentConversations {
             scene: inferredScene,
             updatedAt: createdAt,
           };
-          const nextMap = { ...(chat.turnFeedback ?? {}), [turnId]: savedTurnFeedback };
+        }
+        const turnFeedback = savedTurnFeedback;
+        await this.changeChat(chat.id, current => {
+          if (!turnFeedback) {
+            if (!current.turnFeedback || !Object.hasOwn(current.turnFeedback, turnId)) return false;
+            const nextMap = { ...current.turnFeedback };
+            delete nextMap[turnId];
+            current.turnFeedback = Object.keys(nextMap).length > 0 ? nextMap : undefined;
+            return;
+          }
+          const nextMap = { ...(current.turnFeedback ?? {}), [turnId]: turnFeedback };
           const keys = Object.keys(nextMap);
           if (keys.length > 100) {
             for (const oldKey of keys.slice(0, keys.length - 100)) delete nextMap[oldKey];
           }
-          chat.turnFeedback = nextMap;
+          current.turnFeedback = nextMap;
           if (reasons.length > 0 || note) {
-            chat.feedback ??= [];
-            chat.feedback.push({
+            current.feedback ??= [];
+            current.feedback.push({
               id,
               turnId,
-              rating: turnRating,
+              rating: turnRating as 'positive' | 'negative',
               ...(reasons.length ? { reasons } : {}),
               note,
               scene: inferredScene,
               includeLogs: Boolean(raw?.includeLogs),
               createdAt,
             });
-            if (chat.feedback.length > 50) chat.feedback.splice(0, chat.feedback.length - 50);
+            if (current.feedback.length > 50) current.feedback.splice(0, current.feedback.length - 50);
           }
-          await this.persistChatState(chat);
-        }
+        });
       } else if (turnRating !== 'clear') {
         savedTurnFeedback = {
           rating: turnRating,
@@ -9732,11 +9857,11 @@ export class SuperAgentConversations {
     let sessionSnapshot: SuperAgentChat | undefined;
     if (chatId) {
       try {
-        const chat = await this.get(chatId);
-        chat.feedback ??= [];
-        chat.feedback.push({ id, rating, note, includeLogs, createdAt });
-        if (chat.feedback.length > 50) chat.feedback.splice(0, chat.feedback.length - 50);
-        await this.persistChatState(chat);
+        const chat = await this.changeChat(chatId, current => {
+          current.feedback ??= [];
+          current.feedback.push({ id, rating, note, includeLogs, createdAt });
+          if (current.feedback.length > 50) current.feedback.splice(0, current.feedback.length - 50);
+        });
         if (includeLogs) sessionSnapshot = chat;
       } catch {
         // Draft or missing chat; still persist standalone feedback record
