@@ -2,7 +2,7 @@ import { Dialog } from '@base-ui/react/dialog';
 import { flushSync } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LOCAL_DIRECT_RUNTIME_ID, PILOT_AGENT_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
 import { defaultEngineForRuntime, effectiveEngineForRuntime, preferredCloudModel } from './runtimeDefaultEngine';
@@ -109,6 +109,7 @@ import {
   peekCachedWorkspaceResources,
   prefetchSuperAgentChat,
   seedCachedSuperAgentChat,
+  subscribeSuperAgentCacheOwner,
   superAgentCacheOwner,
   sendSuperAgentQueuedMessageNow,
   startSuperAgentTurn,
@@ -630,7 +631,7 @@ export function SuperAgentWorkspace({
   const externalAgentSetup = useExternalAgentSetupAvailable();
   const cloudGuest = useIsKnownCloudGuest();
   const cloudAccountEpoch = useCloudAccountEpoch();
-  const chatOwner = superAgentCacheOwner();
+  const chatOwner = useSyncExternalStore(subscribeSuperAgentCacheOwner, superAgentCacheOwner, () => 'local');
   const previousChatOwner = useRef(chatOwner);
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
@@ -1418,6 +1419,27 @@ export function SuperAgentWorkspace({
     ? activeChat.id
     : null;
   const subscribedChatId = active ? chatId : backgroundActiveChatId;
+  const pendingViewerRestore = useRef<{ owner: string; chatId: string; tabId: string; expanded: boolean } | null>(null);
+  const resetForOwnerChange = useEffectEvent((previousOwner: string, nextOwner: string) => {
+    // On cold identity bootstrap, preserve only the layout choice, not the previous
+    // snapshot or artifact content. Restore its selected tab after the new scoped read.
+    const canRestoreViewer = previousOwner === 'cloud:' && nextOwner.startsWith('cloud:') && nextOwner !== 'cloud:'
+      && !cloudGuest && active && chatId && latestSnapshot.current?.id === chatId && viewerOpen;
+    pendingViewerRestore.current = canRestoreViewer
+      ? { owner: nextOwner, chatId, tabId: activeTabId, expanded: viewerExpanded }
+      : null;
+    latestSnapshot.current = null;
+    setActiveChat(null);
+    setLoadingChat(false);
+    setLoadFailed(false);
+    if (lastArtifactStateRef.current.chatId !== null) {
+      resetViewerState(lastArtifactStateRef.current.artifactIds);
+    }
+    if (pendingViewerRestore.current) {
+      setViewerOpen(true);
+      setViewerExpanded(pendingViewerRestore.current.expanded);
+    }
+  });
 
   // Load selected chat & keep SSE alive while active or while a task is running in the background
   useEffect(() => {
@@ -1425,14 +1447,11 @@ export function SuperAgentWorkspace({
     // the cache owner while the chat GET is in flight. Restart under the new owner
     // rather than letting the rejected, old-scope request leave this route in error.
     if (previousChatOwner.current !== chatOwner) {
+      resetForOwnerChange(previousChatOwner.current, chatOwner);
       previousChatOwner.current = chatOwner;
-      latestSnapshot.current = null;
-      setActiveChat(null);
-      if (lastArtifactStateRef.current.chatId !== null) {
-        resetViewerState(lastArtifactStateRef.current.artifactIds);
-      }
       if (!active) return;
     }
+    if (pendingViewerRestore.current?.chatId !== chatId || cloudGuest || !active) pendingViewerRestore.current = null;
     // A confirmed guest has no access to any conversation: close the SSE subscription, drop the
     // previous account's chat and viewer tabs, and never fetch or resync (which would 401-loop
     // on an in-place sign-out while `/agent/<chatId>` stays mounted).
@@ -1468,6 +1487,20 @@ export function SuperAgentWorkspace({
       if (!isCurrent() || snapshot.id !== targetId || snapshot.updatedAt < lastSnapshotAt) return;
       lastSnapshotAt = snapshot.updatedAt;
       applyChatSnapshot(snapshot, initial || (active && !receivedSnapshot));
+      const restore = pendingViewerRestore.current;
+      if (restore?.owner === chatOwner && restore.chatId === targetId) {
+        pendingViewerRestore.current = null;
+        const { artifacts, replaced } = presentChatArtifacts(snapshot.artifacts);
+        const tabId = replaced.get(restore.tabId) ?? restore.tabId;
+        if (tabId === NEW_VIEWER_TAB_ID || artifacts.some(artifact => artifact.id === tabId)) {
+          setActiveTabId(tabId);
+          setViewerOpen(true);
+          setViewerExpanded(restore.expanded);
+        } else {
+          setViewerOpen(false);
+          setViewerExpanded(false);
+        }
+      }
       receivedSnapshot = true;
       // A stream or resync can succeed even if the initial HTTP read failed.
       setLoadFailed(false);
@@ -1487,7 +1520,14 @@ export function SuperAgentWorkspace({
           if (result.conversation !== cached) acceptSnapshot(result.conversation, true);
         })
         .catch(() => {
-          if (isCurrent() && !receivedSnapshot) setLoadFailed(true);
+          if (isCurrent() && !receivedSnapshot) {
+            setLoadFailed(true);
+            if (pendingViewerRestore.current) {
+              pendingViewerRestore.current = null;
+              setViewerOpen(false);
+              setViewerExpanded(false);
+            }
+          }
         })
         .finally(() => {
           if (isCurrent()) setLoadingChat(false);
@@ -3139,6 +3179,7 @@ export function SuperAgentWorkspace({
   }, [active, requestedGameId]);
 
   const closeViewer = useCallback(() => {
+    pendingViewerRestore.current = null;
     setPendingDeployArtifactId(null);
     setViewerExpanded(false);
     setViewerOpen(false);
