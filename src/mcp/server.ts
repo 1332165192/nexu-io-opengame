@@ -114,7 +114,10 @@ const mediaToolDefinitions = externalMediaTools.map(({ name, description, action
       oneOf: assetUseTool.inputSchema.oneOf.filter(branch => actions.includes(branch.properties.action.enum[0])),
     } : {}),
   };
-  return { ...tool, description, inputSchema };
+  const annotations = name === 'openmotion_media_use'
+    ? { readOnlyHint: true, openWorldHint: true }
+    : tool.annotations;
+  return { ...tool, description, inputSchema, annotations };
 });
 
 function discoverExternalTools(auth: AuthContext) {

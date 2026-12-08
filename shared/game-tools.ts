@@ -272,5 +272,11 @@ export function gameToolAnnotations(name: string, args: unknown) {
   }
   if (name !== 'openmotion_game_wechat') return undefined;
   const action = (args as { action?: unknown } | null)?.action;
-  return action === 'status' ? reads : externalDestructiveActionAnnotations;
+  return wechatGameToolAnnotations(action);
+}
+
+export function wechatGameToolAnnotations(action: unknown) {
+  if (action === 'status') return reads;
+  const openWorldHint = action === 'ip_check' || action === 'preview' || action === 'upload';
+  return { ...destructiveActionAnnotations, openWorldHint };
 }

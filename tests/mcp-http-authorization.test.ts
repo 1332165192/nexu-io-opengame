@@ -319,7 +319,7 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
     openmotion_asset_manage: { ...external, idempotentHint: false },
     openmotion_assets_use: { ...external, idempotentHint: false },
   });
-  for (const action of ['upload', 'status']) {
+  for (const action of ['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload']) {
     assert.deepEqual(
       kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action }),
       gameToolAnnotations('openmotion_game_wechat', { action }),
