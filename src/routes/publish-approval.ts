@@ -9,7 +9,7 @@ export function publishApprovalRoutes(approvals: PublishApprovals, auth: Middlew
   const router = new Hono<AuthEnv>();
   router.use('/:id', async (c, next) => {
     const response = await auth(c, next);
-    const result = response ?? c.res;
+    const result = response instanceof Response ? response : c.res;
     return result.status === 401
       ? new Response(publishApprovalPage('signed_out'), { status: 401, headers: publishApprovalPageHeaders })
       : result;
