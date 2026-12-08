@@ -2305,11 +2305,15 @@ export function ConversationStream({
       data-mode={activeMode?.id || undefined}
       aria-label={t('Super Agent conversation')}
       onDragOver={event => {
-        if (loading || hasPendingApproval) return;
-        if (event.dataTransfer?.types?.includes('Files')) {
-          event.preventDefault();
-          setDragging(true);
+        if (!event.dataTransfer?.types?.includes('Files')) return;
+        // Always claim the file drag so dropping while uploads are disabled cannot navigate the tab away.
+        event.preventDefault();
+        if (loading || hasPendingApproval) {
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+          setDragging(false);
+          return;
         }
+        setDragging(true);
       }}
       onDragLeave={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node)) {

@@ -554,6 +554,95 @@ describe('ConversationStream upload session isolation (OPEND-6427)', () => {
     expect(uploadSuperAgentFile).not.toHaveBeenCalled();
   });
 
+  it('keeps a file drag-over prevented while uploads are disabled so the drop cannot navigate the tab away', async () => {
+    let latestAttachments: SuperAgentResourceAttachment[] = [];
+
+    function Harness() {
+      const [attachments, setAttachments] = useState<SuperAgentResourceAttachment[]>([]);
+      latestAttachments = attachments;
+      return (
+        <I18nProvider initialLocale="en">
+          <ConversationStream
+            active
+            chat={makeChat('chat-g1', 'G1')}
+            loading
+            loadFailed={false}
+            sending={false}
+            sidebarOpen={false}
+            viewerOpen={false}
+            counts={null}
+            attachments={attachments}
+            agents={[{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }]}
+            selection={{ engine: 'codex', model: 'default', reasoning: 'default' }}
+            permissionMode="auto"
+            onRetryLoad={vi.fn()}
+            onOpenSidebar={vi.fn()}
+            onToggleViewer={vi.fn()}
+            onRenameChat={vi.fn()}
+            onChangeSelection={vi.fn()}
+            onChangePermissionMode={vi.fn()}
+            onSend={vi.fn(async () => true)}
+            onStop={vi.fn()}
+            onApprove={vi.fn()}
+            onAttachmentsChange={setAttachments}
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onOpenFilePath={vi.fn()}
+            onOpenWebUrl={vi.fn()}
+            onCopyText={vi.fn()}
+            onOpenAgentSettings={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onError={vi.fn()}
+          />
+        </I18nProvider>
+      );
+    }
+
+    act(() => { root!.render(<Harness />); });
+    await flush();
+
+    const section = container!.querySelector<HTMLElement>('section.om-sa-stream')!;
+    const droppedFile = new File([new Uint8Array([5])], 'disabled.png', { type: 'image/png' });
+    const dragoverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragoverEvent, 'dataTransfer', {
+      value: { types: ['Files'], files: [droppedFile], dropEffect: 'none', items: [] },
+    });
+
+    let dragoverResult!: Event;
+    await act(async () => {
+      section.dispatchEvent(dragoverEvent);
+      dragoverResult = dragoverEvent;
+    });
+    await flush();
+
+    // The browser default (opening the dropped file:// URL) must stay cancelled while loading.
+    expect(dragoverResult.defaultPrevented).toBe(true);
+    expect(container!.querySelector('.om-sa-drop-overlay')).toBeNull();
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        types: ['Files'],
+        files: [droppedFile],
+        items: [{
+          webkitGetAsEntry: () => ({
+            isFile: true,
+            isDirectory: false,
+            name: 'disabled.png',
+            file: (resolve: (f: File) => void) => resolve(droppedFile),
+          }),
+        }],
+      },
+    });
+    await act(async () => { section.dispatchEvent(dropEvent); });
+    await flush();
+
+    expect(dropEvent.defaultPrevented).toBe(true);
+    expect(uploadSuperAgentFile).not.toHaveBeenCalled();
+    expect(latestAttachments).toEqual([]);
+    expect(container!.querySelector('.om-sa-drop-overlay')).toBeNull();
+  });
+
   it('preserves an in-flight upload when a blank draft materializes in-place (same composerScopeKey) but clears completed blank-task attachments when switching to an existing chat', async () => {
     const upload = deferred<SuperAgentResourceAttachment>();
     uploadSuperAgentFile.mockImplementationOnce(() => upload.promise);
