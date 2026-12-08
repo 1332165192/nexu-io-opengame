@@ -158,8 +158,11 @@ function cmsKindFor(item: PrismGameAssetItem): Kind {
   return 'model';
 }
 
+const cc0LicensePattern = /^cc0(?:\b|[\s-])/i;
+
 function cmsDownloadAllowed(item: PrismGameAssetItem): boolean {
   if (!item.downloadable || !item.downloadUrl) return false;
+  if (!cc0LicensePattern.test(item.license.trim())) return false;
   const url = publicUrl(item.downloadUrl, downloadHosts);
   if (!url) return false;
   return /\.(jpe?g|png|webp)$/i.test(new URL(url).pathname);
@@ -747,7 +750,7 @@ async function cmsTextureBundle(id: string, signal: AbortSignal) {
     provider: entry.provider,
     sourceUrl: entry.sourceUrl,
     author: entry.author,
-    license: { name: entry.license, commercialUse: true, attributionRequired: false },
+    license: { name: entry.license, url: 'https://creativecommons.org/publicdomain/zero/1.0/', commercialUse: true, attributionRequired: false },
     files: [{ path: filename, url, sizeBytes: body.length }],
   }, null, 2) + '\n');
   const hash = createHash('sha256').update(provenance).update(body).digest('hex');

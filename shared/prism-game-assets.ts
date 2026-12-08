@@ -64,13 +64,50 @@ let cachedPublication: { key: string; publication: PrismAssetsPublication; expir
 export function resolvePrismAssetsEnvironment(): 'dev' | 'prod' {
   const configured = (
     process.env.OPENGAME_PRISM_ASSETS_ENV
+    ?? process.env.OPENGAME_PRISM_ENV
     ?? process.env.OPENGAME_PRISM_ENVIRONMENT
-    ?? process.env.PRISM_ENVIRONMENT
-    ?? (process.env.OPENGAME_TEMPLATE_SOURCE === 'prism-dev' ? 'dev' : undefined)
     ?? 'prod'
   ).trim().toLowerCase();
   if (configured === 'dev' || configured === 'prod') return configured;
   throw new Error(`Unsupported Prism assets environment: ${configured}`);
+}
+
+const VALID_ASSET_TYPES = new Set<PrismGameAssetType>(['texture', 'audio', '2d', '3d', 'ui']);
+
+function sanitizeAssetItem(raw: unknown): PrismGameAssetItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  if (item.isVisible === false) return null;
+  if (
+    typeof item.id !== 'string' || !item.id.trim()
+    || typeof item.name !== 'string' || !item.name.trim()
+    || typeof item.categoryId !== 'string' || !item.categoryId.trim()
+    || typeof item.assetType !== 'string' || !VALID_ASSET_TYPES.has(item.assetType as PrismGameAssetType)
+    || typeof item.provider !== 'string' || !item.provider.trim()
+    || typeof item.license !== 'string' || !item.license.trim()
+    || typeof item.sourceUrl !== 'string' || !item.sourceUrl.trim()
+  ) return null;
+  return {
+    id: item.id,
+    name: item.name,
+    summary: typeof item.summary === 'string' ? item.summary : '',
+    categoryId: item.categoryId,
+    assetType: item.assetType as PrismGameAssetType,
+    subCategory: typeof item.subCategory === 'string' ? item.subCategory : undefined,
+    provider: item.provider,
+    author: typeof item.author === 'string' ? item.author : undefined,
+    license: item.license,
+    sourceUrl: item.sourceUrl,
+    downloadUrl: typeof item.downloadUrl === 'string' ? item.downloadUrl : undefined,
+    previewUrl: typeof item.previewUrl === 'string' ? item.previewUrl : undefined,
+    fileFormat: typeof item.fileFormat === 'string' ? item.fileFormat : undefined,
+    fileSizeBytes: typeof item.fileSizeBytes === 'number' && Number.isFinite(item.fileSizeBytes) ? item.fileSizeBytes : undefined,
+    tags: Array.isArray(item.tags) ? item.tags.filter((t): t is string => typeof t === 'string') : undefined,
+    badges: Array.isArray(item.badges) ? item.badges.filter((b): b is string => typeof b === 'string') : undefined,
+    downloadable: item.downloadable === true,
+    sortWeight: typeof item.sortWeight === 'number' && Number.isFinite(item.sortWeight) ? item.sortWeight : 0,
+    isVisible: true,
+  };
 }
 
 async function fetchPublication(environment: 'dev' | 'prod', fetchImpl: typeof fetch): Promise<PrismAssetsPublication> {
@@ -94,7 +131,12 @@ export async function loadPrismGameAssets(options: {
   environment?: 'dev' | 'prod';
   fetch?: typeof fetch;
 } = {}): Promise<PrismGameAssetCatalog | null> {
-  const environment = options.environment ?? resolvePrismAssetsEnvironment();
+  let environment: 'dev' | 'prod';
+  try {
+    environment = options.environment ?? resolvePrismAssetsEnvironment();
+  } catch {
+    return null;
+  }
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const cacheKey = `${environment}:${GAME_ASSETS_RESOURCE_ID}`;
   let pub: PrismAssetsPublication;
@@ -115,11 +157,12 @@ export async function loadPrismGameAssets(options: {
   if (!page || page.pageId !== 'game-assets' || !Array.isArray(page.assets)) return null;
   return {
     pageId: page.pageId,
-    title: page.title || '',
-    description: page.description || '',
-    categories: Array.isArray(page.categories) ? page.categories.filter(c => c && c.isVisible !== false) : [],
+    title: typeof page.title === 'string' ? page.title : '',
+    description: typeof page.description === 'string' ? page.description : '',
+    categories: Array.isArray(page.categories) ? page.categories.filter(c => c && typeof c === 'object' && c.isVisible !== false) : [],
     assets: page.assets
-      .filter(item => item && item.isVisible !== false)
+      .map(sanitizeAssetItem)
+      .filter((item): item is PrismGameAssetItem => item !== null)
       .sort((a, b) => (b.sortWeight ?? 0) - (a.sortWeight ?? 0)),
   };
 }

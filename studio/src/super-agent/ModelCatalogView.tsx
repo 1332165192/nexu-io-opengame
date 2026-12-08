@@ -24,7 +24,7 @@ const spriteQueries = [
 
 const textureQueries = [
   ['Brick', 'brick'], ['Grass', 'grass'], ['Wood', 'wood'], ['Stone', 'stone'],
-  ['Metal', 'metal'], ['Sand', 'sand'], ['Asphalt', 'asphalt'], ['Snow', 'snow'],
+  ['Metal', 'metal'], ['Sand', 'sand'], ['Asphalt', 'asphalt'], ['Snow ground', 'snow'],
 ] as const;
 
 const audioQueries = [

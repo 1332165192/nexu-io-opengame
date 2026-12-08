@@ -54,9 +54,9 @@ export const mcpScenarios = [animeOpeningScenario, {
   prompt: 'Before creating a game, use openmotion_game_community to look for ideas: show the hot posts, then search posts about WeChat Mini Games that mention ad revenue. Suggest three directions, each with the post title, why it fits and its sourceUrl, and say which numbers are self-reported. Take the ideas only and keep art, names and levels original. Wait for my choice before calling openmotion_game_create.',
 }, {
   id: 'browse-game-models', icon: 'search-line', title: 'Browse free game assets',
-  description: 'Search the 2D sprite and UI catalog or switch to 3D models. Check the source and license before use.',
+  description: 'Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.',
   tools: ['openmotion_asset_manage'],
-  prompt: 'Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. For a 3D prop, use dimension=3d. Open the source page for items that need a provider download.',
+  prompt: 'Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.',
 }, {
   id: 'present-game-asset', icon: 'box-3-line', title: 'Preview a game asset',
   description: 'Open a workspace file or a saved asset version in the conversation viewer.',

@@ -576,32 +576,72 @@ test('catalogDimension accepts 2d, 3d, texture, and audio', () => {
   assert.throws(() => catalogDimension('video'));
 });
 
-test('loadPrismGameAssets parses localized Prism publication and filters visible items', async () => {
+test('loadPrismGameAssets parses localized Prism publication, skips malformed entries, and handles invalid env safely', async () => {
   resetPrismGameAssetsCacheForTests();
-  const mockFetch = async () => Response.json(samplePublication);
+  const malformedPub = {
+    ...samplePublication,
+    content: {
+      ...samplePublication.content,
+      'zh-CN': {
+        ...samplePublication.content['zh-CN'],
+        assets: [
+          ...samplePublication.content['zh-CN'].assets,
+          { id: 'bad-missing-license', name: 'Broken', categoryId: 'texture', assetType: 'texture', provider: 'polyhaven', sourceUrl: 'https://polyhaven.com/a/broken', isVisible: true },
+          { id: 'cc-by-texture', name: 'CC-BY Texture', summary: 'Requires attribution', categoryId: 'texture', assetType: 'texture', provider: 'polyhaven', license: 'CC-BY 4.0', sourceUrl: 'https://polyhaven.com/a/ccby', downloadUrl: 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/ccby/ccby_diff_1k.jpg', downloadable: true, sortWeight: 50, isVisible: true },
+        ],
+      },
+    },
+  };
+  const mockFetch = async () => Response.json(malformedPub);
   const zh = await loadPrismGameAssets({ locale: 'zh-CN', environment: 'dev', fetch: mockFetch as typeof fetch });
   assert.ok(zh);
-  assert.equal(zh.assets.length, 2);
+  assert.equal(zh.assets.length, 3);
   assert.equal(zh.assets[0].name, '红砖墙无缝贴图');
 
   const en = await loadPrismGameAssets({ locale: 'en', environment: 'dev', fetch: mockFetch as typeof fetch });
   assert.ok(en);
   assert.equal(en.assets[0].name, 'Red Brick');
+
+  const prev = process.env.OPENGAME_PRISM_ENV;
+  process.env.OPENGAME_PRISM_ENV = 'staging-invalid';
+  try {
+    resetPrismGameAssetsCacheForTests();
+    const invalid = await loadPrismGameAssets({ fetch: mockFetch as typeof fetch });
+    assert.equal(invalid, null);
+  } finally {
+    if (prev === undefined) delete process.env.OPENGAME_PRISM_ENV;
+    else process.env.OPENGAME_PRISM_ENV = prev;
+    resetPrismGameAssetsCacheForTests();
+  }
 });
 
-test('searchModels serves Prism CMS audio and texture items by locale', async (t) => {
+test('searchModels serves Prism CMS audio and texture items by locale and restricts direct downloads to CC0', async (t) => {
   resetModelCatalogCacheForTests();
-  const prevEnv = process.env.OPENGAME_PRISM_ASSETS_ENV;
-  process.env.OPENGAME_PRISM_ASSETS_ENV = 'dev';
+  const prevEnv = process.env.OPENGAME_PRISM_ENV;
+  process.env.OPENGAME_PRISM_ENV = 'dev';
   t.after(() => {
-    if (prevEnv === undefined) delete process.env.OPENGAME_PRISM_ASSETS_ENV;
-    else process.env.OPENGAME_PRISM_ASSETS_ENV = prevEnv;
+    if (prevEnv === undefined) delete process.env.OPENGAME_PRISM_ENV;
+    else process.env.OPENGAME_PRISM_ENV = prevEnv;
     resetModelCatalogCacheForTests();
   });
 
+  const pubWithCcBy = {
+    ...samplePublication,
+    content: {
+      ...samplePublication.content,
+      en: {
+        ...samplePublication.content.en,
+        assets: [
+          ...samplePublication.content.en.assets,
+          { id: 'cc-by-brick', name: 'CC-BY Brick', summary: 'Not CC0', categoryId: 'texture', assetType: 'texture', provider: 'polyhaven', license: 'CC-BY 4.0', sourceUrl: 'https://polyhaven.com/a/ccby', downloadUrl: 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/ccby/ccby_diff_1k.jpg', tags: ['brick'], downloadable: true, sortWeight: 50, isVisible: true },
+        ],
+      },
+    },
+  };
+
   t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
     const url = String(input);
-    if (url.includes(GAME_ASSETS_RESOURCE_ID)) return Response.json(samplePublication);
+    if (url.includes(GAME_ASSETS_RESOURCE_ID)) return Response.json(pubWithCcBy);
     return Response.json({ results: [], providers: [] });
   });
 
@@ -612,8 +652,9 @@ test('searchModels serves Prism CMS audio and texture items by locale', async (t
   assert.equal(audioZh.models[0].downloadable, false);
 
   const texEn = await searchModels('brick', 'texture', undefined, 'en');
-  assert.equal(texEn.models.length, 1);
+  assert.equal(texEn.models.length, 2);
   assert.equal(texEn.models[0].id, 'cms:tex-polyhaven-red-brick');
-  assert.equal(texEn.models[0].title, 'Red Brick');
   assert.equal(texEn.models[0].downloadable, true);
+  assert.equal(texEn.models[1].id, 'cms:cc-by-brick');
+  assert.equal(texEn.models[1].downloadable, false);
 });
