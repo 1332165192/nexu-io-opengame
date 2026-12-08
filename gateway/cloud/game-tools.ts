@@ -19,7 +19,6 @@
  */
 import { shelfGameTuning } from './shelf/game-tuning.ts';
 import { tmpdir } from 'node:os';
-import path from 'node:path';
 import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
 import { analyzePngFrame, copyGameRevision, dispatchGameTool, GameError, gameProjectsFor, type GameProjects, type GameRevisionCopy } from '../../game-projects.ts';

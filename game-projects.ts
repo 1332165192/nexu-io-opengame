@@ -4799,7 +4799,6 @@ server.listen(port, '127.0.0.1', () => {
     const runId=randomUUID(),job:StoredTrailer={runId,ownerPid:process.pid,status:'recording',progress:0,clips:[],updatedAt:new Date().toISOString()};
     const current=await this.trailers.begin(resolvedId,job);
     if(current.runId!==runId)return publicTrailer(current);
-    started=true;
     const stopKeepingAlive=this.trailers.keepAlive(resolvedId,runId);
     const promise=Promise.resolve().then(async()=>{
       try{
@@ -4821,7 +4820,7 @@ server.listen(port, '127.0.0.1', () => {
         }
       }catch(error){const stage=(await this.readTrailer(id))?.status??'Trailer';await this.updateTrailer(id,runId,{status:'failed',error:(stage+' failed: '+(error instanceof Error?error.message:String(error))).slice(0,2000)});}
     }).finally(async()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);await copy?.dispose();});
-    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});
+    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});started=true;
     return publicTrailer(job);
     }finally{if(!started)await copy?.dispose();}
   }));}
@@ -4844,7 +4843,9 @@ server.listen(port, '127.0.0.1', () => {
       const target=`assets/gameplay-${i+1}.mp4`,source=await safeFile(root,clips[i]);
       await project.importAsset((await project.get()).revision,source,target);media.push(target);
     }
-    const located=await this.locate(game.id),stored=await this.gameMetadata(located);
+    const located=await this.locate(game.id);
+    // A copied revision brings its own metadata, so the cover path and file come from the same revision.
+    const stored:StoredGame=options.gameDir?JSON.parse(await readFile(path.join(options.gameDir,'game.json'),'utf8')):await this.gameMetadata(located);
     let coverSource:string,coverPath:string;
     if(stored.cover&&!/^(?:[a-z]+:|\/)/i.test(stored.cover)){
       coverSource=await safeFile(options.gameDir??located.dir,stored.cover);coverPath='assets/cover'+path.extname(stored.cover).toLowerCase();
@@ -5977,16 +5978,23 @@ export async function copyGameRevision(options: {
   try {
     await mkdir(dir, { recursive: true });
     const files = options.files.filter(file => file.path.toLowerCase() !== 'game.json');
-    let next = 0;
+    // After a failed read every worker stops before the copy is removed, so none writes into it afterwards.
+    let next = 0, failure: { error: unknown } | undefined;
     await Promise.all(Array.from({ length: Math.min(GAME_COPY_READ_CONCURRENCY, files.length) }, async () => {
-      while (next < files.length) {
+      while (!failure && next < files.length) {
         const file = files[next++];
-        const data = await options.read(file.path);
-        const target = path.join(dir, ...file.path.split('/'));
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, data);
+        try {
+          const data = await options.read(file.path);
+          if (failure) return;
+          const target = path.join(dir, ...file.path.split('/'));
+          await mkdir(path.dirname(target), { recursive: true });
+          await writeFile(target, data);
+        } catch (error) {
+          failure ??= { error };
+        }
       }
     }));
+    if (failure) throw failure.error;
     await writeFile(path.join(dir, 'game.json'), JSON.stringify(metadata, null, 2));
     return { workspace, dir, service: gameProjectsFor(workspace, options.runtimeRoot), dispose };
   } catch (error) {

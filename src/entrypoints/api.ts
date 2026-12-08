@@ -492,7 +492,7 @@ interface CloudBridge {
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
-  /** Ends open conversation event streams; requests are still served. */
+  /** Stops picking up other servers' conversation turns and ends open event streams; requests are still served. */
   drain(): void;
   /** Refuses further conversation requests and hands running turns over. */
   close(): Promise<void>;

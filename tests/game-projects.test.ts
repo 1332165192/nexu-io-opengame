@@ -1113,7 +1113,7 @@ test('continuous zero-motion/no-fire input remains an idle loss rather than an a
 }));
 
 import { inspectProject, pluginRoot as trailerRuntimeRoot } from '../hyperframes.ts';
-import { gameTrailerComposition, trailerTransition } from '../game-projects.ts';
+import { copyGameRevision, gameTrailerComposition, trailerTransition } from '../game-projects.ts';
 import type { GameCard, GameTrailer } from '../shared/game-contract.ts';
 import type { GameMediaStore, GameTrailerStore, StoredGameTrailer } from '../src/contracts/game-media.ts';
 
@@ -1279,6 +1279,21 @@ test('a Shelf-bound game records a trailer on a server whose disk never held its
   await service.startTrailer(game.id);job=await waitTrailer(service,game.id);
   assert.equal(job.status,'ready',job.error);
 }));
+
+test('a revision copy that fails to read a file leaves nothing behind and stops reading (OPEND-6399)',async()=>{
+  const tmp=await mkdtemp(path.join(tmpdir(),'game-copy-failure-'));
+  try{
+    const files=Array.from({length:40},(_,i)=>({path:`assets/part-${i}.bin`}));
+    let reads=0;
+    await assert.rejects(copyGameRevision({gameId:'copy-failure',metadata:{id:'copy-failure'},files,tmpDir:tmp,read:async relative=>{
+      reads++;await new Promise(resolve=>setTimeout(resolve,relative.endsWith('-0.bin')?0:5));
+      if(relative.endsWith('-0.bin'))throw new Error('Shelf is unavailable');return Buffer.from(relative);
+    }}),/Shelf is unavailable/);
+    await new Promise(resolve=>setTimeout(resolve,50));
+    assert.deepEqual(await readdir(tmp),[],'the copy is removed and nothing writes into it afterwards');
+    assert(reads<=8,`reading stops after the failure (${reads} reads)`);
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
 
 test('playtest screenshots are served from the media store',()=>fixture(async(_,workspace)=>{
   const shared=sharedTrailerStores(),service=new GameProjects(workspace);service.setMediaStore(shared.mediaStore);
