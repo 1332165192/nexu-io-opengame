@@ -2330,6 +2330,7 @@ export function ConversationStream({
               browseGameTemplates={browseGameTemplates}
               mode={activeMode}
               attachments={attachments}
+              composerText={text}
               modeOptions={modeOptions}
               playingGameId={playingGameId}
               onChangeModeOptions={changeLandingOptions}

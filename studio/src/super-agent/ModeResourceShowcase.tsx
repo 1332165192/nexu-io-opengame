@@ -28,7 +28,7 @@ import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
 import { GameAssets3D } from '../motion/game/GameAssets3D';
 import { ChipRail } from '../motion/game/ChipRail';
 import { DesignModuleDeck } from './DesignModuleDeck';
-import { MotionSceneDeck, type MotionSceneId } from './MotionSceneDeck';
+import { MotionSceneDeck, MOTION_SCENES, type MotionSceneId } from './MotionSceneDeck';
 import { reportCreativeClick } from '../motion/exploreTracking';
 import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
@@ -1031,6 +1031,7 @@ export function ModeResourceShowcase({
   browseGameTemplates = false,
   mode,
   attachments,
+  composerText = '',
   modeOptions,
   playingGameId = null,
   onChangeModeOptions,
@@ -1055,6 +1056,7 @@ export function ModeResourceShowcase({
   browseGameTemplates?: boolean;
   mode: SuperAgentModeSpec;
   attachments: SuperAgentResourceAttachment[];
+  composerText?: string;
   modeOptions?: ModeComposerOptions;
   playingGameId?: string | null;
   onChangeModeOptions?: (patch: Partial<ModeComposerOptions>) => void;
@@ -1117,7 +1119,11 @@ export function ModeResourceShowcase({
   // A request that has been answered must not steer the next visit (e.g. Explore → "View all" a few seconds later).
   useEffect(() => { if (!active || mode.id !== 'game') clearCommunityTabRequest(); }, [active, mode.id]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
-  const [selectedMotionSceneId, setSelectedMotionSceneId] = useState<MotionSceneId | null>(null);
+  const activeMotionSceneId = useMemo<MotionSceneId | null>(() => {
+    const trimmed = composerText.trim();
+    if (!trimmed) return null;
+    return MOTION_SCENES.find(scene => t(scene.prompt).trim() === trimmed)?.id ?? null;
+  }, [composerText, t]);
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
   const [committedGameQuery, setCommittedGameQuery] = useState('');
@@ -2271,9 +2277,8 @@ export function ModeResourceShowcase({
         )}
         {mode.id === 'motion' && isMotionGraphicsView && (
           <MotionSceneDeck
-            selectedSceneId={selectedMotionSceneId}
+            selectedSceneId={activeMotionSceneId}
             onSelectScene={scene => {
-              setSelectedMotionSceneId(scene.id);
               reportCreativeClick('creative_studio', 'studio_bar', 'select_scene', { studio: 'motion', navTarget: scene.id });
               onPickPrompt(t(scene.prompt), { referenceImage: null });
             }}

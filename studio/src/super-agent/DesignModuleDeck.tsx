@@ -161,7 +161,7 @@ export function DesignModuleDeck({
   const { t, locale } = useI18n();
 
   useEffect(() => {
-    void ensureActiveLocaleNamespaces(['design', 'assets']);
+    void ensureActiveLocaleNamespaces(['design', 'assets']).catch(() => {});
   }, [locale]);
 
   return (
