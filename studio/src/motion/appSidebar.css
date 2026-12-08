@@ -692,7 +692,7 @@
   user-select: none;
 }
 
-[data-desktop='true'] .om-app-collapsed-bar {
+[data-desktop='true'] .om-app-collapsed-bar:not([data-under-top-nav='true']) {
   -webkit-app-region: drag;
   user-select: none;
   padding-inline-start: calc(var(--motion-space-10) + var(--om-desktop-inset-left, 0px));

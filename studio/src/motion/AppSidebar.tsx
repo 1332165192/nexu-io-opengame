@@ -1596,10 +1596,17 @@ export function AppSidebar({
 }
 
 export function AppCollapsedTopBar({
+  underTopNav = false,
   sidebarCollapsed = true,
   variant = 'bar',
   overDarkHero = false,
   onExpand,
+  currentPage,
+  activeChatId,
+  specialty,
+  motionActive,
+  designActive,
+  soundTab,
   onNewTask,
   onSelectChat,
   onNavigate,
@@ -1624,6 +1631,12 @@ export function AppCollapsedTopBar({
   onOpenPage,
 }: Pick<
   AppNavigationProps,
+  | 'currentPage'
+  | 'activeChatId'
+  | 'specialty'
+  | 'motionActive'
+  | 'designActive'
+  | 'soundTab'
   | 'onOpenPage'
   | 'onNewTask'
   | 'onSelectChat'
@@ -1646,6 +1659,7 @@ export function AppCollapsedTopBar({
   | 'settings'
   | 'trackingPage'
 > & {
+  underTopNav?: boolean;
   sidebarCollapsed?: boolean;
   variant?: 'bar' | 'overlay';
   overDarkHero?: boolean;
@@ -1654,12 +1668,46 @@ export function AppCollapsedTopBar({
 }) {
   const { t } = useI18n();
   const { openAssets } = useWorkspaceChrome();
+  const agentTasks = useOptionalAgentTasks();
   const isOverlay = variant === 'overlay';
+  const activeChatIntent = currentPage === 'agent' && activeChatId
+    ? agentTasks?.conversations.find(item => item.id === activeChatId)?.intent ?? null
+    : null;
+  const activeStudioContext = useEffectiveStudioContext({
+    currentPage,
+    activeChatId,
+    specialty,
+    motionActive,
+    designActive,
+    destination,
+    soundTab,
+    activeChatIntent,
+  });
+  const handleNewTask = () => {
+    if (underTopNav && activeStudioContext) {
+      const targetStudio = creativeStudios.find(entry => entry.id === activeStudioContext);
+      if (targetStudio) {
+        onChooseStudio(targetStudio);
+        return;
+      }
+    }
+    onNewTask();
+  };
+  const effectiveTitle = pageTitle ?? (underTopNav
+    ? activeStudioContext === 'game'
+      ? t('Game Studio')
+      : activeStudioContext === 'motion'
+        ? t('Motion Studio')
+        : activeStudioContext === 'design'
+          ? t('Design Studio')
+          : t('Workspace')
+    : undefined);
 
   return (
     <header
       className="om-app-collapsed-bar"
       data-variant={variant}
+      data-under-top-nav={underTopNav || undefined}
       data-over-dark-hero={overDarkHero || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
     >
@@ -1682,7 +1730,7 @@ export function AppCollapsedTopBar({
                 type="button"
                 className="motion-icon-button"
                 aria-label={t('New task')}
-                onClick={onNewTask}
+                onClick={handleNewTask}
                 icon={<RemixIcon name="edit-line" size={16} />}
               />
             </Tooltip>
@@ -1695,7 +1743,7 @@ export function AppCollapsedTopBar({
               onScene={onNavigate}
               onStudio={onChooseStudio}
               onCommunity={onCommunity}
-              onNewAgentChat={onNewTask}
+              onNewAgentChat={handleNewTask}
               onAgentChat={onSelectChat}
               onOpenDesignScene={onOpenDesignScene}
               onOpenDesignProject={onOpenDesignProject}
@@ -1711,8 +1759,8 @@ export function AppCollapsedTopBar({
           </div>
         )}
         {!isOverlay && sidebarCollapsed && <span className="om-app-collapsed-divider" aria-hidden="true" />}
-        {!isOverlay && (pageTitle ? (
-          <span className="om-app-collapsed-title">{pageTitle}</span>
+        {!isOverlay && (effectiveTitle ? (
+          <span className="om-app-collapsed-title">{effectiveTitle}</span>
         ) : sidebarCollapsed ? (
           <Button
             variant="plain"
@@ -1726,25 +1774,27 @@ export function AppCollapsedTopBar({
         ) : null)}
       </div>
 
-      <div className="om-app-collapsed-bar-right">
-        <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
-          {sidebarCollapsed && (
-            <div className="om-app-header-links">
-              <CommunityLink />
-              <GitHubLink />
-            </div>
-          )}
-          {sidebarCollapsed && (
-            <ApplicationAccountMenu
-              variant="header"
-              settings={settings}
-              openSettings={openSettings}
-              trackingPage={trackingPage}
-            />
-          )}
+      {!underTopNav && (
+        <div className="om-app-collapsed-bar-right">
+          <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
+            {sidebarCollapsed && (
+              <div className="om-app-header-links">
+                <CommunityLink />
+                <GitHubLink />
+              </div>
+            )}
+            {sidebarCollapsed && (
+              <ApplicationAccountMenu
+                variant="header"
+                settings={settings}
+                openSettings={openSettings}
+                trackingPage={trackingPage}
+              />
+            )}
+          </div>
+          <DesktopWindowControls />
         </div>
-        <DesktopWindowControls />
-      </div>
+      )}
     </header>
   );
 }

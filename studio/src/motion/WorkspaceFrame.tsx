@@ -691,6 +691,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
     if (navCurrentPage === 'agent') {
       if (navPage.superAgentChat) return undefined;
+      if (navPage.superAgentMode === 'design') return t('Design Studio');
       return navPage.superAgentMode === 'game' ? t('Game Studio') : t('Super Agent');
     }
     return undefined;
@@ -707,7 +708,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       || navCurrentPage === 'mcp'
       || (navPage.skills && !navSettings));
   const dockWorkspaceRail = unifiedTopNav && !isBrowseFullWidth;
-  const showTopHeader = showTopHeaderBase && !unifiedTopNav;
+  const showCollapsedWorkspaceBar = dockWorkspaceRail && !appSidebarOpen;
+  const showTopHeader = (showTopHeaderBase && !unifiedTopNav) || showCollapsedWorkspaceBar;
 
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
@@ -830,9 +832,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
               {showTopHeader && (
                 <AppCollapsedTopBar
                   {...appNavProps}
+                  underTopNav={unifiedTopNav}
                   sidebarCollapsed={!appSidebarOpen || narrow}
-                  variant={exploreShowsHero ? 'overlay' : 'bar'}
-                  overDarkHero={exploreShowsHero}
+                  variant={exploreShowsHero && !unifiedTopNav ? 'overlay' : 'bar'}
+                  overDarkHero={exploreShowsHero && !unifiedTopNav}
                   onExpand={() => narrow ? setAppSidebarDrawerOpen(true) : updateAppSidebarOpen(true)}
                   pageTitle={collapsedPageTitle}
                 />

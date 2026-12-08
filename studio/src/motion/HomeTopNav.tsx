@@ -1,11 +1,8 @@
 import { Button } from 'open-design-ui/button';
-import { IconButton } from 'open-design-ui/icon-button';
 import { creativeStudios, type CreativeStudio, type MediaStudio } from '../../../shared/studio-catalog';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { brand } from '../../../packages/design-system/index.js';
 import { useI18n } from '../i18n/I18n';
-import { Tooltip } from '../components/ui/Tooltip';
-import { RemixIcon } from '../icons/RemixIcons';
 import { DesktopWindowControls, useEffectiveStudioContext, type AppNavigationProps } from './AppSidebar';
 import { useOptionalAgentTasks } from '../super-agent/AgentTasksContext';
 import { ApplicationAccountMenu } from './ApplicationChrome';
@@ -70,11 +67,8 @@ export function HomeTopNav({
   onOpenBrandKit,
   onOpenMcp,
   onNotify,
-  onOpenSidebar,
-  sidebarDocked = false,
-  sidebarOpen = false,
 }: AppNavigationProps & {
-  onOpenSidebar: () => void;
+  onOpenSidebar?: () => void;
   sidebarDocked?: boolean;
   sidebarOpen?: boolean;
 }) {
@@ -131,19 +125,6 @@ export function HomeTopNav({
   };
   return (
     <header className="om-home-topnav" aria-label={t('Home navigation')}>
-      {sidebarDocked && !sidebarOpen && (
-        <Tooltip label={t('Open sidebar')} side="bottom">
-          <IconButton
-            variant="ghost"
-            type="button"
-            className="motion-icon-button om-home-topnav-sidebar-toggle"
-            aria-label={t('Open sidebar')}
-            aria-expanded={false}
-            onClick={onOpenSidebar}
-            icon={<RemixIcon name="side-bar-line" size={16} />}
-          />
-        </Tooltip>
-      )}
       <Button variant="plain" type="button" className="om-nav-item om-home-topnav-brand" aria-label={brand.editorName} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
         <BrandLogo variant="editor" compact />
       </Button>
