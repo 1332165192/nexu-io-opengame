@@ -1951,7 +1951,7 @@ test('direct account sound-effects discovers via control-key probe, enforces 450
       if (url === `${productionApi}/api/v1/billing/summary`) {
         return Response.json({ membershipTier: 'plus', balanceUsd: '10.00', totalAvailableCreditsUsd: '10.00' });
       }
-      if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
+      if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
         assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer acct-sfx-control');
         return Response.json({
           models: [{ model: 'elevenlabs-sound-v3', kind: 'audio_sound_effects' }],
@@ -2305,7 +2305,7 @@ test('capability discovery and execution unlock live AMR-entitled account models
       if (url === `${productionApi}/api/v1/billing/summary`) {
         return Response.json({ membershipTier: 'go', balanceUsd: '0.00' });
       }
-      if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
+      if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
         return Response.json({
           models: [{
             model: 'magi-2',
@@ -2512,7 +2512,7 @@ test('capabilityRun native-audio omits generate_audio on always-on audio models 
   const gateway = gatewayFor(store);
   gateway.options.fetcher = (async (input: any) => {
     const url = String(input);
-    if (url.endsWith('/api/v1/media/models?include_audio=true&expand=schema')) {
+    if (url.endsWith('/api/v1/media/models?include_audio=true')) {
       return Response.json({
         models: [
           {
@@ -3636,12 +3636,12 @@ test('non-Tripo 3D models use minimal safe operations, honor capabilities.operat
         parameters: { slim: false, enable_pbr: true, face_count: 500000, generate_type: 'Normal', face_limit: true },
       });
       assert.equal(baseRun.result.model, 'hy-3d-3.6');
-      assert.equal(baseRun.result.faceLimit, undefined);
+      assert.equal(baseRun.result.faceLimit, 30000);
       assert.deepEqual(submitted[0], {
         model: 'hy-3d-3.6',
         operation: 'text_to_model',
         prompt: 'Stylized ceramic teapot',
-        parameters: { enable_pbr: true, face_count: 500000, generate_type: 'Normal', face_limit: true },
+        parameters: { enable_pbr: true, face_count: 30000, generate_type: 'Normal', face_limit: true },
       });
 
       // 2) Server-advertised capabilities.operations ("retopology") is allowed and passes native params through
@@ -3734,7 +3734,7 @@ test('non-Tripo 3D models use minimal safe operations, honor capabilities.operat
     }
   }));
 
-test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview with face_count cap, GLB preflight, S3 302 redirects, and origin-bound resume', () =>
+test('Native ADR 0005 spatial catalog (no expand=schema) unlocks 3D operations/parameters/8-view multiview with face_count cap, GLB preflight, S3 302 redirects, and origin-bound resume', () =>
   fixture(async store => {
     clearOpenDesign3dDiscoveryCache();
     const api = service(store);
@@ -3794,61 +3794,6 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
               description: hy3dLongDesc,
               llm_description: hy3dLongDesc,
               recommended_capabilities: ['text_to_3d', 'image_to_3d', 'multiview_to_3d', 'high_quality'],
-              limits: {
-                max_prompt_length: 1024,
-                motion_max_prompt_length: 128,
-                allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp'],
-              },
-              endpoints: [
-                { method: 'POST', path: '/api/v1/media/3d/tasks' },
-                { method: 'GET', path: '/api/v1/media/3d/tasks/{taskId}' },
-              ],
-              input_schema: {
-                type: 'object',
-                properties: {
-                  model: { type: 'string', const: 'hy-3d-3.6' },
-                  operation: {
-                    type: 'string',
-                    enum: ['text_to_model', 'image_to_model', 'multiview_to_model', 'retopology', 'component', 'texture', 'uv', 'rig', 'motion', 'format'],
-                  },
-                  prompt: { type: 'string' },
-                  image_asset_ids: { type: 'array' },
-                  parameters: {
-                    type: 'object',
-                    properties: {
-                      face_count: { type: 'integer', minimum: 1000, maximum: 2000000, default: 2000000, description: 'Target polygon count' },
-                      enable_pbr: { type: 'boolean', default: false, description: 'Generate PBR maps' },
-                      tex_res: { type: 'string', enum: ['2k', '4k', '8k'], default: '4k' },
-                      result_format: { type: 'string', enum: ['STL', 'USDZ', 'FBX', 'OBJ', 'GLB'] },
-                      format: { type: 'string', enum: ['STL', 'USDZ', 'FBX', 'OBJ', 'GLB', 'MP4', 'GIF'] },
-                      original_model_task_id: { type: 'string', description: 'Upstream task ID for post-processing chaining' },
-                    },
-                  },
-                },
-                allOf: [
-                  { if: { properties: { operation: { const: 'text_to_model' } }, required: ['operation'] }, then: { required: ['prompt'] } },
-                  {
-                    if: { properties: { operation: { const: 'retopology' } }, required: ['operation'] },
-                    then: { required: ['parameters'], properties: { parameters: { anyOf: [{ required: ['file_3d'] }, { required: ['original_model_task_id'] }] } } },
-                  },
-                  {
-                    if: { properties: { operation: { const: 'motion' } }, required: ['operation'] },
-                    then: { required: ['prompt'], properties: { prompt: { maxLength: 128 } } },
-                  },
-                  {
-                    if: { properties: { operation: { const: 'format' } }, required: ['operation'] },
-                    then: {
-                      required: ['parameters'],
-                      properties: {
-                        parameters: {
-                          required: ['format'],
-                          anyOf: [{ required: ['file'] }, { required: ['original_model_task_id'] }],
-                        },
-                      },
-                    },
-                  },
-                ],
-              },
             }]),
             {
               model: 'tripo-3.0',
@@ -3859,37 +3804,12 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
               model: 'worldlabs-atlas',
               kind: 'world_generations',
               capabilities: {},
-              input_schema: {
-                type: 'object',
-                properties: {
-                  operation: { type: 'string', enum: ['atlasTextToImage', 'images2PosedRGBD', 'atlasGenerate', 'posedImages2Splats', 'splats2Mesh'] },
-                  parameters: {
-                    type: 'object',
-                    properties: {
-                      seed: { type: 'integer' },
-                      display_name: { type: 'string' },
-                    },
-                  },
-                },
-              },
             },
             {
               model: 'future-world-v2',
               display_name: 'Future World v2',
               kind: 'world_generations',
-              capabilities: {},
-              input_schema: {
-                type: 'object',
-                properties: {
-                  operation: { type: 'string', enum: ['scene_generate', 'scene_mesh'] },
-                  parameters: {
-                    type: 'object',
-                    properties: {
-                      voxel_size: { type: 'number', default: 0.05 },
-                    },
-                  },
-                },
-              },
+              capabilities: { operations: ['scene_generate', 'scene_mesh'] },
             },
           ],
         });
@@ -3968,7 +3888,7 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
 
       // 1) action=models modality=3d surfaces GLB-compatible operations, full >500-char description, limits, display_name, parameters, and filtering/pagination
       const models3d = await api.call('openmotion_capability_discover', { action: 'models', modality: '3d', refresh: true });
-      assert.equal(sawExpandSchemaQuery, true, 'spatial discovery must request expand=schema');
+      assert.equal(sawExpandSchemaQuery, false, 'spatial discovery must NOT request retired expand=schema');
       const discovered = models3d.catalogs[0].models as any[];
       const hy = discovered.find(m => m.modelId === 'hy-3d-3.6');
       assert.ok(hy);
@@ -4014,13 +3934,14 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
       });
       assert.equal(wrongProvider3d.setupRequired, true);
 
-      // worldlabs-atlas broken Marble v1 parameters_schema stays shielded in Phase 1, while new world models expose theirs
+      // worldlabs-atlas exposes Atlas v2 operations from shared/amr-media-contract.ts; future world models surface native capabilities.operations
       const worldAtlas = discovered.find(m => m.modelId === 'worldlabs-atlas');
-      assert.equal(worldAtlas.parameters, undefined, 'worldlabs-atlas Marble v1 schema must be shielded until OPEND-6182');
+      assert.equal(worldAtlas.parameters, undefined);
       assert.ok(worldAtlas.operations.includes('splats2Mesh'));
       const futureWorld = discovered.find(m => m.modelId === 'future-world-v2');
       assert.equal(futureWorld.label, 'Future World v2');
-      assert.equal(futureWorld.parameters?.[0]?.key, 'voxel_size');
+      assert.deepEqual(futureWorld.operations, ['scene_generate', 'scene_mesh']);
+      assert.equal(futureWorld.parameters, undefined);
 
       // 2) action=describe exposes maxReferences=8, GLB-compatible operations, and parameterKeys
       const described3d = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: '3d-asset' });

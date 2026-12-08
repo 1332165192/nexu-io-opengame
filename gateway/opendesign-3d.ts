@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectGlb } from '../scripts/game-glb-inspect.mjs';
 import { OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES, OPEN_DESIGN_UPLOAD_SOFT_BUDGET_BYTES } from '../shared/asset-limits.ts';
+import { getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement } from '../shared/amr-media-contract.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { atomicAssetJson, assetHash } from './asset-library.ts';
 import type { CapabilityScriptContext, CapabilityScriptOutput, CapabilityScriptStage, CapabilityScriptTelemetryMeta } from './capability-scripts.ts';
@@ -1068,10 +1069,6 @@ const SAFE_3D_OPERATION_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/i;
 const MAX_BROWSER_3D_FACE_LIMIT = 30_000;
 const MAX_GENERIC_3D_REFERENCES = 8;
 
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
-
 function hasNonEmptyValue(value: unknown): boolean {
   if (value === undefined || value === null) return false;
   if (typeof value === 'string') return value.trim().length > 0;
@@ -1080,47 +1077,20 @@ function hasNonEmptyValue(value: unknown): boolean {
   return true;
 }
 
-function schemaParameterProperties(inputSchema?: Record<string, unknown>): Record<string, unknown> | undefined {
-  if (!isJsonObject(inputSchema)) return undefined;
-  const props = inputSchema.properties;
-  if (!isJsonObject(props)) return undefined;
-  const paramsField = props.parameters;
-  if (!isJsonObject(paramsField)) return undefined;
-  return isJsonObject(paramsField.properties) ? paramsField.properties : undefined;
-}
-
-function extractNumericSchemaField(field: unknown): { isInteger: boolean; min?: number; max?: number; defaultValue?: number } | undefined {
-  if (!isJsonObject(field)) return undefined;
-  if (field.type !== 'integer' && field.type !== 'number') return undefined;
-  const min = typeof field.minimum === 'number' && Number.isFinite(field.minimum) ? field.minimum : undefined;
-  const max = typeof field.maximum === 'number' && Number.isFinite(field.maximum) ? field.maximum : undefined;
-  const defaultValue = typeof field.default === 'number' && Number.isFinite(field.default) ? field.default : undefined;
-  return { isInteger: field.type === 'integer', min, max, defaultValue };
-}
-
 /** Only apply Tripo v3 parameter/rig/animation rules to the verified Tripo v3 model ID. */
 function isTripoModel(modelId: string): boolean {
   return modelId.trim() === DEFAULT_TRIPO_MODEL;
 }
 
-function rigSchemaAdvertisesGlb(inputSchema?: Record<string, unknown>): boolean {
-  const outFmtProp = schemaParameterProperties(inputSchema)?.out_format;
-  const outFmtEnum = isJsonObject(outFmtProp) && Array.isArray(outFmtProp.enum) ? outFmtProp.enum : [];
-  return outFmtEnum.some(v => typeof v === 'string' && v.trim().toLowerCase() === 'glb');
-}
-
 /** Filter server-advertised 3D operations to those that can produce binary .glb meshes importable by 3d-asset. */
 export function filterGlbCompatible3dOperations(
-  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations' | 'inputSchema'>,
+  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations'>,
 ): string[] | undefined {
   if (!model.operations?.length) return undefined;
   if (isTripoModel(model.modelId)) return model.operations;
-  const rigGlb = rigSchemaAdvertisesGlb(model.inputSchema);
   const filtered = model.operations.filter(op => {
     const trimmed = op.trim();
-    if (trimmed === 'motion') return false;
-    if (trimmed === 'rig' && !rigGlb) return false;
-    return true;
+    return trimmed !== 'motion' && trimmed !== 'rig';
   });
   return filtered.length > 0 ? filtered : undefined;
 }
@@ -1138,11 +1108,6 @@ function resolveAllowedGeneric3dOperations(modelEntry?: Cloud3dModelEntry): Set<
   };
   addOps(modelEntry?.operations);
   addOps(modelEntry?.capabilities?.operations);
-  const schemaProps = isJsonObject(modelEntry?.inputSchema) ? modelEntry!.inputSchema.properties : undefined;
-  const opField = isJsonObject(schemaProps) ? schemaProps.operation : undefined;
-  if (isJsonObject(opField)) {
-    addOps(opField.enum);
-  }
   return allowed;
 }
 
@@ -1175,43 +1140,37 @@ function prepareMeshParameters(
   modelId: string,
   raw: Record<string, unknown>,
   defaultFaceLimit: number,
-  modelEntry?: Cloud3dModelEntry,
+  _modelEntry?: Cloud3dModelEntry,
   effectiveOp?: string,
 ): { params: Record<string, unknown>; faceLimit?: number } {
   if (isTripoModel(modelId)) {
     return sanitizeMeshParameters(raw, defaultFaceLimit);
   }
   const params = stripLocal3dControlParameters(raw);
-  const schemaParamProps = schemaParameterProperties(modelEntry?.inputSchema);
-  const schemaFaceKey = extractNumericSchemaField(schemaParamProps?.face_count)
-    ? 'face_count'
-    : extractNumericSchemaField(schemaParamProps?.face_limit)
-      ? 'face_limit'
-      : undefined;
+  const faceField = getAmrSpatialMeshFaceParam(modelId);
 
-  if (schemaFaceKey && (!effectiveOp || GENERIC_3D_BASE_OPERATIONS.has(effectiveOp))) {
-    const field = extractNumericSchemaField(schemaParamProps![schemaFaceKey])!;
-    const min = field.min !== undefined ? Math.max(1, Math.round(field.min)) : 1000;
-    const schemaMax = field.max !== undefined ? Math.round(field.max) : 2_000_000;
-    const browserCap = Math.max(min, Math.min(schemaMax, MAX_BROWSER_3D_FACE_LIMIT));
-    const rawVal = params[schemaFaceKey];
+  if (faceField && (!effectiveOp || GENERIC_3D_BASE_OPERATIONS.has(effectiveOp))) {
+    const min = Math.max(1, Math.round(faceField.min));
+    const max = Math.round(faceField.max);
+    const browserCap = Math.max(min, Math.min(max, MAX_BROWSER_3D_FACE_LIMIT));
+    const rawVal = params[faceField.key];
     if (rawVal !== undefined && rawVal !== null) {
       const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
         ? Number(rawVal)
         : NaN;
       if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`3d-asset parameters.${schemaFaceKey} must be a positive integer (${min}..${browserCap})`);
+        throw new Error(`3d-asset parameters.${faceField.key} must be a positive integer (${min}..${browserCap})`);
       }
       const clamped = Math.max(min, Math.min(browserCap, Math.round(parsed)));
-      params[schemaFaceKey] = clamped;
+      params[faceField.key] = clamped;
       return { params, faceLimit: clamped };
     }
-    if (field.defaultValue === undefined || field.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
+    if (faceField.defaultValue === undefined || faceField.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
       const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
-      params[schemaFaceKey] = injected;
+      params[faceField.key] = injected;
       return { params, faceLimit: injected };
     }
-    return { params, faceLimit: Math.round(field.defaultValue) };
+    return { params, faceLimit: Math.round(faceField.defaultValue) };
   }
 
   const faceRaw = typeof raw.face_limit === 'number' || (typeof raw.face_limit === 'string' && raw.face_limit.trim())
@@ -1219,61 +1178,6 @@ function prepareMeshParameters(
     : NaN;
   const faceLimit = Number.isFinite(faceRaw) && faceRaw > 0 ? Math.round(faceRaw) : undefined;
   return { params, ...(faceLimit !== undefined ? { faceLimit } : {}) };
-}
-
-function satisfiesAllOfClause(
-  clause: Record<string, unknown>,
-  input: { trimmedPrompt: string; referencesCount: number; params: Record<string, unknown> },
-): boolean {
-  if (Array.isArray(clause.required)) {
-    for (const key of clause.required) {
-      if (typeof key !== 'string') continue;
-      if (key === 'prompt' && !input.trimmedPrompt) return false;
-      if (key === 'image_asset_ids' && input.referencesCount === 0) return false;
-      if (key === 'parameters' && Object.keys(input.params).length === 0) return false;
-      if (key !== 'prompt' && key !== 'image_asset_ids' && key !== 'parameters' && !hasNonEmptyValue(input.params[key])) {
-        return false;
-      }
-    }
-  }
-  const props = isJsonObject(clause.properties) ? clause.properties : undefined;
-  const paramClause = isJsonObject(props?.parameters) ? props!.parameters : undefined;
-  if (paramClause) {
-    if (Array.isArray(paramClause.required)) {
-      for (const pKey of paramClause.required) {
-        if (typeof pKey === 'string' && !hasNonEmptyValue(input.params[pKey])) return false;
-      }
-    }
-    if (Array.isArray(paramClause.anyOf)) {
-      const matched = paramClause.anyOf.some(
-        sub => isJsonObject(sub)
-          && Array.isArray(sub.required)
-          && sub.required.every(k => typeof k === 'string' && hasNonEmptyValue(input.params[k])),
-      );
-      if (!matched) return false;
-    }
-  }
-  return true;
-}
-
-function describeAllOfAlternative(clause: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const props = isJsonObject(clause.properties) ? clause.properties : undefined;
-  const paramClause = isJsonObject(props?.parameters) ? props!.parameters : undefined;
-  if (Array.isArray(clause.required)) {
-    for (const key of clause.required) {
-      if (key === 'image_asset_ids') parts.push('references');
-      else if (key === 'prompt') parts.push('prompt');
-      else if (key === 'parameters' && paramClause && Array.isArray(paramClause.required)) {
-        for (const pKey of paramClause.required) {
-          if (typeof pKey === 'string') parts.push(`parameters.${pKey}`);
-        }
-      } else if (typeof key === 'string') {
-        parts.push(key);
-      }
-    }
-  }
-  return parts.join(' + ') || 'required inputs';
 }
 
 function validateGeneric3dSchemaPreflight(input: {
@@ -1291,7 +1195,7 @@ function validateGeneric3dSchemaPreflight(input: {
   }
   if (!allowedGenericOps.has(effectiveOp)) {
     throw new Error(
-      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or supported operations in capabilities.operations)`,
     );
   }
 
@@ -1307,75 +1211,27 @@ function validateGeneric3dSchemaPreflight(input: {
     );
   }
 
-  // Evaluate JSON Schema allOf if/then conditional requirements declared by expand=schema.
-  const allOf = isJsonObject(modelEntry?.inputSchema) && Array.isArray(modelEntry!.inputSchema.allOf)
-    ? modelEntry!.inputSchema.allOf
-    : [];
-  let matchedAllOfBranch = false;
-  for (const branch of allOf) {
-    if (!isJsonObject(branch) || !isJsonObject(branch.if) || !isJsonObject(branch.then)) continue;
-    const ifProps = isJsonObject(branch.if.properties) ? branch.if.properties : undefined;
-    const ifOp = isJsonObject(ifProps?.operation) ? ifProps!.operation : undefined;
-    const matchesOp = ifOp?.const === effectiveOp
-      || (Array.isArray(ifOp?.enum) && ifOp.enum.includes(effectiveOp));
-    if (!matchesOp) continue;
-    matchedAllOfBranch = true;
-    const thenClause = branch.then;
-    const thenProps = isJsonObject(thenClause.properties) ? thenClause.properties : undefined;
-    const promptClause = isJsonObject(thenProps?.prompt) ? thenProps!.prompt : undefined;
-    if (typeof promptClause?.maxLength === 'number' && Number.isFinite(promptClause.maxLength) && promptChars > promptClause.maxLength) {
+  // Enforce declarative per-operation preflight requirements from `shared/amr-media-contract.ts`.
+  const opReq = getAmrSpatialOperationRequirement(modelId, effectiveOp);
+  if (opReq) {
+    if (opReq.maxPromptLength && promptChars > opReq.maxPromptLength) {
       throw new Error(
-        `3d-asset operation=${effectiveOp} prompt exceeds maximum length of ${Math.round(promptClause.maxLength)} characters for ${modelId}`,
+        `3d-asset operation=${effectiveOp} prompt exceeds maximum length of ${Math.round(opReq.maxPromptLength)} characters for ${modelId}`,
       );
     }
-    if (Array.isArray(thenClause.required)) {
-      if (thenClause.required.includes('prompt') && !trimmedPrompt) {
-        throw new Error(`3d-asset operation=${effectiveOp} requires a non-empty prompt`);
-      }
-      if (thenClause.required.includes('image_asset_ids') && referencesCount === 0) {
-        throw new Error(`3d-asset operation=${effectiveOp} requires at least 1 reference image asset`);
+    for (const pKey of opReq.requiredParams ?? []) {
+      if (!hasNonEmptyValue(params[pKey])) {
+        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires parameters.${pKey}`);
       }
     }
-    if (Array.isArray(thenClause.anyOf) && thenClause.anyOf.length > 0) {
-      const ok = thenClause.anyOf.some(
-        opt => isJsonObject(opt) && satisfiesAllOfClause(opt, { trimmedPrompt, referencesCount, params }),
-      );
+    if (opReq.anyOfParams?.length) {
+      const ok = opReq.anyOfParams.some(group => group.every(k => hasNonEmptyValue(params[k])));
       if (!ok) {
-        const optionsText = thenClause.anyOf
-          .filter(isJsonObject)
-          .map(describeAllOfAlternative)
+        const alts = opReq.anyOfParams
+          .map(group => group.map(k => `parameters.${k}`).join(' + '))
           .join(' or ');
-        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${optionsText}`);
+        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${alts}`);
       }
-    }
-    const paramClause = isJsonObject(thenProps?.parameters) ? thenProps!.parameters : undefined;
-    if (paramClause) {
-      if (Array.isArray(paramClause.required)) {
-        for (const pKey of paramClause.required) {
-          if (typeof pKey === 'string' && !hasNonEmptyValue(params[pKey])) {
-            throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires parameters.${pKey}`);
-          }
-        }
-      }
-      if (Array.isArray(paramClause.anyOf) && paramClause.anyOf.length > 0) {
-        const requiredOptions = paramClause.anyOf.filter(
-          (opt): opt is Record<string, unknown> => isJsonObject(opt) && Array.isArray(opt.required) && opt.required.length > 0,
-        );
-        if (requiredOptions.length > 0) {
-          const ok = requiredOptions.some(
-            opt => (opt.required as unknown[]).every(k => typeof k === 'string' && hasNonEmptyValue(params[k])),
-          );
-          if (!ok) {
-            const alts = requiredOptions
-              .map(opt => (opt.required as unknown[]).map(k => `parameters.${String(k)}`).join(' + '))
-              .filter(Boolean)
-              .join(' or ');
-            throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${alts}`);
-          }
-        }
-      }
-    } else if (Array.isArray(thenClause.required) && thenClause.required.includes('parameters') && Object.keys(params).length === 0) {
-      throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires native parameters`);
     }
   }
 
@@ -1405,11 +1261,9 @@ function validateGeneric3dSchemaPreflight(input: {
     );
   }
   if (effectiveOp === 'rig') {
-    if (!rigSchemaAdvertisesGlb(modelEntry?.inputSchema)) {
-      throw new Error(
-        `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use ${DEFAULT_TRIPO_MODEL} for Mixamo .glb rigging`,
-      );
-    }
+    throw new Error(
+      `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use ${DEFAULT_TRIPO_MODEL} for Mixamo .glb rigging`,
+    );
   }
 
   // Mutually exclusive pinned references vs inline URL/base64/multiview params, and mutually exclusive inline front-image sources.
@@ -1437,7 +1291,7 @@ function validateGeneric3dSchemaPreflight(input: {
     if (referencesCount > 1) {
       throw new Error('3d-asset image_to_model accepts at most 1 reference image asset (use multiview_to_model for multiple images)');
     }
-    if (!matchedAllOfBranch && referencesCount === 0 && !hasNonEmptyValue(params.image_url) && !hasNonEmptyValue(params.image_base64)) {
+    if (referencesCount === 0 && !hasNonEmptyValue(params.image_url) && !hasNonEmptyValue(params.image_base64)) {
       throw new Error('3d-asset image_to_model requires 1 reference image asset (or parameters.image_url / parameters.image_base64)');
     }
   } else if (effectiveOp === 'multiview_to_model') {
@@ -2345,7 +2199,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       tripoModel
         ? `Unsupported 3d-asset operation: ${effectiveOp} (3d-asset only supports GLB-producing Tripo operations)`
-        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or supported operations in capabilities.operations)`,
     );
   }
 
