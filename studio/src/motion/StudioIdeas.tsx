@@ -12,6 +12,8 @@ import { isXVideoUrl, xVideoDocument } from './xVideoEmbed';
 import sofaCutout from './scene-art/sofa-cutout.webp';
 import sofaEdit from './scene-art/sofa-edit.webp';
 import sofaRelight from './scene-art/sofa-relight.webp';
+import videoGuidePortrait from './scene-art/video-guide-portrait.jpg';
+import videoGuideStreet from './scene-art/video-guide-street.jpg';
 import '../../../packages/design-system/studio/discovery.css';
 
 function SceneComparisonGuide({ src, width, height, alt, title, description, wide }: {
@@ -171,6 +173,113 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
   );
   const options = studioExamples(destination);
   const idea = options[selected] ?? options[0];
+  if (destination.studio.id === 'cinema' && scene.modality === 'video') {
+    return <section className="om-scene-guide om-video-steps-stage" aria-label={t('Create AI video in 3 steps')}>
+      <header className="om-video-steps-head">
+        <span className="om-video-steps-kicker">{t('Video Studio')}</span>
+        <h2 className="om-video-steps-title">{t('Create AI video in 3 steps')}</h2>
+      </header>
+      <ol className="om-video-steps-grid">
+        <li className="om-video-step-card">
+          <div className="om-video-step-visual" aria-hidden="true">
+            <div className="om-step-media-stack">
+              <div className="om-step-media-ambient">
+                <img src={idea.poster} alt="" />
+              </div>
+              <div className="om-step-media-back">
+                <img src={videoGuideStreet} alt="" />
+                <span className="om-step-clip-badge">
+                  <RemixIcon name="play-fill" size={10} />
+                  <span>0:05</span>
+                </span>
+              </div>
+              <div className="om-step-media-front">
+                <img src={videoGuidePortrait} alt="" />
+                <span className="om-step-front-badge">{t('Image')} · @Yoki</span>
+              </div>
+            </div>
+          </div>
+          <div className="om-video-step-copy">
+            <div className="om-video-step-title-row">
+              <span className="om-video-step-badge">1</span>
+              <h3>{t('Add reference media')}</h3>
+            </div>
+            <p className="om-muted">{t('Upload images or videos as references')}</p>
+          </div>
+        </li>
+        <li className="om-video-step-card">
+          <div className="om-video-step-visual om-step-prompt-visual" aria-hidden="true">
+            <div className="om-step-prompt-mock">
+              <div className="om-step-prompt-box">
+                <div className="om-step-prompt-meta">
+                  <span>{t('Prompt')}</span>
+                  <span>Seedance 2.5</span>
+                </div>
+                <p className="om-step-prompt-text">
+                  {t('Handheld 35mm cinema close-up,')} <span className="om-step-prompt-mention">@Yoki</span> {t('walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.')}
+                </p>
+              </div>
+              <div className="om-step-param-wrap">
+                <div className="om-step-param-row">
+                  <span className="om-step-param-pill">5s</span>
+                  <span className="om-step-param-pill">16:9</span>
+                  <span className="om-step-param-pill" data-highlight="true">1080p</span>
+                  <span className="om-step-param-pill">{t('Audio')}</span>
+                </div>
+                <div className="om-step-param-foot">
+                  <span>{t('Output count')}</span>
+                  <span>1/4</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="om-video-step-copy">
+            <div className="om-video-step-title-row">
+              <span className="om-video-step-badge">2</span>
+              <h3>{t('Describe & configure')}</h3>
+            </div>
+            <p className="om-muted">{t('Write your prompt and choose settings')}</p>
+          </div>
+        </li>
+        <li className="om-video-step-card">
+          <div className="om-video-step-visual" aria-hidden="true">
+            <div className="om-step-output-frame">
+              <img src={videoGuidePortrait} alt="" className="om-step-output-art" />
+              <div className="om-step-output-scrim" />
+              <div className="om-step-output-live">
+                <span className="om-step-live-dot" />
+                <span>0:03 / 0:05</span>
+              </div>
+              <div className="om-step-output-dock">
+                <span className="om-step-output-icon"><RemixIcon name="download-2-line" size={13} /></span>
+                <span className="om-step-output-icon"><RemixIcon name="file-copy-line" size={13} /></span>
+                <span className="om-step-output-icon"><RemixIcon name="sparkling-line" size={13} /></span>
+              </div>
+            </div>
+          </div>
+          <div className="om-video-step-copy">
+            <div className="om-video-step-title-row">
+              <span className="om-video-step-badge" data-accent="true">3</span>
+              <h3>{t('Generate & export')}</h3>
+            </div>
+            <p className="om-muted">{t('Download your clip or iterate again')}</p>
+          </div>
+        </li>
+      </ol>
+      <Button variant="plain" className="om-video-remix-bar" title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
+        <span className="om-video-remix-fan" aria-hidden="true">
+          <img src={videoGuideStreet} alt="" />
+          <img src={idea.poster} alt="" />
+          <img src={videoGuidePortrait} alt="" />
+        </span>
+        <span className="om-video-remix-copy">
+          <span className="om-video-remix-kicker">{t('Want to try?')}</span>
+          <strong>{t('Remix this template')}</strong>
+        </span>
+        <span className="om-video-remix-arrow" aria-hidden="true"><RemixIcon name="arrow-right-line" size={16} /></span>
+      </Button>
+    </section>;
+  }
   const [heroBefore, heroAfter] = t('Start creating with {model}').split('{model}');
   const designImage = destination.studio.id === 'design';
   const canvas = sceneLayout(scene) === 'canvas';

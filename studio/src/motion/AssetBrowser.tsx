@@ -159,9 +159,9 @@ type BrowserActions = {
   attachedIds?: ReadonlySet<string>;
   onLoadedAssets?: (assets: LibraryAsset[]) => void;
 };
-export function AssetBrowser({ kind, revision, active, ...actions }: BrowserActions & { kind: AssetKind; revision?: number; active?: boolean }) {
+export function AssetBrowser({ kind, revision, active, leadingTiles, ...actions }: BrowserActions & { kind: AssetKind; revision?: number; active?: boolean; leadingTiles?: ReactNode }) {
   const browser = useAssetBrowser({ kind, revision, active });
-  return <AssetBrowserContent browser={browser} {...actions} />;
+  return <AssetBrowserContent browser={browser} leadingTiles={leadingTiles} {...actions} />;
 }
 export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, selectedId, selectedIds, attachedIds, onLoadedAssets, toolbar, emptyContent, leadingTiles, hoverPreview = false }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser>; toolbar?: ReactNode; emptyContent?: ReactNode; leadingTiles?: ReactNode; hoverPreview?: boolean }) {
   const { t } = useI18n();
@@ -340,6 +340,9 @@ export function AssetPicker({
   onClose,
   onPick,
   onPickMany,
+  onUploadFiles,
+  uploading = false,
+  uploadAccept,
   multiple = false,
   maxSelect,
   attachedVersionKeys,
@@ -358,6 +361,9 @@ export function AssetPicker({
   onClose: () => void;
   onPick?: (reference: AssetReference, asset: LibraryAsset) => void;
   onPickMany?: (items: { reference: AssetReference; asset: LibraryAsset }[]) => void;
+  onUploadFiles?: (files: File[]) => void;
+  uploading?: boolean;
+  uploadAccept?: string;
   title?: string;
   confirmLabel?: string;
   multiConfirmLabel?: string;
@@ -366,6 +372,8 @@ export function AssetPicker({
   revision?: number;
 }) {
   const { t } = useI18n(), [kind, setKind] = useState<AssetKind>(imageOnly ? 'image' : 'all'), [selected, setSelected] = useState<LibraryAsset>(), [version, setVersion] = useState('');
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const effectiveBusy = busy || uploading;
   const [selectedMap, setSelectedMap] = useState<Map<string, { asset: LibraryAsset; versionId: string }>>(() => new Map());
   const [statusNotice, setStatusNotice] = useState<'limit' | 'attached' | undefined>();
   const [loadedAssets, setLoadedAssets] = useState<LibraryAsset[]>([]);
@@ -483,28 +491,90 @@ export function AssetPicker({
     });
   }, [attachedVersionKeys]);
 
+  const uploadTile = onUploadFiles ? (
+    <div key="__picker_upload" className="om-asset-tile om-picker-upload-tile">
+      <Button
+        variant="plain"
+        type="button"
+        className="om-nav-item om-asset-open om-picker-upload-trigger"
+        disabled={effectiveBusy}
+        aria-busy={uploading || undefined}
+        onClick={() => uploadInputRef.current?.click()}
+      >
+        <span className="om-asset-preview om-picker-upload-preview" aria-hidden="true">
+          <RemixIcon
+            name={uploading ? 'loader-4-line' : 'add-line'}
+            size={24}
+            className={uploading ? 'animate-spin motion-reduce:animate-none' : undefined}
+          />
+        </span>
+        <span className="om-asset-tile-caption">
+          <strong>{t(uploading ? 'Uploading…' : 'Upload local media')}</strong>
+          <span className="om-muted">{t('Save to library & attach')}</span>
+        </span>
+      </Button>
+    </div>
+  ) : undefined;
+
   return <SettingsDialog title={t(title)} onClose={onClose}><div className="om-asset-picker">
-    {!imageOnly && (
+    {onUploadFiles && (
+      <input
+        ref={uploadInputRef}
+        type="file"
+        data-picker-upload="true"
+        multiple={multiple}
+        accept={uploadAccept ?? (imageOnly ? 'image/*' : 'image/*,video/*,audio/*')}
+        hidden
+        onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          if (files.length) onUploadFiles(files);
+        }}
+      />
+    )}
+    {(!imageOnly || onUploadFiles) && (
       <div className="om-asset-picker-toolbar">
-        <div className="om-asset-tabs">{assetKinds.map(item => <Button variant="plain" key={item.id} className="om-nav-item" disabled={busy} aria-pressed={kind === item.id} onClick={() => setKind(item.id)}>{t(item.label)}</Button>)}</div>
-        {multiple && (
-          <div className="om-asset-picker-bulk">
-            <Button variant="secondary" size="sm" type="button" disabled={busy || selectableLoadedAssets.length === 0} onClick={toggleSelectAllLoaded}>
-              {t(allLoadedSelected ? 'Deselect all' : 'Select all ({count})', { count: selectableLoadedAssets.length })}
-            </Button>
-            {selectedMap.size > 0 && (
-              <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { setSelectedMap(new Map()); setStatusNotice(undefined); }}>
-                {t('Clear')}
-              </Button>
-            )}
-          </div>
+        {!imageOnly && (
+          <div className="om-asset-tabs">{assetKinds.map(item => <Button variant="plain" key={item.id} className="om-nav-item" disabled={effectiveBusy} aria-pressed={kind === item.id} onClick={() => setKind(item.id)}>{t(item.label)}</Button>)}</div>
         )}
+        <div className="om-asset-picker-bulk">
+          {onUploadFiles && (
+            <Button
+              variant="primary"
+              size="sm"
+              type="button"
+              disabled={effectiveBusy}
+              aria-busy={uploading || undefined}
+              onClick={() => uploadInputRef.current?.click()}
+            >
+              <RemixIcon
+                name={uploading ? 'loader-4-line' : 'upload-2-line'}
+                size={14}
+                className={uploading ? 'animate-spin motion-reduce:animate-none' : undefined}
+              />
+              {t(uploading ? 'Uploading…' : 'Upload local media')}
+            </Button>
+          )}
+          {!imageOnly && multiple && (
+            <>
+              <Button variant="secondary" size="sm" type="button" disabled={effectiveBusy || selectableLoadedAssets.length === 0} onClick={toggleSelectAllLoaded}>
+                {t(allLoadedSelected ? 'Deselect all' : 'Select all ({count})', { count: selectableLoadedAssets.length })}
+              </Button>
+              {selectedMap.size > 0 && (
+                <Button variant="ghost" size="sm" type="button" disabled={effectiveBusy} onClick={() => { setSelectedMap(new Map()); setStatusNotice(undefined); }}>
+                  {t('Clear')}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     )}
     <AssetBrowser
       kind={kind}
       onOpen={pick}
       revision={revision}
+      leadingTiles={uploadTile}
       selectedId={!multiple ? selected?.id : undefined}
       selectedIds={multiple ? selectedIds : undefined}
       attachedIds={attachedIds}

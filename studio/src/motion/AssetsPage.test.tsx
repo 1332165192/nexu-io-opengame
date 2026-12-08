@@ -579,19 +579,9 @@ it('prepares a first-frame draft from a guide and an uploaded image without subm
   const studio = { destination: studioDestination(findMediaStudio('cinema')!, 'image-to-video'),
     catalog: { catalog: undefined, failed: false, retry: vi.fn() }, remember, chooseModel: vi.fn() };
   await act(async () => root.render(<AssetsPage active studio={studio} />)); await flush();
-  expect(container.querySelector('.om-scene-guide')).toBeTruthy();
-  expect(fetchPreview).not.toHaveBeenCalled();
-  await act(async () => setGuideVisibility(true));
-  expect(fetchPreview).toHaveBeenCalledWith(skillPreviewSnapshot + 'light-shadow-product.mp4', expect.anything());
-  const video = container.querySelector<HTMLVideoElement>('.om-scene-example-media video')!;
-  expect(video.src).toMatch(/^blob:/);
-  expect(video.muted).toBe(true);
-  expect(video.controls).toBe(true);
-  expect(video.loop).toBe(true);
-  expect(play).toHaveBeenCalledTimes(1);
-  await act(async () => setGuideVisibility(false));
-  expect(pause).toHaveBeenCalledTimes(1);
-  await click('Use this example');
+  expect(container.querySelector('.om-scene-guide.om-video-steps-stage')).toBeTruthy();
+  expect(container.querySelectorAll('.om-video-step-card')).toHaveLength(3);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-video-remix-bar')!.click());
   expect(remember.mock.lastCall?.[0].prompt).toMatch(/supplied frame/);
   const file = new File(['data'], 'still.png', { type: 'image/png' });
   const imported = fixture('new-still');
@@ -629,11 +619,16 @@ it('opens a pinned older version and ignores an earlier route read when search c
   expect(document.querySelector('[role=alert]')?.textContent).toContain('Asset version unavailable');
 });
 
-it('starts a focused image landing on its examples even when the user already has assets', async () => {
+it('opens Image Studio on its full-width Generations gallery with a floating dock and switches to examples via How it works', async () => {
   const { sceneDestination, studioScenes } = await import('./creativeStudios');
   const studio = { destination: sceneDestination(studioScenes.find(scene => scene.id === 'text-to-image')!),
     catalog: { catalog: undefined, failed: false, retry: vi.fn() }, remember: vi.fn(), chooseModel: vi.fn() };
   await act(async () => root.render(<AssetsPage active studio={studio} />)); await flush();
+  expect(container.querySelector('.om-image-dock-shell')).not.toBeNull();
+  expect(container.querySelector('.om-creator-pane')).toBeNull();
+  expect(container.querySelector('.om-assets-main')!.textContent).toContain(records.get('A')!.name);
+  const howItWorks = container.querySelectorAll<HTMLButtonElement>('.om-assets-heading .om-choice-tabs button')[0];
+  await act(async () => howItWorks.click());
   expect(container.querySelector('.om-canvas-deck')).not.toBeNull();
   const library = container.querySelectorAll<HTMLButtonElement>('.om-assets-heading .om-choice-tabs button')[1];
   await act(async () => library.click());
@@ -659,6 +654,7 @@ it.each([
   const studio = { destination: mediaEditorDestination(scene),
     catalog: { catalog: undefined, failed: false, retry: vi.fn() }, remember: vi.fn(), chooseModel: vi.fn() };
   await act(async () => root.render(<AssetsPage active studio={studio} />)); await flush();
+  await click('How it works');
 
   const guide = container.querySelector('.om-scene-comparison')!;
   expect(guide.querySelectorAll('img')).toHaveLength(1);
@@ -821,9 +817,11 @@ it('renders justified equal-height Generations flows for both Image and Video wi
   await act(async () => generationsTab.click()); await flush();
   const history = container.querySelector('.om-gen-history')!;
   expect(history.getAttribute('data-density')).toBe('compact');
-  await act(async () => { button('Large')!.click(); });
+  await act(async () => { button('L')!.click(); });
   expect(history.getAttribute('data-density')).toBe('large');
-  await act(async () => { button('List')!.click(); });
+  await act(async () => { button('M')!.click(); });
+  expect(history.getAttribute('data-density')).toBe('comfortable');
+  await act(async () => { button('S')!.click(); });
   expect(history.getAttribute('data-density')).toBe('compact');
   // Clicking an image card opens the zoomable lightbox right inside the Image tab.
   await act(async () => { container.querySelector<HTMLButtonElement>('.om-gen-open')!.click(); });
@@ -1563,4 +1561,75 @@ it('uses backLabel and onBackToSource in AssetDetailWorkspace when opened from a
   await act(async () => backBtn!.click());
   expect(onBackToSource).toHaveBeenCalledTimes(1);
   expect(onAssetRoute).not.toHaveBeenCalledWith(null, null);
+});
+
+it('uploads a local file directly from inside the unified AssetPicker modal and filters the Image gallery by model and ratio', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const sunburst = {
+    id: 'opendesign:gpt-image-2.6-sunburst', provider: 'opendesign', modelId: 'gpt-image-2.6-sunburst',
+    label: 'GPT Image 2.6 Sunburst', modality: 'image' as const, mode: 'text-to-image', source: 'live' as const,
+    supportsImageReference: true, maxInputImages: 16,
+  };
+  const wide = {
+    ...fixture('wide-img'),
+    name: 'Wide Banner',
+    versions: [{
+      ...fixture('wide-img').versions[0],
+      model: sunburst.id,
+      width: 1920,
+      height: 1080,
+      source: 'generated' as const,
+    }],
+  };
+  const square = {
+    ...fixture('sq-img'),
+    name: 'Square Shot',
+    versions: [{
+      ...fixture('sq-img').versions[0],
+      model: 'opendesign:seedream-5.5',
+      width: 1024,
+      height: 1024,
+      source: 'generated' as const,
+    }],
+  };
+  records.clear();
+  records.set(wide.id, wide);
+  records.set(square.id, square);
+  const remember = vi.fn();
+  const studio = {
+    destination: mediaEditorDestination('text-to-image'),
+    catalog: {
+      catalog: { models: [sunburst], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } },
+      failed: false, retry: vi.fn(),
+    },
+    remember,
+    chooseModel: vi.fn(),
+  };
+
+  await act(async () => root.render(<AssetsPage active studio={studio} />)); await flush();
+  // Gallery opens directly with both assets visible, then Filter narrows to 16:9 only.
+  expect(container.querySelectorAll('.om-gen-card')).toHaveLength(2);
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Filter"]')!.click());
+  const ratio169 = [...document.querySelectorAll<HTMLButtonElement>('.om-gen-filter-popover .om-option-pill')].find(btn => btn.textContent?.trim() === '16:9')!;
+  await act(async () => ratio169.click());
+  expect(container.querySelectorAll('.om-gen-card')).toHaveLength(1);
+  expect(container.querySelector('.om-gen-filter-badge')?.textContent).toBe('1');
+  const resetFilter = [...document.querySelectorAll<HTMLButtonElement>('.om-gen-filter-popover button')].find(btn => btn.textContent === 'Reset')!;
+  await act(async () => resetFilter.click());
+  expect(container.querySelectorAll('.om-gen-card')).toHaveLength(2);
+
+  // Close filter popover, then open unified AssetPicker and upload a local file directly.
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Filter"]')!.click());
+  await click('References'); await flush();
+  const picker = document.querySelector<HTMLElement>('.om-asset-picker')!;
+  expect(picker.querySelector('.om-picker-upload-tile')).not.toBeNull();
+  const uploaded = { ...fixture('picked-local'), name: 'Studio Ref' };
+  vi.mocked(uploadLibraryAsset).mockResolvedValueOnce(uploaded);
+  const pickerInput = picker.querySelector<HTMLInputElement>('input[data-picker-upload="true"]')!;
+  const localFile = new File(['png'], 'ref.png', { type: 'image/png' });
+  Object.defineProperty(pickerInput, 'files', { configurable: true, value: [localFile] });
+  await act(async () => pickerInput.dispatchEvent(new Event('change', { bubbles: true }))); await flush();
+  expect(remember.mock.lastCall?.[0].references).toEqual([
+    { name: uploaded.name, reference: { assetId: uploaded.id, versionId: uploaded.currentVersionId } },
+  ]);
 });

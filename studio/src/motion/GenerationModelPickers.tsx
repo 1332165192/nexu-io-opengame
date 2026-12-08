@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
 import { isModelRunnableOnProvider, type Model, type ProviderState } from '../../../shared/gateway';
 import { rankSearchResults } from '../../../shared/fuzzy-search';
 import { cn } from '../components/ui/cn';
@@ -13,6 +14,7 @@ import { useI18n } from '../i18n/I18n';
 import { AccountOfferBadge } from './AccountOfferBadge';
 import { ModelAvatar, ProviderAvatar } from './settingsPrimitives';
 import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
+import videoHeroArt from './scene-art/video-guide-portrait.jpg';
 
 /** Library creation outside a Studio: one model list across ready providers. */
 export function GenerationModelPickers({ models, preferred, modelHeading, disabled, onChoose }: {
@@ -32,14 +34,18 @@ export function GenerationModelPickers({ models, preferred, modelHeading, disabl
 /**
  * Studio creation: choose the provider, then one of its models. Providers needing setup keep their configuration action.
  */
-export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, appearance = 'standard', popupClassName }: {
+export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, appearance = 'standard', layout = 'default', popupClassName }: {
   models: Model[]; providers: ProviderState[]; selected?: Model; providerHeading?: ReactNode; providerNotice?: ReactNode; modelHeading: ReactNode; disabled: boolean;
-  accountPrompt?: 'sign-in' | 'upgrade'; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; popupClassName?: string;
+  accountPrompt?: 'sign-in' | 'upgrade'; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-hero' | 'dock'; popupClassName?: string;
 }) {
   const { t } = useI18n();
   const boxed = appearance === 'boxed';
+  const isVideoHero = layout === 'video-hero';
+  const isDock = layout === 'dock';
+  const monochrome = isVideoHero || isDock;
+  const popoverSide = isVideoHero ? 'right' : isDock ? 'top' : 'bottom';
   const SearchInput = boxed ? FieldInput : 'input';
-  const popupClass = cn('om-picker-popover', !boxed && 'om-selection-panel', popupClassName);
+  const popupClass = cn('om-picker-popover', !boxed && 'om-selection-panel', monochrome && 'om-mono-popup', popupClassName);
   const menuPanel = boxed ? <MenuPanel data-form-surface="subtle" /> : undefined;
   const [open, setOpen] = useState<'model' | 'provider' | null>(null);
   const [query, setQuery] = useState('');
@@ -70,8 +76,24 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <RemixIcon name="settings-3-line" size={15} /><span>{t('Manage providers & API keys')}</span>
     </Button>
   </footer>;
-  const trigger = (label: string, content: ReactNode, description?: string) => {
-    const props = { className: 'om-picker-trigger', disabled, 'aria-label': label, 'aria-description': description };
+  const trigger = (label: string, content: ReactNode, description?: string, kind: 'model' | 'provider' = 'model') => {
+    const props = {
+      className: cn(
+        'om-picker-trigger',
+        isVideoHero && (kind === 'model' ? 'om-hero-model-trigger' : 'om-hero-provider-trigger'),
+        isDock && (kind === 'model' ? 'om-dock-pill' : 'om-dock-pill om-dock-provider-pill'),
+      ),
+      disabled,
+      'aria-label': label,
+      'aria-description': description,
+      'data-form-control': boxed ? 'boxed' : undefined,
+    };
+    if (isVideoHero || isDock) {
+      return <Button variant="plain" {...props}>
+        {content}
+        <RemixIcon name={kind === 'model' ? 'arrow-right-s-line' : 'arrow-down-s-line'} size={14} />
+      </Button>;
+    }
     return boxed ? <FieldTrigger {...props}>{content}<SelectArrow /></FieldTrigger>
       : <Button variant="plain" {...props}>{content}<RemixIcon name="arrow-down-s-line" size={15} /></Button>;
   };
@@ -87,13 +109,15 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
     ? rankSearchResults(providerIds, needle, id => ({ id, title: providerName(id) })).map(r => r.item)
     : providerIds;
   const currentReady = Boolean(currentProvider && providerReady(providers, currentProvider));
-  const providerPicker = currentProvider && <Popover side="bottom" align="start" open={open === 'provider'} onOpenChange={openChange('provider')}
+  const providerPicker = currentProvider && <Popover side={popoverSide} align="start" open={open === 'provider'} onOpenChange={openChange('provider')}
     aria-label={t('Provider')} tooltip={providerName(currentProvider)} className={popupClass} renderPanel={menuPanel}
     trigger={trigger(t('Provider'), <>
-      <ProviderAvatar name={providerName(currentProvider)} provider={{ id: currentProvider, custom: selected?.source === 'custom' }} />
+      <span className={monochrome ? 'om-mono-avatar' : 'contents'}>
+        <ProviderAvatar name={providerName(currentProvider)} provider={{ id: currentProvider, custom: selected?.source === 'custom' }} />
+      </span>
       <span className="om-picker-trigger-label" data-placeholder={!currentReady || undefined}>{providerName(currentProvider)}</span>
       {signInStatus && <span className="om-badge">{signInStatus}</span>}
-    </>, signInStatus)}>
+    </>, signInStatus, 'provider')}>
     {providerIds.length > 5 && search(t('Filter providers…'), t('Filter providers'))}
     <div className="om-picker-list" role="listbox" aria-label={t('Provider')}>
       {visibleProviders.length === 0 && <p className="om-muted om-picker-empty">{t('No matching providers')}</p>}
@@ -122,12 +146,14 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   const visibleModels = open === 'model' && needle
     ? rankSearchResults(providerModels, needle, model => ({ id: model.modelId, title: label(model), aliases: [model.id, model.provider] })).map(r => r.item)
     : providerModels;
-  const modelPicker = <Popover side="bottom" align="start" open={open === 'model'} onOpenChange={openChange('model')}
+  const modelPicker = <Popover side={popoverSide} align="start" open={open === 'model'} onOpenChange={openChange('model')}
     aria-label={t('Generation model')} tooltip={selected ? label(selected) : undefined} className={popupClass} renderPanel={menuPanel}
     trigger={trigger(t('Generation model'), selected ? <>
-      <ModelAvatar name={label(selected)} modelId={selected.modelId} provider={{ id: selected.provider, custom: selected.source === 'custom' }} />
+      <span className={monochrome ? 'om-mono-avatar' : 'contents'}>
+        <ModelAvatar name={label(selected)} modelId={selected.modelId} provider={{ id: selected.provider, custom: selected.source === 'custom' }} />
+      </span>
       <span className="om-picker-trigger-label">{label(selected)}</span>{accountBadge}
-    </> : <span className="om-picker-trigger-label" data-placeholder>{t('Choose model')}</span>, accountLabel)}>
+    </> : <span className="om-picker-trigger-label" data-placeholder>{t('Choose model')}</span>, accountLabel, 'model')}>
     {providerModels.length > 6 && search(t('Search models…'), t('Search models'))}
     <div className="om-picker-list" role="listbox" aria-label={t('Generation model')}>
       {visibleModels.length === 0 && <p className="om-muted om-picker-empty">{t('No matching models')}</p>}
@@ -146,6 +172,129 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       })}
     </div>
   </Popover>;
+
+  if (isVideoHero) {
+    const durField = selected?.generationOptions?.fields.find(f => f.key === 'duration');
+    const resField = selected?.generationOptions?.fields.find(f => f.key === 'resolution');
+    const durRange = durField?.min !== undefined && durField?.max !== undefined
+      ? `${durField.min}–${durField.max}s`
+      : durField?.choices?.length
+        ? `${durField.choices[0].value}–${durField.choices[durField.choices.length - 1].value}s`
+        : undefined;
+    const maxRes = resField?.choices?.length ? resField.choices[resField.choices.length - 1].label : undefined;
+    const heroSubtitle = [durRange, maxRes, currentProvider ? providerName(currentProvider) : undefined].filter(Boolean).join(' · ');
+
+    const heroModelTrigger = <Button variant="plain" className="om-picker-trigger om-hero-model-trigger" disabled={disabled}
+      aria-label={t('Generation model')} aria-description={accountLabel} data-form-control={boxed ? 'boxed' : undefined}>
+      {selected ? <>
+        <span className="om-mono-avatar">
+          <ModelAvatar name={label(selected)} modelId={selected.modelId} provider={{ id: selected.provider, custom: selected.source === 'custom' }} />
+        </span>
+        <span className="om-hero-row-copy" data-eyebrow={t('Model')}>
+          <span className="om-hero-row-main">
+            <span className="om-picker-trigger-label">{label(selected)}</span>
+            {accountBadge}
+          </span>
+        </span>
+      </> : <span className="om-picker-trigger-label" data-placeholder>{t('Choose model')}</span>}
+      <RemixIcon name="arrow-right-s-line" size={15} />
+    </Button>;
+
+    const heroProviderTrigger = currentProvider && <Button variant="plain" className="om-picker-trigger om-hero-provider-trigger" disabled={disabled}
+      aria-label={t('Provider')} aria-description={signInStatus} data-form-control={boxed ? 'boxed' : undefined}>
+      <span className="om-mono-avatar">
+        <ProviderAvatar name={providerName(currentProvider)} provider={{ id: currentProvider, custom: selected?.source === 'custom' }} />
+      </span>
+      <span className="om-hero-row-copy" data-eyebrow={t('Provider')}>
+        <span className="om-hero-row-main">
+          <span className="om-picker-trigger-label" data-placeholder={!currentReady || undefined}>{providerName(currentProvider)}</span>
+          {currentReady && <span className="om-hero-ready-dot" aria-hidden="true" />}
+          {signInStatus && <span className="om-badge">{signInStatus}</span>}
+        </span>
+      </span>
+      <RemixIcon name="arrow-right-s-line" size={14} />
+    </Button>;
+
+    return <div className="om-hero-model-wrap" data-account-guide={accountLabel ? true : undefined}>
+      <div className="om-hero-model-card">
+        <div className="om-hero-model-stage" aria-hidden="true">
+          <img src={videoHeroArt} alt="" className="om-hero-model-art" />
+          <div className="om-hero-model-scrim" />
+          <div className="om-hero-model-caption">
+            <div className="om-hero-model-headline">
+              <span className="om-hero-model-dot" />
+              <span className="om-hero-model-title">{selected ? label(selected) : t('Choose model')}</span>
+            </div>
+            {heroSubtitle && <span className="om-hero-model-sub">{heroSubtitle}</span>}
+          </div>
+        </div>
+        <div className="om-hero-model-controls">
+          <Popover side="right" align="start" open={open === 'model'} onOpenChange={openChange('model')}
+            aria-label={t('Generation model')} tooltip={selected ? label(selected) : undefined} className={popupClass} renderPanel={menuPanel}
+            trigger={heroModelTrigger}>
+            {providerModels.length > 6 && search(t('Search models…'), t('Search models'))}
+            <div className="om-picker-list" role="listbox" aria-label={t('Generation model')}>
+              {visibleModels.length === 0 && <p className="om-muted om-picker-empty">{t('No matching models')}</p>}
+              {visibleModels.map(model => {
+                const chosen = model.id === selected?.id, badge = imageModelBadge(model);
+                const rowAccountBadge = isLockedAccountModel(model) && lockedLabel
+                  ? <AccountOfferBadge label={lockedLabel} appearance="compact" />
+                  : undefined;
+                return <Button key={model.id} variant="plain" role="option" aria-selected={chosen} className="om-nav-item om-picker-option" data-ready={currentReady || undefined}
+                  onClick={() => { close(); if (!chosen) onChoose(model.id); }}>
+                  <ModelAvatar name={label(model)} modelId={model.modelId} provider={{ id: model.provider, custom: model.source === 'custom' }} />
+                  <span className="om-picker-option-copy"><strong>{label(model)}</strong></span>
+                  {rowAccountBadge || (badge && <span className="om-image-menu-badge" data-tone={badge === 'New' ? 'new' : 'top'}>{t(badge)}</span>)}
+                  {chosen && <RemixIcon name="check-line" size={15} />}
+                </Button>;
+              })}
+            </div>
+          </Popover>
+          {currentProvider && heroProviderTrigger && (
+            <div className="om-hero-provider-row">
+              <Popover side="right" align="start" open={open === 'provider'} onOpenChange={openChange('provider')}
+                aria-label={t('Provider')} tooltip={providerName(currentProvider)} className={popupClass} renderPanel={menuPanel}
+                trigger={heroProviderTrigger}>
+                {providerIds.length > 5 && search(t('Filter providers…'), t('Filter providers'))}
+                <div className="om-picker-list" role="listbox" aria-label={t('Provider')}>
+                  {visibleProviders.length === 0 && <p className="om-muted om-picker-empty">{t('No matching providers')}</p>}
+                  {visibleProviders.map(id => {
+                    const ready = providerReady(providers, id), chosen = id === currentProvider;
+                    return <div key={id} className="om-picker-provider-row" data-ready={ready || undefined}>
+                      <Button variant="plain" role="option" aria-selected={chosen} disabled={!ready && !(accountPrompt && isOpenDesignProvider(id))} className="om-nav-item om-picker-option"
+                        onClick={() => { close(); chooseProvider(id); }}>
+                        <ProviderAvatar name={providerName(id)} provider={{ id, custom: models.some(model => model.provider === id && model.source === 'custom') }} />
+                        <span className="om-picker-option-copy">
+                          <strong>{providerName(id)}</strong>
+                          {!ready && <small>{t(id === 'account' ? 'Sign-in required' : 'API key required')}</small>}
+                        </span>
+                        {chosen && <RemixIcon name="check-line" size={15} />}
+                      </Button>
+                      {!ready && onConfigureProvider && <Button variant="plain" className="om-picker-setup" onClick={() => { close(); onConfigureProvider(id); }}>
+                        {t(id === 'account' ? 'Sign in' : 'Setup')}
+                      </Button>}
+                    </div>;
+                  })}
+                </div>
+                {footer}
+              </Popover>
+              {onManageProviders && (
+                <IconButton variant="plain" className="om-hero-settings-btn" aria-label={t('Model providers')} onClick={onManageProviders} icon={<RemixIcon name="settings-3-line" size={14} />} />
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {providerNotice}
+    </div>;
+  }
+
+  if (isDock) {
+    return <div className="om-dock-model-pickers" data-account-guide={accountLabel ? true : undefined}>
+      {modelPicker}
+      {providerPicker}
+    </div>;
+  }
 
   return <div className="om-generation-pickers" data-paired data-account-guide={accountLabel ? true : undefined}>
     <div className="om-generation-picker">{providerHeading ?? <span className="om-eyebrow">{t('Provider')}</span>}{providerPicker}</div>
