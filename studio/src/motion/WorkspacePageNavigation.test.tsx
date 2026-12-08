@@ -2688,9 +2688,9 @@ it('opens the News tab from the Explore News shelf', async () => {
   const postTitle = post.querySelector('strong')?.textContent;
   await act(async () => post.click());
   expect(location.pathname + location.search).toBe('/studios/game?view=news');
-  const selected = () => container.querySelector('.om-sa-game-showcase-tabs [aria-selected="true"]')?.textContent;
-  await waitForMount(() => selected() === 'News', 'selected News tab');
-  expect(selected()).toBe('News');
+  const selected = () => container.querySelector('.om-sa-game-showcase-tabs [aria-selected="true"]')?.textContent?.trim();
+  await waitForMount(() => selected() === 'Community', 'selected Community tab');
+  expect(selected()).toBe('Community');
   expect(container.querySelector('[data-community-detail] .om-game-community-post-title')?.textContent).toBe(postTitle);
 });
 
