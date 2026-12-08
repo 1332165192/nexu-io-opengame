@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Hono } from 'hono';
+import { JSDOM } from 'jsdom';
+import { parseConfig } from '../src/infra/config.ts';
+import {
+  GAME_RUNTIME_ANALYTICS_RELAY_PATH,
+  publicPreviewRoutes,
+  tracertRelayRoutes,
+} from '../src/routes/games/publication.ts';
+import { GameWebPublishService } from '../src/services/game-web-publish.ts';
+
+test('parseConfig validates GAME_RUNTIME_TRACERT_SPM_A and GAME_RUNTIME_TRACERT_ENDPOINT', () => {
+  const baseEnv = {
+    NODE_ENV: 'test',
+    AUTH_MODE: 'dev',
+    MODEL_GATEWAY_MODE: 'mock',
+    DATABASE_URL: 'postgres://test:test@127.0.0.1:5432/test',
+    REDIS_URL: 'redis://127.0.0.1:6379',
+  };
+  const valid = parseConfig({
+    ...baseEnv,
+    GAME_RUNTIME_TRACERT_SPM_A: '5',
+    GAME_RUNTIME_TRACERT_ENDPOINT: 'https://tracert-analytics.com/t/events',
+    GAME_RUNTIME_TRACERT_ENVIRONMENT: 'test',
+  });
+  assert.equal(valid.GAME_RUNTIME_TRACERT_SPM_A, '5');
+  assert.equal(valid.GAME_RUNTIME_TRACERT_ENDPOINT, 'https://tracert-analytics.com/t/events');
+  assert.equal(valid.GAME_RUNTIME_TRACERT_ENVIRONMENT, 'test');
+
+  const emptyEnv = parseConfig({
+    ...baseEnv,
+    GAME_RUNTIME_TRACERT_ENVIRONMENT: '',
+  });
+  assert.equal(emptyEnv.GAME_RUNTIME_TRACERT_ENVIRONMENT, undefined);
+
+  assert.throws(
+    () =>
+      parseConfig({
+        ...baseEnv,
+        GAME_RUNTIME_TRACERT_SPM_A: 'abc',
+      }),
+    /GAME_RUNTIME_TRACERT_SPM_A/,
+  );
+
+  assert.throws(
+    () =>
+      parseConfig({
+        ...baseEnv,
+        GAME_RUNTIME_TRACERT_ENDPOINT: '/t/events',
+      }),
+    /GAME_RUNTIME_TRACERT_ENDPOINT/,
+  );
+});
+
+test('tracertRelayRoutes relays valid Collector v1 batches without Origin: null and blocks abuse', async () => {
+  const upstreamCalls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  let upstreamStatus = 200;
+  let upstreamBodyCancelled = false;
+
+  const app = new Hono().route(
+    GAME_RUNTIME_ANALYTICS_RELAY_PATH,
+    tracertRelayRoutes({
+      spmA: 5,
+      upstreamEndpoint: 'https://tracert-analytics.com/t/events',
+      fetchFn: async (input, init) => {
+        upstreamCalls.push({
+          url: String(input),
+          headers: new Headers(init?.headers),
+          body: JSON.parse(String(init?.body)),
+        });
+        const status = upstreamStatus;
+        upstreamStatus = 200;
+        if (status === 429) {
+          upstreamBodyCancelled = false;
+          const bodyStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('rate limited'));
+            },
+            cancel() {
+              upstreamBodyCancelled = true;
+            },
+          });
+          return new Response(bodyStream, { status: 429 });
+        }
+        return new Response(null, { status });
+      },
+    }),
+  );
+
+  // 1. Preflight OPTIONS
+  const optRes = await app.request('https://play.open-design.app/t/events', {
+    method: 'OPTIONS',
+    headers: { Origin: 'null' },
+  });
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
+
+  // 2. Valid POST with Origin: null + text/plain (sandboxed game share)
+  const validPayload = {
+    schema_version: 1,
+    spmA: 5,
+    batch: [
+      {
+        schema_version: 1,
+        type: 'capture',
+        id: '11111111-1111-4111-8111-111111111111',
+        occurred_at: '2026-12-08T12:00:00.000Z',
+        identity: { anonymous_id: '22222222-2222-4222-8222-222222222222', user_id: null, session_id: '33333333-3333-4333-8333-333333333333' },
+        context: { environment: 'test', sdk: { name: 'opengame-sdk', version: '0.0.1', behavior_version: '1' } },
+        event: 'game_boot',
+        event_version: 1,
+        properties: { product: 'opengame_runtime', game_id: 'g-1' },
+      },
+    ],
+  };
+  const okRes = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    headers: {
+      Origin: 'null',
+      Cookie: 'session=secret',
+      'Content-Type': 'text/plain;charset=UTF-8',
+    },
+    body: JSON.stringify(validPayload),
+  });
+  assert.equal(okRes.status, 204);
+  assert.equal(okRes.headers.get('access-control-allow-origin'), '*');
+  assert.equal(upstreamCalls.length, 1);
+  assert.equal(upstreamCalls[0].url, 'https://tracert-analytics.com/t/events');
+  assert.equal(upstreamCalls[0].headers.get('origin'), null, 'must not forward Origin: null to Tracert');
+  assert.equal(upstreamCalls[0].headers.get('cookie'), null, 'must not forward cookies to Tracert');
+  assert.equal(upstreamCalls[0].body.spmA, 5);
+
+  // 3. Rejects mismatched spmA (403)
+  const badSpm = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ ...validPayload, spmA: 3 }),
+  });
+  assert.equal(badSpm.status, 403);
+  assert.equal(upstreamCalls.length, 1);
+
+  // 4. Rejects > 48 KiB payload (413), including streaming bodies without Content-Length
+  const oversized = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: 'x'.repeat(50 * 1024),
+  });
+  assert.equal(oversized.status, 413);
+  assert.equal(oversized.headers.get('access-control-allow-origin'), '*');
+
+  let chunksEmitted = 0;
+  let streamCancelled = false;
+  const chunkedOversized = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      chunksEmitted += 1;
+      controller.enqueue(new Uint8Array(16 * 1024));
+    },
+    cancel() {
+      streamCancelled = true;
+    },
+  });
+  const streamed413 = await app.request(
+    new Request('https://play.open-design.app/t/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: chunkedOversized,
+      // @ts-expect-error duplex is required by Node fetch Request for streaming bodies
+      duplex: 'half',
+    }),
+  );
+  assert.equal(streamed413.status, 413);
+  assert.equal(streamed413.headers.get('access-control-allow-origin'), '*');
+  assert.equal(streamCancelled, true, 'oversized streaming body must be cancelled immediately');
+  assert.equal(chunksEmitted <= 5, true);
+
+  // 5. Rejects invalid JSON (400) and GET (405)
+  const badJson = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    body: '{not-json',
+  });
+  assert.equal(badJson.status, 400);
+  const getRes = await app.request('https://play.open-design.app/t/events', { method: 'GET' });
+  assert.equal(getRes.status, 405);
+
+  // 6. Propagates upstream 429 (cancelling body) and maps upstream 500 to 502
+  upstreamStatus = 429;
+  const r429 = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    body: JSON.stringify(validPayload),
+  });
+  assert.equal(r429.status, 429);
+  assert.equal(upstreamBodyCancelled, true, 'upstream 429 body must be cancelled to release keep-alive socket');
+
+  upstreamStatus = 500;
+  const r502 = await app.request('https://play.open-design.app/t/events', {
+    method: 'POST',
+    body: JSON.stringify(validPayload),
+  });
+  assert.equal(r502.status, 502);
+});
+
+test('publicPreviewRoutes allows analytics relay in game CSP connect-src and completes sandbox-to-relay E2E', async () => {
+  const slug = '11111111-1111-4111-8111-111111111111';
+  const shareOrigin = 'https://play.open-design.app';
+  const relayUrl = `${shareOrigin}${GAME_RUNTIME_ANALYTICS_RELAY_PATH}`;
+
+  const row = {
+    id: 'pub-row-1',
+    gameId: 'game-uuid-42',
+    ownerId: 'user-1',
+    workspaceId: 'ws-1',
+    targetKind: 'game' as const,
+    title: 'Test Game',
+    shelfProjectId: null,
+    slug,
+    frozenRevision: 'rev-1',
+    webSdkFallback: true,
+    status: 'published' as const,
+    publishedAt: new Date(),
+    updatedAt: new Date(),
+    version: 3,
+    fileCount: 1,
+    totalBytes: 64,
+  };
+
+  const publication = new GameWebPublishService({
+    origin: shareOrigin,
+    analytics: {
+      endpoint: relayUrl,
+      spmA: 5,
+      environment: 'test',
+    },
+    files: {
+      read: async () => Buffer.from('<!doctype html><html><head><title>Game</title></head><body><canvas></canvas></body></html>'),
+    } as never,
+    projects: {} as never,
+    store: {
+      bySlug: async (s: string) => (s === slug ? row : null),
+    } as never,
+  });
+
+  const upstreamBatches: Array<Record<string, unknown>> = [];
+  const app = new Hono()
+    .route(
+      GAME_RUNTIME_ANALYTICS_RELAY_PATH,
+      tracertRelayRoutes({
+        spmA: 5,
+        upstreamEndpoint: 'https://tracert-analytics.com/t/events',
+        fetchFn: async (_url, init) => {
+          upstreamBatches.push(JSON.parse(String(init?.body)));
+          return new Response(null, { status: 204 });
+        },
+      }),
+    )
+    .route('/share/game', publicPreviewRoutes('game', publication, 'https://apps.open-design.ai', undefined, { analyticsEndpoint: relayUrl }))
+    .route('/share/motion', publicPreviewRoutes('motion', publication, 'https://apps.open-design.ai', undefined, { analyticsEndpoint: relayUrl }));
+
+  // 1. Verify CSP on game share allows exact relay URL, while motion share does NOT
+  const shareRes = await app.request(`${shareOrigin}/share/game/${slug}/index.html`);
+  assert.equal(shareRes.status, 200);
+  const csp = shareRes.headers.get('content-security-policy') ?? '';
+  assert.equal(csp.includes(`connect-src blob: data: ${shareOrigin}/share/game/${slug}/`), true);
+  assert.equal(csp.includes(relayUrl), true, 'game share CSP connect-src must include analytics relay URL');
+
+  const motionRes = await app.request(`${shareOrigin}/share/motion/${slug}/index.html`);
+  const motionCsp = motionRes.headers.get('content-security-policy') ?? '';
+  assert.equal(motionCsp.includes(relayUrl), false, 'motion share CSP must not include game analytics relay URL');
+
+  // 2. Evaluate actual served share HTML in JSDOM, post to relay with Origin: null, verify upstream delivery
+  const html = await shareRes.text();
+  const dom = new JSDOM(html, { runScripts: 'dangerously', url: `${shareOrigin}/share/game/${slug}/index.html` });
+  try {
+    const win = dom.window as unknown as Record<string, any>;
+    win.fetch = async (url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      headers.set('Origin', 'null'); // Simulate sandboxed opaque-origin browser request
+      const res = await app.request(url, { method: init.method, headers, body: init.body });
+      return { ok: res.ok, status: res.status };
+    };
+
+    assert.equal(win.OpenDesignGameSDK.analytics.provider, 'tracert');
+    win.OpenDesignGameSDK.analytics.track('tutorial_completed', { step: 3, ownerMemberId: 'secret-leak' });
+    await win.OpenDesignGameSDK.analytics.flush({ urgent: true });
+
+    assert.equal(upstreamBatches.length >= 1, true);
+    const allEvents = upstreamBatches.flatMap((b) => (b.batch as Array<Record<string, any>>));
+    const tut = allEvents.find((e) => e.event === 'tutorial_completed');
+    assert.ok(tut, 'tutorial_completed must arrive at upstream Tracert via relay');
+    assert.equal(tut.properties.game_id, 'game-uuid-42');
+    assert.equal(tut.properties.publication_id, slug);
+    assert.equal(tut.properties.publish_version, 'v3');
+    assert.equal(tut.properties.step, 3);
+    assert.equal(tut.properties.ownerMemberId, undefined);
+  } finally {
+    dom.window.close();
+  }
+});

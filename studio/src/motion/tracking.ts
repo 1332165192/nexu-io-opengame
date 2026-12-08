@@ -43,6 +43,10 @@ import {
   resetMotionTrackingIdentityStateForTests,
   syncMotionTrackingIdentity,
 } from './trackingIdentity.ts';
+import {
+  captureLandingAttribution,
+  resetLandingAttributionForTests,
+} from './landingAttribution.ts';
 
 export type { TrackingUserIdentity };
 export { resetMotionTrackingIdentity, syncMotionTrackingIdentity };
@@ -167,6 +171,16 @@ export function initializeTracking() {
 }
 
 export async function trackMotion<E extends StudioEvent>(event: E, fields: EventFields<typeof studioEvents[E]>) {
+  // Snapshot the landing URL and referrer synchronously before awaiting config hydration,
+  // so an SPA route change during a slow/retrying `/motion-api/tracking` fetch never drops landing UTMs.
+  const landingSnapshot =
+    typeof window !== 'undefined'
+      ? {
+          search: window.location.search,
+          referrer: typeof document !== 'undefined' ? document.referrer : '',
+          hostname: window.location.hostname,
+        }
+      : undefined;
   await initializeTracking();
   if (isTrackingV2Protocol()) return 'disabled' as const;
   if (configuration === 'unavailable' && !isDoNotTrackEnabled()) return 'config_unavailable' as const;
@@ -177,9 +191,19 @@ export async function trackMotion<E extends StudioEvent>(event: E, fields: Event
   if (!usePosthog && !useTracert) return 'disabled' as const;
 
   const signedIn = getMotionSignedIn();
-  const properties = signedIn !== undefined && !('signed_in' in fields) && 'signed_in' in studioEvents[event].fields
-    ? { signed_in: signedIn, ...fields } as EventFields<typeof studioEvents[E]>
-    : fields;
+  const eventSpec = Object.hasOwn(studioEvents, event) ? studioEvents[event] : undefined;
+  const baseFields: Record<string, unknown> = signedIn !== undefined && eventSpec && !('signed_in' in fields) && 'signed_in' in eventSpec.fields
+    ? { signed_in: signedIn, ...fields }
+    : { ...fields };
+  if (eventSpec) {
+    const landing = captureLandingAttribution(landingSnapshot);
+    for (const [key, value] of Object.entries(landing)) {
+      if (value !== undefined && !(key in baseFields) && key in eventSpec.fields) {
+        baseFields[key] = value;
+      }
+    }
+  }
+  const properties = baseFields as EventFields<typeof studioEvents[E]>;
   if (!validProperties(studioEvents, event, properties)) return 'invalid' as const;
   if (allowlistEnabled && !isCloudBrowserEventAllowed({ event, properties })) return 'disabled' as const;
 
@@ -289,6 +313,7 @@ export function resetMotionTrackingForTests() {
   resetTracertForTests();
   resetTrackingV2ForTests();
   resetBrowserTrackingDeviceIdForTests();
+  resetLandingAttributionForTests();
 }
 
 if (typeof window !== 'undefined') {

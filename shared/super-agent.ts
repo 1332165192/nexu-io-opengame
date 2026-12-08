@@ -795,6 +795,8 @@ export type SuperAgentPilotInput = {
   requestId: string;
   sessionId: string;
   startedAt: number;
+  /** When the gateway confirmed Pilot holds the input, after sending or reconciling the send. */
+  acceptedAt?: number;
   /** The turn's owner asked to stop it. Pilot is asked to cancel the input until its final state is known. */
   stopRequested?: boolean;
   /** How many of this input's replies have settled; after a restart the next reply's message is numbered from it. */

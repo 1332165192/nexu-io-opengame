@@ -954,6 +954,12 @@ export function extractActionCardFromTool(
     || ((name === 'openmotion_assets_use' || name === 'openmotion_assets') && args.action === 'web_publish')
     || (name === 'openmotion_design_project' && args.action === 'deploy');
   const isErrorResult = !ok || record?.isError === true;
+  // Pilot's native media tool calls AMR Link, not a local BYOK provider. Its documented
+  // error marker is authoritative even when the streamed call has no model arguments yet.
+  if (name === 'generate_media' && !ok
+    && typeof value === 'string' && /^\[media_error:insufficient_quota\]/.test(value.trim())) {
+    return actionCardForProviderSetupEntry('agent_media_balance_low');
+  }
   if (isWebPublishTool) {
     const kernelSubAction = typeof args.action === 'string'
       ? args.action

@@ -51,7 +51,7 @@ const usage = { input: 1, output: 1, total: 2, cost: 0 };
 const reply = (cursor: string, text: string): SettledEvent =>
   ({ v: 1, cursor, type: 'assistant', entryId: Number(cursor), text, calls: [], usage, outcome: 'stop' } as SettledEvent);
 
-type Held = { state: 'processing' | 'completed' | 'failed' | 'cancelled'; reason: string | null; finalCursor: string | null };
+type Held = { state: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'; reason: string | null; finalCursor: string | null };
 
 /** An in-memory Pilot with one session: it holds inputs, keeps the session's events and obeys cancel. */
 class FakePilot {
@@ -66,6 +66,7 @@ class FakePilot {
   reachable = true;
   /** Whether a cancel ends the inputs Pilot is running. */
   obeysCancel = true;
+  initialInputState: 'queued' | 'processing' = 'processing';
   private readonly changed = new Set<() => void>();
 
   private notify() {
@@ -115,7 +116,7 @@ class FakePilot {
         this.ask();
         this.sent.push(requestId);
         this.texts.push(text);
-        if (!this.inputs.has(requestId)) this.inputs.set(requestId, { state: 'processing', reason: null, finalCursor: null });
+        if (!this.inputs.has(requestId)) this.inputs.set(requestId, { state: this.initialInputState, reason: null, finalCursor: null });
         return { commandId: `cmd-${requestId}` };
       },
     };
@@ -128,7 +129,7 @@ class FakePilot {
         this.ask();
         this.cancels += 1;
         if (this.obeysCancel) {
-          for (const [id, held] of this.inputs) if (held.state === 'processing') this.finish(id, 'cancelled', 'aborted');
+          for (const [id, held] of this.inputs) if (held.state === 'processing' || held.state === 'queued') this.finish(id, 'cancelled', 'aborted');
         }
         return { commandId: `cmd-${requestId}` };
       },
@@ -147,7 +148,7 @@ class FakePilot {
       this.ask();
       const held = this.inputs.get(requestId);
       if (!held) throw sdkError('not_found');
-      if (held.state !== 'processing') return { requestId, ...held };
+      if (held.state !== 'processing' && held.state !== 'queued') return { requestId, ...held };
       await this.next(signal);
     }
   }
@@ -222,6 +223,142 @@ const until = async (done: () => boolean | Promise<boolean>, what: string) => {
   assert.ok(await done(), `timed out waiting until ${what}`);
 };
 
+test('pilot turn: a stuck queued input fails with recovery guidance, not a fabricated balance error', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  pilot.initialInputState = 'queued';
+  pilot.obeysCancel = false;
+  deps.queueDeadlineMs = 20;
+  const outcome = await runPilotTurn({ chat }, input, deps);
+  assert.deepEqual(outcome, { state: 'failed', error: PILOT_MESSAGES.queueTimeout });
+  assert.equal(pilot.cancels, 1);
+  assert.equal(chat.remote?.activeInput?.requestId, sendId);
+  assert.equal(chat.remote?.activeInput?.stopRequested, true, 'cancel acceptance does not establish cancellation');
+  assert.deepEqual(pilot.sent, [sendId]);
+
+  // The next user request cannot send a new input while Pilot still holds the earlier one.
+  const retry = await runPilotTurn({ chat }, { ...input, requestId: 'retry' }, deps);
+  assert.deepEqual(retry, { state: 'failed', error: PILOT_MESSAGES.previousTurnRunning });
+  assert.deepEqual(pilot.sent, [sendId]);
+});
+
+test('pilot resumed turn: the startup deadline is measured from the recorded input, not from reconnect', async () => {
+  const record = earlierRecord();
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: record } }));
+  pilot.inputs.set(record.requestId, { state: 'queued', reason: null, finalCursor: null });
+  pilot.obeysCancel = false;
+  assert.deepEqual(await resumePilotTurn({ chat }, deps), { state: 'failed', error: PILOT_MESSAGES.queueTimeout });
+  assert.equal(chat.remote?.activeInput?.stopRequested, true);
+  assert.equal(pilot.cancels, 1);
+  assert.deepEqual(pilot.sent, []);
+});
+
+test('pilot turn: send retries and reconciliation do not consume the accepted input queue budget', async t => {
+  const { chat, pilot, deps } = turnSetup();
+  let now = 1_000;
+  t.mock.method(Date, 'now', () => now);
+  pilot.initialInputState = 'queued';
+  const sends = pilot.sendInput.bind(pilot);
+  t.mock.method(pilot, 'sendInput', (...args: Parameters<typeof pilot.sendInput>) => {
+    const command = sends(...args);
+    return {
+      ...command,
+      execute: async () => {
+        await command.execute();
+        now += 45_000;
+        throw sdkError('result_uncertain');
+      },
+    };
+  });
+  const lookup = pilot.getInput.bind(pilot);
+  t.mock.method(pilot, 'getInput', async (...args: Parameters<typeof pilot.getInput>) => {
+    now += 45_000;
+    return lookup(...args);
+  });
+  const writes: SuperAgentPilotInput[] = [];
+  deps.persist = async () => {
+    if (chat.remote?.activeInput) writes.push(structuredClone(chat.remote.activeInput));
+  };
+  const following = Promise.withResolvers<void>();
+  const wait = pilot.waitForInput.bind(pilot);
+  t.mock.method(pilot, 'waitForInput', (...args: Parameters<typeof pilot.waitForInput>) => {
+    following.resolve();
+    return wait(...args);
+  });
+  const running = runPilotTurn({ chat }, input, deps);
+  await following.promise;
+  assert.deepEqual(writes[0], { requestId: sendId, sessionId: 's-1', startedAt: 1_000 });
+  assert.equal(writes.at(-1)?.acceptedAt, 136_000, 'confirmed acceptance is durable before following the input');
+  assert.equal(writes.at(-1)?.startedAt, 1_000, 'the overall turn start is unchanged');
+  await delay(20);
+  assert.equal(pilot.cancels, 0, 'a freshly confirmed queued input is not immediately cancelled');
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+  assert.deepEqual(pilot.sent, [sendId, sendId]);
+});
+
+test('pilot resumed turn: a persisted acceptance timestamp preserves the remaining queue budget', async () => {
+  const record = { ...earlierRecord(), acceptedAt: Date.now() };
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: record } }));
+  deps.queueDeadlineMs = 1_000;
+  pilot.inputs.set(record.requestId, { state: 'queued', reason: null, finalCursor: null });
+  const running = resumePilotTurn({ chat }, deps);
+  await delay(20);
+  assert.equal(pilot.cancels, 0, 'the old send start does not exhaust the new acceptance budget');
+  pilot.finish(record.requestId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+});
+
+test('pilot resumed turn: an expired accepted input is not given a fresh queue budget', async () => {
+  const record = { ...earlierRecord(), acceptedAt: Date.now() - 60_000 };
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: record } }));
+  pilot.initialInputState = 'queued';
+  pilot.inputs.set(record.requestId, { state: 'queued', reason: null, finalCursor: null });
+  pilot.obeysCancel = false;
+  assert.deepEqual(await resumePilotTurn({ chat }, deps), { state: 'failed', error: PILOT_MESSAGES.queueTimeout });
+  assert.equal(pilot.cancels, 1);
+  assert.equal(chat.remote?.activeInput?.acceptedAt, record.acceptedAt);
+});
+
+test('pilot turn: a processing input may outlive the queue deadline and still complete', async () => {
+  const { chat, pilot, deps, shown } = turnSetup(chatRecord({
+    turnActivity: { phase: 'connecting', startedAt: 0, updatedAt: 0 },
+  }));
+  deps.queueDeadlineMs = 10;
+  const running = runPilotTurn({ chat }, input, deps);
+  await until(() => shown.some(event => event.type === 'status.update' && event.phase === 'thinking'), 'confirmed processing');
+  assert.equal(pilot.cancels, 0);
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+  assert.equal(chat.remote?.activeInput, undefined);
+});
+
+test('pilot turn: a known started input does not run an extra startup status request', async () => {
+  const { chat, pilot, deps } = turnSetup(chatRecord({
+    turnActivity: { phase: 'thinking', startedAt: 0, updatedAt: 0 },
+  }));
+  deps.queueDeadlineMs = 10;
+  pilot.getInput = async () => { throw new Error('Unnecessary startup lookup'); };
+  const running = runPilotTurn({ chat }, input, deps);
+  await until(() => pilot.inputs.has(sendId), 'accepted input');
+  await delay(30);
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+  assert.equal(pilot.cancels, 0);
+});
+
+test('pilot turn: a terminal quota rejection at the startup check wins over the queue timeout', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  pilot.initialInputState = 'queued';
+  deps.queueDeadlineMs = 30;
+  const running = runPilotTurn({ chat }, input, deps);
+  await until(() => pilot.inputs.has(sendId), 'accepted input');
+  // The status endpoint can see the refusal before the long poll returns it.
+  pilot.inputs.set(sendId, { state: 'failed', reason: 'quota_exceeded', finalCursor: null });
+  assert.deepEqual(await running, { state: 'failed', error: PILOT_MESSAGES.quotaExceeded });
+  assert.equal(chat.remote?.activeInput, undefined);
+  assert.equal(pilot.cancels, 0);
+});
+
 test('pilot failure messages follow Pilot\'s reason', () => {
   assert.equal(pilotFailureMessage('rate_limited'), PILOT_MESSAGES.rateLimited);
   for (const reason of ['upstream_unavailable', 'timeout', 'network', 'stream_error', 'worker_retry']) {
@@ -251,7 +388,7 @@ test('every message a cloud turn can end with is translated in every language', 
   const translations = JSON.parse(await readFile(new URL('../studio/src/i18n/cloud-agent-ui.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
   const shown = [
     PILOT_MESSAGES.turnFailed, PILOT_MESSAGES.turnFailedRetry, PILOT_MESSAGES.turnCancelled, PILOT_MESSAGES.turnLost,
-    PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
+    PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.queueTimeout, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
     PILOT_MESSAGES.unavailable, PILOT_MESSAGES.sendUncertain, PILOT_MESSAGES.previousTurnRunning,
     PILOT_MESSAGES.quotaExceeded, PILOT_MESSAGES.authFailed, PILOT_MESSAGES.noWorkspaceAccess, PILOT_MESSAGES.modelNotEntitled,
   ];

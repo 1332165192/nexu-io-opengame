@@ -1073,17 +1073,17 @@ it('keeps the empty studio canvas model aligned with composer selection on Codex
   expect(container.textContent).toContain('Codex Image');
 
   const sunburst = { id: 'opendesign:gpt-image-2.6-sunburst', provider: 'opendesign', modelId: 'gpt-image-2.6-sunburst', label: 'gpt-image-2.6-sunburst', modality: 'image' as const, mode: 'text-to-image', source: 'live' as const, supportsImageReference: true, maxInputImages: 16 };
-  const seedream = { id: 'opendesign:seedream-5.5', provider: 'opendesign', modelId: 'seedream-5.5', label: 'seedream-5.5', modality: 'image' as const, mode: 'text-to-image', source: 'live' as const, supportsImageReference: true, maxInputImages: 1 };
+  const singleRef = { id: 'opendesign:single-ref-editor', provider: 'opendesign', modelId: 'single-ref-editor', label: 'Single-Ref Editor', modality: 'image' as const, mode: 'text-to-image', source: 'live' as const, supportsImageReference: true, maxInputImages: 1 };
   const multiRefResult = creationModels(
-    { models: [seedream, sunburst], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } } as never,
+    { models: [singleRef, sunburst], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } } as never,
     'image',
-    seedream.id,
+    singleRef.id,
     sceneDestination(studioScenes.find(scene => scene.id === 'image-blend')!),
     2,
   );
   expect(multiRefResult.selected?.id).toBe(sunburst.id);
   expect(multiRefResult.available.map(model => model.id)).toEqual([sunburst.id]);
-  expect(multiRefResult.compatible.some(model => model.modelId === 'seedream-5.5')).toBe(false);
+  expect(multiRefResult.compatible.some(model => model.modelId === 'single-ref-editor')).toBe(false);
 });
 
 it('supports multi-file reference upload up to 5 images on Image blend while keeping single-file upload on Remove background', async () => {

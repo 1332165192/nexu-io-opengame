@@ -226,7 +226,14 @@ import { WechatPublishStore } from '../services/wechat-publish-store.ts';
 import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
 import { pgGamePublications, type GamePublicationStore } from '../services/game-publication-store.ts';
 import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
-import { publicPreviewRoutes, webPublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
+import {
+  DEFAULT_GAME_RUNTIME_TRACERT_UPSTREAM,
+  GAME_RUNTIME_ANALYTICS_RELAY_PATH,
+  gameRequestContext,
+  publicPreviewRoutes,
+  tracertRelayRoutes,
+  webPublicationRoutes,
+} from '../routes/games/publication.ts';
 import {
   CatalogGameTemplateSearchPort,
   CloudUserGameProjectReadPort,
@@ -856,6 +863,7 @@ export interface CreateApiAppDeps {
   readonly externalGameTool?: ExternalGameProjectTool;
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
   readonly gamePublicationStore?: GamePublicationStore;
+  readonly gameRuntimeTracertFetch?: typeof fetch;
   readonly publishApprovalStore?: PublishApprovalStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
   /**
@@ -3360,9 +3368,28 @@ export function createApiApp(deps: CreateApiAppDeps): {
       })
     : null;
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
+  const gameRuntimeAnalytics = config.GAME_RUNTIME_TRACERT_SPM_A
+    ? {
+        spmA: Number(config.GAME_RUNTIME_TRACERT_SPM_A),
+        upstreamEndpoint: config.GAME_RUNTIME_TRACERT_ENDPOINT ?? DEFAULT_GAME_RUNTIME_TRACERT_UPSTREAM,
+        relayUrl: `${shareOrigin.origin}${GAME_RUNTIME_ANALYTICS_RELAY_PATH}`,
+        environment: (config.GAME_RUNTIME_TRACERT_ENVIRONMENT ?? (config.NODE_ENV === 'production' ? 'prod' : 'test')) as 'prod' | 'test',
+      }
+    : undefined;
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
-    origin: shareOrigin.origin, retire: fleetRetireWorkspace(), cloudTracking,
+    origin: shareOrigin.origin,
+    retire: fleetRetireWorkspace(),
+    cloudTracking,
+    ...(gameRuntimeAnalytics
+      ? {
+          analytics: {
+            endpoint: gameRuntimeAnalytics.relayUrl,
+            spmA: gameRuntimeAnalytics.spmA,
+            environment: gameRuntimeAnalytics.environment,
+          },
+        }
+      : {}),
   }) : undefined;
   const motionPublication = new MotionWebPublishService({
     origin: shareOrigin.origin, store: pgGamePublications(db, 'motion'),
@@ -3672,11 +3699,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
       if (!shareHost) return c.notFound();
     } else if (c.req.path.startsWith('/share/game/')) {
       if (!shareHost || !publication) return c.notFound();
+    } else if (c.req.path === GAME_RUNTIME_ANALYTICS_RELAY_PATH) {
+      if (!shareHost || !gameRuntimeAnalytics) return c.notFound();
     } else if (shareHost && shareOrigin.host !== appOriginUrl.host && shareOrigin.host !== previewOriginUrl?.host) {
       return c.notFound();
     }
     return next();
   });
+  if (gameRuntimeAnalytics) {
+    app.route(
+      GAME_RUNTIME_ANALYTICS_RELAY_PATH,
+      tracertRelayRoutes({
+        spmA: gameRuntimeAnalytics.spmA,
+        upstreamEndpoint: gameRuntimeAnalytics.upstreamEndpoint,
+        fetchFn: deps.gameRuntimeTracertFetch,
+      }),
+    );
+  }
   // Tracking ingestion, public share beacons, and guest game plays share one limiter and one
   // client-IP resolver so proxy hops, header fallbacks and bucket eviction never drift across surfaces.
   const requestRateLimiter = new WindowedRateLimiter({ rateLimiter: deps.rateLimiter });
@@ -3686,7 +3725,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
     trustProxyHops: config.TRUST_PROXY_HOPS,
   };
   app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin, sharePreviewTrackingOptions));
-  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin, sharePreviewTrackingOptions));
+  if (publication) {
+    app.route(
+      '/share/game',
+      publicPreviewRoutes('game', publication, appOriginUrl.origin, {
+        ...sharePreviewTrackingOptions,
+        analyticsEndpoint: gameRuntimeAnalytics?.relayUrl,
+      }),
+    );
+  }
 
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
