@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { DEPARTMENTS, FLOOR, PALETTE, RULES } from './config.js';
 
 const point = (x, y, z) => new THREE.Vector3(x, y, z);

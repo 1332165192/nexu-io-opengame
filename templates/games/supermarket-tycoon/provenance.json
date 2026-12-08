@@ -24,7 +24,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "2702ec1f04c888bf2b81013a027854faa85e57c43a80dd9714cf93c0cb52079c"
+      "sha256": "cabb6e648529dc9eb4f60a4abc46ad78e3e4410fa85c8ba66f4be952b6eec0ee"
     },
     {
       "path": "src/audio.js",
@@ -59,7 +59,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "60fbf2cd4c8cc9a3ccd55ab23fa01b2c062ff78647587b4059080e066465ae46"
+      "sha256": "324b59baecc3d8b63eec872abc49f50c2a797c61155e83ed991cde40e6e29fc2"
     },
     {
       "path": "style.css",

@@ -45,15 +45,15 @@ test('GAME_SDK_CONFIG mounts OpenDesignGameSDK primary global and preserves comp
   }
 });
 
-test('OPENGAME_SDK_VERSION, bridge.sdkVersion snippet, and @opendesignai/game-sdk package.json stay aligned at 0.1.0-next.0', async () => {
+test('OPENGAME_SDK_VERSION, bridge.sdkVersion snippet, and @opendesignai/game-sdk package.json stay aligned at 0.1.0-next.1', async () => {
   const pkgPath = path.resolve(import.meta.dirname, '..', 'packages', 'opengame-sdk', 'package.json');
   const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as { version: string };
-  assert.equal(OPENGAME_SDK_VERSION, '0.1.0-next.0');
+  assert.equal(OPENGAME_SDK_VERSION, '0.1.0-next.1');
   assert.equal(pkg.version, OPENGAME_SDK_VERSION);
   const bridge = createGameBridge({ globalScope: {} });
   assert.equal(bridge.sdkVersion, OPENGAME_SDK_VERSION);
   const snippet = buildStandardSdkModulesSnippet('playgama', { preserveExisting: true });
-  assert.match(snippet, /bridge\.sdkVersion\s*=\s*'0\.1\.0-next\.0'/);
+  assert.match(snippet, /bridge\.sdkVersion\s*=\s*'0\.1\.0-next\.1'/);
 });
 
 test('detectSdkHostPlatform resolves host priority including playgama and detectSdkEnvironment reports preview/prod mode', () => {
@@ -613,7 +613,7 @@ test('buildStandardSdkModulesSnippet derives has()/capabilities from installed m
     const win = dom.window as unknown as Record<string, any>;
     assert.equal(win.OpenDesignGameSDK.ads, undefined);
     assert.equal(win.OpenDesignGameSDK.has('ads'), false);
-    assert.deepEqual([...win.OpenDesignGameSDK.capabilities], ['storage', 'device', 'share', 'ui', 'engagement']);
+    assert.deepEqual([...win.OpenDesignGameSDK.capabilities], ['storage', 'device', 'share', 'ui', 'engagement', 'analytics']);
     win.OpenDesignGameSDK.ads = { showRewarded: async () => ({ ok: false, rewarded: false, status: 'unavailable' }) };
     assert.equal(win.OpenDesignGameSDK.has('ads'), true);
     assert.equal(win.OpenDesignGameSDK.capabilities.includes('ads'), true);
