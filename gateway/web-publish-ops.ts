@@ -23,6 +23,10 @@ import {
 } from './web-publish-bundle.ts';
 import { webPublishFor, type WebPublishService } from './web-publish.ts';
 
+// Production Cloud Studio host serving /agent and /studios/* routes
+// (open-design.ai is the marketing site and returns 404 for Studio SPA paths).
+const CLOUD_STUDIO_ORIGIN = 'https://apps.open-design.ai';
+
 const SENSITIVE_PATH_SEGMENTS = new Set([
   '.ssh',
   '.aws',
@@ -184,8 +188,8 @@ export function renderCloudGameWrapperHtml(
     referrerpolicy="no-referrer-when-downgrade"
   ></iframe>
   <nav id="od-play-dock" class="od-play-dock" data-collapsed="false" aria-label="OpenDesign">
-    <a class="od-play-dock-full od-play-cta" id="od-dock-remix" href="https://apps.open-design.ai/agent?mode=game&amp;od_entry_source=opengame_share_play" target="_blank" rel="noopener noreferrer">✨ Make yours</a>
-    <a class="od-play-dock-full od-play-ghost" id="od-dock-more" href="https://apps.open-design.ai/studios/game?od_entry_source=opengame_share_play" target="_blank" rel="noopener noreferrer">More games</a>
+    <a class="od-play-dock-full od-play-cta" id="od-dock-remix" href="${CLOUD_STUDIO_ORIGIN}/agent?mode=game&amp;od_entry_source=opengame_share_play" target="_blank" rel="noopener noreferrer">✨ Make yours</a>
+    <a class="od-play-dock-full od-play-ghost" id="od-dock-more" href="${CLOUD_STUDIO_ORIGIN}/studios/game?od_entry_source=opengame_share_play" target="_blank" rel="noopener noreferrer">More games</a>
     <button type="button" class="od-play-dock-full od-play-ghost" id="od-dock-share">Share</button>
     <button type="button" class="od-play-dock-full od-play-close" id="od-dock-collapse" aria-label="Minimize">&times;</button>
     <button type="button" class="od-play-dock-mini od-play-ghost" id="od-dock-expand">✨ OpenDesign</button>

@@ -10,7 +10,7 @@ import type {
   WebPublishStatusResponse,
   WebPublishTargetKind,
 } from '../../../shared/web-publish';
-import { useI18n } from '../i18n/I18n';
+import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -79,28 +79,19 @@ export function buildShareOnXUrl(
 
 export function buildSharePitchText(
   url: string,
-  options: { title?: string; targetKind: WebPublishTargetKind; locale?: string },
+  options: { title?: string; targetKind: WebPublishTargetKind; t?: Translate },
 ): string {
   const cleanTitle = options.title?.trim();
-  const isZh = (options.locale ?? '').toLowerCase().startsWith('zh');
-  if (isZh) {
-    if (options.targetKind === 'game') {
-      return cleanTitle
-        ? `我刚用 OpenDesign 做了一个可玩小游戏《${cleanTitle}》，点开就能直接玩：${url}`
-        : `我刚用 OpenDesign 做了一个可玩小游戏，点开就能直接玩：${url}`;
-    }
-    return cleanTitle
-      ? `我刚用 OpenDesign 做了《${cleanTitle}》，点开看看：${url}`
-      : `我刚用 OpenDesign 做了一个新作品，点开看看：${url}`;
-  }
+  const format: Translate = options.t ?? ((message, values) =>
+    message.replace(/\{(\w+)\}/g, (_match, key: string) => String(values?.[key] ?? '')));
   if (options.targetKind === 'game') {
     return cleanTitle
-      ? `Play "${cleanTitle}" — I made this playable game with OpenDesign: ${url}`
-      : `Play my new game made with OpenDesign: ${url}`;
+      ? format('Play "{title}" — I made this playable game with OpenDesign: {url}', { title: cleanTitle, url })
+      : format('Play my new game made with OpenDesign: {url}', { url });
   }
   return cleanTitle
-    ? `Check out "${cleanTitle}" made with OpenDesign: ${url}`
-    : `Check out what I made with OpenDesign: ${url}`;
+    ? format('Check out "{title}" made with OpenDesign: {url}', { title: cleanTitle, url })
+    : format('Check out what I made with OpenDesign: {url}', { url });
 }
 
 function buildShareQrDataUrl(url: string): string | null {
@@ -323,9 +314,9 @@ export function WebPublishPopover({
           throw new Error('Clipboard API unavailable');
         }
         const shareText = buildSharePitchText(url, {
-          title: title || status?.title || status?.publication?.name,
+          title: title || status?.title || status?.active?.name,
           targetKind,
-          locale,
+          t,
         });
         await navigator.clipboard.writeText(shareText);
         copiedLink = true;
@@ -351,7 +342,7 @@ export function WebPublishPopover({
       onNotify?.(t('Could not copy share link'), 'error');
     }
     return false;
-  }, [locale, onCopyUrl, onNotify, reportPublish, status?.publication?.name, status?.title, t, targetKind, title]);
+  }, [onCopyUrl, onNotify, reportPublish, status?.active?.name, status?.title, t, targetKind, title]);
 
   const runMutation = useCallback(async (op: Exclude<ActiveOp, null>, copyOnSuccess = false) => {
     if (activeOp) return;

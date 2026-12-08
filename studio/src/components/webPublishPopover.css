@@ -751,7 +751,6 @@
   gap: var(--motion-space-12);
   padding: var(--motion-space-10);
   border-radius: var(--motion-radius-md);
-  border: 1px solid var(--motion-border-subtle);
   background: var(--motion-inset);
 }
 
