@@ -911,9 +911,17 @@ window.bootLocal = function() { return true; };
     await writeFile(path.join(gameDir, 'assets/英雄.png'), TINY_PNG);
     await writeFile(path.join(gameDir, 'assets/scene.gltf'), JSON.stringify({
       asset: { version: '2.0' },
-      images: [{ uri: 'https://cdn-model.example.com/tex.png' }],
+      images: [
+        { uri: 'https://cdn-model.example.com/tex.png' },
+        { uri: '//cdn-proto.example.com/norm.png' },
+      ],
     }));
-    await writeFile(path.join(gameDir, 'assets/icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle r="8"/></svg>');
+    await writeFile(
+      path.join(gameDir, 'assets/icon.svg'),
+      `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- https://commented-only.example.com/ignored.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle r="8"/></svg>`,
+    );
     await games.write(created.game.id, [{
       path: 'index.html',
       content: '<!DOCTYPE html><html><head><title>Audit</title></head><body><img src="./assets/英雄.png"><img src="./assets/icon.svg"><button onclick="window.openStore()">Go</button></body></html>',
@@ -928,13 +936,15 @@ window.bootLocal = function() { return true; };
         networkName,
         slug: 'zip-text-audit',
       }, apiFetch);
-      expect(pkg.checks.find(c => c.label === 'External resources')).toMatchObject({
-        tone: 'fail',
-        vars: { hosts: 'cdn-model.example.com' },
-      });
+      const ext = pkg.checks.find(c => c.label === 'External resources');
+      expect(ext?.tone).toBe('fail');
+      expect(String(ext?.vars?.hosts)).toContain('cdn-model.example.com');
+      expect(String(ext?.vars?.hosts)).toContain('cdn-proto.example.com');
+      expect(String(ext?.vars?.hosts)).not.toContain('commented-only.example.com');
+      expect(String(ext?.vars?.hosts)).not.toContain('w3.org');
     }
 
-    // Replace remote URI with local asset -> all ZIP checks pass, including Tencent pure-ASCII remapping & SVG xmlns allowance.
+    // Replace remote & protocol-relative URIs with local asset -> all ZIP checks pass, including SVG comments/DOCTYPE & Tencent pure-ASCII remapping.
     clearPublishBundleCache();
     await writeFile(path.join(gameDir, 'assets/scene.gltf'), JSON.stringify({
       asset: { version: '2.0' },

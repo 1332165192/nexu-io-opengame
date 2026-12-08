@@ -1497,48 +1497,88 @@ function isLikelyTextAsset(relPath: string, bytes: Uint8Array): boolean {
   return true;
 }
 
+interface PlayableDataAsset {
+  name: string;
+  content: string;
+}
+
+function collectPlayableDataAssetHosts(
+  asset: PlayableDataAsset,
+  allowed: readonly string[],
+  hosts: Set<string>,
+): void {
+  const { name, content } = asset;
+  const addChecked = (raw: string) => {
+    const clean = raw.trim().replace(/[),.;'"`\]}>]+$/, '');
+    if (!clean || allowed.includes(clean)) return;
+    if (/^https?:\/\/(?:www\.)?w3\.org\/Graphics\/SVG\//i.test(clean)) return;
+    const host = extractRemoteHost(clean, { allowWs: true, ignoreXmlNamespaces: true });
+    if (host) hosts.add(host);
+  };
+
+  if (/\.(?:json|gltf|webmanifest)$/i.test(name)) {
+    collectJsonExternalHosts(content, hosts);
+  } else if (/\.svg$/i.test(name)) {
+    const noDoctype = content.replace(/<!DOCTYPE\b[^>]*>/gi, ' ');
+    collectSvgExternalHosts(noDoctype, hosts);
+  } else if (/\.html?$/i.test(name)) {
+    collectHtmlExternalHosts(content, hosts);
+  } else {
+    const cleaned = content
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<!DOCTYPE\b[^>]*>/gi, ' ')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ');
+    for (const match of cleaned.matchAll(/\b(?:https?|wss?):\/\/[^\s"'`<>()\\[\]{}]+/gi)) {
+      addChecked(match[0]);
+    }
+    for (const match of cleaned.matchAll(/(?:^|[\s"'`(=,])(\/\/(?:localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::\d+)?(?:\/[^\s"'`<>()\\[\]{}]*)?)/gi)) {
+      addChecked(match[1]);
+    }
+  }
+}
+
 function externalHosts(
   html: string,
   allowed: string[],
   extraTexts: string[] = [],
   extraJsFiles: string[] = [],
-  extraDataTexts: string[] = [],
+  extraDataAssets: Array<PlayableDataAsset | string> = [],
 ): string[] {
   const hosts = new Set<string>();
   const addUrl = (raw: string, ignoreXmlNamespaces = false) => {
     const clean = raw.trim().replace(/[),.;'"`\]}>]+$/, '');
     if (!clean || allowed.includes(clean)) return;
     if (ignoreXmlNamespaces && BENIGN_XML_NAMESPACE_RE.test(clean)) return;
-    try { hosts.add(new URL(clean).host); } catch { hosts.add(clean); }
+    const host = extractRemoteHost(clean, { allowWs: true, ignoreXmlNamespaces });
+    if (host) hosts.add(host);
   };
   const htmlWithoutScriptBodies = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi, '$1$3');
   for (const text of [htmlWithoutScriptBodies, ...extraTexts]) {
-    for (const match of text.matchAll(/\b(?:src|href|poster)\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
+    for (const match of text.matchAll(/\b(?:src|href|poster)\s*=\s*["']((?:https?:)?\/\/[^"']+)["']/gi)) {
       addUrl(match[1]);
     }
     for (const match of text.matchAll(/\b(?:srcset|imagesrcset)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
       const val = match[1] ?? match[2] ?? '';
       for (const candidate of val.split(',')) {
         const token = candidate.trim().split(/\s+/)[0] ?? '';
-        if (/^https?:\/\//i.test(token)) addUrl(token);
+        if (/^(?:https?:)?\/\//i.test(token)) addUrl(token);
       }
     }
-    for (const match of text.matchAll(/url\(\s*["']?(https?:\/\/[^"')\s]+)["']?\s*\)/gi)) {
+    for (const match of text.matchAll(/url\(\s*["']?((?:https?:)?\/\/[^"')\s]+)["']?\s*\)/gi)) {
       addUrl(match[1]);
     }
-    for (const match of text.matchAll(/\b(?:import|export)\s*(?:[^;\n]*\bfrom\s*)?["'](https?:\/\/[^"']+)["']/gi)) {
+    for (const match of text.matchAll(/\b(?:import|export)\s*(?:[^;\n]*\bfrom\s*)?["']((?:https?:)?\/\/[^"']+)["']/gi)) {
       addUrl(match[1]);
     }
-    for (const match of text.matchAll(/\bimport\s*\(\s*["'](https?:\/\/[^"']+)["']\s*\)/gi)) {
+    for (const match of text.matchAll(/\bimport\s*\(\s*["']((?:https?:)?\/\/[^"']+)["']\s*\)/gi)) {
       addUrl(match[1]);
     }
   }
-  for (const text of extraDataTexts) {
-    for (const match of text.matchAll(/\b(?:https?|wss?):\/\/[^\s"'`<>()\\[\]{}]+/gi)) {
-      addUrl(match[0], true);
-    }
+  for (const item of extraDataAssets) {
+    const asset = typeof item === 'string' ? { name: 'asset.txt', content: item } : item;
+    collectPlayableDataAssetHosts(asset, allowed, hosts);
   }
   for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
     const type = (readTagAttr(match[1] ?? '', 'type') ?? '').trim().toLowerCase();
@@ -1720,7 +1760,7 @@ function evaluatePlayableChecks(params: {
   html: string;
   extraTexts?: string[];
   extraJsFiles?: string[];
-  extraDataTexts?: string[];
+  extraDataAssets?: Array<PlayableDataAsset | string>;
   zipEntryNames?: string[];
 }): GamePackageCheck[] {
   const {
@@ -1734,7 +1774,7 @@ function evaluatePlayableChecks(params: {
     html,
     extraTexts = [],
     extraJsFiles = [],
-    extraDataTexts = [],
+    extraDataAssets = [],
     zipEntryNames = [],
   } = params;
   const limitBytes = limitMb * 1024 * 1024;
@@ -1781,7 +1821,7 @@ function evaluatePlayableChecks(params: {
     : network.id === 'tiktok'
       ? [TIKTOK_PLAYABLE_SDK]
       : [];
-  const external = externalHosts(html, allowedExternal, extraTexts, extraJsFiles, extraDataTexts);
+  const external = externalHosts(html, allowedExternal, extraTexts, extraJsFiles, extraDataAssets);
   checks.push(external.length
     ? {
       label: 'External resources',
@@ -3931,7 +3971,7 @@ async function buildPlayableZipFromDirectory(
   const entries: Array<{ name: string; data: Uint8Array | string }> = [];
   const extraJsFiles: string[] = [];
   const extraTexts: string[] = [];
-  const extraDataTexts: string[] = [];
+  const extraDataAssets: PlayableDataAsset[] = [];
   let externalRewrites = 0;
 
   for (const [relPath, bytes] of directory.files) {
@@ -3957,7 +3997,7 @@ async function buildPlayableZipFromDirectory(
     } else if (isLikelyTextAsset(relPath, bytes)) {
       const text0 = decoder.decode(bytes);
       const text = asciiMap ? rewriteAsciiPathRefs(text0, asciiMap) : text0;
-      extraDataTexts.push(text);
+      extraDataAssets.push({ name: outName, content: text });
       entries.push({ name: outName, data: asciiMap ? text : bytes });
     } else {
       entries.push({ name: outName, data: bytes });
@@ -3993,7 +4033,7 @@ async function buildPlayableZipFromDirectory(
     html: rewrite.html,
     extraTexts,
     extraJsFiles,
-    extraDataTexts,
+    extraDataAssets,
     zipEntryNames: entries.map(e => e.name),
   });
   return {
