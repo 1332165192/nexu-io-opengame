@@ -416,7 +416,7 @@ export function GameFeedStage({
   const [reactionGameId, setReactionGameId] = useState(game.id);
   if (reactionGameId !== game.id) {
     setReactionGameId(game.id);
-    setReaction(resolveEffectiveGameReaction(game));
+    setReaction(resolveViewerReaction(game, isCloudMode, trustCardViewerState));
   }
   const currentGameIdRef = useRef<string>(game.id);
   const latestGameRef = useRef<GameCard>(game);

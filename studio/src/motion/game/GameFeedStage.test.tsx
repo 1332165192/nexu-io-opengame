@@ -1166,6 +1166,33 @@ describe('GameFeedStage', () => {
       expect(container.querySelector('button[aria-label="Disliked"]')).toBeNull();
       // Nothing was written into unscoped guest storage for a signed-out cloud visitor.
       expect(localStorage.getItem('om.game-feed.reactions')).toBeNull();
+
+      // Moving to another catalogue card that still carries a retained reaction neither shows it nor rolls the count.
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ id: 'feed-game-2', title: 'Second Runner', reaction: 1, likes: 40 })}
+              totalPoolCount={291}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="Second Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[aria-label="Liked"]')).toBeNull();
+      for (const count of container.querySelectorAll('.om-gf-rail-item[data-action="like"] .om-like-count, .om-gf-info-pill .om-like-count')) {
+        expect(count.hasAttribute('data-roll')).toBe(false);
+        expect(count.hasAttribute('data-prev')).toBe(false);
+      }
     } finally {
       setCachedCloudDisklessMode(null);
       setPrivateSwrIdentity(null);
