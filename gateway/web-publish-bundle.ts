@@ -569,6 +569,17 @@ export async function buildPublishBundle(input: {
         input.coverImage ?? '',
         includeSocialMeta,
         shouldInjectWebSdk,
+        shouldInjectWebSdk ? (input.publicationId ?? '') : '',
+        shouldInjectWebSdk ? (input.publishVersion ?? '') : '',
+        shouldInjectWebSdk && input.analytics
+          ? [
+              input.analytics.enabled !== false,
+              input.analytics.endpoint ?? '',
+              input.analytics.spmA ?? 0,
+              input.analytics.environment ?? 'prod',
+              input.analytics.captureRuntimeErrors === true,
+            ]
+          : null,
         gameMeta.playableAd ?? false,
         gameMeta.remixState ?? null,
         process.env.CWEBP_PATH ?? '',

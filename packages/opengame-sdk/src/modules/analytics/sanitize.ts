@@ -52,6 +52,15 @@ const FORBIDDEN_PROP_KEYS = new Set([
   'workspace_id',
   'filepath',
   'file_path',
+  // Authoritative SDK attribution keys (must not be spoofed by game `track()` calls)
+  'product',
+  'game_id',
+  'publication_id',
+  'publish_version',
+  'channel',
+  'sdk_version',
+  'viewport_bucket',
+  'locale',
 ]);
 
 export function validateEventName(rawName: unknown, allowReserved = false): string | null {

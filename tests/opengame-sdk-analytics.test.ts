@@ -481,3 +481,90 @@ test('WxLikeDriver analytics capability forwards via wx.reportEvent / tt.reportA
   });
   assert.equal((res as { ok: boolean }).ok, false);
 });
+
+test('review regressions: skip aid persistence when noop/DNT, clear opt-out aggregates, keep attribution authoritative', async () => {
+  // 1. Noop and DNT installs must not write localStorage['og:aid:*']
+  const lsWrites: string[] = [];
+  const lsSpy = {
+    getItem: () => null,
+    setItem: (k: string) => { lsWrites.push(k); },
+    removeItem: () => {},
+  };
+  const noopBridge = createStandardGameBridge({
+    globalScope: { localStorage: lsSpy },
+    analytics: { gameId: 'noop-g' },
+  });
+  await noopBridge.analytics.flush({ urgent: true });
+  assert.deepEqual(
+    lsWrites.filter((k) => k.startsWith('og:aid:')),
+    [],
+    'noop analytics must not persist anonymous_id',
+  );
+  noopBridge.dispose();
+
+  lsWrites.length = 0;
+  const dntBridge = createStandardGameBridge({
+    globalScope: { localStorage: lsSpy, navigator: { doNotTrack: '1' } },
+    analytics: { gameId: 'dnt-g', endpoint: 'https://play.open-design.app/t/events', spmA: 5 },
+  });
+  await dntBridge.analytics.flush({ urgent: true });
+  assert.deepEqual(
+    lsWrites.filter((k) => k.startsWith('og:aid:')),
+    [],
+    'DNT analytics must not persist anonymous_id',
+  );
+  dntBridge.dispose();
+
+  // 2. setEnabled(false) clears opt-out-window aggregates & pauses active duration timer
+  let now = 1_700_000_000_000;
+  const captured: Array<{ event: string; properties: Record<string, unknown> }> = [];
+  const b = createGameBridge({ mode: 'production', host: 'web', globalScope: {}, now: () => now }).use(
+    createAnalyticsModule({
+      gameId: 'auth-g',
+      channel: 'web_publish',
+      flushIntervalMs: 0,
+      transport: {
+        provider: 'capture',
+        send(events) {
+          for (const e of events) captured.push({ event: e.event, properties: { ...e.properties } });
+          return { ok: true };
+        },
+      },
+    }),
+  );
+  await b.analytics.flush();
+  captured.length = 0;
+
+  now += 1000;
+  b.analytics.setEnabled(false);
+  now += 60_000; // 60s opt-out window
+  b.analytics.recordApiUsage('device', 'getViewport', 'success');
+  b.analytics.track('ignored_during_optout', { n: 1 });
+
+  b.analytics.setEnabled(true);
+  now += 500; // only 500ms while enabled
+  b.analytics.track('after_reenable', {
+    channel: 'spoofed_ios',
+    game_id: 'spoofed_game',
+    publication_id: 'spoofed_pub',
+    product: 'spoofed_prod',
+    legit_key: 42,
+  });
+  await b.analytics.flush({ urgent: true });
+
+  assert.equal(captured.some((e) => e.event === 'ignored_during_optout'), false);
+  assert.equal(captured.some((e) => e.event === 'sdk_usage_summary'), false, 'opt-out API usage must not leak after re-enable');
+  const sessionEv = captured.find((e) => e.event === 'game_session_end');
+  assert.ok(sessionEv);
+  assert.equal(sessionEv.properties.play_duration_ms, 500, 'opt-out 60s window must not leak into play_duration_ms');
+
+  // 3. Authoritative base attribution cannot be overwritten or spoofed by track()
+  const afterEv = captured.find((e) => e.event === 'after_reenable');
+  assert.ok(afterEv);
+  assert.equal(afterEv.properties.channel, 'web_publish');
+  assert.equal(afterEv.properties.game_id, 'auth-g');
+  assert.equal(afterEv.properties.product, 'opengame_runtime');
+  assert.equal(afterEv.properties.publication_id, undefined, 'caller must not spoof unset publication_id');
+  assert.equal(afterEv.properties.legit_key, 42);
+  b.dispose();
+});

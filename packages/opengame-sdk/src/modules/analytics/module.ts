@@ -197,21 +197,28 @@ export function createAnalyticsModule(
       let enabled = options.enabled !== false && !(respectDoNotTrack && isDoNotTrackEnabled(ctx.host));
       let disposed = false;
 
-      const anonymousId = resolveAnonymousId(ctx.host, options.gameId);
+      let resolvedAnonymousId: string | null = null;
       const sessionId = generateUuidV4(ctx.host);
       const environment = options.environment ?? (ctx.env.mode === 'preview' ? 'test' : 'prod');
       const channel = options.channel ?? (ctx.env.mode === 'preview' ? 'preview' : String(ctx.env.host));
       const viewportBucket = detectViewportBucket(ctx.host);
       const locale = detectLocale(ctx.host);
 
-      const batchMeta: AnalyticsBatchMeta = {
-        anonymousId,
-        sessionId,
-        environment,
-        sdkName: 'opengame-sdk',
-        sdkVersion: ctx.sdkVersion,
-        behaviorVersion: '1',
-      };
+      function getBatchMeta(): AnalyticsBatchMeta {
+        if (resolvedAnonymousId === null) {
+          resolvedAnonymousId = enabled && transport.provider !== 'noop'
+            ? resolveAnonymousId(ctx.host, options.gameId)
+            : generateUuidV4(ctx.host);
+        }
+        return {
+          anonymousId: resolvedAnonymousId,
+          sessionId,
+          environment,
+          sdkName: 'opengame-sdk',
+          sdkVersion: ctx.sdkVersion,
+          behaviorVersion: '1',
+        };
+      }
 
       const baseProps: AnalyticsProperties = {
         product: 'opengame_runtime',
@@ -249,7 +256,7 @@ export function createAnalyticsModule(
 
       // Session / round timers.
       const bootAt = ctx.now();
-      let activeSince: number | null = bootAt;
+      let activeSince: number | null = enabled ? bootAt : null;
       let pendingPlayDurationMs = 0;
       let sessionSeq = 0;
       let roundIndex = 0;
@@ -286,8 +293,8 @@ export function createAnalyticsModule(
           event: eventName,
           source,
           properties: {
-            ...baseProps,
             ...extraProps,
+            ...baseProps,
           },
         };
         if (queue.length >= maxQueueSize) {
@@ -324,7 +331,7 @@ export function createAnalyticsModule(
         outcome: SdkApiOutcome = 'success',
         details?: AnalyticsRecordUsageDetails,
       ): void {
-        if (disposed) return;
+        if (disposed || !enabled) return;
         const mod = sanitizeShortCode(moduleName, 24) ?? 'unknown';
         const method = sanitizeShortCode(methodName, 32) ?? 'unknown';
         const key = `${mod}.${method}`;
@@ -418,8 +425,9 @@ export function createAnalyticsModule(
         }
 
         const batch = queue.splice(0, queue.length);
+        const meta = getBatchMeta();
         const run = Promise.resolve()
-          .then(() => transport.send(batch, batchMeta, { urgent: Boolean(flushOpts.urgent) }))
+          .then(() => transport.send(batch, meta, { urgent: Boolean(flushOpts.urgent) }))
           .then(() => undefined, () => undefined);
 
         flushing = run;
@@ -436,7 +444,7 @@ export function createAnalyticsModule(
       }
 
       function handleForegroundShow(): void {
-        if (disposed) return;
+        if (disposed || !enabled) return;
         if (activeSince === null) {
           activeSince = ctx.now();
         }
@@ -672,10 +680,20 @@ export function createAnalyticsModule(
           return flushNow(flushOpts).catch(() => undefined);
         },
         setEnabled(next: boolean) {
-          enabled = Boolean(next);
+          const nextEnabled = Boolean(next);
+          if (nextEnabled === enabled) return;
+          enabled = nextEnabled;
           if (!enabled) {
             clearTimer();
             queue.length = 0;
+            deltaUsage.clear();
+            deltaTotalCalls = 0;
+            deltaErrorCalls = 0;
+            deltaUnavailableCalls = 0;
+            pendingPlayDurationMs = 0;
+            activeSince = null;
+          } else {
+            activeSince = ctx.now();
           }
         },
         isEnabled() {
