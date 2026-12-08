@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { sha256Canonical } from '../shared/idempotency-key.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -62,16 +64,18 @@ type LegacyCloudShareFile = {
 export interface WebPublishAccountClient {
   readLocalSessionState?(): Promise<{ identity?: string; signedIn: boolean }>;
   isSignedIn(): Promise<boolean>;
-  listWorkspaces(): Promise<OpenDesignWorkspaceInfo[]>;
+  listWorkspaces(signal?: AbortSignal, expectedIdentity?: string): Promise<OpenDesignWorkspaceInfo[]>;
   runWithEnv(
     args: string[],
     extraEnv?: Record<string, string>,
-    options?: { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number },
+    options?: { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number; expectedIdentity?: string },
   ): Promise<string>;
   summary?: (refresh?: boolean) => Promise<AccountSummary>;
 }
 
+export type PublishAuthorization = { identity: string; publicationDigest?: string };
 type PublishOptions = {
+  authorization?: PublishAuthorization;
   filePath?: string;
   workspaceId?: string;
   mode?: WebPublishMode;
@@ -496,6 +500,7 @@ export class WebPublishService {
   readonly legacyCloudShareRoot: string;
   private _account: WebPublishAccountClient;
   private hasExplicitAccount: boolean;
+  private readonly approvedAccount = new AsyncLocalStorage<string>();
 
   constructor(dataDirectory: string, account?: WebPublishAccountClient) {
     this.dataDirectory = path.resolve(dataDirectory);
@@ -561,17 +566,29 @@ export class WebPublishService {
     });
   }
 
+  private async verifyApprovedAccount() {
+    const expectedIdentity = this.approvedAccount.getStore();
+    if (expectedIdentity) {
+      const session = await this.account.readLocalSessionState?.();
+      if (!session?.signedIn || session.identity !== expectedIdentity) {
+        throw new Error('OPENDESIGN_SIGN_IN_REQUIRED: The approved OpenDesign account changed. Request a new approval.');
+      }
+    }
+    return expectedIdentity;
+  }
+
   private async runVelaJson(
     args: string[],
     workspaceId: string,
   ): Promise<Record<string, unknown>> {
+    const expectedIdentity = await this.verifyApprovedAccount();
     const stdout = await this.account.runWithEnv(
       args,
       {
         VELA_INVOCATION_SOURCE: 'open-design',
         ...(workspaceId ? { VELA_WORKSPACE_ID: workspaceId } : {}),
       },
-      { timeoutMs: 120_000 },
+      { timeoutMs: 120_000, expectedIdentity },
     );
     let parsed: unknown;
     try {
@@ -672,6 +689,7 @@ export class WebPublishService {
 
     let failure: unknown;
     try {
+      const expectedIdentity = await this.verifyApprovedAccount();
       await this.account.runWithEnv(
         [
           'team-projects',
@@ -686,7 +704,7 @@ export class WebPublishService {
           VELA_INVOCATION_SOURCE: 'open-design',
           VELA_WORKSPACE_ID: params.workspaceId,
         },
-        { timeoutMs: 60_000 },
+        { timeoutMs: 60_000, expectedIdentity },
       );
     } catch (error) {
       failure = error;
@@ -820,9 +838,8 @@ export class WebPublishService {
 
   async publish(target: WebPublishTarget, options: PublishOptions = {}) {
     const filePath = normalizeEntryPath(options.filePath, target.entryPath || 'index.html');
-    return withProcessLock(this.operationLock(target, filePath), () =>
-      this.publishEntry(target, filePath, options),
-    );
+    const run = () => withProcessLock(this.operationLock(target, filePath), () => this.publishEntry(target, filePath, options));
+    return options.authorization ? this.approvedAccount.run(options.authorization.identity, run) : run();
   }
 
   private async publishEntry(target: WebPublishTarget, filePath: string, options: PublishOptions): Promise<{
@@ -835,7 +852,8 @@ export class WebPublishService {
     const defaultBrandName = currentProductId() === 'opengame' ? 'OpenGame Web' : 'OpenMotion Web';
     const displayName = (options.name || target.title || filePath).trim().slice(0, 120) || defaultBrandName;
 
-    const workspaces = await this.account.listWorkspaces();
+    const expectedIdentity = await this.verifyApprovedAccount();
+    const workspaces = await this.account.listWorkspaces(undefined, expectedIdentity);
     const workspace = selectTargetWorkspace(workspaces, options.workspaceId);
 
     const existingState = await this.readState(target.kind, target.id);
@@ -1165,12 +1183,32 @@ export class WebPublishService {
     return chosen?.filePath || chosen?.entryPath;
   }
 
+  async publicationSelection(target: Pick<WebPublishTarget, 'kind' | 'id' | 'entryPath'>, filePath?: string) {
+    const entry = normalizeEntryPath(filePath, target.entryPath || 'index.html');
+    const publication = (await this.readState(target.kind, target.id)).publications[entry];
+    return {
+      filePath: entry,
+      publication: publication?.url ?? undefined,
+      digest: sha256Canonical(publication ? [publication.cloudProjectId, publication.workspaceId, publication.slug, publication.versionId, publication.status] : null),
+    };
+  }
+
   async unpublish(
     target: Pick<WebPublishTarget, 'kind' | 'id' | 'entryPath'>,
-    options: { filePath?: string } = {},
+    options: { filePath?: string; authorization?: PublishAuthorization } = {},
   ): Promise<{ publication: WebPublicationRecord; deployment: WebPublicationRecord }> {
     const filePath = normalizeEntryPath(options.filePath, target.entryPath || 'index.html');
-    return withProcessLock(this.operationLock(target, filePath), () => this.unpublishEntry(target, filePath));
+    const run = () => withProcessLock(this.operationLock(target, filePath), async () => {
+      if (options.authorization) {
+        const selection = await this.publicationSelection(target, filePath);
+        if (selection.digest !== options.authorization.publicationDigest) {
+          throw new Error('DEPLOY_CONFLICT: The public link changed. Request a new approval.');
+        }
+        await this.verifyApprovedAccount();
+      }
+      return this.unpublishEntry(target, filePath);
+    });
+    return options.authorization ? this.approvedAccount.run(options.authorization.identity, run) : run();
   }
 
   private async stopPublication(current: WebPublicationRecord, cloudProjectId: string) {

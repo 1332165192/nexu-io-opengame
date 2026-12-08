@@ -218,7 +218,7 @@ test('E2E full chain: Streamable HTTP & stdio MCP deployment, game lifecycle wit
     const { client, pushes } = createRecordingWebPublishAccount();
     webPublishFor(store.directory, client);
 
-    const running = await startServer(store, 0, { editor: false });
+    const running = await startServer(store, 0, { editor: false, confirmPublish: async () => true });
     const port = (running.server.address() as { port: number }).port;
     const origin = `http://127.0.0.1:${port}`;
     const mcpUrl = `${origin}${MCP_HTTP_PATH}`;

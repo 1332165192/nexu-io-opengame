@@ -921,6 +921,7 @@ test('WebPublish retries a new link without interrupting the old one and allows 
       : dispatch(store, args, origin, service);
   const { designProjectsFor } = await import('../design-projects.ts');
   const { client } = createMockWebPublishAccount();
+  const { localPublishApprovals } = await import('../gateway/publish-approval.ts');
   const calls: Array<{ args: string[]; workspaceId?: string }> = [];
   const origRun = client.runWithEnv.bind(client);
   let failSharePublish = false;
@@ -970,6 +971,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
   assert.equal(statusAfterFailure.active?.slug, firstSlug);
   assert.equal(statusAfterFailure.active?.status, 'published');
 
+  const stopArgs = { command: 'unpublish', targetKind: 'design', targetId: created.id };
+  const pendingStop = await dispatch(store, stopArgs, 'http://127.0.0.1:4173', service) as any;
+  assert.equal(pendingStop.code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(await localPublishApprovals.decide(pendingStop.approvalId, {
+    user: 'web-publish-test', workspace: store.directory,
+  }, true), true);
   failSharePublish = false;
   const rotated = await rotate();
   assert.equal(rotated.publication.status, 'published');
@@ -978,6 +985,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
   assert.equal(rotated.publication.cloudProjectId, failedPublish[failedPublish.indexOf('--project-id') + 1]);
   assert.deepEqual(calls.slice(-2).map(c => c.args.slice(0, 2)), [['share', 'publish'], ['share', 'stop']]);
   assert.equal(calls.at(-1)?.args[2], firstSlug);
+
+  const staleStop = await dispatch(store, { ...stopArgs, approvalId: pendingStop.approvalId },
+    'http://127.0.0.1:4173', service) as any;
+  assert.equal(staleStop.code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.notEqual(staleStop.approvalId, pendingStop.approvalId);
+  assert.equal((await service.status({ kind: 'design', id: created.id, entryPath: 'index.html' })).active?.slug, rotated.publication.slug);
 
   // 3. Delete the local design project; status & unpublish must still succeed from persisted records
   await design.trash(created.id, 'wp-rot-del-trash');

@@ -53,7 +53,8 @@ test('Modern MCP elicits a Studio decision before dispatching public link change
     async runWithEnv() { assert.fail('Unexpected OpenDesign request'); },
   });
   let changes = 0;
-  const running = await startServer(store, 0, { editor: false });
+  let userConfirms = false;
+  const running = await startServer(store, 0, { editor: false, confirmPublish: async () => userConfirms });
   const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
   const { token } = await mcpHttpFor(store).tokenStore.create('Publish approval test', 'admin', origin + '/mcp');
   const args = { target: 'cloud_web', studio: 'game', projectId: 'community-example', action: 'publish',
@@ -107,6 +108,9 @@ test('Modern MCP elicits a Studio decision before dispatching public link change
     assert.equal((await fetch(url, { method: 'POST', headers: { Origin: origin }, body: 'decision=approve' })).status, 403);
     assert.equal((await submitPublishApproval(legacy.structuredContent.approvalUrl, 'decline')).status, 200);
     assert.equal((await fetch(legacy.structuredContent.approvalUrl)).status, 404);
+    assert.equal((await submitPublishApproval(url)).status, 403);
+    assert.equal(changes, 0);
+    userConfirms = true;
     assert.equal((await submitPublishApproval(url)).status, 200);
     assert.equal((await call(early)).structuredContent.url, 'https://example.test/public');
     assert.equal(changes, 1);

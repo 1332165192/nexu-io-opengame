@@ -28,5 +28,6 @@ export async function requireLocalPublishApproval(
       settingsHandoff: buildMediaSettingsHandoff(entry),
     });
   }
-  return localPublishApprovals.require(origin, { ...intent, ...identity }, approvalId);
+  const required = await localPublishApprovals.require(origin, { ...intent, ...identity }, approvalId);
+  return required ? { required } as const : { identity: identity.user } as const;
 }
