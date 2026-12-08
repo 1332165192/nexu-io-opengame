@@ -8617,9 +8617,10 @@ it('keeps Motion graphics inside video creation and separates its templates from
   expect(videoTabsText).not.toContain('TOP 100 brands');
   expect(videoTabsText).not.toContain('Motion graphics');
 
-  // 4) Closing back to home and clicking Make a video directly opens AI Video with pure Video templates
-  const closeBtn = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
-  await act(async () => closeBtn.click());
+  // 4) Motion Studio hides the standalone hero close button; clearing the active mode returns home
+  expect(container.querySelector('.om-sa-mode-hero-close')).toBeNull();
+  const clearModeBtn = container.querySelector('button[aria-label="Clear mode"]') as HTMLButtonElement;
+  await act(async () => clearModeBtn.click());
   await flush();
   const videoStarter = [...container.querySelectorAll('.om-sa-starter-card')].find(
     el => el.textContent?.includes('Make a video'),
