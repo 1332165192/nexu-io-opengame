@@ -8,7 +8,6 @@ import { Button } from 'open-design-ui/button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_CHOICE_CARD_ACTION_LABEL,
-  DEFAULT_CONCEPT_ART_LABEL,
   resolveChoiceCardDefaultSelections,
   summarizeChoiceCardSelections,
   type SuperAgentChoiceCard,
@@ -197,9 +196,10 @@ export function ChoiceCard({
     : card.defaultActionLabel;
   const confirmButtonLabel = card.confirmActionLabel || t('Confirm & start');
   const primaryButtonLabel = isDirty ? confirmButtonLabel : defaultButtonLabel;
-  const conceptLabel = card.conceptArtOption?.label === DEFAULT_CONCEPT_ART_LABEL
-    ? t('Generate 1 concept art anchor first')
-    : (card.conceptArtOption?.label || t('Generate 1 concept art anchor first'));
+  // Fixed product capability toggle: always render canonical localized copy
+  // so LLM-authored phrasing never leaks internal jargon (e.g. "style anchor").
+  const conceptLabel = t('Generate 1 concept art anchor first');
+  const conceptDescription = t('Creates one style-anchor image before generating other visuals.');
 
   return (
     <section
@@ -291,9 +291,7 @@ export function ChoiceCard({
               <Palette size={15} className="om-sa-choice-concept-icon" aria-hidden="true" />
               <span className="om-sa-choice-concept-copy">
                 <span className="om-sa-choice-concept-label">{conceptLabel}</span>
-                <span className="om-sa-choice-concept-desc">
-                  {card.conceptArtOption?.description || t('Creates one style-anchor image before generating other visuals.')}
-                </span>
+                <span className="om-sa-choice-concept-desc">{conceptDescription}</span>
               </span>
             </span>
             <span className="om-sa-choice-switch-track" aria-hidden="true">
