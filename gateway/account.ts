@@ -440,7 +440,7 @@ function failureCode(attempt: AccountAttempt, cancelled: boolean): AccountErrorC
   if (attempt.persisted) return 'credentials_rejected';
   const [stage, , errorKind] = attempt.stages.findLast(entry => entry.split(':')[1] === 'failed' && !entry.startsWith('browser_open_result'))?.split(':') ?? [];
   // A failed exchange caused by an unreachable service is retryable, not a rejection.
-  if (errorKind === 'credential_persist_error') return 'local_storage_unavailable';
+  if (stage === 'credential_persist_result' && errorKind === 'credential_persist_error') return 'local_storage_unavailable';
   const unreachable = errorKind === 'network_error';
   if ((stage === 'token_exchange_result' || stage === 'credential_persist_result') && !unreachable) return 'credentials_rejected';
   if (cancelled || (stage === 'device_authorization_result' && errorKind !== 'network_error')) return 'authorization_expired';
@@ -1142,16 +1142,16 @@ export class OpenDesignAccount {
     });
     return this.summary();
   }
-  private async writeSignInState(attempt: AccountAttempt, write: () => Promise<unknown>) {
+  private async writeSignInState(generation: number, attempt: AccountAttempt, write: () => Promise<unknown>) {
     try { await write(); }
     catch (error) {
-      attempt.storageFailureReason = accountStorageFailureReason(error);
+      if (generation === this.generation) attempt.storageFailureReason = accountStorageFailureReason(error);
       throw new SignInFailure('local_storage_unavailable');
     }
   }
   private async authorize(generation: number) {
     let attempt = this.attempt!;
-    await this.writeSignInState(attempt, async () => {
+    await this.writeSignInState(generation, attempt, async () => {
       await mkdir(this.home, { recursive: true, mode: 0o700 });
       if (generation !== this.generation) return;
       await this.commit(generation, async () => {
@@ -1235,7 +1235,7 @@ export class OpenDesignAccount {
     if (!signedInProfile(profile)) throw new SignInFailure('credentials_rejected');
     if (generation !== this.generation) return;
     this.syncing = true;
-    await this.writeSignInState(attempt, () => this.commit(generation, () => writeSettings(path.join(this.root, 'session.json'), { id: randomUUID() })));
+    await this.writeSignInState(generation, attempt, () => this.commit(generation, () => writeSettings(path.join(this.root, 'session.json'), { id: randomUUID() })));
     if (generation !== this.generation) return;
     let syncedAtLogin = false;
     await this.models(true).then(() => { syncedAtLogin = true; }, () => { this.error = 'Signed in, but the model catalogue could not be synced. Retry in Model providers.'; });

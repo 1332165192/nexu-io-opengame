@@ -870,6 +870,32 @@ test('sign-in reports a permission failure when it cannot create the credentials
   }
 }));
 
+test('sign-in reports local storage failure if the session marker cannot be saved after credential persistence', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, t => fixture(async store => {
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, { binary, log: () => {}, track: record => records.push(record) });
+  t.after(() => account.close());
+  await chmod(binary, 0o755);
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  // The connector can still write credentials in its own subdirectory, but not the session marker in the parent.
+  await chmod(account.root, 0o500);
+  try {
+    await writeFile(path.join(account.home, 'authorize'), 'yes');
+    await until(async () => (await account.summary()).state !== 'authorizing');
+    const failed = await account.summary();
+    assert.equal(failed.state, 'signed-out');
+    assert.equal(failed.errorCode, 'local_storage_unavailable');
+    assert.equal(failed.attempt?.receipt, 'accepted');
+    assert.equal(records[0]?.failure_reason, 'local_storage_permission_denied');
+    assert.equal(await account.identity(), undefined);
+    assert((await stat(path.join(account.home, 'config.json'))).isFile(), 'persisted credentials remain on disk');
+  } finally {
+    await chmod(account.root, 0o700);
+  }
+}));
+
 test('connector credential persistence failure reports the storage cause instead of a network failure', t => fixture(async store => {
   const records: SignInRecord[] = [];
   const account = new OpenDesignAccount(store.directory, { binary, log: () => {}, track: record => records.push(record) });
