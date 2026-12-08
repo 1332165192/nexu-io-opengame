@@ -344,6 +344,8 @@ export function ConversationStream({
   catalogComposerRef,
   active = true,
   chat,
+  routedChatId,
+  composerScopeKey,
   homeVisit = 0,
   conversations = [],
   activeArtifacts = [],
@@ -359,6 +361,7 @@ export function ConversationStream({
   loading,
   loadFailed,
   sending,
+  stopping = false,
   sidebarOpen,
   viewerOpen,
   activeViewerArtifactId = null,
@@ -427,6 +430,10 @@ export function ConversationStream({
   active?: boolean;
   catalogComposerRef?: Ref<(conversationId: string, prompt: string) => void>;
   chat: SuperAgentChat | null;
+  /** Route-selected chat ID; changes before `chat` finishes loading when switching conversations. */
+  routedChatId?: string | null;
+  /** Monotonic task scope key from the workspace; stays unchanged when a blank draft materializes in-place. */
+  composerScopeKey?: number;
   conversations?: SuperAgentChatSummary[];
   activeArtifacts?: SuperAgentArtifact[];
   requestedMode?: SuperAgentCreationModeId | null;
@@ -442,6 +449,7 @@ export function ConversationStream({
   loading: boolean;
   loadFailed: boolean;
   sending: boolean;
+  stopping?: boolean;
   sidebarOpen: boolean;
   viewerOpen: boolean;
   activeViewerArtifactId?: string | null;
@@ -573,6 +581,15 @@ export function ConversationStream({
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const mountedRef = useRef(true);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const uploadSessionRef = useRef(0);
+  const uploadSeqRef = useRef(0);
+  const activeUploadIdRef = useRef<number | null>(null);
+  const effectiveScopeKey = composerScopeKey !== undefined
+    ? `scope:${composerScopeKey}`
+    : `chat:${routedChatId !== undefined ? (routedChatId ?? '') : (chat?.id ?? '')}`;
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const cancelRenameRef = useRef(false);
@@ -588,6 +605,7 @@ export function ConversationStream({
   attachmentsRef.current = attachments;
   const prevInlineKeysRef = useRef<Set<string>>(new Set());
   const prevChatIdRef = useRef<string | undefined>(chat?.id);
+  const prevScopeKeyRef = useRef<string>(effectiveScopeKey);
   const autoFocusedHandoffRef = useRef<string | null>(null);
   useEffect(() => {
     if (!active || !chat?.id || !chat.externalHandoff || chat.messages.length > 0) return;
@@ -736,9 +754,30 @@ export function ConversationStream({
   // Set when a draft seed lands in this commit, so a chat switch committed alongside it (a new-chat handoff
   // leaving an open conversation) does not clear the prefill. Reset after every commit's effects.
   const seededThisCommitRef = useRef(false);
+  const invalidatePendingUploads = useCallback(() => {
+    uploadSessionRef.current += 1;
+    sampleAttachSeqRef.current += 1;
+    pendingSampleUploadRef.current = null;
+    activeUploadIdRef.current = null;
+    setUploading(false);
+    if (uploadInputRef.current) uploadInputRef.current.value = '';
+    if (folderInputRef.current) folderInputRef.current.value = '';
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      uploadSessionRef.current += 1;
+      sampleAttachSeqRef.current += 1;
+      activeUploadIdRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (!draftSeed || appliedDraftSeedRef.current === draftSeed.id) return;
     appliedDraftSeedRef.current = draftSeed.id;
+    invalidatePendingUploads();
     pendingGameBrief.current = draftSeed.gameBriefRequestId ? { text: draftSeed.text, requestId: draftSeed.gameBriefRequestId } : null;
     seededThisCommitRef.current = true;
     setText(draftSeed.text);
@@ -756,17 +795,36 @@ export function ConversationStream({
     }
     if (draftSeed.remix) triggerRemixAttention();
     requestAnimationFrame(() => composerRef.current?.focus());
-  }, [draftSeed, chat?.messages.length, enterMode, triggerRemixAttention]);
+  }, [draftSeed, chat?.messages.length, enterMode, invalidatePendingUploads, triggerRemixAttention]);
+
+  // Runs after the `draftSeed` effect so a handoff switching chats in the same commit keeps its
+  // seeded prompt and attachments, while any ordinary task switch cancels in-flight uploads and
+  // clears stale composer draft attachments immediately.
+  useEffect(() => {
+    if (prevScopeKeyRef.current === effectiveScopeKey) return;
+    prevScopeKeyRef.current = effectiveScopeKey;
+    invalidatePendingUploads();
+    if (!seededThisCommitRef.current) {
+      setText('');
+      setSegments([]);
+      setInlineMentions([]);
+      prevInlineKeysRef.current = new Set();
+      composerRef.current?.clear();
+      attachmentsRef.current = [];
+      onAttachmentsChange([]);
+    }
+  }, [effectiveScopeKey, invalidatePendingUploads, onAttachmentsChange]);
 
   useEffect(() => {
     if (!active || !showHeaderModelPicker) setHeaderModelMenuOpen(false);
     if (!active) {
+      invalidatePendingUploads();
       setMentionMenuOpen(false);
       setModelMenuOpen(false);
       setApprovalMenuOpen(false);
       setPreviewingChipKey(null);
     }
-  }, [active, showHeaderModelPicker]);
+  }, [active, invalidatePendingUploads, showHeaderModelPicker]);
 
   useEffect(() => {
     if (previewingChipKey && !attachments.some(att => resourceKey(att) === previewingChipKey)) {
@@ -925,7 +983,7 @@ export function ConversationStream({
   const waitingForBriefRuntime = Boolean(pendingGameBrief.current && selection.runtimeId !== PILOT_RUNTIME_ID);
   // Cloud guests can browse cloud models, so they still need to sign in before sending a turn (OPEND-6272 / OPEND-6277).
   const signInToSend = cloudGuest && !editingQueuedId;
-  const canSubmit = hasDraft && !signInToSend && !waitingForBriefRuntime && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+  const canSubmit = hasDraft && !signInToSend && !waitingForBriefRuntime && !sending && !stopping && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
   const [startingSignIn, setStartingSignIn] = useState(false);
   async function startSignInToSend() {
     const hookId = 'studio_generate';
@@ -1058,6 +1116,7 @@ export function ConversationStream({
     if (!active) return;
     if (homeVisit !== previousHomeVisit.current) {
       // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
+      invalidatePendingUploads();
       firstSendRef.current = null;
       if (!seededThisCommitRef.current) pendingGameBrief.current = null;
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
@@ -1069,7 +1128,7 @@ export function ConversationStream({
     }
     previousHomeVisit.current = homeVisit;
     previousRequestedMode.current = requestedMode;
-  }, [active, homeVisit, requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode]);
+  }, [active, homeVisit, requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode, invalidatePendingUploads]);
 
   useEffect(() => {
     const prevId = prevChatIdRef.current;
@@ -1436,6 +1495,7 @@ export function ConversationStream({
   };
 
   const clearComposerAfterSubmit = (options?: { clearAttachments?: boolean; resetMode?: boolean }) => {
+    invalidatePendingUploads();
     setText('');
     setSegments([]);
     setInlineMentions([]);
@@ -2090,7 +2150,10 @@ export function ConversationStream({
    */
   const handleFilesUpload = async (input: File[] | FileList | null, dropped?: { uploads: PendingUpload[]; skipped: number }) => {
     const all = dropped?.uploads ?? (input ? pendingUploads(input) : []);
-    if (!all.length || uploading) return;
+    if (!all.length || activeUploadIdRef.current !== null) return;
+    const sessionAtStart = uploadSessionRef.current;
+    const uploadId = ++uploadSeqRef.current;
+    activeUploadIdRef.current = uploadId;
     const room = Math.max(0, MAX_TURN_ATTACHMENTS - attachmentsRef.current.length);
     const batch = all.slice(0, room);
     const notAdded = all.length - batch.length + (dropped?.skipped ?? 0);
@@ -2101,15 +2164,20 @@ export function ConversationStream({
       const failed: { name: string; reason: string }[] = [];
       let uploadedMedia = false;
       for (const { file, path } of batch) {
+        if (uploadSessionRef.current !== sessionAtStart) break;
         try {
           const attachment = await uploadSuperAgentFile(file, path);
           if (attachment.kind === 'asset') uploadedMedia = true;
+          if (uploadSessionRef.current !== sessionAtStart) break;
           added.push(attachment);
           composerRef.current?.insertMention(attachment, { replaceTrigger: false });
         } catch (error) {
+          if (uploadSessionRef.current !== sessionAtStart) break;
           failed.push({ name: path, reason: t(error instanceof Error && error.message ? error.message : 'Could not upload file') });
         }
       }
+      if (uploadedMedia && mountedRef.current && activeRef.current) onResourcesUploaded?.();
+      if (uploadSessionRef.current !== sessionAtStart) return;
       const next = [...attachmentsRef.current];
       for (const item of added) {
         if (!next.some(existing => resourceKey(existing) === resourceKey(item))) {
@@ -2117,7 +2185,6 @@ export function ConversationStream({
         }
       }
       if (added.length) onAttachmentsChange(next.slice(0, MAX_TURN_ATTACHMENTS));
-      if (uploadedMedia) onResourcesUploaded?.();
       // These name the user's own files, so they go through the authored-feedback toast; the toast translates
       // the sentence and keeps the file names (see studio/src/i18n/systemMessages.ts).
       if (failed.length) {
@@ -2134,9 +2201,12 @@ export function ConversationStream({
         requestAnimationFrame(() => composerRef.current?.focus());
       }
     } finally {
-      setUploading(false);
-      if (uploadInputRef.current) uploadInputRef.current.value = '';
-      if (folderInputRef.current) folderInputRef.current.value = '';
+      if (activeUploadIdRef.current === uploadId) {
+        activeUploadIdRef.current = null;
+        setUploading(false);
+        if (uploadInputRef.current) uploadInputRef.current.value = '';
+        if (folderInputRef.current) folderInputRef.current.value = '';
+      }
     }
   };
 
@@ -2235,11 +2305,15 @@ export function ConversationStream({
       data-mode={activeMode?.id || undefined}
       aria-label={t('Super Agent conversation')}
       onDragOver={event => {
-        if (hasPendingApproval) return;
-        if (event.dataTransfer?.types?.includes('Files')) {
-          event.preventDefault();
-          setDragging(true);
+        if (!event.dataTransfer?.types?.includes('Files')) return;
+        // Always claim the file drag so dropping while uploads are disabled cannot navigate the tab away.
+        event.preventDefault();
+        if (loading || hasPendingApproval) {
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+          setDragging(false);
+          return;
         }
+        setDragging(true);
       }}
       onDragLeave={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node)) {
@@ -2249,8 +2323,12 @@ export function ConversationStream({
       onDrop={event => {
         event.preventDefault();
         setDragging(false);
-        if (hasPendingApproval) return;
-        void collectDroppedFiles(event.dataTransfer).then(dropped => handleFilesUpload(null, dropped));
+        if (loading || hasPendingApproval) return;
+        const sessionAtDrop = uploadSessionRef.current;
+        void collectDroppedFiles(event.dataTransfer).then(dropped => {
+          if (uploadSessionRef.current !== sessionAtDrop) return;
+          void handleFilesUpload(null, dropped);
+        });
       }}
     >
       {dragging && (
@@ -2741,7 +2819,7 @@ export function ConversationStream({
                             variant="plain"
                             className="om-sa-queue-action-btn"
                             aria-label={t('Send Now')}
-                            disabled={sending || hasPendingApproval}
+                            disabled={sending || stopping || hasPendingApproval}
                             onClick={() => {
                               if (isEditingThis) setEditingQueuedId(null);
                               void onSendQueuedNow?.(item.id);
@@ -2754,7 +2832,7 @@ export function ConversationStream({
                             variant="plain"
                             className="om-sa-queue-action-btn"
                             aria-label={t('Edit')}
-                            disabled={sending || hasPendingApproval}
+                            disabled={sending || stopping || hasPendingApproval}
                             onClick={() => handleStartEditQueued(item)}
                             icon={<RemixIcon name="edit-line" size={15} />}
                           />
@@ -2765,7 +2843,7 @@ export function ConversationStream({
                             className="om-sa-queue-action-btn"
                             data-tone="danger"
                             aria-label={t('Delete')}
-                            disabled={sending}
+                            disabled={sending || stopping}
                             onClick={() => {
                               if (isEditingThis) handleCancelEditQueued();
                               void onDeleteQueued?.(item.id);
@@ -3149,7 +3227,7 @@ export function ConversationStream({
             }}
             onCancelEdit={editingQueuedId ? handleCancelEditQueued : undefined}
             onPasteFiles={files => {
-              if (!hasPendingApproval) void handleFilesUpload(files);
+              if (!loading && !hasPendingApproval) void handleFilesUpload(files);
             }}
             onRestoreMentions={restored => {
               const next = [...attachmentsRef.current];
@@ -3187,7 +3265,7 @@ export function ConversationStream({
                 data-active={mentionMenuOpen || undefined}
                 aria-label={t('Attach workspace resources')}
                 aria-expanded={mentionMenuOpen}
-                disabled={uploading || hasPendingApproval}
+                disabled={uploading || loading || hasPendingApproval}
                 onClick={() => {
                   if (mentionMenuOpen && mentionMenuSource !== 'at' && mentionMenuSource !== 'slash') {
                     setMentionMenuOpen(false);
@@ -3351,7 +3429,7 @@ export function ConversationStream({
                   className="om-sa-send-btn"
                   data-stop
                   aria-label={t('Stop')}
-                  disabled={sending}
+                  disabled={sending || stopping}
                   onClick={onStop}
                   icon={<RemixIcon name="checkbox-blank-fill" size={14} />}
                 />

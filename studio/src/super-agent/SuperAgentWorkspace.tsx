@@ -101,6 +101,7 @@ import {
   enqueueSuperAgentMessage,
   fetchWorkspaceResources,
   getSuperAgentChat,
+  isStaleSuperAgentSnapshot,
   listSuperAgentChats,
   peekCachedSuperAgentChat,
   peekCachedSuperAgentChatList,
@@ -702,10 +703,30 @@ export function SuperAgentWorkspace({
   const routedChatIdRef = useRef(chatId);
   const catalogComposerRef = useRef<((conversationId: string, prompt: string) => void) | null>(null);
   routedChatIdRef.current = chatId;
+  // Tracks chats materialized in-place from the current blank draft so their initial `null -> id`
+  // route update keeps the same composer upload/draft scope while real task switches reset it.
+  const materializedChatIdsRef = useRef<Set<string>>(new Set());
+  const composerScopeRef = useRef<{ chatId: string | null; key: number }>({ chatId, key: 0 });
+  if (composerScopeRef.current.chatId !== chatId) {
+    const prev = composerScopeRef.current.chatId;
+    const materializedInPlace = prev === null && chatId !== null && materializedChatIdsRef.current.delete(chatId);
+    composerScopeRef.current = {
+      chatId,
+      key: materializedInPlace ? composerScopeRef.current.key : composerScopeRef.current.key + 1,
+    };
+  }
+  const composerScopeKey = composerScopeRef.current.key;
   const [loadingChat, setLoadingChat] = useState(() => Boolean(active && chatId && !initialCachedChat));
   const [loadFailed, setLoadFailed] = useState(false);
   const [chatRetry, setChatRetry] = useState(0);
   const [sending, setSending] = useState(false);
+  const [stoppingChatIds, setStoppingChatIds] = useState<Set<string>>(() => new Set());
+  const stoppingChatMapRef = useRef<Map<string, {
+    token: number;
+    baseUpdatedAt: number;
+    baseLastUserMessageId: string | null;
+  }>>(new Map());
+  const stopSeqRef = useRef(0);
 
   const [resourcesCatalog, setResourcesCatalog] = useState<SuperAgentResourceCatalog | null>(() =>
     peekCachedWorkspaceResources({ limit: 48 }) ?? null,
@@ -820,7 +841,7 @@ export function SuperAgentWorkspace({
   previewArtifactsRef.current = previewArtifacts;
   // A public trial is already on screen when its chat write or subscription echo arrives.
   const pendingPublicTrials = useRef(new Map<string, SuperAgentArtifact>());
-  const latestSnapshot = useRef<SuperAgentChat | null>(null);
+  const latestSnapshot = useRef<SuperAgentChat | null>(initialCachedChat);
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
   const localPreviewArtifactIds = useMemo(
     () => new Set(previewArtifacts.filter(item => item.kind !== 'game-project' || !activeChat?.artifacts.some(artifact => artifact.id === item.id)).map(item => item.id)),
@@ -1250,7 +1271,29 @@ export function SuperAgentWorkspace({
   const upsertGlobalConversation = agentTasks?.upsertConversation;
 
   const applyChatSnapshot = useCallback((next: SuperAgentChat, isInitialLoad = false) => {
-    if (!isInitialLoad && routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
+    if (!isInitialLoad) {
+      if (routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
+      if (!routedChatIdRef.current && latestSnapshot.current?.id !== next.id) return;
+    }
+    if (isStaleSuperAgentSnapshot(latestSnapshot.current, next)) return;
+    // Unlock Stop only once the stopped turn actually leaves the active state via SSE,
+    // or a genuinely new turn (distinct latest user message) starts running. Same-turn
+    // streaming progress ticks (and cloud stopRequested persistence) keep Stop locked.
+    const pendingStop = stoppingChatMapRef.current.get(next.id);
+    if (pendingStop) {
+      const nextLastUserId = [...next.messages].reverse().find(msg => msg.role === 'user')?.id ?? null;
+      const stoppedViaStream = next.state !== 'running' && next.state !== 'waiting' && next.updatedAt >= pendingStop.baseUpdatedAt;
+      const advancedToNewTurn = next.state === 'running' && nextLastUserId !== pendingStop.baseLastUserMessageId;
+      if (stoppedViaStream || advancedToNewTurn) {
+        stoppingChatMapRef.current.delete(next.id);
+        setStoppingChatIds(prev => {
+          if (!prev.has(next.id)) return prev;
+          const copy = new Set(prev);
+          copy.delete(next.id);
+          return copy;
+        });
+      }
+    }
     latestSnapshot.current = next;
     seedCachedSuperAgentChat(next);
     setActiveChat(next);
@@ -1379,6 +1422,7 @@ export function SuperAgentWorkspace({
     // previous account's chat and viewer tabs, and never fetch or resync (which would 401-loop
     // on an in-place sign-out while `/agent/<chatId>` stays mounted).
     if (cloudGuest) {
+      latestSnapshot.current = null;
       setActiveChat(null);
       setLoadingChat(false);
       setLoadFailed(false);
@@ -1389,6 +1433,7 @@ export function SuperAgentWorkspace({
     }
     if (!active && !subscribedChatId) return;
     if (active && !subscribedChatId) {
+      latestSnapshot.current = null;
       setActiveChat(null);
       setLoadingChat(false);
       setLoadFailed(false);
@@ -1515,6 +1560,7 @@ export function SuperAgentWorkspace({
     }
 
     if (payload.newChat !== false && !payload.initialArtifact) {
+      latestSnapshot.current = null;
       setActiveChat(null);
       setViewerOpen(false);
       handledRequestedGameRef.current = null;
@@ -1544,6 +1590,7 @@ export function SuperAgentWorkspace({
         .then(created => {
           applyChatSnapshot(created.conversation, true);
           if (created.conversation.artifacts.length > 0) setViewerOpen(true);
+          if (!routedChatIdRef.current) materializedChatIdsRef.current.add(created.conversation.id);
           onChatIdChange(created.conversation.id, true);
         })
         .catch(() => { /* composer still holds draft + attachments */ });
@@ -1601,6 +1648,7 @@ export function SuperAgentWorkspace({
     });
     applyChatSnapshot(created.conversation, true);
     if (created.conversation.artifacts.length > 0) setViewerOpen(true);
+    if (!routedChatIdRef.current) materializedChatIdsRef.current.add(created.conversation.id);
     onChatIdChange(created.conversation.id, true);
     return created.conversation;
   }, [activeChat, selection.runtimeId, selection.engine, selection.model, permissionMode, applyChatSnapshot, onChatIdChange]);
@@ -1627,7 +1675,10 @@ export function SuperAgentWorkspace({
     try {
       const updated = await updateSuperAgentChat(id, { pinned });
       setConversations(prev => upsertChatSummary(prev, updated.conversation));
-      if (activeChat?.id === id) setActiveChat(updated.conversation);
+      if (routedChatIdRef.current === id && !isStaleSuperAgentSnapshot(latestSnapshot.current, updated.conversation)) {
+        latestSnapshot.current = updated.conversation;
+        setActiveChat(updated.conversation);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not update conversation'));
     }
@@ -1637,7 +1688,10 @@ export function SuperAgentWorkspace({
     try {
       const updated = await updateSuperAgentChat(id, { title });
       setConversations(prev => upsertChatSummary(prev, updated.conversation));
-      if (activeChat?.id === id) setActiveChat(updated.conversation);
+      if (routedChatIdRef.current === id && !isStaleSuperAgentSnapshot(latestSnapshot.current, updated.conversation)) {
+        latestSnapshot.current = updated.conversation;
+        setActiveChat(updated.conversation);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not rename conversation'));
     }
@@ -1673,13 +1727,27 @@ export function SuperAgentWorkspace({
     setPermissionMode(nextMode);
     savePermissionMode(nextMode);
     if (!activeChat) return;
+    const targetId = activeChat.id;
     try {
-      const updated = await updateSuperAgentChat(activeChat.id, { permissionMode: nextMode });
-      setActiveChat(updated.conversation);
+      const updated = await updateSuperAgentChat(targetId, { permissionMode: nextMode });
+      if (routedChatIdRef.current === targetId && !isStaleSuperAgentSnapshot(latestSnapshot.current, updated.conversation)) {
+        latestSnapshot.current = updated.conversation;
+        setActiveChat(updated.conversation);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not update approval mode'));
     }
   };
+
+  const sendingCountRef = useRef(0);
+  const beginSending = useCallback(() => {
+    sendingCountRef.current += 1;
+    setSending(true);
+  }, []);
+  const endSending = useCallback(() => {
+    sendingCountRef.current = Math.max(0, sendingCountRef.current - 1);
+    if (sendingCountRef.current === 0) setSending(false);
+  }, []);
 
   // Pilot resolves automatic selections when the request arrives and keeps established sessions pinned.
   // The user's remembered pick is not automatic, so it is sent as chosen (OPEND-6233).
@@ -1708,7 +1776,7 @@ export function SuperAgentWorkspace({
       engine?: SuperAgentEngine;
     },
   ): Promise<boolean> => {
-    setSending(true);
+    beginSending();
     try {
       const requestId = meta?.requestId ?? (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
@@ -1772,26 +1840,45 @@ export function SuperAgentWorkspace({
       showToast(error instanceof Error ? t(error.message) : t('Could not start Super Agent'));
       return false;
     } finally {
-      setSending(false);
+      endSending();
     }
   };
 
   const handleStop = async () => {
     if (!activeChat) return;
-    setSending(true);
+    const targetId = activeChat.id;
+    if (stoppingChatMapRef.current.has(targetId)) return;
+    const currentSnapshot = latestSnapshot.current?.id === targetId ? latestSnapshot.current : activeChat;
+    const baseLastUserMessageId = [...currentSnapshot.messages].reverse().find(msg => msg.role === 'user')?.id ?? null;
+    const stopEntry = { token: ++stopSeqRef.current, baseUpdatedAt: currentSnapshot.updatedAt, baseLastUserMessageId };
+    stoppingChatMapRef.current.set(targetId, stopEntry);
+    setStoppingChatIds(prev => {
+      if (prev.has(targetId)) return prev;
+      const copy = new Set(prev);
+      copy.add(targetId);
+      return copy;
+    });
     try {
-      const result = await stopSuperAgentChat(activeChat.id);
+      const result = await stopSuperAgentChat(targetId);
       applyChatSnapshot(result.conversation, false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not stop Agent'));
     } finally {
-      setSending(false);
+      if (stoppingChatMapRef.current.get(targetId) === stopEntry) {
+        stoppingChatMapRef.current.delete(targetId);
+        setStoppingChatIds(prev => {
+          if (!prev.has(targetId)) return prev;
+          const copy = new Set(prev);
+          copy.delete(targetId);
+          return copy;
+        });
+      }
     }
   };
 
   const handleApprove = async (approvalId: string, accepted: boolean, alwaysAllow = false) => {
     if (!activeChat) return;
-    setSending(true);
+    beginSending();
     try {
       const result = await approveSuperAgentAction(activeChat.id, approvalId, accepted, alwaysAllow);
       if (accepted && alwaysAllow) {
@@ -1801,7 +1888,7 @@ export function SuperAgentWorkspace({
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Approval failed'));
     } finally {
-      setSending(false);
+      endSending();
     }
   };
 
@@ -1818,7 +1905,7 @@ export function SuperAgentWorkspace({
     },
   ): Promise<boolean> => {
     if (!activeChat) return false;
-    setSending(true);
+    beginSending();
     try {
       const res = await updateSuperAgentQueuedMessage(activeChat.id, queueId, {
         text: patch.text,
@@ -1841,33 +1928,33 @@ export function SuperAgentWorkspace({
       showToast(error instanceof Error ? error.message : t('Could not update queued message'));
       return false;
     } finally {
-      setSending(false);
+      endSending();
     }
   };
 
   const handleDeleteQueued = async (queueId: string) => {
     if (!activeChat) return;
-    setSending(true);
+    beginSending();
     try {
       const res = await deleteSuperAgentQueuedMessage(activeChat.id, queueId);
       applyChatSnapshot(res.conversation, false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not delete queued message'));
     } finally {
-      setSending(false);
+      endSending();
     }
   };
 
   const handleSendQueuedNow = async (queueId: string) => {
     if (!activeChat) return;
-    setSending(true);
+    beginSending();
     try {
       const res = await sendSuperAgentQueuedMessageNow(activeChat.id, queueId);
       applyChatSnapshot(res.conversation, false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not send queued message'));
     } finally {
-      setSending(false);
+      endSending();
     }
   };
 
@@ -1881,8 +1968,9 @@ export function SuperAgentWorkspace({
     if (activeChat && activeChat.activeArtifactId !== artifactId && !previewArtifactIdsRef.current.has(artifactId)) {
       void updateSuperAgentChat(activeChat.id, { activeArtifactId: artifactId })
         .then(res => {
-          if (res?.conversation && routedChatIdRef.current === res.conversation.id) {
-            setActiveChat(current => current?.id === res.conversation.id && current.updatedAt <= res.conversation.updatedAt ? res.conversation : current);
+          if (res?.conversation && routedChatIdRef.current === res.conversation.id && !isStaleSuperAgentSnapshot(latestSnapshot.current, res.conversation)) {
+            latestSnapshot.current = res.conversation;
+            setActiveChat(res.conversation);
           }
         })
         .catch(() => { /* local tab already focused */ });
@@ -2860,6 +2948,7 @@ export function SuperAgentWorkspace({
         setViewerOpen(true);
         setAttachments([toGameResourceAttachment(copy, title)]);
         setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game', remix: !overrides });
+        if (!routedChatIdRef.current) materializedChatIdsRef.current.add(conversation.id);
         onChatIdChange(conversation.id, true);
         if (!overrides) showToast(t('Remix - edit in the left input box'), 'info', 'feedback');
         return copy;
@@ -2955,6 +3044,7 @@ export function SuperAgentWorkspace({
       const gameAttachment = toGameResourceAttachment(game, displayTitle);
       setAttachments([gameAttachment]);
       setViewerOpen(true);
+      if (!routedChatIdRef.current) materializedChatIdsRef.current.add(created.id);
       onChatIdChange(created.id);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not start local thread'), 'error', 'feedback');
@@ -3218,6 +3308,7 @@ export function SuperAgentWorkspace({
             applyChatSnapshot(created.conversation, true);
             if (publishArtifactId) bindGamePublishChatIfUnbound(publishArtifactId, created.conversation.id);
             if (created.conversation.artifacts.length > 0) setViewerOpen(true);
+            if (!routedChatIdRef.current) materializedChatIdsRef.current.add(created.conversation.id);
             onChatIdChange(created.conversation.id, true);
           })
           .catch(() => { /* keep draft seed only */ });
@@ -3229,7 +3320,7 @@ export function SuperAgentWorkspace({
     }
 
     void (async () => {
-      setSending(true);
+      beginSending();
       try {
         const intent = modeChatIntent(payload.mode);
         const target = activeChat && (existingChatId || (payload.newChat === false && !payload.initialArtifact))
@@ -3250,6 +3341,7 @@ export function SuperAgentWorkspace({
           applyChatSnapshot(target, true);
           if (publishArtifactId) bindGamePublishChatIfUnbound(publishArtifactId, target.id);
           if (target.artifacts.length > 0) setViewerOpen(true);
+          if (!routedChatIdRef.current) materializedChatIdsRef.current.add(target.id);
           onChatIdChange(target.id, true);
         }
 
@@ -3298,7 +3390,7 @@ export function SuperAgentWorkspace({
         });
         showToast(error instanceof Error ? error.message : t('Could not start Super Agent'));
       } finally {
-        setSending(false);
+        endSending();
       }
     })();
   }, [
@@ -3631,6 +3723,8 @@ export function SuperAgentWorkspace({
             catalogComposerRef={catalogComposerRef}
             active={active}
             chat={presentedChat}
+            routedChatId={chatId}
+            composerScopeKey={composerScopeKey}
             homeVisit={homeVisit}
             conversations={conversations}
             activeArtifacts={viewerArtifacts}
@@ -3648,6 +3742,7 @@ export function SuperAgentWorkspace({
             loading={loadingChat}
             loadFailed={loadFailed}
             sending={sending}
+            stopping={Boolean(activeChat && stoppingChatIds.has(activeChat.id))}
             sidebarOpen={usesGlobalSidebar ? true : (!sidebarAsDrawer && sidebarOpen)}
             viewerOpen={viewerOpen}
             activeViewerArtifactId={viewerOpen ? (activeViewerArtifact?.id ?? null) : null}
