@@ -75,8 +75,15 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const lastRandomPromptRef = useRef<string | null>(null);
   const mediaRandomInspirations = useMemo(
-    () => getStudioRandomInspirations(draft.modality === 'video' ? 'video' : 'image', locale),
-    [draft.modality, locale],
+    () => getStudioRandomInspirations(
+      draft.modality === 'video'
+        ? 'video'
+        : draft.modality === 'audio'
+          ? (scene?.id === 'speech' ? 'speech' : scene?.id === 'sfx' ? 'sfx' : 'music')
+          : 'image',
+      locale,
+    ),
+    [draft.modality, scene?.id, locale],
   );
   const handlePickRandomMediaStarter = () => {
     const picked = pickNextRandomInspiration(mediaRandomInspirations, draft.prompt, lastRandomPromptRef.current);

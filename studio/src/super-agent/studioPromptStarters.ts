@@ -774,7 +774,11 @@ const RANDOM_INSPIRATIONS: Record<PromptStarterStudio, LocalizedInspirationPool>
   },
 };
 
-export function resolvePromptStarterStudio(modeId?: string | null): PromptStarterStudio {
+export function resolvePromptStarterStudio(
+  modeId?: string | null,
+  audioSubMode?: string | null,
+): PromptStarterStudio | null {
+  if (!modeId) return 'default';
   switch (modeId) {
     case 'game':
       return 'game';
@@ -785,7 +789,12 @@ export function resolvePromptStarterStudio(modeId?: string | null): PromptStarte
     case 'image':
       return 'image';
     case 'video':
+    case 'media':
       return 'video';
+    case 'audio':
+      if (audioSubMode === 'sfx') return 'sfx';
+      if (audioSubMode === 'speech') return 'speech';
+      return 'music';
     case 'music':
       return 'music';
     case 'sfx':
@@ -793,7 +802,7 @@ export function resolvePromptStarterStudio(modeId?: string | null): PromptStarte
     case 'speech':
       return 'speech';
     default:
-      return 'default';
+      return null;
   }
 }
 

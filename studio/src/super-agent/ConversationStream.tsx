@@ -852,13 +852,13 @@ export function ConversationStream({
   const approvalKey = pendingApprovals.map(item => item.id).join(',');
   const busy = chat?.state === 'running' || chat?.state === 'waiting';
   const isRunning = chat?.state === 'running' && !hasPendingApproval;
-  const starterStudio = resolvePromptStarterStudio(activeMode?.id);
+  const starterStudio = resolvePromptStarterStudio(activeMode?.id, modeOptions.audioType);
   const promptStarters = useMemo(
-    () => getStudioPromptStarters(starterStudio, locale),
+    () => (starterStudio ? getStudioPromptStarters(starterStudio, locale) : []),
     [starterStudio, locale],
   );
   const randomInspirations = useMemo(
-    () => getStudioRandomInspirations(starterStudio, locale),
+    () => (starterStudio ? getStudioRandomInspirations(starterStudio, locale) : []),
     [starterStudio, locale],
   );
   const [starterPlaceholderIndex, setStarterPlaceholderIndex] = useState(-1);

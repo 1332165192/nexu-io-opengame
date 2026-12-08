@@ -241,7 +241,7 @@ export function SoundComposer({
 
   const lastRandomSoundPromptRef = useRef<string | null>(null);
   const soundRandomInspirations = getStudioRandomInspirations(
-    resolvePromptStarterStudio(effectiveTab === 'voice-clone' ? 'speech' : effectiveTab),
+    resolvePromptStarterStudio(effectiveTab === 'voice-clone' ? 'speech' : effectiveTab) ?? 'music',
     locale,
   );
   const handlePickRandomSoundStarter = () => {

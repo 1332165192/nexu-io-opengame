@@ -52,11 +52,16 @@ describe('studioPromptStarters', () => {
     }
   });
 
-  it('resolves unknown mode ids safely to default', () => {
+  it('maps Super Agent mode ids accurately and returns null for non-studio modes', () => {
+    expect(resolvePromptStarterStudio(undefined)).toBe('default');
     expect(resolvePromptStarterStudio('game')).toBe('game');
     expect(resolvePromptStarterStudio('motion')).toBe('motion');
     expect(resolvePromptStarterStudio('design')).toBe('design');
-    expect(resolvePromptStarterStudio(undefined)).toBe('default');
-    expect(resolvePromptStarterStudio('unknown')).toBe('default');
+    expect(resolvePromptStarterStudio('media')).toBe('video');
+    expect(resolvePromptStarterStudio('audio')).toBe('music');
+    expect(resolvePromptStarterStudio('audio', 'sfx')).toBe('sfx');
+    expect(resolvePromptStarterStudio('audio', 'speech')).toBe('speech');
+    expect(resolvePromptStarterStudio('coding')).toBeNull();
+    expect(resolvePromptStarterStudio('research')).toBeNull();
   });
 });
