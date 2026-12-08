@@ -6,7 +6,8 @@ import { inlineVideoUri } from './inline-video.ts';
 import { providerSetupEntries } from './workspace-url.ts';
 import { designScenarios } from './design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from './game-contract.ts';
-import { communityFeedFilterProperties } from './game-tools.ts';
+import { communityFeedFilterProperties, wechatGameToolAnnotations } from './game-tools.ts';
+import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 import {
   KERNEL_GATE_LIMITS,
   type KernelGateReport,
@@ -41,8 +42,6 @@ const readLocal: KernelToolAnnotations = { readOnlyHint: true, openWorldHint: fa
 const readOpen: KernelToolAnnotations = { readOnlyHint: true, openWorldHint: true };
 const writeLocal: KernelToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const writeOpen: KernelToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
-const destructiveLocal: KernelToolAnnotations = { ...writeLocal, destructiveHint: true };
-const destructiveOpen: KernelToolAnnotations = { ...writeOpen, destructiveHint: true };
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], additionalProperties = false) => ({
   type: 'object',
@@ -297,7 +296,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action', 'studio'],
     ),
-    annotations: { ...destructiveLocal, idempotentHint: false },
+    annotations: destructiveActionAnnotations,
   },
 
   // 8. Cross-studio file write & project asset import (explicit studio required)
@@ -326,7 +325,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action', 'studio', 'projectId'],
     ),
-    annotations: destructiveLocal,
+    annotations: destructiveActionAnnotations,
   },
 
   // 9. Workspace asset & brand kit write
@@ -350,7 +349,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action'],
     ),
-    annotations: destructiveOpen,
+    annotations: externalDestructiveActionAnnotations,
   },
 
   // 10. In-workspace Studio domain actions (explicit studio required; WeChat moved to opendesign_publish)
@@ -388,7 +387,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['studio', 'action'],
     ),
-    annotations: { ...destructiveLocal, idempotentHint: false },
+    annotations: destructiveActionAnnotations,
   },
 
   // 11. Billed multimodal capability execution (REDLINE <= 1200 chars: anti-double-billing & idempotency)
@@ -478,7 +477,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['target'],
     ),
-    annotations: destructiveOpen,
+    annotations: externalDestructiveActionAnnotations,
   },
 
   // 14. Host presentation adapter (artifact vs workspace_surface; NO MCP Apps)
@@ -525,7 +524,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action'],
     ),
-    annotations: writeOpen,
+    annotations: { ...writeOpen, destructiveHint: true },
   },
 ];
 
@@ -544,7 +543,7 @@ export const opendesignAutomationTool: KernelToolDefinition = {
     },
     ['kind', 'command'],
   ),
-  annotations: writeOpen,
+  annotations: externalDestructiveActionAnnotations,
 };
 
 /** Optional MCP App extension (outside 15 base slots; exposed only when host negotiates io.modelcontextprotocol/ui). */
@@ -755,11 +754,10 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
   const normalizedInput = normalizeGameKernelArgs(name, args);
   const input = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
   if (name === 'opendesign_job_read') return readOpen;
-  if (name === 'opendesign_job_write') return writeOpen;
   if (name === 'opendesign_publish') {
     const target = typeof input.target === 'string' ? input.target : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
-    if (target === 'local_market') return destructiveOpen;
+    if (target === 'local_market') return destructiveActionAnnotations;
     if (target === 'wechat_minigame') {
       const action = typeof input.action === 'string'
         ? input.action
@@ -768,10 +766,10 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
           : typeof params.action === 'string'
             ? params.action
             : '';
-      if (action === 'status' && !hasConflictingControlParams(params, ['subAction', 'action'], action)) {
-        return readOpen;
+      if (!hasConflictingControlParams(params, ['subAction', 'action'], action)) {
+        return wechatGameToolAnnotations(action);
       }
-      return destructiveOpen;
+      return externalDestructiveActionAnnotations;
     }
     if (target === 'cloud_web') {
       const action = typeof input.action === 'string'
@@ -790,7 +788,7 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
         return readOpen;
       }
     }
-    return destructiveOpen;
+    return externalDestructiveActionAnnotations;
   }
   if (name === 'opendesign_studio_action') {
     const studio = typeof input.studio === 'string' ? input.studio : '';
@@ -798,8 +796,6 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
     const op = getStudioSpec(studio)?.actions[action];
     if (!op) return writeLocal;
-    if (studio === 'design' && action === 'comments'
-      && (params.subAction === 'delete' || params.action === 'delete')) return destructiveLocal;
     if (op.readOnly) {
       return hasConflictingControlParams(params, []) ? writeLocal : readLocal;
     }
@@ -826,7 +822,7 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
         }
       }
     }
-    return op.approvalPolicy === 'external_action' ? writeOpen : writeLocal;
+    return op.approvalPolicy === 'external_action' ? externalDestructiveActionAnnotations : destructiveActionAnnotations;
   }
   return getKernelTool(name)?.annotations;
 }
