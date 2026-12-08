@@ -54,19 +54,42 @@ export function LikeIcon({ liked, size, pop = 0, className }: { liked: boolean; 
   );
 }
 
-type RollState = { value: number; text: string; previous: string | null; direction: 'up' | 'down'; sequence: number };
+type RollState = {
+  value: number;
+  text: string;
+  liked: boolean;
+  identity: string | undefined;
+  previous: string | null;
+  direction: 'up' | 'down';
+  sequence: number;
+};
 
 /**
- * A like count that rolls to its new value. The outgoing number is drawn from `data-prev` by CSS, so the element's text
- * is always just the current count. The first render and reduced motion show the number without rolling.
+ * A like count that rolls to its new value. It rolls only when the count changes together with `liked`, i.e. the
+ * reader liked or took back a like; a count that changes for another reason (a server refresh) or with a new
+ * `identity` (the feed moving to another game) is swapped in place. The outgoing number is drawn from `data-prev` by
+ * CSS, so the element's text is always just the current count, and the roll state is cleared when the animation ends
+ * so the outgoing number leaves the accessibility tree. Reduced motion never starts a roll.
  */
-export function RollingCount({ value, text, className, title }: { value: number; text: string; className?: string; title?: string }) {
+export function RollingCount({ value, text, liked, identity, className, title }: {
+  value: number; text: string; liked: boolean; identity?: string; className?: string; title?: string;
+}) {
   const reduced = usePrefersReducedMotion();
-  const [roll, setRoll] = useState<RollState>(() => ({ value, text, previous: null, direction: 'up', sequence: 0 }));
-  if (roll.text !== text) {
-    setRoll({ value, text, previous: roll.text, direction: value >= roll.value ? 'up' : 'down', sequence: roll.sequence + 1 });
+  const [roll, setRoll] = useState<RollState>(() => ({ value, text, liked, identity, previous: null, direction: 'up', sequence: 0 }));
+  if (roll.text !== text || roll.liked !== liked || roll.identity !== identity) {
+    const rolls = !reduced && roll.identity === identity && roll.liked !== liked && roll.text !== text;
+    setRoll({
+      value,
+      text,
+      liked,
+      identity,
+      previous: rolls ? roll.text : null,
+      direction: value >= roll.value ? 'up' : 'down',
+      sequence: rolls ? roll.sequence + 1 : roll.sequence,
+    });
   }
-  const rolling = !reduced && roll.previous !== null && roll.previous !== text;
+  const rolling = !reduced && roll.previous !== null;
+  const settle = () => setRoll(current => (current.previous === null ? current : { ...current, previous: null }));
   return (
     <span
       key={roll.sequence}
@@ -75,7 +98,7 @@ export function RollingCount({ value, text, className, title }: { value: number;
       data-roll={rolling ? roll.direction : undefined}
       data-prev={rolling ? roll.previous ?? undefined : undefined}
     >
-      <span className="om-like-count-value">{text}</span>
+      <span className="om-like-count-value" onAnimationEnd={settle}>{text}</span>
     </span>
   );
 }

@@ -341,6 +341,13 @@ export function GameFeedStage({
   const [reaction, setReaction] = useState<GameReactionValue>(() =>
     resolveEffectiveGameReaction(game),
   );
+  // Adopt the next game's reaction in the same render that shows it, so the Like count never pairs the new game with
+  // the previous game's reaction (which would read as the reader's own like and roll the count).
+  const [reactionGameId, setReactionGameId] = useState(game.id);
+  if (reactionGameId !== game.id) {
+    setReactionGameId(game.id);
+    setReaction(resolveEffectiveGameReaction(game));
+  }
   const currentGameIdRef = useRef<string>(game.id);
   const [initialGameId] = useState(game.id);
 
@@ -1068,7 +1075,7 @@ export function GameFeedStage({
                   className="om-gf-like-icon"
                 />
                 <span>{t(isLiked ? 'Liked' : 'Like')}</span>
-                <RollingCount className="om-gf-info-pill-count" value={displayLikes} text={formattedLikes} />
+                <RollingCount className="om-gf-info-pill-count" value={displayLikes} text={formattedLikes} liked={isLiked} identity={game.id} />
                 {likeBurst?.surface === 'info' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
               <Button
@@ -1175,13 +1182,13 @@ export function GameFeedStage({
                   className="om-gf-like-icon"
                 />
                 <span className="om-gf-dock-inline-label">
-                  <RollingCount value={displayLikes} text={formattedLikes} />
+                  <RollingCount value={displayLikes} text={formattedLikes} liked={isLiked} identity={game.id} />
                 </span>
                 {likeBurst?.surface === 'rail' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
             </Tooltip>
             <span className="om-gf-rail-label" data-liked={isLiked || undefined}>
-              <RollingCount value={displayLikes} text={formattedLikes} />
+              <RollingCount value={displayLikes} text={formattedLikes} liked={isLiked} identity={game.id} />
             </span>
           </div>
 
