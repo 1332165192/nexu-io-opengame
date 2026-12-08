@@ -400,6 +400,11 @@ describe('cloud game tools', () => {
       tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r2), revisions: { byProject: { 'p-other': r3 } } }),
       status(400, 'shelf_revision_required'),
     );
+    // With a per-project map, a game missing from it never borrows the single revision, which may be another project's.
+    await assert.rejects(
+      tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r2), revisions: { byProject: { 'p-other': r3 }, single: r2 } }),
+      status(400, 'shelf_revision_required'),
+    );
   });
 
   test('create makes a game, records it for the conversation as writable and returns where it is mounted', async () => {
