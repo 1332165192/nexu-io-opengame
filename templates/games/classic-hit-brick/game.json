@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Quebra-Blocos Néon",
-      "description": "Pura satisfação arcade quebra-blocos: rebata esferas brilhantes em paredes néon, pegue multibolas e limpe todas as fases.",
-      "controls": "Arraste a barra para a esquerda e direita para rebater a bola, coletar bônus e quebrar todos os blocos."
+    "zh-CN": {
+      "title": "经典打砖块大师",
+      "description": "纯正街机手感《经典打砖块大师》：反弹霓虹弹球轰碎绚丽砖墙，接取多球分裂增益畅快清空每一关！",
+      "controls": "左右拖动挡板接住弹球并调整反弹角度，接取分裂球等增益道具击碎所有砖块。"
     },
     "ja": {
       "title": "ネオン・ヒットブリック",
@@ -48,6 +48,11 @@
       "description": "Purer Arcade-Brick-Breaker-Spaß – lass leuchtende Bälle an bunten Steinmauern abprallen, fange Multiball-Boni und räume jedes Level ab.",
       "controls": "Ziehe deinen Schläger nach links und rechts, um den Ball abzufangen, Power-ups einzusammeln und alle Steine zu zertrümmern."
     },
+    "pt-br": {
+      "title": "Quebra-Blocos Néon",
+      "description": "Pura satisfação arcade quebra-blocos: rebata esferas brilhantes em paredes néon, pegue multibolas e limpe todas as fases.",
+      "controls": "Arraste a barra para a esquerda e direita para rebater a bola, coletar bônus e quebrar todos os blocos."
+    },
     "ru": {
       "title": "Неоновый Арканоид",
       "description": "Чистое удовольствие классического арканоида: отбивайте светящиеся шары в неоновые стены, ловите мультишары и крушите все уровни.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-2d",
+    "platform-web",
     "genre-arcade",
     "mechanic-sports-ball",
-    "platform-web"
-  ]
+    "format-2d"
+  ],
+  "genreId": "arcade"
 }

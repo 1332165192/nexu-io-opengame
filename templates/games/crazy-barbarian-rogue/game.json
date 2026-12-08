@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Arena Bárbara Selvagem",
-      "description": "Mergulhe em brigas bárbaras frenéticas com visão superior: devore reforços, gire machados gigantes e acumule habilidades roguelike.",
-      "controls": "Arraste para correr pela arena, toque para golpear ou avançar e escolha melhorias ao subir de nível."
+    "zh-CN": {
+      "title": "疯狂野蛮人乱斗",
+      "description": "爽快俯视角野蛮人肉鸽大乱斗：挥舞巨斧冲锋砍杀、吞噬蘑菇强化体型与技能，制霸竞技场。",
+      "controls": "滑动虚拟摇杆移动，点击挥斧攻击或冲刺加速，升级后选择肉鸽强化技能。"
     },
     "ja": {
       "title": "ワイルド野蛮人アリーナ",
@@ -48,6 +48,11 @@
       "description": "Stürme in chaotische Top-Down-Barbarenkämpfe – sammle Power-ups, schwinge riesige Äxte und stapel Roguelike-Skills für die Herrschaft.",
       "controls": "Ziehe zum Sprinten durch die Arena, tippe zum Axtschwung oder Dash und wähle neue Skills beim Stufenaufstieg."
     },
+    "pt-br": {
+      "title": "Arena Bárbara Selvagem",
+      "description": "Mergulhe em brigas bárbaras frenéticas com visão superior: devore reforços, gire machados gigantes e acumule habilidades roguelike.",
+      "controls": "Arraste para correr pela arena, toque para golpear ou avançar e escolha melhorias ao subir de nível."
+    },
     "ru": {
       "title": "Арена Безумных Варваров",
       "description": "Врывайтесь в хаотичные схватки варваров с видом сверху: хватайте усиления, рубите гигантским топором и копите рогалик-навыки.",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-shooter",
     "mechanic-roguelike-td",
     "mechanic-shooting-fps",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "shooter"
 }

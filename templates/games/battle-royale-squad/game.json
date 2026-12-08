@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Blitz Battle Royale",
-      "description": "Salte em uma zona de combate que encolhe, saqueie rifles e coletes e sobreviva aos esquadrões rivais para conquistar a vitória.",
-      "controls": "Arraste para se mover até a zona segura, mire nos rivais e colete armas melhores e kits médicos."
+    "zh-CN": {
+      "title": "全民吃鸡枪战",
+      "description": "刺激快节奏全民吃鸡射击：空降战区搜刮强力枪械与护甲，灵活走位淘汰对手活到最后大吉大利吃鸡。",
+      "controls": "拖动摇杆移动并跑毒进圈，点击瞄准射击对手并拾取地上装备道具。"
     },
     "ja": {
       "title": "バトルロイヤル・ブリッツ",
@@ -48,6 +48,11 @@
       "description": "Springe in eine schrumpfende Kampfzone, plündere Gewehre und Rüstungskisten und überlebe gegnerische Trupps bis zum Sieg.",
       "controls": "Ziehe, um dich in die sichere Zone zu bewegen, ziele auf Rivalen und schnapp dir bessere Waffen sowie Medkits."
     },
+    "pt-br": {
+      "title": "Blitz Battle Royale",
+      "description": "Salte em uma zona de combate que encolhe, saqueie rifles e coletes e sobreviva aos esquadrões rivais para conquistar a vitória.",
+      "controls": "Arraste para se mover até a zona segura, mire nos rivais e colete armas melhores e kits médicos."
+    },
     "ru": {
       "title": "Королевская Битва Блиц",
       "description": "Высаживайтесь в сужающуюся зону боя, собирайте винтовки и броню и перехитрите отряды соперников ради победы.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-shooter",
     "mechanic-shooting-fps",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "shooter"
 }

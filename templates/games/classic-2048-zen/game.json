@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "2048 Clássico Zen",
-      "description": "O clássico quebra-cabeça numérico 4x4 com animações suaves: deslize e junte peças iguais para chegar a 2048 e ir além.",
-      "controls": "Deslize para cima, baixo, esquerda ou direita (ou use as setas) para mover e fundir números iguais."
+    "zh-CN": {
+      "title": "经典 2048 极简版",
+      "description": "丝滑耐玩《经典 2048》：清爽极简盘面与清脆合体动画，上下左右滑动合并数字一路冲击 2048 与更高纪录。",
+      "controls": "向四个方向滑动或按键盘方向键移动全部方块，相同数字相撞即合并翻倍。"
     },
     "ja": {
       "title": "クラシック 2048 ゼン",
@@ -48,6 +48,11 @@
       "description": "Zeitloses 4x4-Zahlenpuzzle mit seidenweichen Animationen – verschiebe und kombiniere Kacheln bis 2048 und weit darüber hinaus.",
       "controls": "Wische nach oben, unten, links oder rechts (oder Pfeiltasten), um alle Kacheln zu schieben und gleiche Zahlen zu verschmelzen."
     },
+    "pt-br": {
+      "title": "2048 Clássico Zen",
+      "description": "O clássico quebra-cabeça numérico 4x4 com animações suaves: deslize e junte peças iguais para chegar a 2048 e ir além.",
+      "controls": "Deslize para cima, baixo, esquerda ou direita (ou use as setas) para mover e fundir números iguais."
+    },
     "ru": {
       "title": "Классическая 2048 Дзен",
       "description": "Вечная числовая головоломка 4x4 с плавной анимацией: сдвигайте и объединяйте одинаковые плитки до 2048 и выше.",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-2d",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
     "mechanic-puzzle-casual",
-    "platform-web"
-  ]
+    "format-2d"
+  ],
+  "genreId": "puzzle"
 }

@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Match Doce de Peças",
-      "description": "Quebra-cabeça match-3 superfino com física elástica, explosões vibrantes e trocas fáceis com um único dedo.",
-      "controls": "Deslize peças vizinhas para alinhar três ou mais iguais e empilhar combos em sequência."
+    "zh-CN": {
+      "title": "丝滑糖果消消乐",
+      "description": "丝滑流畅《糖果消消乐》：清脆弹跳动效与炫彩消除粒子，随手一划触发多重瀑布连消超解压！",
+      "controls": "滑动交换相邻两个图案连成三消或多消，持续累积连击高分。"
     },
     "ja": {
       "title": "スイートタイル・マッチ",
@@ -48,6 +48,11 @@
       "description": "Seidenweiches Match-3-Puzzle voller federnder Bonbon-Physik, farbenfroher Explosionen und spielend leichtem Ein-Finger-Wischen.",
       "controls": "Wische benachbarte bunte Kacheln, um drei oder mehr gleiche Teile zu verbinden und Kombos zu stapeln."
     },
+    "pt-br": {
+      "title": "Match Doce de Peças",
+      "description": "Quebra-cabeça match-3 superfino com física elástica, explosões vibrantes e trocas fáceis com um único dedo.",
+      "controls": "Deslize peças vizinhas para alinhar três ou mais iguais e empilhar combos em sequência."
+    },
     "ru": {
       "title": "Сладкие Плитки: Три в Ряд",
       "description": "Плавная головоломка «три в ряд» с упругой анимацией, яркими вспышками и лёгким управлением одним пальцем.",
@@ -65,11 +70,12 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
     "mechanic-organizing-unpack",
     "mechanic-puzzle-casual",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "puzzle"
 }

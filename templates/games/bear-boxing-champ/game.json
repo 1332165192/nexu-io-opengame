@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Urso Campeão de Boxe",
-      "description": "Suba ao ringue como um urso boxeador destemido: desvie de ganchos, acerte jabs rápidos e aplique ganchos de nocaute.",
-      "controls": "Toque na esquerda ou direita para socar e esquivar, e libere um combo de KO ao encher a barra."
+    "zh-CN": {
+      "title": "小熊拳击冠军",
+      "description": "萌趣爽快小熊拳击擂台赛：精准闪避对手重拳，快速出拳连击打出华丽 KO 登上拳王宝座。",
+      "controls": "点击左右按键出拳进攻与闪避格挡，怒气蓄满释放重击 KO 对手。"
     },
     "ja": {
       "title": "くまボクシング王者",
@@ -48,6 +48,11 @@
       "description": "Steig als mutiger Cartoon-Bär in den Boxring – weiche Schwinger aus, lande schnelle Jabs und setze zum K.o.-Aufwärtshaken an.",
       "controls": "Tippe links oder rechts zum Schlagen und Ausweichen und entfessle deine K.o.-Kombo, sobald die Anzeige voll ist."
     },
+    "pt-br": {
+      "title": "Urso Campeão de Boxe",
+      "description": "Suba ao ringue como um urso boxeador destemido: desvie de ganchos, acerte jabs rápidos e aplique ganchos de nocaute.",
+      "controls": "Toque na esquerda ou direita para socar e esquivar, e libere um combo de KO ao encher a barra."
+    },
     "ru": {
       "title": "Мишка-Чемпион Бокса",
       "description": "Выходите на ринг в роли отважного медвежонка-боксёра: уклоняйтесь от хуков, пробивайте серии ударов и отправляйте соперников в нокаут.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-arcade",
     "mechanic-action-arcade",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "arcade"
 }

@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Frenesi Estoura Balões",
-      "description": "Estoure conjuntos de balões coloridos em combos em cadeia e ative explosões arco-íris antes que fujam da tela.",
-      "controls": "Toque em grupos de balões da mesma cor para estourá-los e acumular multiplicadores."
+    "zh-CN": {
+      "title": "气球大消除",
+      "description": "轻松解压《气球大消除》：点击引爆成串五彩气球，触发连环爆破特效与彩虹道具，爽快清屏停不下来！",
+      "controls": "点击同色相邻气球即可成片消除，善用特效气球赢取高分。"
     },
     "ja": {
       "title": "バルーンポップ・フレンジー",
@@ -48,6 +48,11 @@
       "description": "Lass bunte schwebende Ballongruppen in Kettenreaktionen platzen und zünde Regenbogen-Explosionen, bevor sie davonfliegen.",
       "controls": "Tippe auf Gruppen gleichfarbiger Ballons, um sie zerplatzen zu lassen und Kombo-Multiplikatoren zu stapeln."
     },
+    "pt-br": {
+      "title": "Frenesi Estoura Balões",
+      "description": "Estoure conjuntos de balões coloridos em combos em cadeia e ative explosões arco-íris antes que fujam da tela.",
+      "controls": "Toque em grupos de balões da mesma cor para estourá-los e acumular multiplicadores."
+    },
     "ru": {
       "title": "Бум Воздушных Шаров",
       "description": "Лопайте связки ярких парящих шаров цепными комбо и запускайте радужные взрывы, пока шары не улетели.",
@@ -65,11 +70,12 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-puzzle",
-    "mechanic-action-arcade",
     "mechanic-match-merge",
     "mechanic-organizing-unpack",
-    "platform-web"
-  ]
+    "mechanic-action-arcade",
+    "format-anime"
+  ],
+  "genreId": "puzzle"
 }

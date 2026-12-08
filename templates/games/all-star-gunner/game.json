@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Artilheiro All-Star Merge",
-      "description": "Compre e funda armas potentes na grade da sua base para ampliar o poder de fogo e repelir ondas invasoras.",
-      "controls": "Toque para comprar armas e arraste fuzis iguais para fundir modelos mais fortes na defesa automática."
+    "zh-CN": {
+      "title": "全民合成枪战防线",
+      "description": "科幻武器合成塔防射击：在基地格子中购买并两两合成进阶枪械，提升火力数值守卫联军基地击溃外星敌潮！",
+      "controls": "点击底部购买武器，拖拽相同等级枪械合成高阶火力，角色自动开火守卫防线。"
     },
     "ja": {
       "title": "オールスター武器合成防衛",
@@ -48,6 +48,11 @@
       "description": "Kaufe und verschmelze schlagkräftige Waffen auf deinem Basisraster, um die Feuerkraft zu steigern und Invasorenwellen abzuwehren.",
       "controls": "Tippe zum Waffenkauf und ziehe gleiche Waffen zusammen, um stärkere Stufen für automatisches Abwehrfeuer zu schmieden."
     },
+    "pt-br": {
+      "title": "Artilheiro All-Star Merge",
+      "description": "Compre e funda armas potentes na grade da sua base para ampliar o poder de fogo e repelir ondas invasoras.",
+      "controls": "Toque para comprar armas e arraste fuzis iguais para fundir modelos mais fortes na defesa automática."
+    },
     "ru": {
       "title": "Слияние Пушек: Оборона",
       "description": "Покупайте и объединяйте мощное оружие на сетке базы, чтобы усилить огневую мощь и отразить волны захватчиков.",
@@ -65,11 +70,12 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-shooter",
     "mechanic-match-merge",
     "mechanic-roguelike-td",
     "mechanic-shooting-fps",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "shooter"
 }

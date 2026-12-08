@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Cerco Gatos vs Cães",
-      "description": "Clássica guerra de quintal entre gatos e cães rivais: calcule vento e força para arremessar projéteis hilários por cima da cerca.",
-      "controls": "Segure para carregar a força do arremesso, solte para lançar e use itens especiais."
+    "zh-CN": {
+      "title": "猫狗攻防大战",
+      "description": "经典童年怀旧策略攻防猫狗大战：看准风向蓄力投掷骨头罐头与神奇道具，把对手阵地砸个稀巴烂。",
+      "controls": "按住屏幕蓄力控制抛物线力度，松手投掷攻击对手，可点击上方道具触发加倍或回血。"
     },
     "ja": {
       "title": "ねこvsいぬ 攻防大戦",
@@ -48,6 +48,11 @@
       "description": "Klassische Garten-Belagerung zwischen frechen Katzen und Hunden – schätze Wind und Kraft ab und wirf lustige Geschosse über den Zaun.",
       "controls": "Halte gedrückt zum Aufladen deiner Wurfkraft, lass los für den Bogenwurf und nutze witzige Items."
     },
+    "pt-br": {
+      "title": "Cerco Gatos vs Cães",
+      "description": "Clássica guerra de quintal entre gatos e cães rivais: calcule vento e força para arremessar projéteis hilários por cima da cerca.",
+      "controls": "Segure para carregar a força do arremesso, solte para lançar e use itens especiais."
+    },
     "ru": {
       "title": "Осада: Коты против Собак",
       "description": "Классическая дворовая битва котов и псов: учитывайте ветер и силу броска, чтобы перебрасывать смешные снаряды через забор.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-strategy",
     "mechanic-slg-sim",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "strategy"
 }

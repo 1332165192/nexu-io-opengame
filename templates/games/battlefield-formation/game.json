@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Táticas de Batalha",
-      "description": "Monte formações medievais, funda tropas veteranas e vença exércitos rivais em intensos combates táticos automáticos.",
-      "controls": "Arraste soldados idênticos para fundir e evoluir, posicione seu exército na grade e toque em Batalha para avançar."
+    "zh-CN": {
+      "title": "沙场点兵策略",
+      "description": "古战场排兵布阵策略：合并升级精锐兵种、自由调整前排盾兵与后排弓手阵型，一键开战克敌制胜。",
+      "controls": "拖拽相同士兵合成升级并调整战场站位，点击开战自动冲锋对决。"
     },
     "ja": {
       "title": "戦場タクティクス",
@@ -48,6 +48,11 @@
       "description": "Stelle mittelalterliche Formationen auf, verschmelze Veteranentruppen und überliste feindliche Armeen in packenden Auto-Battler-Gefechten.",
       "controls": "Ziehe identische Soldaten zusammen, um sie aufzuwerten, platziere dein Heer auf dem Raster und tippe auf Kampf."
     },
+    "pt-br": {
+      "title": "Táticas de Batalha",
+      "description": "Monte formações medievais, funda tropas veteranas e vença exércitos rivais em intensos combates táticos automáticos.",
+      "controls": "Arraste soldados idênticos para fundir e evoluir, posicione seu exército na grade e toque em Batalha para avançar."
+    },
     "ru": {
       "title": "Тактика Поля Боя",
       "description": "Выстраивайте средневековые боевые порядки, объединяйте солдат и громите вражеские армии в напряжённых автобоях.",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-strategy",
     "mechanic-match-merge",
     "mechanic-slg-sim",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "strategy"
 }
