@@ -871,26 +871,6 @@
       "sha256": "f546d2dd11418920d8923387a57ee107c5bf252708478a0941fdc3c7c6f00a04",
       "bytes": 7792360
     },
-    "pixel-air-strike": {
-      "sha256": "4fbfa1b581d7e687fe3f0eee6853ea0c4462b143ed717b60dfa40ec8d47b72ef",
-      "bytes": 2755024
-    },
-    "pixel-block-clear": {
-      "sha256": "1070f15c1db7a6c7061e673f5d57f66c1920465ecabcae515408341fa16868af",
-      "bytes": 7592344
-    },
-    "pixel-fish-ocean": {
-      "sha256": "7fa213765dc433172cc69fddfd7d88b6a2ab929c5e95585393da97c9e7f52ddb",
-      "bytes": 5730202
-    },
-    "plane-fight-arcade": {
-      "sha256": "2b45bb4660cb4cf92435244ce49ac34bb2618d3148ed942622f4e0588f273977",
-      "bytes": 5596650
-    },
-    "planet-knife-battle": {
-      "sha256": "03ebc3e056255169b0d8ebbe324cf1b805bbae57dfb1df83b2bf473e8e187787",
-      "bytes": 4372947
-    },
     "plinko-idle-aku": {
       "sha256": "b14d0029f73e1feac1f48353b1d76d1575ebd19e0c893d60834f1cf8d27c2dc2",
       "bytes": 4833771,
@@ -903,19 +883,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/a60de1285857e13f4813831db78f9200dab097fc848b3da76e2774e3e020d77d"
     },
-    "poetry-flower-chain": {
-      "sha256": "b6c134488cff3bdaf057f04be20c63823cb5485a98698a8e3a510b54fb09e7f6",
-      "bytes": 10481734
-    },
     "pool-2pg": {
       "sha256": "8e7c228b4d3af3eecf8fd96a1dd1ed22233e71d4da49cca586a507325ddc28d6",
       "bytes": 2887360,
       "format": "html",
       "url": "https://r.open-design.ai/files/8e7c228b4d3af3eecf8fd96a1dd1ed22233e71d4da49cca586a507325ddc28d6"
-    },
-    "power-ludo-chess": {
-      "sha256": "3b6da27430870a71c9fac0752d614b26c94bf6a5d99aafe27c7a2f06fc77b1d1",
-      "bytes": 19894881
     },
     "prism-ucd": {
       "sha256": "b143b773ecf9b633f89cbd6f95ed28b86eba8d21f033ac45fcd92d1b2389caf2",
@@ -923,67 +895,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/b143b773ecf9b633f89cbd6f95ed28b86eba8d21f033ac45fcd92d1b2389caf2"
     },
-    "pudding-boy-hop": {
-      "sha256": "5b0a7202f195d175c804771a01be72a7724450fc64b032495c48b69cc18f1ae7",
-      "bytes": 3038302
-    },
-    "pull-pin-rescue": {
-      "sha256": "dc102c95eca30c675e21ae464a3265c9ce6afae56dcaebf0a1a7c79abf70261d",
-      "bytes": 10322092
-    },
-    "queen-run-3d": {
-      "sha256": "5925166679eaa07963313a8fb194297276573ce6e1b917c9090e6c50d76258ee",
-      "bytes": 10412889
-    },
-    "ring-stack-match": {
-      "sha256": "edb80002e9490ea414b14403941cf78de460dd90c762c48a4359161035b77bd3",
-      "bytes": 2629423
-    },
-    "ring-unlock-puzzle": {
-      "sha256": "88cb72552d309559501d8fc38219b64ba2ad5e8aeed49b5bfe803bf62be671dd",
-      "bytes": 2638295
-    },
-    "river-pals-sail": {
-      "sha256": "203b698e24410b90cf86b139aa9119810a19aa0fb3e980312b92294e0a803d8c",
-      "bytes": 6454391
-    },
-    "roll-ball-home": {
-      "sha256": "f9d88892a1ee40fa1c5a4c2a255cb02d6ecfa50407fefd8c82f1f825b7fc6985",
-      "bytes": 6964608
-    },
-    "rope-untangle-3d": {
-      "sha256": "246916861604b5c3d2e55425ba12e2f8b2ced8295ee9f87ce0d0725959ea2cae",
-      "bytes": 8461008
-    },
-    "sand-tetris": {
-      "sha256": "2fab400bd772c52cc69699dca898131b723998b1dda1949368503bb740a51fa1",
-      "bytes": 2277558
-    },
     "sandbox-particle-world": {
       "sha256": "0ed3c9ea50625901729cab73315c0f88da28d23f86f04fcfe03cd6120b07751e",
       "bytes": 2890088,
       "format": "html",
       "url": "https://r.open-design.ai/files/0ed3c9ea50625901729cab73315c0f88da28d23f86f04fcfe03cd6120b07751e"
-    },
-    "sausage-runner-2d": {
-      "sha256": "87f0b559261215b53954ab1c681fa7afcf2f2a5e217841056c5f6b53a73cc99a",
-      "bytes": 3534436
-    },
-    "save-girl-draw": {
-      "sha256": "ac1425e1c5733f0cba5353cfe7277da820b7a308931767bce42003ac8a62e516",
-      "bytes": 8073739
-    },
-    "save-the-chick": {
-      "sha256": "d8e01e48403776f3233443a4b0a0d340850d1503c6d0243a54a238f99bfd66c5",
-      "bytes": 3229758
-    },
-    "save-the-dog": {
-      "sha256": "90aab0a697aaa84f52a49573fa05c9a2f48bd727b10786a3bd9439cedf432ac5",
-      "bytes": 7603860
-    },
-    "save-the-pets": {
-      "sha256": "06eea9057f550205b5e9eef98479d1c245cd2b7d2613d85196356dbe8b1f018a",
-      "bytes": 17010994
     },
     "school-tycoon-3d": {
       "sha256": "115057f5a88fb95022aa6f5232575923a5d4f53c812894c295e18ff4549e3ce3",
@@ -997,23 +913,11 @@
       "sha256": "0bb7c752aa91c765a7d14a078a11c41ed7b33e060963a89dbfdb0d2ea9f42538",
       "bytes": 24256982
     },
-    "sheep-farm-tycoon": {
-      "sha256": "41b5cb2b3ce188cfe92a863f2190ffc6f4a5aa1806b06c16633cac163ed7fdd1",
-      "bytes": 5454072
-    },
     "smash-room": {
       "sha256": "9e7bf78100959ddc6e16acad2d02f597eda34354227e698129611d86b50ed1ba",
       "bytes": 7538798,
       "format": "html",
       "url": "https://r.open-design.ai/files/9e7bf78100959ddc6e16acad2d02f597eda34354227e698129611d86b50ed1ba"
-    },
-    "snow-dash-runner": {
-      "sha256": "fc1362747a565aa7c8a62b2dddad2425795c1b8a36fcf00ab16c58efc6c64083",
-      "bytes": 12744506
-    },
-    "snowball-rush-io": {
-      "sha256": "d063e744b0768c04b263daa3113e6fbe6001e7c9b95b5b9d5642655e1370ca5c",
-      "bytes": 1932938
     },
     "soccer-blitz-2d": {
       "sha256": "cd19ca1ec0112a605401f5e036caae8eebb5c767f575baaf809c25786c8cb1c6",
