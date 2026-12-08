@@ -93,6 +93,8 @@ export function HomeTopNav({
     specialty,
     motionActive,
     designActive,
+    cinemaActive,
+    scenarioActive,
     destination,
     soundTab,
     activeChatIntent,

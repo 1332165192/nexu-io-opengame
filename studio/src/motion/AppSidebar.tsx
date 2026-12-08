@@ -574,6 +574,8 @@ export function useEffectiveStudioContext({
   specialty,
   motionActive,
   designActive,
+  cinemaActive,
+  scenarioActive,
   destination,
   soundTab,
   activeChatIntent,
@@ -583,6 +585,8 @@ export function useEffectiveStudioContext({
   specialty?: { id: string } | null;
   motionActive?: boolean;
   designActive?: boolean;
+  cinemaActive?: boolean;
+  scenarioActive?: ScenarioId | 'hub' | null;
   destination?: StudioDestination | null;
   soundTab?: SoundTabId | null;
   activeChatIntent?: string | null;
@@ -601,6 +605,9 @@ export function useEffectiveStudioContext({
   const onExplicitNonStudio =
     currentPage === 'explore'
     || currentPage === 'mcp'
+    || Boolean(cinemaActive)
+    || Boolean(scenarioActive)
+    || Boolean(specialty && specialty.id !== 'game')
     || Boolean(soundTab)
     || Boolean(destination)
     || (currentPage === 'agent' && !activeChatId && !designActive)
@@ -805,6 +812,8 @@ export function AppSidebar({
     specialty,
     motionActive,
     designActive,
+    cinemaActive,
+    scenarioActive,
     destination,
     soundTab,
     activeChatIntent,
@@ -942,8 +951,11 @@ export function AppSidebar({
     if (activeStudioContext === 'game') return t('Game Studio');
     if (activeStudioContext === 'motion') return t('Motion Studio');
     if (activeStudioContext === 'design') return t('Design Studio');
+    if (cinemaActive) return t('Cinema Studio');
+    if (scenarioActive) return t('Workflows');
+    if (specialty) return t(specialty.title);
     if (destination?.scene.modality === 'image') return t('Image');
-    if (destination?.scene.modality === 'video' || cinemaActive) return t('Video');
+    if (destination?.scene.modality === 'video') return t('Video');
     if (Boolean(soundTab) || destination?.scene.modality === 'audio') return t('Audio');
     if (assetsOpen || settings === 'brand-kit') return t('Library');
     if (settings) return t('Settings');
@@ -1606,6 +1618,8 @@ export function AppCollapsedTopBar({
   specialty,
   motionActive,
   designActive,
+  cinemaActive,
+  scenarioActive,
   soundTab,
   onNewTask,
   onSelectChat,
@@ -1636,6 +1650,8 @@ export function AppCollapsedTopBar({
   | 'specialty'
   | 'motionActive'
   | 'designActive'
+  | 'cinemaActive'
+  | 'scenarioActive'
   | 'soundTab'
   | 'onOpenPage'
   | 'onNewTask'
@@ -1679,6 +1695,8 @@ export function AppCollapsedTopBar({
     specialty,
     motionActive,
     designActive,
+    cinemaActive,
+    scenarioActive,
     destination,
     soundTab,
     activeChatIntent,

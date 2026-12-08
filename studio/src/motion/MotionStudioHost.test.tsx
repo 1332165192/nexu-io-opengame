@@ -223,15 +223,16 @@ it('searches projects in an overlay and closes it without removing the header br
   expect(container.querySelector('.om-app-collapsed-bar')).not.toBeNull();
 });
 
-it('shows the workspace without a separate rail on direct editor links', () => {
+it('shows the workspace without a separate rail on direct editor links', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   history.replaceState(null, '', '/?embed=1#project/demo');
   localStorage.setItem('motion.workspace.navigation.v1', 'collapsed');
   render();
+  await act(async () => { await Promise.resolve(); });
   expect(container.querySelector('.om-app-sidebar-toggle')).toBeNull();
   expect(container.querySelector('.om-app-rail')).toBeNull();
   expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(false);
-  expect(container.querySelector('aside.om-app-sidebar button[aria-label="账户菜单"]')).not.toBeNull();
+  expect(container.querySelector('.om-home-topnav button[aria-label="账户菜单"]')).not.toBeNull();
 });
 
 it.each([false, true])('restores the workspace from the Super Agent editor toolbar (automatic open: %s)', automaticallyOpened => {
@@ -324,7 +325,7 @@ it.each([[1440, '探索'], [800, '探索'], [1440, '返回'], [800, '返回']] a
       button(label).click();
       await new Promise(resolve => setTimeout(resolve, 0));
     } else {
-      [...container.querySelectorAll<HTMLButtonElement>('.om-app-sidebar button')].find(el => el.textContent?.trim() === label)!.click();
+      [...container.querySelectorAll<HTMLButtonElement>('.om-home-topnav button, .om-app-sidebar button')].find(el => el.textContent?.trim() === label)!.click();
     }
   });
   expect(container.querySelector('[data-testid="settings-center"]')).toBeNull();
@@ -612,7 +613,7 @@ it('moves a single local update status into the preview without a separate heade
   }
 });
 
-it('renders non-overlapping desktop window controls while the app sidebar is expanded', () => {
+it('renders non-overlapping desktop window controls while the app sidebar is expanded', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   layoutStyle = document.createElement('style');
   layoutStyle.textContent = ['./appSidebar.css'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
@@ -641,16 +642,15 @@ it('renders non-overlapping desktop window controls while the app sidebar is exp
   } as unknown as typeof window.__OPENMOTION_DESKTOP__;
   try {
     render();
+    await act(async () => { await Promise.resolve(); });
     expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
     expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
-    const strip = container.querySelector<HTMLElement>('.om-app-floating-window-controls')!;
-    const workspace = container.querySelector<HTMLElement>('.motion-workspace')!;
-    expect(strip).not.toBeNull();
-    expect(strip.parentElement).toBe(workspace.parentElement);
-    expect(strip.nextElementSibling).toBe(workspace);
-    expect(getComputedStyle(strip).position).toBe('static');
-    expect(getComputedStyle(strip).flexShrink).toBe('0');
-    const controls = strip.querySelector('[role="group"][aria-label="窗口控制"]');
+    const topNav = container.querySelector<HTMLElement>('.om-home-topnav')!;
+    const shellBody = container.querySelector<HTMLElement>('.om-app-shell-body')!;
+    expect(topNav).not.toBeNull();
+    expect(topNav.parentElement).toBe(shellBody.parentElement);
+    expect(Boolean(topNav.compareDocumentPosition(shellBody) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const controls = topNav.querySelector('[role="group"][aria-label="窗口控制"]');
     expect(controls).not.toBeNull();
     act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最小化窗口"]')!.click());
     act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最大化窗口"]')!.click());
@@ -666,7 +666,7 @@ it('renders non-overlapping desktop window controls while the app sidebar is exp
 it('reserves a non-overlapping titlebar strip on Windows desktop while the app sidebar is expanded', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   layoutStyle = document.createElement('style');
-  layoutStyle.textContent = ['./appSidebar.css'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+  layoutStyle.textContent = ['./appSidebar.css', './homeLanding.css'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
   document.head.append(layoutStyle);
   const chrome = {
     platform: 'win32' as const,
@@ -692,14 +692,13 @@ it('reserves a non-overlapping titlebar strip on Windows desktop while the app s
     await act(async () => { await Promise.resolve(); });
     expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
     expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
-    const strip = container.querySelector<HTMLElement>('.om-app-floating-window-controls[data-desktop-titlebar-strip="true"]')!;
-    const workspace = container.querySelector<HTMLElement>('.motion-workspace')!;
-    expect(strip).not.toBeNull();
-    expect(strip.parentElement).toBe(workspace.parentElement);
-    expect(strip.nextElementSibling).toBe(workspace);
-    expect(getComputedStyle(strip).position).toBe('static');
-    expect(getComputedStyle(strip).flexShrink).toBe('0');
-    expect(strip.querySelector('[role="group"][aria-label="窗口控制"]')).toBeNull();
+    const topNav = container.querySelector<HTMLElement>('.om-home-topnav')!;
+    const shellBody = container.querySelector<HTMLElement>('.om-app-shell-body')!;
+    expect(topNav).not.toBeNull();
+    expect(topNav.parentElement).toBe(shellBody.parentElement);
+    expect(Boolean(topNav.compareDocumentPosition(shellBody) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(getComputedStyle(topNav).flexShrink).toBe('0');
+    expect(topNav.querySelector('[role="group"][aria-label="窗口控制"]')).toBeNull();
   } finally {
     window.__OPENMOTION_DESKTOP__ = prevDesktop;
   }

@@ -136,8 +136,8 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const hoveredRef = useRef(false);
   const focusedRef = useRef(false);
-  const inViewRef = useRef(true);
   const manualPauseUntilRef = useRef(0);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
 
   useEffect(() => {
     void ensureLocaleNamespaces(locale, ['game', 'model-hub']);
@@ -148,7 +148,7 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
     if (!section || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       entries => {
-        inViewRef.current = entries.some(entry => entry.isIntersecting);
+        setInView(entries.some(entry => entry.isIntersecting));
       },
       { rootMargin: '120px 0px' },
     );
@@ -158,7 +158,7 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
 
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller || typeof window === 'undefined') return;
+    if (!inView || !scroller || typeof window === 'undefined') return;
     const reducedMotion = typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reducedMotion) return;
@@ -169,7 +169,7 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
     const speedPxPerSec = 52;
 
     const tick = (now: number) => {
-      if (lastTime > 0 && inViewRef.current && !hoveredRef.current && !focusedRef.current && now >= manualPauseUntilRef.current) {
+      if (lastTime > 0 && !hoveredRef.current && !focusedRef.current && now >= manualPauseUntilRef.current) {
         const dt = Math.min(now - lastTime, 64);
         const half = scroller.scrollWidth / 2;
         if (half > scroller.clientWidth) {
@@ -189,7 +189,7 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
 
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [inView]);
 
   const stepCarousel = useCallback((direction: -1 | 1) => {
     const scroller = scrollerRef.current;
@@ -386,9 +386,8 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const hoveredRef = useRef(false);
   const focusedRef = useRef(false);
-  const inViewRef = useRef(true);
   const manualPauseUntilRef = useRef(0);
-  const [inView, setInView] = useState(true);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
 
   useEffect(() => {
     void ensureLocaleNamespaces(locale, ['model-hub']);
@@ -399,9 +398,7 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
     if (!section || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       entries => {
-        const visible = entries.some(entry => entry.isIntersecting);
-        inViewRef.current = visible;
-        setInView(visible);
+        setInView(entries.some(entry => entry.isIntersecting));
       },
       { rootMargin: '120px 0px' },
     );
@@ -411,7 +408,7 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
 
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller || typeof window === 'undefined') return;
+    if (!inView || !scroller || typeof window === 'undefined') return;
     const reducedMotion = typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reducedMotion) return;
@@ -422,7 +419,7 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
     const speedPxPerSec = 52;
 
     const tick = (now: number) => {
-      if (lastTime > 0 && inViewRef.current && !hoveredRef.current && !focusedRef.current && now >= manualPauseUntilRef.current) {
+      if (lastTime > 0 && !hoveredRef.current && !focusedRef.current && now >= manualPauseUntilRef.current) {
         const dt = Math.min(now - lastTime, 64);
         const half = scroller.scrollWidth / 2;
         if (half > scroller.clientWidth) {
@@ -442,7 +439,7 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
 
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [inView]);
 
   const stepCarousel = useCallback((direction: -1 | 1) => {
     const scroller = scrollerRef.current;
