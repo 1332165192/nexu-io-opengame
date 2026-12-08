@@ -633,3 +633,29 @@ it('polls while a background source update is applying and transitions to restar
     vi.useRealTimers();
   }
 });
+
+it.each([
+  ['free', 'Free plan', true],
+  ['plus', 'Plus plan', true],
+  ['max', 'Max plan', false],
+])('offers an upgrade in the %s account menu only below the top plan', async (plan, label, upgrade) => {
+  accountHook.account = { state: 'signed-in', plan, user: { name: 'hui' } };
+  const openSettings = vi.fn();
+  mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={openSettings} /></I18nProvider>);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  act(() => (document.querySelector('[aria-label="Account menu"]') as HTMLElement).click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain(label);
+  const item = document.querySelector<HTMLElement>('.om-account-upgrade');
+  expect(item !== null).toBe(upgrade);
+  if (item) { act(() => item.click()); expect(openSettings).toHaveBeenCalledWith('subscription'); }
+});
+
+it('offers no upgrade while billing is unavailable', async () => {
+  accountHook.account = { state: 'signed-in', plan: 'free', billingUnavailable: true, user: { name: 'hui' } };
+  mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  act(() => (document.querySelector('[aria-label="Account menu"]') as HTMLElement).click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(document.querySelector('.om-account-upgrade')).toBeNull();
+});
