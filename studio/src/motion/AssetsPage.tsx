@@ -22,6 +22,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { AssetGenerationPlaceholder } from './AssetGenerationPlaceholder';
 import { MediaGenerationHistory } from './MediaGenerationHistory';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
+import { generationsSettled, notifyUsageChanged } from './usageSignal';
 import { peekCachedAssetHistory, saveCachedAssetHistory } from './assetCache';
 import { AssetUploadError } from './assetUploadError';
 import { assetUploadMessage, type AssetUploadSummary } from '../i18n/assetUploadMessages';
@@ -195,6 +196,8 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
         setHistoryError(jobResult.status === 'rejected' || chatResult.status === 'rejected' ? 'Could not load task history' : undefined);
         if (jobResult.status === 'rejected') return;
         const next = mergeAssetJobs(knownJobs.current, jobResult.value.jobs);
+        // A generation that settles may change the charge: read the header quota once more.
+        if (generationsSettled(knownJobs.current, next)) notifyUsageChanged();
         if (JSON.stringify(next) !== JSON.stringify(knownJobs.current)) {
           const outputsChanged = JSON.stringify(next.flatMap(job => job.libraryAssets ?? [])) !== JSON.stringify(knownJobs.current.flatMap(job => job.libraryAssets ?? []));
           knownJobs.current = next; setJobs(next);

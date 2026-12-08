@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18n';
 import { usePlayerStore } from '../player/store/playerStore';
 import { gatewayRequest, generateAsset, loadGateway, type GatewayStatus, type Model, type GenerationJob, type Modality } from './gatewayClient';
+import { generationsSettled, notifyUsageChanged } from './usageSignal';
 import type { MediaRequest } from './MediaGatewayContext';
 import { useMediaPopoverPosition } from './useMediaPopoverPosition';
 import { useArtifactViewActive } from './ArtifactViewState';
@@ -82,11 +83,15 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
   useEffect(() => {
     if (!projectId) return;
     let active = true, pending = false;
+    let seen: GenerationJob[] = [];
     const refresh = async () => {
       if (pending) return; pending = true;
       try {
         const value = await gatewayRequest<{ jobs: GenerationJob[] }>('generations?projectId=' + encodeURIComponent(projectId));
         if (active) {
+          // A job that settles (completed, failed or cancelled) may change the charge: read the quota once more.
+          if (generationsSettled(seen, value.jobs)) notifyUsageChanged();
+          seen = value.jobs;
           setJobs(previous => value.jobs.map(job => latestJob(previous.find(item => item.id === job.id), job)));
           for (const job of value.jobs) if (job.state === 'completed' && job.idempotencyKey?.startsWith(request.id) && !delivered.current.has(job.id)) { delivered.current.add(job.id); request.onComplete?.(job); }
         }
