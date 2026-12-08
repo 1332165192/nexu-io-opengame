@@ -2122,7 +2122,19 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     const renameProject = motionRequest ? url.pathname.match(/^\/api\/projects\/([a-z0-9-]+)$/) : null;
     if (renameProject && req.method === 'PATCH') {
       const data = await input(req);
-      return json(res, 200, await store.renameProject(renameProject[1], data.title));
+      const expectedTitle = typeof data.expectedTitle === 'string' ? data.expectedTitle : undefined;
+      const requestId = typeof data.requestId === 'string' && data.requestId.trim()
+        ? data.requestId.trim()
+        : crypto.randomUUID();
+      return json(
+        res,
+        200,
+        await store.renameProject(
+          renameProject[1],
+          data.title,
+          expectedTitle !== undefined ? { expectedTitle, requestId } : undefined,
+        ),
+      );
     }
     const poster = url.pathname.match(/^\/api\/templates\/([a-z-]+)\/poster$/);
     if (poster && req.method === 'GET') {
@@ -2205,6 +2217,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             ? 503
           : message === 'REQUEST_ID_CONFLICT'
             || message.startsWith('REQUEST_ID_CONFLICT:')
+            || message.startsWith('PROJECT_NAME_CONFLICT:')
             || message.startsWith('REQUEST_IN_PROGRESS:')
             || error instanceof Conflict
             || Boolean(runtimeErrorCode)
@@ -2215,9 +2228,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         error: message,
         ...(error instanceof ToolInputError
           ? { code: error.code, invalid_field: error.invalid_field, validation_rule: error.validation_rule }
-          : structuredErrorCode === 'ACCOUNT_NOT_ENTITLED' || structuredErrorCode === 'ACCOUNT_SIGNED_OUT'
-            ? { code: structuredErrorCode }
-            : {}),
+          : message.startsWith('PROJECT_NAME_CONFLICT:')
+            ? { code: 'PROJECT_NAME_CONFLICT' }
+            : structuredErrorCode === 'ACCOUNT_NOT_ENTITLED' || structuredErrorCode === 'ACCOUNT_SIGNED_OUT'
+              ? { code: structuredErrorCode }
+              : {}),
         ...(runtimeErrorCode
           ? {
               code: runtimeErrorCode,
