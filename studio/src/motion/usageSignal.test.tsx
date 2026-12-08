@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanupMounted, mountHost } from '../components/ui/mountHost.testHelpers';
 import { I18nProvider } from '../i18n/I18n';
 import { ApplicationAccountMenu } from './ApplicationChrome';
-import { USAGE_REFRESH_DELAY_MS, generationsSettled, notifyUsageChanged } from './usageSignal';
+import { USAGE_REFRESH_DELAY_MS, generationsSettled, notifyUsageChanged, watchGenerationsUntilSettled } from './usageSignal';
 
 const summary = vi.hoisted(() => ({ account: null as unknown, refresh: vi.fn(async () => undefined) }));
 vi.mock('./WorkspaceFrame', () => ({ useWorkspaceChrome: () => ({ openHome: vi.fn(), openLibrary: vi.fn(), switchingDisabled: false, navigationCollapsed: false }) }));
@@ -53,4 +53,20 @@ it('treats only a queued or running generation that finished as settled', () => 
   expect(generationsSettled([{ id: 'a', state: 'completed' }], [{ id: 'a', state: 'completed' }])).toBe(false);
   // A job first seen already finished is history, not a new charge.
   expect(generationsSettled([], [{ id: 'b', state: 'completed' }])).toBe(false);
+});
+
+it('watches closed-view generations until they settle, keeping jobs missing from a capped list', async () => {
+  const signals = vi.fn();
+  window.addEventListener('motion:usage-changed', signals);
+  const reads = [[{ id: 'a', state: 'running' }], [], [{ id: 'a', state: 'completed' }]];
+  const readJobs = vi.fn(async () => reads.shift() ?? []);
+  watchGenerationsUntilSettled(['a'], readJobs);
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(signals).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(signals).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+  expect(readJobs).toHaveBeenCalledTimes(3);
+  window.removeEventListener('motion:usage-changed', signals);
 });

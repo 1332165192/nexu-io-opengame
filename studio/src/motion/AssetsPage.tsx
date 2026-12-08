@@ -22,7 +22,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { AssetGenerationPlaceholder } from './AssetGenerationPlaceholder';
 import { MediaGenerationHistory } from './MediaGenerationHistory';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
-import { generationsSettled, notifyUsageChanged } from './usageSignal';
+import { generationsSettled, notifyUsageChanged, watchGenerationsUntilSettled } from './usageSignal';
 import { peekCachedAssetHistory, saveCachedAssetHistory } from './assetCache';
 import { AssetUploadError } from './assetUploadError';
 import { assetUploadMessage, type AssetUploadSummary } from '../i18n/assetUploadMessages';
@@ -215,6 +215,14 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
     },
     { enabled: active, intervalMs: 2500, immediate: true, resetKey: historyRetry },
   );
+  // Leaving the page stops the history poll: keep watching unfinished generations so their charge still refreshes the header quota.
+  useEffect(() => {
+    if (!active) return;
+    return () => {
+      const open = knownJobs.current.filter(job => job.state === 'queued' || job.state === 'running').map(job => job.id);
+      watchGenerationsUntilSettled(open, async () => (await assetRequest<{ jobs: GenerationJob[] }>({ action: 'jobs' })).jobs);
+    };
+  }, [active]);
   useEffect(() => {
     if (!active || !selected) return; let cancelled = false;
     const request = ++assetReadRequest.current;

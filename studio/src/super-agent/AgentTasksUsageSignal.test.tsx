@@ -7,7 +7,8 @@ import { AgentTasksProvider } from './AgentTasksContext';
 
 const chat = (state: string, updatedAt: number) => ({ id: 'background', title: 'Background run', engine: 'codex', permissionMode: 'default', createdAt: 1, updatedAt, state, messages: [], artifacts: [], approvals: [] });
 const client = vi.hoisted(() => ({ state: 'running', updatedAt: 2 }));
-vi.mock('./superAgentClient', () => ({
+vi.mock('./superAgentClient', async importOriginal => ({
+  ...(await importOriginal<typeof import('./superAgentClient')>()),
   deleteSuperAgentChat: vi.fn(),
   dismissExternalSuperAgentTask: vi.fn(),
   getSuperAgentChat: vi.fn(async () => ({ conversation: chat(client.state, client.updatedAt) })),
