@@ -432,15 +432,15 @@ class SignInFailure extends Error {
   }
 }
 /**
- * Classifies an attempt by the furthest point it reached. Credentials that reached disk count as rejected; `authorize`
- * reports `setup_failed` instead when the connector kept them unconfirmed because the service was unreachable.
+ * Classifies an attempt by the furthest point it reached. Local storage failures take precedence over receipt state.
+ * Otherwise credentials that reached disk count as rejected, unless `authorize` finds an unconfirmed pending login.
  */
 function failureCode(attempt: AccountAttempt, cancelled: boolean): AccountErrorCode {
-  if (attempt.storageFailureReason) return 'local_storage_unavailable';
-  if (attempt.persisted) return 'credentials_rejected';
   const [stage, , errorKind] = attempt.stages.findLast(entry => entry.split(':')[1] === 'failed' && !entry.startsWith('browser_open_result'))?.split(':') ?? [];
+  // A connector can fail its final local commit even after the initial write and an accepted receipt.
+  if (attempt.storageFailureReason || (stage === 'credential_persist_result' && errorKind === 'credential_persist_error')) return 'local_storage_unavailable';
+  if (attempt.persisted) return 'credentials_rejected';
   // A failed exchange caused by an unreachable service is retryable, not a rejection.
-  if (stage === 'credential_persist_result' && errorKind === 'credential_persist_error') return 'local_storage_unavailable';
   const unreachable = errorKind === 'network_error';
   if ((stage === 'token_exchange_result' || stage === 'credential_persist_result') && !unreachable) return 'credentials_rejected';
   if (cancelled || (stage === 'device_authorization_result' && errorKind !== 'network_error')) return 'authorization_expired';
@@ -1212,7 +1212,7 @@ export class OpenDesignAccount {
         if (generation !== this.generation) return;
         if (result.cancelled) return finishDeclined();
       }
-      const rolledBack = result.exitCode !== 0 && !attempt.storageFailureReason && attempt.resumed && !(await this.profile())?.pendingLogin;
+      const rolledBack = result.exitCode !== 0 && failureCode(attempt, result.cancelled) !== 'local_storage_unavailable' && attempt.resumed && !(await this.profile())?.pendingLogin;
       if (generation !== this.generation) return;
       if (rolledBack) {
         // The service no longer accepts the interrupted attempt and the connector rolled it back: authorize again.
@@ -1222,8 +1222,8 @@ export class OpenDesignAccount {
         if (generation !== this.generation) return;
         if (result.cancelled) return finishDeclined();
       }
-      // The connector keeps saved credentials unconfirmed only when the service could not be reached (5xx, 408, 429,
-      // network). The next sign-in confirms them, so this is reported as a connection failure, not a rejection.
+      // Unconfirmed credentials may remain after a network failure or failed final local commit.
+      // Keep the explicit storage diagnosis ahead of the pending-login network fallback.
       if (result.exitCode !== 0) {
         const code = failureCode(attempt, result.cancelled);
         throw new SignInFailure(code !== 'local_storage_unavailable' && (await this.profile())?.pendingLogin ? 'setup_failed' : code);
@@ -1352,7 +1352,7 @@ export class OpenDesignAccount {
       });
     });
     if (generation === this.generation && partial) record(partial);
-    if (attempt.exitCode && attempt.stages.findLast(entry => entry.split(':')[1] === 'failed' && !entry.startsWith('browser_open_result')) === 'credential_persist_result:failed:credential_persist_error') {
+    if (attempt.exitCode !== 0 && attempt.stages.findLast(entry => entry.split(':')[1] === 'failed' && !entry.startsWith('browser_open_result')) === 'credential_persist_result:failed:credential_persist_error') {
       attempt.storageFailureReason = connectorStorageFailureReason(stderrTail);
     }
     if (attempt.exitCode && stderrTail) {

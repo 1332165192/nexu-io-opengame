@@ -915,6 +915,45 @@ test('connector credential persistence failure reports the storage cause instead
   assert.doesNotMatch(JSON.stringify(records), /private local path/);
 }));
 
+test('final connector commit failure wins over accepted receipt and pending-login resume', t => fixture(async store => {
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, { binary, log: () => {}, track: record => records.push(record) });
+  t.after(() => account.close());
+  await chmod(binary, 0o755);
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-complete-persist-failure');
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  await writeFile(path.join(account.home, 'authorize'), 'yes');
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  const pending = await readFile(path.join(account.home, 'config.json'), 'utf8');
+  assert(JSON.parse(pending).profiles.prod.pendingLogin);
+  assert.equal((await account.summary()).errorCode, 'local_storage_unavailable');
+  assert.equal((await account.summary()).attempt?.receipt, 'accepted');
+  assert.equal((await account.summary()).attempt?.persisted, true);
+
+  // The next attempt resumes the still-pending credentials, without reopening the browser.
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  const resumed = await account.summary();
+  assert.equal(resumed.errorCode, 'local_storage_unavailable');
+  assert.equal(resumed.attempt?.resumed, true);
+  assert.equal(resumed.attempt?.receipt, 'accepted');
+  assert.equal(resumed.attempt?.stages.at(-1), 'credential_persist_result:failed:credential_persist_error');
+  assert.equal(resumed.authorizationUrl, undefined);
+  assert.equal(await readFile(path.join(account.home, 'config.json'), 'utf8'), pending);
+  assert.deepEqual(records.map(record => [record.outcome, record.error_code, record.failure_reason]), [
+    ['failure', 'local_storage_unavailable', 'local_storage_file_busy'],
+    ['failure', 'local_storage_unavailable', 'local_storage_file_busy'],
+  ]);
+  for (const record of records) {
+    assert.equal(record.error_kind, 'credential_persist_error');
+    assert.equal(record.network_reason, undefined);
+    assert(validProperties(omEvents, 'account_sign_in_result', record));
+  }
+  assert.doesNotMatch(JSON.stringify(records), /private local path/);
+}));
+
 test('sign-in failures are classified by the stage reached and logged without account data', t => fixture(async store => {
   await chmod(binary, 0o755);
   const logs: string[] = [];
