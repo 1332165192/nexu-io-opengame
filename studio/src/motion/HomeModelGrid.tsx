@@ -3,9 +3,8 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import type { Model } from '../../../shared/gateway';
 import { openDesignModels } from '../../../shared/opendesign-models';
 import { useI18n } from '../i18n/I18n';
-import { Skeleton } from '../components/ui/Skeleton';
 import { ModelAvatar } from './settingsPrimitives';
-import { modelDestination, type StudioDestination } from './creativeStudios';
+import { mediaEditorDestination, modelDestination, type StudioDestination } from './creativeStudios';
 import { useMediaCatalog } from './useMediaCatalog';
 import { modelFields, send } from './reporting';
 import {
@@ -25,14 +24,14 @@ import { routeUpgradeClick } from './upgradeRouting';
  * Six OpenDesign Cloud media models, in grid order. Each line comes from the Cloud catalogue's own description, so a
  * tile never promises more than the model does; a badge only states a fact (a new model, its top resolution).
  */
-const GRID_MODELS: { modelId: string; label?: string; note: string; badge?: { label: string; tone: 'new' | 'spec' } }[] = [
-  { modelId: 'magi-2', note: 'Native 1080p video with references', badge: { label: 'New', tone: 'new' } },
-  { modelId: 'doubao-seedance-2-5-260628', note: 'Up to 1080p video, 4–30s', badge: { label: '1080P', tone: 'spec' } },
-  { modelId: 'gpt-image-2.6-sunburst', note: 'High-fidelity images, up to 16 references' },
-  { modelId: 'doubao-seedance-2-5-flash-261115', note: 'Fast, budget-friendly 720p video' },
-  { modelId: 'seedream-5.5', note: 'Latest Seedream, low-cost 1K/2K images' },
+const GRID_MODELS: { modelId: string; medium: 'image' | 'video'; label?: string; note: string; badge?: { label: string; tone: 'new' | 'spec' } }[] = [
+  { modelId: 'magi-2', medium: 'video', note: 'Native 1080p video with references', badge: { label: 'New', tone: 'new' } },
+  { modelId: 'doubao-seedance-2-5-260628', medium: 'video', note: 'Up to 1080p video, 4–30s', badge: { label: '1080P', tone: 'spec' } },
+  { modelId: 'gpt-image-2.6-sunburst', medium: 'image', note: 'High-fidelity images, up to 16 references' },
+  { modelId: 'doubao-seedance-2-5-flash-261115', medium: 'video', note: 'Fast, budget-friendly 720p video' },
+  { modelId: 'seedream-5.5', medium: 'image', note: 'Latest Seedream, low-cost 1K/2K images' },
   // Not in the official label table yet; the catalogue only carries the raw ID as its label.
-  { modelId: 'nano-banana-2', label: 'Nano Banana 2', note: 'High-detail 1K/2K images and edits, up to 5 references' },
+  { modelId: 'nano-banana-2', medium: 'image', label: 'Nano Banana 2', note: 'High-detail 1K/2K images and edits, up to 5 references' },
 ];
 
 const officialLabel = (entry: { modelId: string; label?: string }) => entry.label ?? openDesignModels.find(model => model.modelId === entry.modelId)?.label ?? entry.modelId;
@@ -88,9 +87,8 @@ function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: bool
 
 /**
  * Home row after the model hubs, laid out like Higgsfield's Explore: the Black Friday card on the left while the
- * campaign runs, six model tiles on the right. A tile opens the image or video editor with that Cloud model already
- * picked, so the visitor goes straight to generating (billed to their OpenDesign credits). Only models the live
- * catalogue serves are shown.
+ * campaign runs, six model tiles on the right for every visitor. A tile opens the image or video editor with that Cloud
+ * model already picked, so the visitor goes straight to generating (billed to their OpenDesign credits).
  */
 export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCheckoutReturn, onNavigate }: {
   active: boolean;
@@ -101,38 +99,36 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
 }) {
   const { t } = useI18n();
   // Resolve a restored sign-in's plan first, so the grid picks account models (billed to credits), not an API key.
-  const { catalog, failed } = useMediaCatalog(active, true);
-  const tiles = GRID_MODELS.flatMap(entry => {
+  const { catalog } = useMediaCatalog(active, true);
+  // Every visitor sees all six tiles (guests, accounts without Cloud media, a catalogue that failed to load): the
+  // catalogue only decides where a click lands. A served model opens with that exact entry picked; otherwise the
+  // editor opens on the Cloud model's account ID, and sign-in or upgrade is handled there.
+  const open = (entry: typeof GRID_MODELS[number], position: number) => {
     const model = cloudModel(catalog?.models, entry.modelId);
-    return model ? [{ entry, model }] : [];
-  });
-  const hideTiles = failed || (catalog && !tiles.length);
-  if (hideTiles && !showCampaign) return null;
-  const open = (model: Model, position: number) => {
     let target: StudioDestination;
-    try { target = modelDestination(model); } catch { return; }
+    try { target = model ? modelDestination(model) : mediaEditorDestination(`text-to-${entry.medium}`, `account:${entry.modelId}`); }
+    catch { target = mediaEditorDestination(`text-to-${entry.medium}`, `account:${entry.modelId}`); }
     send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'media-editor',
-      medium: model.modality, position, ...modelFields(model.id) });
+      medium: entry.medium, position, ...modelFields(model?.id ?? `account:${entry.modelId}`) });
     onNavigate(target);
   };
   return (
-    <section className="om-home-model-grid" data-campaign={showCampaign || undefined} data-tiles={hideTiles ? undefined : true}
-      aria-label={t('Generate with a model')} aria-busy={!catalog && !failed}>
+    <section className="om-home-model-grid" data-campaign={showCampaign || undefined} data-tiles
+      aria-label={t('Generate with a model')}>
       {showCampaign && <CampaignCard active={active} onExpire={onExpireCampaign} onMarkCheckoutReturn={onMarkCheckoutReturn} />}
-      {!hideTiles && <div className="om-home-model-grid-tiles">
-        {!catalog ? GRID_MODELS.map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
-          : tiles.map(({ entry, model }, index) => (
-            <Button key={entry.modelId} variant="plain" type="button" className="om-home-model-tile" data-model={entry.modelId}
-              onClick={() => open(model, index + 1)}>
-              <ModelAvatar name={officialLabel(entry)} modelId={entry.modelId} provider={{ id: model.provider, custom: false }} />
-              <span className="om-home-model-tile-name">
-                <strong>{officialLabel(entry)}</strong>
-                {entry.badge && <em data-tone={entry.badge.tone}>{entry.badge.tone === 'new' ? t(entry.badge.label) : entry.badge.label}</em>}
-              </span>
-              <span className="om-home-model-tile-note">{t(entry.note)}</span>
-            </Button>
-          ))}
-      </div>}
+      <div className="om-home-model-grid-tiles">
+        {GRID_MODELS.map((entry, index) => (
+          <Button key={entry.modelId} variant="plain" type="button" className="om-home-model-tile" data-model={entry.modelId}
+            onClick={() => open(entry, index + 1)}>
+            <ModelAvatar name={officialLabel(entry)} modelId={entry.modelId} provider={{ id: 'account', custom: false }} />
+            <span className="om-home-model-tile-name">
+              <strong>{officialLabel(entry)}</strong>
+              {entry.badge && <em data-tone={entry.badge.tone}>{entry.badge.tone === 'new' ? t(entry.badge.label) : entry.badge.label}</em>}
+            </span>
+            <span className="om-home-model-tile-note">{t(entry.note)}</span>
+          </Button>
+        ))}
+      </div>
     </section>
   );
 }
