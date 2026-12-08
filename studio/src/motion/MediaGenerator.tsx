@@ -31,6 +31,30 @@ export function generationParameters(model: Model, ratio: string, duration: numb
   }
   return extra;
 }
+const SETTLE_WATCH_INTERVAL_MS = 3000;
+const SETTLE_WATCH_LIMIT_MS = 30 * 60 * 1000;
+
+/** Keeps checking jobs left running when the generator closes, so their settled charge still refreshes the header quota. */
+function watchUntilSettled(projectId: string, ids: string[]) {
+  const pending = new Set(ids), started = Date.now();
+  const tick = async () => {
+    try {
+      const { jobs } = await gatewayRequest<{ jobs: GenerationJob[] }>('generations?projectId=' + encodeURIComponent(projectId));
+      const listed = new Map(jobs.map(job => [job.id, job.state]));
+      let settled = false;
+      for (const id of [...pending]) {
+        const state = listed.get(id);
+        if (state === 'queued' || state === 'running') continue;
+        pending.delete(id);
+        if (state) settled = true;
+      }
+      if (settled) notifyUsageChanged();
+    } catch { /* try again on the next tick */ }
+    if (pending.size && Date.now() - started < SETTLE_WATCH_LIMIT_MS) setTimeout(tick, SETTLE_WATCH_INTERVAL_MS);
+  };
+  setTimeout(tick, SETTLE_WATCH_INTERVAL_MS);
+}
+
 function latestJob(current: GenerationJob | undefined, incoming: GenerationJob): GenerationJob {
   if (!current) return incoming;
   const terminal = (job: GenerationJob) => !['queued', 'running'].includes(job.state);
@@ -85,14 +109,15 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
   useEffect(() => {
     if (!projectId) return;
     let active = true, pending = false;
+    const states = jobStates.current;
     const refresh = async () => {
       if (pending) return; pending = true;
       try {
         const value = await gatewayRequest<{ jobs: GenerationJob[] }>('generations?projectId=' + encodeURIComponent(projectId));
         if (active) {
           // A job that settles (completed, failed or cancelled) may change the charge: read the quota once more.
-          if (generationsSettled([...jobStates.current].map(([id, state]) => ({ id, state })), value.jobs)) notifyUsageChanged();
-          for (const job of value.jobs) jobStates.current.set(job.id, job.state);
+          if (generationsSettled([...states].map(([id, state]) => ({ id, state })), value.jobs)) notifyUsageChanged();
+          for (const job of value.jobs) states.set(job.id, job.state);
           setJobs(previous => value.jobs.map(job => latestJob(previous.find(item => item.id === job.id), job)));
           for (const job of value.jobs) if (job.state === 'completed' && job.idempotencyKey?.startsWith(request.id) && !delivered.current.has(job.id)) { delivered.current.add(job.id); request.onComplete?.(job); }
         }
@@ -100,7 +125,12 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
       finally { pending = false; }
     };
     void refresh(); const timer = window.setInterval(() => void refresh(), 1500);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false; clearInterval(timer);
+      // Jobs still queued or running when this generator closes keep spending: hand them to a background check.
+      const open = [...states].filter(([, state]) => state === 'queued' || state === 'running').map(([id]) => id);
+      if (open.length) watchUntilSettled(projectId, open);
+    };
   }, [projectId, request]);
   useEffect(() => {
     if (activeProjectId !== openingSession.current.projectId || activeSession !== openingSession.current.epoch) return;
