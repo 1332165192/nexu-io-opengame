@@ -583,13 +583,13 @@ export function RouteViewport({
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
             isGameStudioRoute={gameStudioActive}
-            onChangeRequestedMode={mode => {
+            onChangeRequestedMode={(mode, designModule) => {
               navigatePage(
                 {
                   superAgent: true,
                   superAgentChat: gameStudioActive ? null : page.superAgentChat,
                   superAgentMode: mode,
-                  superAgentDesignModule: mode === 'design' ? page.superAgentDesignModule ?? null : null,
+                  superAgentDesignModule: mode === 'design' ? (designModule ?? page.superAgentDesignModule ?? null) : null,
                   templates: false,
                 },
                 !gameStudioActive && mode === null,
@@ -633,6 +633,7 @@ export function RouteViewport({
             onOpenMcp={() => openMcp(undefined, undefined, true)}
             // "Play while you wait" opens a community game on the game templates page.
             onPlayCommunityGame={openGameStudioDetail}
+            onOpenGameStudio={openGameStudioDetail}
           />
         </RouteSurface>
       </KeepAliveSlot>
