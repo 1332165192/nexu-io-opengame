@@ -397,7 +397,7 @@ export class McpToolDispatcher {
           const publication = this.ports.gamePublication;
           const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, ctx.auth,
             'game', project, argsObj.action as 'publish' | 'resume' | 'stop', argsObj.versionId as string | undefined, argsObj.approvalId,
-            publication ? () => publication.approvalSelection(ctx.auth, project) : undefined);
+            publication ? () => publication.approvalSelection(ctx.auth, project, argsObj.action as 'publish' | 'resume' | 'stop') : undefined);
           const pending = publishApprovalMcpResult(approval.required, undefined);
           if (pending && 'content' in pending) return pending as McpToolCallResponse;
           expectedPublication = approval.expectedPublication;
@@ -934,6 +934,7 @@ export class McpToolDispatcher {
     const action = String(args.action ?? '');
 
     if (action === 'web_publish') {
+      requireToolScopes(auth, []);
       const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string; approvalId?: string };
       const mode = input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish';
       if (input.command === 'publish' || input.command === 'unpublish') {
@@ -942,9 +943,9 @@ export class McpToolDispatcher {
         const revision = input.command === 'publish' ? input.revision : undefined;
         const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, auth,
           input.targetKind, input.targetId, mode, revision, input.approvalId,
-          () => publication.approvalSelection(auth, input.targetId));
+          () => publication.approvalSelection(auth, input.targetId, mode));
         if (approval.required) return approval.required;
-        return publication.change(auth, input.targetId, mode, revision, approval.expectedPublication);
+        return publication.change(auth, input.targetId, mode, approval.expectedRevision, approval.expectedPublication);
       }
       if (input.targetKind === 'motion') {
         const motion = this.ports.motionPublication;

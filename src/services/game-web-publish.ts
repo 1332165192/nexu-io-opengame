@@ -97,11 +97,12 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     }
   }
 
-  async approvalSelection(auth: AuthContext, id: string) {
-    await this.project(auth, id, true);
+  async approvalSelection(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop') {
+    const game = await this.project(auth, id, true);
     const row = await this.store.byGame(id);
     if (row && (row.ownerId !== auth.userId || row.workspaceId !== auth.workspaceId)) throw forbidden();
-    return { digest: cloudPublicationDigest(row), publication: row ? publicationRecord(row, 'game', this.origin).url ?? undefined : undefined };
+    const revision = mode === 'publish' || mode === 'new_link' ? (await this.files.inspect(game, false)).revision : undefined;
+    return { digest: cloudPublicationDigest(row), revision, publication: row ? publicationRecord({ ...row, status: 'published' }, 'game', this.origin).url ?? undefined : undefined };
   }
 
   async change(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop', expectedRevision?: string, expectedPublication?: string) {

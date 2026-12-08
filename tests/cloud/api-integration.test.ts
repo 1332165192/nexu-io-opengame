@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { parseHTMLContent } from '@hyperframes/core/compiler/html-document';
 import { readProjectZip } from '../../shared/project-zip.ts';
 import { injectWebFallbackSdkHtml } from '../../shared/game-sdk/web-fallback-script.ts';
@@ -6624,8 +6625,8 @@ describe('Cloud game publication', () => {
     const actor = { ...f.actor, role: 'owner' as const, authMode: 'oidc' as const, authMethod: 'session_cookie' as const, scopes: DEFAULT_PAT_SCOPES };
     const pat = await createPat(f.authStore, actor, { name: 'Publication approval test', scopes: ['mcp:tools', 'projects:read', 'projects:write'] });
     const agentHeaders = { Authorization: 'Bearer ' + pat.token, 'Content-Type': 'application/json' };
-    const call = (command: string, approvalId?: string) => f.request('/motion-api/phase1/call', {
-      method: 'POST', headers: agentHeaders, body: JSON.stringify({
+    const call = (command: string, approvalId?: string, requestHeaders = agentHeaders) => f.request('/motion-api/phase1/call', {
+      method: 'POST', headers: requestHeaders, body: JSON.stringify({
         name: 'openmotion_assets_use', arguments: { action: 'web_publish', webPublish: {
           targetKind: 'game', targetId: 'arcade', command, approvalId,
         } },
@@ -6637,19 +6638,35 @@ describe('Cloud game publication', () => {
         'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1' },
       body: new URLSearchParams({ decision: 'approve' }),
     });
+    const readWriteOnly = await createPat(f.authStore, actor, { name: 'No MCP access', scopes: ['projects:read', 'projects:write'] });
+    assert.equal((await call('publish', undefined, { ...agentHeaders, Authorization: 'Bearer ' + readWriteOnly.token })).status, 403);
     const initial = await call('publish');
     assert.equal(initial.status, 409);
     const pending = await initial.json();
     assert.equal(pending.code, 'PUBLISH_APPROVAL_REQUIRED');
     assert.equal((await status()).active, null);
     assert.equal((await f.request(pending.approvalUrl, { headers: f.headers })).status, 200);
+    const signedOut = await f.request(pending.approvalUrl);
+    assert.equal(signedOut.status, 401);
+    assert.match(await signedOut.text(), /Sign in to approve/);
+    assert.match(signedOut.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+    const oversized = await f.request(pending.approvalUrl, { method: 'POST', headers: f.headers, body: 'x'.repeat(2048) });
+    assert.equal(oversized.status, 413);
     const peer = await f.session({ ...f.actor, userId: randomUUID() });
     assert.equal((await confirm(pending.approvalUrl, peer)).status, 404);
     assert.equal((await f.request(pending.approvalUrl, { headers: agentHeaders })).status, 401);
     assert.equal((await confirm(pending.approvalUrl)).status, 200);
-    assert.equal((await call('publish', pending.approvalId)).status, 200);
+    await writeFile(path.join(f.root, 'index.html'), '<html><body>Updated fixture</body></html>');
+    const staleContent = await call('publish', pending.approvalId);
+    assert.equal(staleContent.status, 409);
+    const currentContent = await staleContent.json();
+    assert.equal(currentContent.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.notEqual(currentContent.approvalId, pending.approvalId);
+    assert.equal((await status()).active, null);
+    assert.equal((await confirm(currentContent.approvalUrl)).status, 200);
+    assert.equal((await call('publish', currentContent.approvalId)).status, 200);
     assert.equal((await status()).active.status, 'published');
-    assert.equal((await call('publish', pending.approvalId)).status, 409);
+    assert.equal((await call('publish', currentContent.approvalId)).status, 409);
 
     const stop = await call('unpublish');
     assert.equal(stop.status, 409);
@@ -6667,6 +6684,68 @@ describe('Cloud game publication', () => {
     assert.equal((await confirm(replacement.approvalUrl)).status, 200);
     assert.equal((await call('unpublish', replacement.approvalId)).status, 200);
     assert.equal((await status()).active.status, 'stopped');
+
+    const rest = (deployMode: string, approvalId?: string) => f.request(f.publication, {
+      method: 'POST', headers: agentHeaders, body: JSON.stringify({ deployMode, approvalId }),
+    });
+    const resume = await rest('resume');
+    assert.equal(resume.status, 409);
+    const reopen = await resume.json();
+    assert.equal((await confirm(reopen.approvalUrl)).status, 200);
+    assert.equal((await rest('resume', reopen.approvalId)).status, 200);
+    assert.equal((await status()).active.url, current);
+    const rotation = await (await rest('new_link')).json();
+    assert.equal(rotation.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await confirm(rotation.approvalUrl)).status, 200);
+    await writeFile(path.join(f.root, 'index.html'), '<html><body>Another revision</body></html>');
+    const staleRotation = await rest('new_link', rotation.approvalId);
+    assert.equal(staleRotation.status, 409);
+    const replacementRotation = await staleRotation.json();
+    assert.equal(replacementRotation.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await status()).active.url, current);
+    assert.equal((await confirm(replacementRotation.approvalUrl)).status, 200);
+    const rotatedAgain = await rest('new_link', replacementRotation.approvalId);
+    assert.equal(rotatedAgain.status, 200);
+    assert.notEqual((await rotatedAgain.json()).url, current);
+    const restStop = (id?: string) => f.request(f.publication, {
+      method: 'DELETE', headers: { ...agentHeaders, ...(id ? { 'X-Publish-Approval-Id': id } : {}) },
+    });
+    const restPending = await restStop();
+    assert.equal(restPending.status, 409);
+    const restApproval = await restPending.json();
+    assert.equal((await confirm(restApproval.approvalUrl)).status, 200);
+    assert.equal((await restStop(restApproval.approvalId)).status, 200);
+    assert.equal((await status()).active.status, 'stopped');
+
+    const modern = async (extra: Record<string, unknown> = {}) => {
+      const version = '2026-07-28', name = 'motion_assets_use';
+      const response = await f.request('/mcp', {
+        method: 'POST', headers: { ...agentHeaders, Accept: 'application/json, text/event-stream',
+          'Mcp-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+          name, arguments: { action: 'web_publish', webPublish: {
+            targetKind: 'game', targetId: 'arcade', command: 'publish', deployMode: 'resume',
+          } }, ...extra, _meta: {
+            [PROTOCOL_VERSION_META_KEY]: version, [CLIENT_INFO_META_KEY]: { name: 'legacy-alias-test', version: '1' },
+            [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { url: {} } },
+          },
+        } }),
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.ok(payload.result, JSON.stringify(payload));
+      return payload.result;
+    };
+    const modernPending = await modern();
+    assert.equal(modernPending.resultType, 'input_required', JSON.stringify(modernPending));
+    const modernRetry = (action: string) => ({ requestState: modernPending.requestState,
+      inputResponses: { publish_approval: { action } } });
+    assert.equal((await modern(modernRetry('cancel'))).isError, true);
+    assert.equal((await status()).active.status, 'stopped');
+    assert.equal((await confirm(modernPending.inputRequests.publish_approval.params.url)).status, 200);
+    const approvedAlias = await modern(modernRetry('accept'));
+    assert.equal(approvedAlias.structuredContent.publication.status, 'published');
+
   });
 
   it('shares authenticated WeChat state between HTTP and MCP, isolates keys, and reconciles uncertain uploads', async t => {
@@ -7391,6 +7470,28 @@ describe('Cloud Motion preview publication', () => {
       assert.equal(mcpStatus.status, 200);
       assert.equal((await mcpStatus.json()).active, null);
       assert.equal((await f.app.request(route, { method: 'POST', headers: { ...headers, Origin: 'https://other.test' } })).status, 403);
+      const actor = { ...owner, role: 'owner' as const, authMode: 'oidc' as const, authMethod: 'session_cookie' as const, scopes: DEFAULT_PAT_SCOPES };
+      const pat = await createPat(f.authStore, actor, { name: 'Motion approval fixture', scopes: ['mcp:tools', 'projects:read', 'projects:write', 'assets:read'] });
+      const agentHeaders = { Authorization: 'Bearer ' + pat.token, 'Content-Type': 'application/json' };
+      const agentPublish = (approvalId?: string) => f.app.request(route, { headers: agentHeaders, method: 'POST', body: JSON.stringify({ approvalId }) });
+      const pendingResponse = await agentPublish();
+      assert.equal(pendingResponse.status, 409, await pendingResponse.clone().text());
+      const pending = await pendingResponse.json();
+      assert.equal(pending.code, 'PUBLISH_APPROVAL_REQUIRED');
+      const decide = (url: string, decision: string) => f.app.request(url, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded',
+          'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1' },
+        body: new URLSearchParams({ decision }),
+      });
+      assert.equal((await decide(pending.approvalUrl, 'approve')).status, 200);
+      await putFile('scenes/shot.html', scene('edited-before-approval-retry'));
+      const staleApproval = await agentPublish(pending.approvalId);
+      assert.equal(staleApproval.status, 409);
+      const currentApproval = await staleApproval.json();
+      assert.equal(currentApproval.code, 'PUBLISH_APPROVAL_REQUIRED');
+      assert.equal((await status()).active, null);
+      assert.equal((await decide(currentApproval.approvalUrl, 'decline')).status, 200);
+      await putFile('scenes/shot.html', scene('first-cut'));
       const first = await change('publish');
       const url = first.url;
       assert.equal(new URL(url).origin, preview);

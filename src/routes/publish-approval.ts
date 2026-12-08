@@ -1,4 +1,5 @@
 import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { publishApprovalId, type PublishApprovals } from '../../shared/publish-approval.ts';
 import { isPublishApprovalSubmission, publishApprovalPage, publishApprovalPageHeaders } from '../../shared/publish-approval-page.ts';
 import { getAuthContext, type AuthEnv } from '../auth/middleware.ts';
@@ -6,7 +7,16 @@ import { cloudPublishIdentity } from '../services/publish-approval.ts';
 
 export function publishApprovalRoutes(approvals: PublishApprovals, auth: MiddlewareHandler<AuthEnv>, origin: string) {
   const router = new Hono<AuthEnv>();
-  router.use('/:id', auth);
+  router.use('/:id', async (c, next) => {
+    const response = await auth(c, next);
+    const result = response ?? c.res;
+    return result.status === 401
+      ? new Response(publishApprovalPage('signed_out'), { status: 401, headers: publishApprovalPageHeaders })
+      : result;
+  });
+  router.post('/:id', bodyLimit({ maxSize: 1024, onError: () =>
+    new Response(publishApprovalPage('unavailable'), { status: 413, headers: publishApprovalPageHeaders })
+  }));
   router.on(['GET', 'POST'], '/:id', async c => {
     const id = c.req.param('id');
     const actor = getAuthContext(c);

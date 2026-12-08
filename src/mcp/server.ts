@@ -1,3 +1,4 @@
+import { publicToolName } from '../../shared/public-names.mjs';
 import { publishApprovalMcpResult, publishApprovalRetry } from '../../shared/mcp-publish-approval.ts';
 import { externalMediaTools } from '../../shared/external-media-mcp.ts';
 import { externalGameTools } from '../../shared/external-game-mcp.ts';
@@ -204,7 +205,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   server.setRequestHandler('tools/call', async (request, { mcpReq }) => {
     let args = request.params.arguments ?? {};
-    const name = request.params.name;
+    const name = publicToolName(request.params.name);
     const retry = publishApprovalRetry({
       requestState: mcpReq.requestState(), inputResponses: mcpReq.inputResponses,
       droppedInputResponseKeys: mcpReq.droppedInputResponseKeys,
@@ -216,7 +217,9 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     }
     if (retry?.approvalId) {
       if (hostedPublish) args = { ...args, approvalId: retry.approvalId };
-      if (legacyPublish) args = { ...args, webPublish: { ...args.webPublish as object, approvalId: retry.approvalId } };
+      if (legacyPublish && args.webPublish && typeof args.webPublish === 'object' && !Array.isArray(args.webPublish)) {
+        args = { ...args, webPublish: { ...args.webPublish, approvalId: retry.approvalId } };
+      }
     }
     const gameTool = options.hostedOpenGame && externalGameTools.find(tool => tool.name === request.params.name);
     if (options.hostedOpenGame) {

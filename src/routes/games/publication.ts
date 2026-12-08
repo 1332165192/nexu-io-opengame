@@ -107,14 +107,16 @@ export function webPublicationRoutes(
       throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty revision.');
     }
     const id = c.req.param('id');
+    let expectedRevision = body.revision as string | undefined;
     let expectedPublication: string | undefined;
     if (gate && actor.authMethod !== 'session_cookie') {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, mode, body.revision, body.approvalId,
-        () => service.approvalSelection(actor, id));
+        () => service.approvalSelection(actor, id, mode));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
       expectedPublication = approval.expectedPublication;
+      expectedRevision = approval.expectedRevision;
     }
-    return c.json(await service.change(actor, id, mode, body.revision, expectedPublication));
+    return c.json(await service.change(actor, id, mode, expectedRevision, expectedPublication));
   });
   router.delete('/:id', async c => {
     const actor = getAuthContext(c);
@@ -122,7 +124,7 @@ export function webPublicationRoutes(
     let expectedPublication: string | undefined;
     if (gate && actor.authMethod !== 'session_cookie') {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'),
-        () => service.approvalSelection(actor, id));
+        () => service.approvalSelection(actor, id, 'stop'));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
       expectedPublication = approval.expectedPublication;
     }

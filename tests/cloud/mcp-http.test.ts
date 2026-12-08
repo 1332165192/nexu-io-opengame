@@ -1,4 +1,5 @@
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
+import { RedisPublishApprovalStore } from '../../src/services/publish-approval.ts';
 import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath } from '../../shared/publish-approval.ts';
 import { publishApprovalRoutes } from '../../src/routes/publish-approval.ts';
 import assert from 'node:assert/strict';
@@ -393,6 +394,11 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     };
     const pending = await modern();
     assert.equal(pending.resultType, 'input_required');
+    for (const action of ['decline', 'cancel']) {
+      const cancelled = await modern({ requestState: pending.requestState, inputResponses: { publish_approval: { action } } });
+      assert.equal(cancelled.isError, true);
+      assert.match(cancelled.content[0].text, /cancelled/);
+    }
     const retry = { requestState: pending.requestState, inputResponses: { publish_approval: { action: 'accept' } } };
     assert.equal((await modern(retry)).requestState, pending.requestState);
     const app = new Hono<AuthEnv>().route(publishApprovalPath, publishApprovalRoutes(publishApprovals, async (c, next) => {
@@ -454,6 +460,29 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     assert.equal(dispatch.mock.callCount(), 3);
     assert.equal((await handler.handle(new Request(url), auth)).status, 429);
     assert.deepEqual(costs, [2, 2, 1, 1]);
+  });
+
+  it('consumes publication approval once across Redis clients without extending its expiry', { skip: !process.env.OPENMOTION_TEST_REDIS_URL }, async () => {
+    const first = new Redis(process.env.OPENMOTION_TEST_REDIS_URL!);
+    const second = first.duplicate();
+    const a = new PublishApprovals(new RedisPublishApprovalStore(first));
+    const b = new PublishApprovals(new RedisPublishApprovalStore(second));
+    const intent = { user: randomUUID(), workspace: randomUUID(), project: 'fixture', kind: 'game' as const,
+      action: 'deploy' as const, parameters: { mode: 'publish', revision: 'r1' } };
+    try {
+      const pending = (await a.require('https://example.test', intent))!;
+      const key = 'om:publish-approval:' + pending.approvalId;
+      const ttl = await first.pttl(key);
+      const approvals = await Promise.all([a.decide(pending.approvalId, intent, true), b.decide(pending.approvalId, intent, true)]);
+      assert.equal(approvals.filter(Boolean).length, 1);
+      assert.ok(await first.pttl(key) <= ttl);
+      const consumed = await Promise.all([a.require('https://example.test', intent, pending.approvalId), b.require('https://example.test', intent, pending.approvalId)]);
+      assert.equal(consumed.filter(value => value === undefined).length, 1);
+      assert.equal(await first.get(key), null);
+      for (const replacement of consumed) if (replacement) await a.decide(replacement.approvalId, intent, false);
+    } finally {
+      await Promise.all([first.quit(), second.quit()]);
+    }
   });
 
   it('reserves a weighted allowance atomically across Redis clients', { skip: !process.env.OPENMOTION_TEST_REDIS_URL }, async () => {

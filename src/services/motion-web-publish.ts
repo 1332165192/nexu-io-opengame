@@ -69,11 +69,12 @@ export class MotionWebPublishService {
     };
   }
 
-  async approvalSelection(auth: AuthContext, id: string) {
-    await this.project(auth, id, true);
+  async approvalSelection(auth: AuthContext, id: string, mode: WebPublishMode | 'stop') {
+    const project = await this.project(auth, id, true);
     const row = await this.deps.store.byGame(publicationKey(auth, id));
     checkOwner(row, auth);
-    return { digest: cloudPublicationDigest(row), publication: row ? publicationRecord(row, 'motion', this.origin, id).url ?? undefined : undefined };
+    const revision = mode === 'publish' || mode === 'new_link' ? (await buildMotionSnapshot(id, project)).contentFingerprint : undefined;
+    return { digest: cloudPublicationDigest(row), revision, publication: row ? publicationRecord({ ...row, status: 'published' }, 'motion', this.origin, id).url ?? undefined : undefined };
   }
 
   async change(auth: AuthContext, id: string, mode: WebPublishMode | 'stop', expectedRevision?: string, expectedPublication?: string) {

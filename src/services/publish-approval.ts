@@ -53,7 +53,7 @@ export function cloudPublicationDigest(row: GamePublication | null) {
 export async function requireCloudPublishApproval(
   approvals: PublishApprovals | undefined, origin: string, auth: AuthContext, kind: 'game' | 'motion',
   project: string, mode: 'publish' | 'resume' | 'new_link' | 'stop', revision?: string, approvalId?: unknown,
-  selectPublication?: () => Promise<{ digest: string; publication?: string }>,
+  selectPublication?: () => Promise<{ digest: string; publication?: string; revision?: string }>,
 ) {
   if (!hasScope(auth, 'projects:write') || !hasMinRole(auth, 'editor')
     || (auth.effectiveWriteAccess && auth.effectiveWriteAccess !== 'writable')
@@ -61,10 +61,14 @@ export async function requireCloudPublishApproval(
     throw new CloudError('FORBIDDEN', 'This account cannot publish this project.', { applied: false });
   }
   if (!approvals) throw new CloudError('SERVICE_UNAVAILABLE', 'Publication approval is unavailable.', { applied: false });
-  const selection = (mode === 'stop' || mode === 'resume') ? await selectPublication?.() : undefined;
+  const selection = await selectPublication?.();
+  const expectedRevision = revision ?? selection?.revision;
+  if (revision !== undefined && selection?.revision !== undefined && revision !== selection.revision) {
+    throw new CloudError('REVISION_CONFLICT', 'The selected content revision is no longer current.', { applied: false });
+  }
   const required = await approvals.require(origin, {
     ...cloudPublishIdentity(auth), project, kind, action: mode === 'stop' ? 'unpublish' : 'deploy',
-    parameters: { mode, revision, publication: selection?.publication, publicationDigest: selection?.digest },
+    parameters: { mode, revision: expectedRevision, publication: selection?.publication, publicationDigest: selection?.digest },
   }, approvalId);
-  return { required, expectedPublication: selection?.digest };
+  return { required, expectedRevision, expectedPublication: selection?.digest };
 }
