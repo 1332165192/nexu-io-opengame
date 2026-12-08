@@ -61,6 +61,7 @@ export const workspaceAssetUseTool = {
       gameId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
       palette: { enum: Object.keys(gamePropPalettes) },
       webPublish: object({
+        approvalId: { type: 'string', format: 'uuid' },
         command: { enum: ['status', 'publish', 'unpublish', 'files', 'audit', 'export'] }, targetKind: { enum: ['game', 'motion'] },
         targetId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
         format: { enum: ['playable', 'douyin_minigame', 'taptap', 'playgama', 'openpaas'] }, network: { type: 'string', maxLength: 40 },

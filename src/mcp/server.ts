@@ -1,7 +1,8 @@
+import { publishApprovalMcpResult, publishApprovalRetry } from '../../shared/mcp-publish-approval.ts';
 import { externalMediaTools } from '../../shared/external-media-mcp.ts';
 import { externalGameTools } from '../../shared/external-game-mcp.ts';
 import { assetUseTool } from '../../shared/cloud-asset-tools.ts';
-import { Server } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, Server, inputRequired } from '@modelcontextprotocol/server';
 import { createToolRegistry } from '../../shared/mcp-registry.ts';
 import {
   cloudMcpLocalMigrationInstructions,
@@ -195,7 +196,22 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     };
   });
 
-  server.setRequestHandler('tools/call', async (request) => {
+  server.setRequestHandler('tools/call', async (request, { mcpReq }) => {
+    let args = request.params.arguments ?? {};
+    const name = request.params.name;
+    const retry = publishApprovalRetry({
+      requestState: mcpReq.requestState(), inputResponses: mcpReq.inputResponses,
+      droppedInputResponseKeys: mcpReq.droppedInputResponseKeys,
+    });
+    const legacyPublish = (name === 'openmotion_assets_use' || name === 'openmotion_assets') && args.action === 'web_publish';
+    const hostedPublish = options.hostedOpenGame && name === 'opendesign_present' && args.target === 'share';
+    if ((legacyPublish || hostedPublish) && retry?.cancelled) {
+      return { isError: true, content: [{ type: 'text', text: 'Publication approval was cancelled.' }] };
+    }
+    if (retry?.approvalId) {
+      if (hostedPublish) args = { ...args, approvalId: retry.approvalId };
+      if (legacyPublish) args = { ...args, webPublish: { ...args.webPublish as object, approvalId: retry.approvalId } };
+    }
     const gameTool = options.hostedOpenGame && externalGameTools.find(tool => tool.name === request.params.name);
     if (options.hostedOpenGame) {
       const name = request.params.name;
@@ -212,7 +228,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     }
     const result = await options.dispatcher.dispatch(
       request.params.name,
-      request.params.arguments ?? {},
+      args,
       {
         auth: options.auth,
         boundSessionId: options.sessionState?.boundSessionId,
@@ -225,6 +241,11 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
         ...(options.shelfRevision ? { shelfRevision: options.shelfRevision } : {}),
       },
     );
+    const approval = publishApprovalMcpResult(result.structuredContent, (mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY]);
+    if (approval?.resultType === 'input_required') {
+      const { message, url } = approval.inputRequests.publish_approval.params;
+      return inputRequired({ requestState: approval.requestState, inputRequests: { publish_approval: inputRequired.elicitUrl({ message, url }) } });
+    }
     return result;
   });
 

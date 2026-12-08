@@ -1,3 +1,5 @@
+import type { PublishApprovals } from '../../../shared/publish-approval.ts';
+import { requireCloudPublishApproval } from '../../services/publish-approval.ts';
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ShelfError } from '@powerformer-internal/shelf-sdk';
@@ -84,7 +86,10 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
   return router;
 }
 
-export function webPublicationRoutes(service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>) {
+export function webPublicationRoutes(
+  service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>,
+  gate?: { approvals: PublishApprovals; origin: string; kind: 'motion' | 'game' },
+) {
   const router = publicationRouter();
   router.use('/:id', gameRequestContext, auth);
   router.get('/:id', async c => c.json(await service.status(getAuthContext(c), c.req.param('id')), 200, { 'Cache-Control': 'no-store' }));
@@ -101,9 +106,21 @@ export function webPublicationRoutes(service: GameWebPublishService | MotionWebP
     if (body.revision !== undefined && (typeof body.revision !== 'string' || !body.revision)) {
       throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty revision.');
     }
+    if (gate && actor.authMethod !== 'session_cookie') {
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, c.req.param('id'), mode, body.revision, body.approvalId);
+      if (approval) return c.json(approval, 409, { 'Cache-Control': 'no-store' });
+    }
     return c.json(await service.change(actor, c.req.param('id'), mode, body.revision));
   });
-  router.delete('/:id', async c => c.json(await service.change(getAuthContext(c), c.req.param('id'), 'stop')));
+  router.delete('/:id', async c => {
+    const actor = getAuthContext(c);
+    const id = c.req.param('id');
+    if (gate && actor.authMethod !== 'session_cookie') {
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'));
+      if (approval) return c.json(approval, 409, { 'Cache-Control': 'no-store' });
+    }
+    return c.json(await service.change(actor, id, 'stop'));
+  });
   return router;
 }
 

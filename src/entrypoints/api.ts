@@ -1,3 +1,6 @@
+import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type PublishApprovalStore } from '../../shared/publish-approval.ts';
+import { publishApprovalRoutes } from '../routes/publish-approval.ts';
+import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
@@ -681,6 +684,7 @@ export interface CreateApiAppDeps {
   readonly externalGameTool?: ExternalGameProjectTool;
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
   readonly gamePublicationStore?: GamePublicationStore;
+  readonly publishApprovalStore?: PublishApprovalStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
@@ -2576,6 +2580,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const mcpCapabilities = wechatPublish || isCloudBridgeEnabled(config)
     ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => tool.name) }
     : cloudPhase1McpCapabilities;
+  const publishApprovals = new PublishApprovals(deps.publishApprovalStore ?? new LocalPublishApprovalStore());
   const mcpDispatcher = new McpToolDispatcher(
     config,
     { ...createMcpDomainPorts({
@@ -2595,7 +2600,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       importAssets,
       gateway,
       mediaJobs,
-    }), gamePublication: publication, motionPublication, wechatPublish,
+    }), gamePublication: publication, motionPublication, wechatPublish, publishApprovals,
     // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
     ...(isCloudBridgeEnabled(config)
       ? {
@@ -3395,6 +3400,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const firstText = firstContent?.type === 'text' ? firstContent.text : undefined;
 
     if (result.isError) {
+      if (result.structuredContent?.code === 'PUBLISH_APPROVAL_REQUIRED') return c.json(result.structuredContent, 409);
       const structuredError = (result.structuredContent as { error?: Record<string, unknown> } | undefined)?.error;
       const rawStatus = typeof structuredError?.status === 'number' ? structuredError.status : 400;
       const status = (rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 400) as ContentfulStatusCode;
@@ -3637,10 +3643,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const wechatRouter = wechatPublishRoutes(wechatPublish, authWithWelcome);
   app.route('/motion-api/publish/wechat', wechatRouter);
   app.route('/cloud-api/publish/wechat', wechatRouter);
-  const motionShareRouter = webPublicationRoutes(motionPublication, authWithWelcome);
+  app.route(publishApprovalPath, publishApprovalRoutes(publishApprovals, authMiddleware, appOriginUrl.origin));
+  const motionShareRouter = webPublicationRoutes(motionPublication, authWithWelcome, { approvals: publishApprovals, origin: appOriginUrl.origin, kind: 'motion' });
   app.route('/motion-api/web-publish/motion', motionShareRouter);
   app.route('/cloud-api/web-publish/motion', motionShareRouter);
-  if (publication) app.route('/motion-api/web-publish/game', webPublicationRoutes(publication, authWithWelcome));
+  if (publication) app.route('/motion-api/web-publish/game', webPublicationRoutes(publication, authWithWelcome, { approvals: publishApprovals, origin: appOriginUrl.origin, kind: 'game' }));
   app.route('/motion-api/games', gamesRouter);
   app.route('/cloud-api/games', gamesRouter);
 
@@ -4237,6 +4244,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     authStore,
     authCache,
     mcpSessionStore,
+    publishApprovalStore: new RedisPublishApprovalStore(redisCmd),
     logger,
     checkDbHealth: () => dbHandle.checkHealth(),
     checkRedisHealth: async () => (await redisCmd.ping()) === 'PONG',

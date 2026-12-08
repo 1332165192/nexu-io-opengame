@@ -1,3 +1,6 @@
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
+import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath } from '../../shared/publish-approval.ts';
+import { publishApprovalRoutes } from '../../src/routes/publish-approval.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -274,8 +277,9 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     const auth: AuthContext = { workspaceId: randomUUID(), userId: randomUUID(), role: 'editor',
       authMode: 'oidc', authMethod: 'oauth_bearer', scopes: ['mcp:tools', 'projects:read', 'projects:write', 'assets:read'] };
     const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const publishApprovals = new PublishApprovals(new LocalPublishApprovalStore());
     const handler = new McpStreamableHttpHandler({ config, sessionStore: new InMemoryMcpSessionStore(),
-      dispatcher: new McpToolDispatcher(config, {}), async externalGameTool(owner, name, args) {
+      dispatcher: new McpToolDispatcher(config, { publishApprovals }), async externalGameTool(owner, name, args) {
         assert.deepEqual(owner, auth);
         calls.push({ name, args });
         return { projectId: 'game-1', versionId: 'v1' };
@@ -319,10 +323,21 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     const status = { ...share, action: 'status' };
     const valid: Array<[string, Record<string, unknown>]> = [[projects, list], [projects, get], [create, createArgs], [files, inventory],
       [files, read], [write, edit], [present, publish], [present, status], [present, stop], [present, resume]];
+    const expected = [];
     for (const [name, args] of valid) {
-      assert.deepEqual((await invoke(name, args)).structuredContent, { projectId: 'game-1', versionId: 'v1' });
+      let input = args;
+      if (name === present && args.action !== 'status') {
+        const pending = await invoke(name, args);
+        assert.equal(pending.structuredContent.code, 'PUBLISH_APPROVAL_REQUIRED');
+        assert.equal(pending.structuredContent.applied, false);
+        const approvalId = pending.structuredContent.approvalId;
+        assert.equal(await publishApprovals.decide(approvalId, { workspace: auth.workspaceId, user: auth.userId }, true), true);
+        input = { ...args, approvalId };
+      }
+      assert.deepEqual((await invoke(name, input)).structuredContent, { projectId: 'game-1', versionId: 'v1' });
+      expected.push({ name, args: input });
     }
-    assert.deepEqual(calls, valid.map(([name, args]) => ({ name, args })));
+    assert.deepEqual(calls, expected);
 
     const invalid: Array<[string, Record<string, unknown>]> = [
       [projects, { ...get, studio: 'design' }], [projects, { ...list, projectId: 'game-1' }], [projects, { ...list, action: 'get' }],
@@ -357,6 +372,50 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
       assert.equal((await invoke(name, args, pilot)).isError, true);
     }
     assert.equal(calls.length, valid.length);
+
+    const modern = async (extra: Record<string, unknown> = {}) => {
+      const revision = '2026-07-28';
+      const response = await handler.handle(new Request(config.APP_PUBLIC_ORIGIN + '/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+          'Mcp-Protocol-Version': revision, 'Mcp-Method': 'tools/call', 'Mcp-Name': present },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+          name: present, arguments: publish, ...extra, _meta: {
+            [PROTOCOL_VERSION_META_KEY]: revision, [CLIENT_INFO_META_KEY]: { name: 'hosted-approval-test', version: '1' },
+            [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { url: {} } },
+          },
+        } }),
+      }), auth);
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.ok(payload.result, JSON.stringify(payload));
+      return payload.result;
+    };
+    const pending = await modern();
+    assert.equal(pending.resultType, 'input_required');
+    const retry = { requestState: pending.requestState, inputResponses: { publish_approval: { action: 'accept' } } };
+    assert.equal((await modern(retry)).requestState, pending.requestState);
+    const app = new Hono<AuthEnv>().route(publishApprovalPath, publishApprovalRoutes(publishApprovals, async (c, next) => {
+      const sameUser = c.req.header('X-Test-User') === 'same';
+      c.set('auth', {
+        ...auth, authMethod: c.req.header('Authorization') ? 'oauth_bearer' : 'session_cookie',
+        userId: sameUser ? auth.userId : randomUUID(),
+      });
+      await next();
+    }, config.APP_PUBLIC_ORIGIN));
+    const approvalUrl = pending.inputRequests.publish_approval.params.url;
+    const decide = (headers: Record<string, string> = {}) => app.request(approvalUrl, {
+      method: 'POST',
+      headers: { Origin: config.APP_PUBLIC_ORIGIN, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1', ...headers },
+      body: new URLSearchParams({ decision: 'approve' }),
+    });
+    assert.equal((await decide({ 'X-Test-User': 'same', Authorization: 'Bearer test-agent' })).status, 401);
+    assert.equal((await decide()).status, 404);
+    assert.equal((await decide({ 'X-Test-User': 'same' })).status, 200);
+    assert.equal((await modern(retry)).structuredContent.projectId, 'game-1');
+    assert.equal((await modern(retry)).resultType, 'input_required');
+    assert.equal(calls.length, valid.length + 1);
   });
 
   it('charges each RPC message once before dispatch and counts one semantic batch as one tool call', async (t) => {
