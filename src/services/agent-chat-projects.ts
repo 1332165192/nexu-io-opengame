@@ -62,4 +62,3 @@ export function createPgChatProjectStores(db: Database): ChatProjectStores {
     },
   };
 }
-
