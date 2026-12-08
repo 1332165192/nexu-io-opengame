@@ -300,10 +300,18 @@ describe('authRecovery (A01 / A03)', () => {
     expect(hasPendingGuestStudioAutoSubmit('sound/music', Date.now() + 31 * 60 * 1000)).toBe(false);
 
     armGuestStudioAutoSubmit('cinema/text-to-video');
-    savePersistedStudioDraft('cinema/text-to-video', { modality: 'video', prompt: 'drone shot over neon city', references: [] });
+    savePersistedStudioDraft('cinema/text-to-video', {
+      modality: 'video',
+      prompt: 'drone shot over neon city',
+      capabilityOptions: { camera: 'fpv' },
+      references: [],
+    });
     window.history.replaceState({}, '', '/studios/cinema?auth_cancelled=1');
     expect(consumeAuthCancelledFromUrl()).toBe(true);
     expect(hasPendingGuestStudioAutoSubmit('cinema/text-to-video')).toBe(false);
-    expect(readPersistedStudioDrafts<{ prompt: string }>()['cinema/text-to-video']?.prompt).toBe('drone shot over neon city');
+    expect(readPersistedStudioDrafts<{ prompt: string; capabilityOptions?: Record<string, string> }>()['cinema/text-to-video']).toMatchObject({
+      prompt: 'drone shot over neon city',
+      capabilityOptions: { camera: 'fpv' },
+    });
   });
 });

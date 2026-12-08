@@ -366,11 +366,11 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
       if (mounted.current) onError((error as Error).message);
     } finally { if (mounted.current) setBusy(false); }
   };
-  const autoSubmitDraftKey = studio?.draftKey ?? `assets/${draft.modality}`;
+  const autoSubmitDraftKey = studio?.draftKey;
   const submitRef = useRef(submit);
   submitRef.current = submit;
   useEffect(() => {
-    if (!active || hostedGuest || busy || uploadingReferences || !selected || accountNotIncluded || !promptReady || invalidReferences || capabilityBlocked) return;
+    if (!autoSubmitDraftKey || !active || hostedGuest || busy || uploadingReferences || !selected || accountNotIncluded || !promptReady || invalidReferences || capabilityBlocked) return;
     if (!hasPendingGuestStudioAutoSubmit(autoSubmitDraftKey)) return;
     clearGuestStudioAutoSubmit(autoSubmitDraftKey);
     void submitRef.current();
@@ -390,7 +390,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     placeholder: t(promptOptional ? 'Optional: add anything the model should know.' : scene?.hint ?? (speechPrompt ? 'Write the words you want spoken.' : kind.hint)),
     value: draft.prompt,
     onChange: event => {
-      clearGuestStudioAutoSubmit(autoSubmitDraftKey);
+      if (autoSubmitDraftKey) clearGuestStudioAutoSubmit(autoSubmitDraftKey);
       setDraft({ ...draft, prompt: event.target.value });
     },
   };
@@ -521,14 +521,19 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     }} />;
   const generate = hostedGuest ? <Button variant="plain" className="om-button om-creation-submit-button" data-primary
     disabled={busy || uploadingReferences} onClick={() => {
-      if (studio?.draftKey) savePersistedStudioDraft(studio.draftKey, draft);
-      if (promptReady) armGuestStudioAutoSubmit(autoSubmitDraftKey);
+      const canPersistAndAutoSubmit = Boolean(autoSubmitDraftKey) && !draft.target;
+      if (canPersistAndAutoSubmit && autoSubmitDraftKey) {
+        savePersistedStudioDraft(autoSubmitDraftKey, draft);
+        if (promptReady) armGuestStudioAutoSubmit(autoSubmitDraftKey);
+      }
       openEntitlementModal({
         mode: 'guest',
         hookId: 'studio_generate',
         returnTo: currentReturnToPath(),
         attribution: { studioId: effectiveStudioId, modality: draft.modality },
-        onAuthCancel: () => clearGuestStudioAutoSubmit(autoSubmitDraftKey),
+        ...(canPersistAndAutoSubmit && autoSubmitDraftKey
+          ? { onAuthCancel: () => clearGuestStudioAutoSubmit(autoSubmitDraftKey) }
+          : {}),
       });
     }}>
     <RemixIcon name="sparkling-fill" size={19} />{t(featureRule?.actionLabel ?? kind.action)}<RemixIcon name="arrow-right-line" size={18} />

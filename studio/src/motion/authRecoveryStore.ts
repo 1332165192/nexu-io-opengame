@@ -119,6 +119,7 @@ export function savePersistedStudioDraft(key: string, draft: unknown): void {
         prompt: typeof record.prompt === 'string' ? record.prompt : '',
         references: Array.isArray(record.references) ? record.references : [],
       };
+      if (record.capabilityOptions !== undefined) serializable.capabilityOptions = record.capabilityOptions;
       if (record.relight !== undefined) serializable.relight = record.relight;
       if (record.videoChoices !== undefined) serializable.videoChoices = record.videoChoices;
       if (record.shotPreferences !== undefined) serializable.shotPreferences = record.shotPreferences;
