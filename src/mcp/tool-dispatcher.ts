@@ -23,6 +23,8 @@ import { legacyToolName, publicToolName, publicToolResult } from '../../shared/p
 import { ToolInputError } from '../../shared/tool-input-error.ts';
 import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import { identifyHost } from '../../tracking/host.ts';
+import type { McpCallerSurface } from '../../tracking/tool-fields.ts';
 import {
   hasMinRole,
   hasScope,
@@ -111,6 +113,7 @@ export interface McpDispatchContext {
   auth: AuthContext;
   boundSessionId?: string;
   boundProjectId?: string;
+  clientInfo?: { name?: string; version?: string };
   supportsMcpAppsUi: boolean;
   skipMcpToolTracking?: boolean;
   externalGame?: { definition: typeof externalGameTools[number]; call?: ExternalGameProjectTool };
@@ -321,15 +324,23 @@ export class McpToolDispatcher {
         : {};
     let accepted = false;
 
+    const callerSurface: McpCallerSurface =
+      ctx.auth.authMethod === 'pilot_turn' ? 'studio_super_agent' : 'external_mcp';
+    const hostContext = ctx.clientInfo ? identifyHost(ctx.clientInfo) : undefined;
+
     const emitToolFinished = (
       outcome: 'success' | 'failure',
-      extra?: { replayed?: boolean; error?: unknown },
+      extra?: { replayed?: boolean; error?: unknown; result?: unknown },
     ): void => {
       if (!this.cloudTracking || ctx.skipMcpToolTracking) return;
       this.cloudTracking.trackMcpToolFinished({
         canonicalToolName: legacyToolName(name),
         publicToolName: name,
+        rawToolName,
         args: argsObj,
+        result: extra?.result,
+        callerSurface,
+        hostContext,
         callId,
         operationId: typeof argsObj.requestId === 'string' ? argsObj.requestId : undefined,
         accepted,
@@ -377,7 +388,7 @@ export class McpToolDispatcher {
         const result = (value && typeof value === 'object' && !Array.isArray(value)
           ? operation.result(publicToolResult(value) as Record<string, unknown>)
           : { result: value ?? null }) as Record<string, unknown>;
-        emitToolFinished('success');
+        emitToolFinished('success', { result });
         return {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
@@ -403,7 +414,7 @@ export class McpToolDispatcher {
           expectedPublication = approval.expectedPublication;
         }
         const result = await call(ctx.auth, definition.name, argsObj, expectedPublication);
-        emitToolFinished('success', { replayed: result.replayed === true });
+        emitToolFinished('success', { replayed: result.replayed === true, result });
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       }
 
@@ -562,12 +573,12 @@ export class McpToolDispatcher {
 
       const replayed = typeof result.replayed === 'boolean' ? result.replayed : undefined;
       if (isAssetsUseTool && argsObj.action === 'read' && Array.isArray(result.content)) {
-        emitToolFinished('success', { replayed });
+        emitToolFinished('success', { replayed, result });
         return assetReadToolResult(result as unknown as AssetReadResult) as McpToolCallResponse;
       }
 
       const normalized = publicToolResult(result) as Record<string, unknown>;
-      emitToolFinished('success', { replayed });
+      emitToolFinished('success', { replayed, result: normalized });
       return {
         content: [{ type: 'text', text: JSON.stringify(normalized) }],
         structuredContent: normalized,

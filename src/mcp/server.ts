@@ -242,6 +242,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
         auth: options.auth,
         boundSessionId: options.sessionState?.boundSessionId,
         boundProjectId: options.sessionState?.boundProjectId,
+        ...(options.sessionState?.clientInfo ? { clientInfo: options.sessionState.clientInfo } : {}),
         supportsMcpAppsUi: supportsUi,
         templatePresentation,
         renderTemplateRecommendations: cachedShowTemplateRecommendations ?? undefined,
