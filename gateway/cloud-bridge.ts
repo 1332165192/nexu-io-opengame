@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
+import { CloudError } from '../src/contracts/errors.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setPilotCatalog, type PilotCatalog } from './cloud/pilot/catalog.ts';
 import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
@@ -66,7 +67,10 @@ export type CloudBridge = {
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
-  /** True while the Pilot turn the token names is still running for that chat and game. */
+  /**
+   * True while the Pilot turn the token names is still running for that chat and game. Throws a 503
+   * `CloudError` while this instance shuts down, since it can no longer tell.
+   */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /**
    * Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` (and
@@ -256,7 +260,9 @@ export async function createCloudBridge(
       await server.handler(req, res, store, context, pilotAccess);
     },
     async isPilotTurnActive(claims) {
-      if (closing) return false;
+      // Shutting down says nothing about the turn: another instance carries it on (OPEND-6432). Answering
+      // "ended" would make Pilot wind the turn down and a refresh revoke its grant; 503 is retried instead.
+      if (closing) throw new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down');
       return gameTools.isPilotTurnActive(claims);
     },
     async callGameTool(claims, call) {

@@ -55,7 +55,8 @@ export interface AuthMiddlewareDeps {
   requireBearerOnDevMcp?: boolean;
   /**
    * True while the Pilot turn a per-turn MCP token names is still running (OPEND-6188). Wired to the cloud
-   * bridge; when absent (no cloud bridge), Pilot turn tokens are rejected with 401.
+   * bridge; when absent (no cloud bridge), Pilot turn tokens are rejected with 401. A `CloudError` it throws
+   * (503 while the bridge shuts down) is returned as is, so Pilot retries instead of ending the turn.
    */
   isPilotTurnActive?: (claims: PilotTurnClaims) => Promise<boolean>;
 }
