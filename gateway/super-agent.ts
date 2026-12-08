@@ -5369,7 +5369,7 @@ export class SuperAgentConversations {
         this.upsertTurnArtifact(active, {
           id: typeof ev.artifact.id === 'string' && ev.artifact.id ? ev.artifact.id : randomUUID(),
           kind: ev.artifact.kind,
-          ...(ev.artifact.kind === 'model-catalog' ? { catalogDimension: ev.artifact.catalogDimension === '2d' ? '2d' : '3d' } : {}),
+          ...(ev.artifact.kind === 'model-catalog' ? { catalogDimension: ev.artifact.catalogDimension === '2d' || ev.artifact.catalogDimension === 'texture' || ev.artifact.catalogDimension === 'audio' ? ev.artifact.catalogDimension : '3d' } : {}),
           ...(ev.artifact.kind === 'model-catalog' && typeof ev.artifact.catalogQuery === 'string' ? { catalogQuery: ev.artifact.catalogQuery.slice(0, 200) } : {}),
           title: typeof ev.artifact.title === 'string' && ev.artifact.title.trim()
             ? ev.artifact.title.trim().slice(0, 160)

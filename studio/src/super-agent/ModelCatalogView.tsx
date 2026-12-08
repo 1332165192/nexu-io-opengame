@@ -155,7 +155,7 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
         }, 120);
       }
       const dimParam = dimension === '3d' ? '' : `&dimension=${dimension}`;
-      const localeParam = locale && locale !== 'en' ? `&locale=${encodeURIComponent(locale)}` : '';
+      const localeParam = (dimension === 'texture' || dimension === 'audio') && locale && locale !== 'en' ? `&locale=${encodeURIComponent(locale)}` : '';
       const path = `/model-catalog/search?q=${encodeURIComponent(query)}${dimParam}${localeParam}`;
       try {
         const page = await motionApi<{ models: CatalogModel[]; nextCursor?: string | null }>(path + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''), { signal: controller.signal });
