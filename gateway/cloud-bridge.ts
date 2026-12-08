@@ -159,10 +159,10 @@ export type CloudBridge = {
    */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   /**
-   * Ends open conversation event streams so the HTTP server can drain. Requests keep being served: call it before
-   * the server closes, and `close()` after.
+   * Starts shutting down while requests keep being served: stops picking up other servers' conversation turns and
+   * ends open conversation event streams so the HTTP server can drain. Call it before the server closes, `close()` after.
    */
-  endEventStreams(): void;
+  drain(): void;
   /** Stops accepting conversation requests and hands running conversations over; call it after the HTTP server drained. */
   close(): Promise<void>;
 };
@@ -285,6 +285,7 @@ export async function createCloudBridge(
   const context: Parameters<ServerModule['handler']>[3] = {};
   const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   let closing = false;
+  let draining = false;
 
   // Cloud turns whose grant is kept but renewed by no process: one left by a restart, or one whose process
   // could not reach Pilot. Each is picked up with the session of the person who started it.
@@ -301,14 +302,14 @@ export async function createCloudBridge(
   };
   const resumeDetachedPilotTurns = async (session: (sessionKey: string) => AmrPilotSession) => {
     for (const owner of await ownersWithDetachedTurns()) {
-      if (closing) return;
+      if (closing || draining) return;
       const store = await storeFor(owner);
       await superAgent.superAgentConversations(store).resumeDetachedPilotTurns(sessionKey =>
         server.superAgentRuntimeFor(store, context, publicOrigin.origin, pilotAuthorization!.access(session(sessionKey))));
     }
   };
   const scanPilotTurns = () => {
-    if (closing || scanning || !pilotSession) return;
+    if (closing || draining || scanning || !pilotSession) return;
     scanning = resumeDetachedPilotTurns(pilotSession)
       .catch(error => console.warn('[cloud-bridge] Could not pick up cloud turns', { error: (error as Error)?.message }))
       .finally(() => { scanning = undefined; });
@@ -390,7 +391,9 @@ export async function createCloudBridge(
         ...[...stores.values()].map(store => superAgent.superAgentConversations(store).stopPilotSession(sessionKey)),
       ]);
     },
-    endEventStreams() {
+    drain() {
+      draining = true;
+      clearInterval(scanTimer);
       for (const store of stores.values()) superAgent.superAgentConversations(store).endEventStreams();
     },
     async close() {

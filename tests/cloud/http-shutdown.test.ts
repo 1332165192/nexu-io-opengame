@@ -38,7 +38,7 @@ describe('HTTP and Cloud Bridge shutdown order (OPEND-6399)', () => {
           order.push('http-server');
         },
         async () => ({
-          endEventStreams: () => { order.push('event-streams'); },
+          drain: () => { order.push('drain'); },
           close: async () => { bridgeClosed = true; order.push('cloud-bridge'); },
         }),
       );
@@ -47,7 +47,7 @@ describe('HTTP and Cloud Bridge shutdown order (OPEND-6399)', () => {
 
       assert.equal(await response, 200);
       assert.equal(await shutdown, true);
-      assert.deepEqual(order, ['event-streams', 'http-server', 'cloud-bridge']);
+      assert.deepEqual(order, ['drain', 'http-server', 'cloud-bridge']);
     } finally {
       server.closeAllConnections?.();
       server.close();

@@ -8,8 +8,8 @@ import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, it } from 'node:test';
-import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { after, before, describe, it, mock } from 'node:test';
+import { createCloudBridge, CloudBridgeConfigError, PILOT_TURN_SCAN_MS, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
 import { isCloudError } from '../src/contracts/errors.ts';
@@ -103,7 +103,7 @@ describe('cloud bridge requests', () => {
     assert.equal(stream.status, 200);
     const body = stream.text();
 
-    bridge.endEventStreams();
+    bridge.drain();
     await body;
 
     const list = await request(WORKSPACE_A, '/motion-api/super-agent/chats');
@@ -453,6 +453,36 @@ describe('cloud bridge pickup of cloud turns', () => {
     }
   });
 
+  it('stops picking up other servers\' turns once draining, before it closes (OPEND-6399)', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-drain-scan-'));
+    let scans = 0;
+    const turns = { listDetached: async () => { scans += 1; return []; } } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['turns']>;
+    const amrPilotAuth = { revokePilotGrant: async () => {} } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>;
+    mock.timers.enable({ apis: ['setInterval'] });
+    let bridge: Awaited<ReturnType<typeof createCloudBridge>> | undefined;
+    try {
+      bridge = await createCloudBridge({
+        dataDir, publicOrigin: PUBLIC_ORIGIN, amrPilotAuth, turns,
+        pilotSession: key => ({ key, readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }) }),
+      });
+      for (let i = 0; i < 100 && scans < 1; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 1, 'turns are picked up at startup');
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      mock.timers.tick(PILOT_TURN_SCAN_MS);
+      for (let i = 0; i < 100 && scans < 2; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 2, 'and on every scan interval');
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      bridge.drain();
+      mock.timers.tick(PILOT_TURN_SCAN_MS * 3);
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 2, 'no turn is picked up while the server drains');
+    } finally {
+      mock.timers.reset();
+      await bridge?.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('answers conversation requests with 503 SHUTTING_DOWN only once closed', async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-closed-'));
     const bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
@@ -462,7 +492,7 @@ describe('cloud bridge pickup of cloud turns', () => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/motion-api/super-agent/chats`;
     try {
-      bridge.endEventStreams();
+      bridge.drain();
       assert.equal((await fetch(url, { headers: { origin: PUBLIC_ORIGIN } })).status, 200);
       await bridge.close();
       const closed = await fetch(url, { headers: { origin: PUBLIC_ORIGIN } });

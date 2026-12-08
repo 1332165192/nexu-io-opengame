@@ -493,7 +493,7 @@ interface CloudBridge {
   /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   /** Ends open conversation event streams; requests are still served. */
-  endEventStreams(): void;
+  drain(): void;
   /** Refuses further conversation requests and hands running turns over. */
   close(): Promise<void>;
 }
@@ -507,11 +507,11 @@ interface CloudBridge {
 export function registerHttpShutdown(
   shutdown: Pick<ShutdownCoordinator, 'register'>,
   closeServer: () => Promise<void>,
-  bridge?: () => Promise<Pick<CloudBridge, 'endEventStreams' | 'close'>>,
+  bridge?: () => Promise<Pick<CloudBridge, 'drain' | 'close'>>,
 ): void {
   if (bridge) shutdown.register('cloud-bridge', async () => (await bridge()).close());
   shutdown.register('http-server', closeServer);
-  if (bridge) shutdown.register('cloud-bridge-streams', async () => (await bridge()).endEventStreams());
+  if (bridge) shutdown.register('cloud-bridge-drain', async () => (await bridge()).drain());
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
 type CloudLibraryIndexInput = Omit<Parameters<AssetLibraryService['indexShelfFiles']>[0], 'workspaceId'>;
