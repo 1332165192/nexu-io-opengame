@@ -72,6 +72,12 @@ jobs:
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
         run: npm ci --no-audit --no-fund
+      - name: Install dependencies for deterministic template checks
+        if: steps.scope.outputs.full != 'true' && steps.scope.outputs.gameRules == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Check game template rules
+        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.gameRules == 'true'
+        run: node --test tests/game-template-selftest.test.ts
       - name: Check source and Studio types
         if: steps.scope.outputs.full == 'true'
         run: |
