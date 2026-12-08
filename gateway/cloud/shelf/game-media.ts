@@ -48,7 +48,7 @@ export function shelfGameMediaStore(input: { client: ShelfClient; ownerKey: stri
     async keep(gameId, name, file, contentType) {
       const body = await readFile(file);
       // One request ID per call: a content hash would turn bytes kept again after another version into a no-op.
-      await client.commit({ projectId: await project(gameId, mediaFolder(name)), requestId: `og-game-media:${randomUUID()}`, puts: [{ path: name, body: new Uint8Array(body), contentType }] });
+      await client.commit({ projectId: await project(gameId, mediaFolder(name)), requestId: `og-game-media:${randomUUID()}`, puts: [{ path: name, body, contentType }] });
     },
     async read(gameId, name) {
       try {
