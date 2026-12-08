@@ -563,7 +563,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   </>;
   const pickerLayout = isVideoSidebar ? 'video-hero' : isDock ? 'dock' : 'default';
   const modelPicker = gateway && !failed && !cloudModelsUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
-    ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance} layout={pickerLayout}
+    ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance} layout={pickerLayout} active={active}
       accountPrompt={accountPrompt} providerNotice={isDock ? undefined : providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />
     : <GenerationModelPickers models={choices} preferred={preferred} modelHeading={modelHeading} disabled={busy} onChoose={chooseModel} />) : <>
     {!isDock && modelHeading}

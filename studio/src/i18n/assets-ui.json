@@ -388,8 +388,6 @@
     "S": "小",
     "M": "中",
     "L": "大",
-    "Handheld 35mm cinema close-up,": "手持 35mm 电影特写，",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "在日落逆光街头缓步回头，发丝随风轻扬，自然胶片颗粒质感。",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "描述主体动作、镜头运镜与氛围，输入 @ 可直接引用素材…",
     "Filter": "筛选",
     "All models": "全部",
@@ -397,7 +395,15 @@
     "Add end frame": "添加尾帧",
     "First frame only": "仅支持首帧",
     "Add a first frame to pair with the end frame.": "请先添加首帧以搭配尾帧。",
-    "Supports first & end frames or up to {count} reference images.": "支持首尾帧或最多 {count} 张参考图。"
+    "Supports first & end frames or up to {count} reference images.": "支持首尾帧或最多 {count} 张参考图。",
+    "Slow 35mm cinema push-in,": "35mm 电影缓慢推镜，",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "立于祖母绿幽光暗调中庭，暖钨丝轮廓光轻拂发丝，微微回眸望向镜头，自带细腻胶片颗粒。",
+    "Emerald crystal flacon": "祖母绿晶面香水瓶",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "深祖母绿刻面玻璃香水瓶配拉丝金盖，置于深色玄武岩板上，博物馆级侧光与通透焦散折射。",
+    "Noir atrium portrait": "暗调中庭电影肖像",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "35mm 时装电影肖像，身着曜石黑剪裁大衣与祖母绿丝领的女子立于幽暗中庭，暖钨丝轮廓光与祖母绿虚化光斑。",
+    "Twilight colonnade": "暮色粗野主义长廊",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "祖母绿暮雾笼罩的粗野主义混凝土长廊，暖琥珀壁灯微光倒映在雨后深色石阶之上。"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -469,8 +475,6 @@
     "S": "小",
     "M": "中",
     "L": "大",
-    "Handheld 35mm cinema close-up,": "手持ち35mmシネマ接写、",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "夕暮れの逆光の通りを歩きながら風になびく髪で振り返る、自然なフィルムグレイン。",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "被写体の動き・カメラワーク・雰囲気を記述（@ で素材を参照…）",
     "Filter": "絞り込み",
     "All models": "すべて",
@@ -478,7 +482,15 @@
     "Add end frame": "終了フレームを追加",
     "First frame only": "開始フレームのみ対応",
     "Add a first frame to pair with the end frame.": "終了フレームと組み合わせる開始フレームを追加してください。",
-    "Supports first & end frames or up to {count} reference images.": "開始・終了フレーム、または最大 {count} 枚の参照画像に対応しています。"
+    "Supports first & end frames or up to {count} reference images.": "開始・終了フレーム、または最大 {count} 枚の参照画像に対応しています。",
+    "Slow 35mm cinema push-in,": "35mmシネマの緩やかなプッシュイン、",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "エメラルド光が漂う暗いアトリウムに佇み、暖かいタングステンのリムライトが髪を照らし、自然なフィルムグレインの中で静かにカメラへ視線を向ける。",
+    "Emerald crystal flacon": "エメラルド結晶フラコン",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "暗い玄武岩スレート上のヘアラインゴールドキャップ付き深緑ファセットガラス香水瓶。美術館のサイドライトと澄んだコースティクス反射。",
+    "Noir atrium portrait": "ノワール・アトリウム肖像",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "陰影の深いアトリウムで、エメラルドシルク襟の黒曜石コートを纏う女性の35mmエディトリアル肖像。暖色リムライトと緑のボケ。",
+    "Twilight colonnade": "トワイライト回廊",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "エメラルド色の薄霧に包まれたブルータリズムのコンクリート回廊。雨に濡れた暗色石床に暖かな琥珀色の壁灯が映り込む。"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -550,8 +562,6 @@
     "S": "소",
     "M": "중",
     "L": "대",
-    "Handheld 35mm cinema close-up,": "핸드헬드 35mm 시네마 클로즈업,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "노을 역광 거리에서 바람에 머릿결이 날리며 카메라를 돌아보는 자연스러운 필름 그레인.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "피사체 동작, 카메라 움직임, 분위기를 입력하세요. @로 에셋을 참조할 수 있습니다…",
     "Filter": "필터",
     "All models": "전체 모델",
@@ -559,7 +569,15 @@
     "Add end frame": "끝 프레임 추가",
     "First frame only": "첫 프레임만 지원",
     "Add a first frame to pair with the end frame.": "끝 프레임과 함께 사용할 첫 프레임을 먼저 추가하세요.",
-    "Supports first & end frames or up to {count} reference images.": "시작·끝 프레임 또는 최대 {count}장의 참조 이미지를 지원합니다."
+    "Supports first & end frames or up to {count} reference images.": "시작·끝 프레임 또는 최대 {count}장의 참조 이미지를 지원합니다.",
+    "Slow 35mm cinema push-in,": "35mm 시네마 슬로 푸시인,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "에메랄드 빛이 감도는 어두운 아트리움에 서서 따뜻한 텅스텐 림라이트가 머릿결을 스치며 자연스러운 필름 그레인 속 카메라를 응시한다.",
+    "Emerald crystal flacon": "에메랄드 크리스털 향수병",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "어두운 현무암 슬레이트 위 브러시드 골드 캡을 얹은 딥 에메랄드 다면 유리 향수병, 갤러리 측면광과 선명한 빛 굴절.",
+    "Noir atrium portrait": "누아르 아트리움 포트레이트",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "그림자 진 아트리움에서 에메랄드 실크 칼라의 옵시디언 코트를 입은 여성의 35mm 에디토리얼 인물 사진, 따뜻한 림라이트와 에메랄드 보케.",
+    "Twilight colonnade": "트와일라잇 열주 회랑",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "에메랄드 황혼 안개 속 브루탈리스트 콘크리트 열주 회랑, 비에 젖은 어두운 석재 위로 비치는 따뜻한 호박빛 벽등."
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -631,8 +649,6 @@
     "S": "S",
     "M": "M",
     "L": "L",
-    "Handheld 35mm cinema close-up,": "Handgeführte 35-mm-Kino-Nahaufnahme,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "im Gegenlicht der goldenen Stunde gehend, Wind im Haar, Blick zur Kamera mit feinem Filmkorn.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Beschreibe Bewegung, Kamerafahrt und Stimmung. Mit @ Medien referenzieren…",
     "Filter": "Filtern",
     "All models": "Alle Modelle",
@@ -640,7 +656,15 @@
     "Add end frame": "Endframe hinzufügen",
     "First frame only": "Nur Startframe",
     "Add a first frame to pair with the end frame.": "Füge zuerst ein Startframe für das Endframe hinzu.",
-    "Supports first & end frames or up to {count} reference images.": "Unterstützt Start- & Endframe oder bis zu {count} Referenzbilder."
+    "Supports first & end frames or up to {count} reference images.": "Unterstützt Start- & Endframe oder bis zu {count} Referenzbilder.",
+    "Slow 35mm cinema push-in,": "Langsamer 35-mm-Kino-Push-in,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "in einem smaragdfarben beleuchteten dunklen Atrium stehend, warmes Wolfram-Kantenlicht im Haar, subtiler Blick in die Kamera mit feinem Filmkorn.",
+    "Emerald crystal flacon": "Smaragd-Kristallflakon",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Facettierter tiefsmaragdgrüner Glasflakon mit gebürsteter Goldkappe auf dunklem Basaltschiefer, Museums-Seitenlicht und klare Kaustikreflexe.",
+    "Noir atrium portrait": "Noir-Atrium-Porträt",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "35-mm-Editorial-Porträt einer Frau in einem schwarzen Maßmantel mit smaragdgrünem Seidenkragen in einem schattigen Atrium, warmes Kantenlicht und Smaragd-Bokeh.",
+    "Twilight colonnade": "Dämmerungs-Kolonnade",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Monolithische brutalistische Betonkolonnade im smaragdgrünen Dämmerungsnebel, warm bernsteinfarbene Wandleuchten spiegeln sich auf regennassem dunklem Stein."
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -712,8 +736,6 @@
     "S": "S",
     "M": "M",
     "L": "L",
-    "Handheld 35mm cinema close-up,": "Gros plan cinéma 35 mm caméra portée,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "marchant à contre-jour à l’heure dorée, cheveux dans le vent, regard caméra et grain argentique.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Décrivez le mouvement, la caméra et l’ambiance. Tapez @ pour mentionner un média…",
     "Filter": "Filtrer",
     "All models": "Tous les modèles",
@@ -721,7 +743,15 @@
     "Add end frame": "Ajouter une image de fin",
     "First frame only": "Première image uniquement",
     "Add a first frame to pair with the end frame.": "Ajoutez une première image pour accompagner l’image de fin.",
-    "Supports first & end frames or up to {count} reference images.": "Prend en charge les images de début et de fin ou jusqu’à {count} images de référence."
+    "Supports first & end frames or up to {count} reference images.": "Prend en charge les images de début et de fin ou jusqu’à {count} images de référence.",
+    "Slow 35mm cinema push-in,": "Travelling avant lent cinéma 35 mm,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "debout dans un atrium sombre baigné de vert émeraude, contre-jour tungstène chaud dans les cheveux, regard subtil vers la caméra au grain argentique.",
+    "Emerald crystal flacon": "Flacon cristal émeraude",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Flacon de parfum en verre facetté vert émeraude à bouchon or brossé sur ardoise basaltique sombre, lumière rasante de musée et caustiques nettes.",
+    "Noir atrium portrait": "Portrait atrium noir",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Portrait éditorial 35 mm d’une femme en manteau obsidienne cintré à col de soie émeraude dans un atrium ombragé, halo tungstène chaud et bokeh émeraude.",
+    "Twilight colonnade": "Colonnade crépusculaire",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Colonnade brutaliste monolithique en béton dans la brume crépusculaire émeraude, appliques ambrées reflétées sur la pierre sombre mouillée par la pluie."
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -793,8 +823,6 @@
     "S": "М",
     "M": "С",
     "L": "Б",
-    "Handheld 35mm cinema close-up,": "Ручной киноплан 35 мм,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "идёт по улице в контровом свете заката, ветер развевает волосы, поворот к камере с плёночным зерном.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Опишите движение объекта, камеры и атмосферу. Введите @ для ссылки на медиа…",
     "Filter": "Фильтр",
     "All models": "Все модели",
@@ -802,7 +830,15 @@
     "Add end frame": "Добавить конечный кадр",
     "First frame only": "Только начальный кадр",
     "Add a first frame to pair with the end frame.": "Добавьте начальный кадр для работы с конечным кадром.",
-    "Supports first & end frames or up to {count} reference images.": "Поддерживает начальный и конечный кадры или до {count} референсов."
+    "Supports first & end frames or up to {count} reference images.": "Поддерживает начальный и конечный кадры или до {count} референсов.",
+    "Slow 35mm cinema push-in,": "Плавный наезд 35-мм кинокамеры,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "стоит в тёмном атриуме с изумрудной подсветкой, тёплый вольфрамовый контровой свет скользит по волосам, лёгкий взгляд в камеру с плёночным зерном.",
+    "Emerald crystal flacon": "Изумрудный хрустальный флакон",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Гранёный флакон из глубокого изумрудного стекла с колпачком из матового золота на тёмном базальте, музейный боковой свет и чёткие каустики.",
+    "Noir atrium portrait": "Нуар-портрет в атриуме",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Эдиториал-портрет 35 мм: женщина в строгом обсидиановом пальто с изумрудным шёлковым воротником в сумрачном атриуме, тёплый контровой свет и изумрудное боке.",
+    "Twilight colonnade": "Сумеречная колоннада",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Монолитная бруталистская бетонная колоннада в изумрудной сумеречной дымке, тёплые янтарные бра отражаются на мокром от дождя тёмном камне."
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -874,8 +910,6 @@
     "S": "S",
     "M": "M",
     "L": "L",
-    "Handheld 35mm cinema close-up,": "Primer plano de cine 35 mm cámara en mano,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "caminando a contraluz en la hora dorada, brisa en el cabello, giro a cámara con grano fílmico natural.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Describe movimiento, cámara y atmósfera. Escribe @ para referenciar medios…",
     "Filter": "Filtrar",
     "All models": "Todos los modelos",
@@ -883,7 +917,15 @@
     "Add end frame": "Añadir fotograma final",
     "First frame only": "Solo fotograma inicial",
     "Add a first frame to pair with the end frame.": "Añade un fotograma inicial para combinarlo con el fotograma final.",
-    "Supports first & end frames or up to {count} reference images.": "Admite fotogramas inicial y final o hasta {count} imágenes de referencia."
+    "Supports first & end frames or up to {count} reference images.": "Admite fotogramas inicial y final o hasta {count} imágenes de referencia.",
+    "Slow 35mm cinema push-in,": "Acercamiento lento de cine 35 mm,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "de pie en un atrio oscuro bañado en luz esmeralda, cálida luz de borde tungsteno en el cabello, sutil mirada a cámara con grano fílmico natural.",
+    "Emerald crystal flacon": "Frasco de cristal esmeralda",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Frasco de perfume de vidrio facetado verde esmeralda con tapón de oro cepillado sobre pizarra de basalto oscuro, luz lateral de museo y cáusticas nítidas.",
+    "Noir atrium portrait": "Retrato noir en atrio",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Retrato editorial de 35 mm de una mujer con abrigo obsidiana y cuello de seda esmeralda en un atrio en penumbra, luz de borde cálida y bokeh esmeralda.",
+    "Twilight colonnade": "Columnata crepuscular",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Columnata brutalista monolítica de hormigón en niebla crepuscular esmeralda, apliques ámbar cálidos reflejados en piedra oscura mojada por la lluvia."
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -955,8 +997,6 @@
     "S": "P",
     "M": "M",
     "L": "G",
-    "Handheld 35mm cinema close-up,": "Close-up cinematográfico 35mm na mão,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "caminhando na rua em contraluz dourada, brisa nos cabelos, virando para a câmera com grão natural.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Descreva movimento, câmera e clima. Digite @ para referenciar mídias…",
     "Filter": "Filtrar",
     "All models": "Todos os modelos",
@@ -964,7 +1004,15 @@
     "Add end frame": "Adicionar quadro final",
     "First frame only": "Apenas quadro inicial",
     "Add a first frame to pair with the end frame.": "Adicione um quadro inicial para combinar com o quadro final.",
-    "Supports first & end frames or up to {count} reference images.": "Suporta quadros inicial e final ou até {count} imagens de referência."
+    "Supports first & end frames or up to {count} reference images.": "Suporta quadros inicial e final ou até {count} imagens de referência.",
+    "Slow 35mm cinema push-in,": "Aproximação lenta de cinema 35mm,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "em pé num átrio escuro iluminado por verde-esmeralda, luz quente de recorte nos cabelos, olhar sutil para a câmera com grão fílmico natural.",
+    "Emerald crystal flacon": "Frasco cristal esmeralda",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Frasco de perfume em vidro facetado verde-esmeralda com tampa ouro escovado sobre ardósia escura, luz lateral de museu e reflexos cáusticos nítidos.",
+    "Noir atrium portrait": "Retrato noir no átrio",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Retrato editorial 35mm de uma mulher em sobretudo obsidiana com gola de seda esmeralda num átrio sombreado, luz quente de recorte e bokeh esmeralda.",
+    "Twilight colonnade": "Colunata ao crepúsculo",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Colunata brutalista monolítica de concreto sob névoa crepuscular esmeralda, arandelas âmbar quentes refletidas em pedra escura molhada pela chuva."
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1036,8 +1084,6 @@
     "S": "S",
     "M": "M",
     "L": "L",
-    "Handheld 35mm cinema close-up,": "Primo piano cinematografico 35mm a mano,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "camminando controluce al tramonto, brezza tra i capelli, sguardo in camera con grana naturale.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Descrivi movimento, camera e atmosfera. Digita @ per citare i media…",
     "Filter": "Filtra",
     "All models": "Tutti i modelli",
@@ -1045,7 +1091,15 @@
     "Add end frame": "Aggiungi fotogramma finale",
     "First frame only": "Solo fotogramma iniziale",
     "Add a first frame to pair with the end frame.": "Aggiungi un fotogramma iniziale da abbinare al fotogramma finale.",
-    "Supports first & end frames or up to {count} reference images.": "Supporta fotogrammi iniziale e finale o fino a {count} immagini di riferimento."
+    "Supports first & end frames or up to {count} reference images.": "Supporta fotogrammi iniziale e finale o fino a {count} immagini di riferimento.",
+    "Slow 35mm cinema push-in,": "Lento push-in cinematografico 35mm,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "in piedi in un atrio scuro illuminato di smeraldo, calda luce di taglio tungsteno tra i capelli, sguardo discreto verso la camera con grana naturale.",
+    "Emerald crystal flacon": "Flacone cristallo smeraldo",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Flacone di profumo in vetro sfaccettato verde smeraldo con tappo in oro spazzolato su ardesia di basalto scuro, luce laterale da museo e caustiche nitide.",
+    "Noir atrium portrait": "Ritratto noir nell’atrio",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Ritratto editoriale 35mm di una donna in cappotto ossidiana con colletto di seta smeraldo in un atrio in ombra, calda luce di contorno e bokeh smeraldo.",
+    "Twilight colonnade": "Colonnato al crepuscolo",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Colonnato brutalista monolitico in cemento nella foschia smeraldo del crepuscolo, applique ambrate riflesse sulla pietra scura bagnata dalla pioggia."
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1117,8 +1171,6 @@
     "S": "K",
     "M": "O",
     "L": "B",
-    "Handheld 35mm cinema close-up,": "Elde çekim 35mm sinema yakın plan,",
-    "walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.": "altın saat ters ışığında yürürken rüzgarda savrulan saçlarla kameraya dönüş, doğal film greni.",
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Özne hareketini, kamera açısını ve atmosferi yazın. Medya eklemek için @ yazın…",
     "Filter": "Filtrele",
     "All models": "Tüm modeller",
@@ -1126,6 +1178,14 @@
     "Add end frame": "Bitiş karesi ekle",
     "First frame only": "Yalnızca ilk kare",
     "Add a first frame to pair with the end frame.": "Bitiş karesiyle eşleştirmek için önce bir ilk kare ekleyin.",
-    "Supports first & end frames or up to {count} reference images.": "İlk ve bitiş karelerini veya en fazla {count} referans görseli destekler."
+    "Supports first & end frames or up to {count} reference images.": "İlk ve bitiş karelerini veya en fazla {count} referans görseli destekler.",
+    "Slow 35mm cinema push-in,": "Yavaş 35mm sinema yaklaşması,",
+    "standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.": "zümrüt ışıklı karanlık bir atriyumda dururken sıcak tungsten kenar ışığı saçlarını yakalıyor, doğal film greniyle kameraya zarif bir bakış.",
+    "Emerald crystal flacon": "Zümrüt kristal parfüm şişesi",
+    "Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.": "Koyu bazalt taş üzerinde fırçalanmış altın kapaklı derin zümrüt kesme cam parfüm şişesi, müze yan ışığı ve net kostik yansımalar.",
+    "Noir atrium portrait": "Noir atriyum portresi",
+    "35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.": "Gölgeli bir atriyumda zümrüt ipek yakalı siyah kaban giyen kadının 35mm editoryal portresi, sıcak kenar ışığı ve zümrüt bokeh.",
+    "Twilight colonnade": "Alacakaranlık sütunlu galeri",
+    "Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.": "Zümrüt alacakaranlık sisinde monolitik brütalist beton sütunlu galeri, yağmurla ıslanmış koyu taş zemine yansıyan sıcak kehribar aplikler."
   }
 }

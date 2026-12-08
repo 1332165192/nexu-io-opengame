@@ -13,3 +13,5 @@ The AI Influencer cover (`ai-influencer-marketing.webp`) is an original creator-
 The background-removal and relighting guides use two original comparison renders (`sofa-cutout.webp` and `sofa-relight.webp`) generated specifically for OpenMotion.
 
 OpenMotion contributor `fengcao` created the armchair comparison for the image-editing guide using GPT Astra. The contributor confirmed redistribution rights for the reference material and contributed the resulting image under the repository's [Apache-2.0 license](../../../../LICENSE), including distribution with the OpenMotion npm package. The bundled `sofa-edit.webp` is a WebP conversion of the submitted PNG.
+
+The Video Studio hero banners, 3-step cinema onboarding guide, and Image Studio editorial deck use original dark-cinema studio assets (`video-guide-portrait.jpg`, `video-guide-street.jpg`, `video-guide-perfume.jpg`, `video-hero-tourer.jpg`, `video-guide-output.mp4`, and `video-hero-tourer.mp4`) created specifically for OpenDesign.

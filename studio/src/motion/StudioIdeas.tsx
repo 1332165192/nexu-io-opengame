@@ -14,7 +14,107 @@ import sofaEdit from './scene-art/sofa-edit.webp';
 import sofaRelight from './scene-art/sofa-relight.webp';
 import videoGuidePortrait from './scene-art/video-guide-portrait.jpg';
 import videoGuideStreet from './scene-art/video-guide-street.jpg';
+import videoGuidePerfume from './scene-art/video-guide-perfume.jpg';
+import videoHeroTourer from './scene-art/video-hero-tourer.jpg';
+import videoGuideOutputClip from './scene-art/video-guide-output.mp4?url';
 import '../../../packages/design-system/studio/discovery.css';
+
+const atelierImageIdeas: readonly [SceneExample, ...SceneExample[]] = [
+  {
+    title: 'Emerald crystal flacon',
+    prompt: 'Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.',
+    poster: videoGuidePerfume,
+    posterAspect: 16 / 9,
+    posterPosition: 'center center',
+  },
+  {
+    title: 'Noir atrium portrait',
+    prompt: '35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.',
+    poster: videoGuidePortrait,
+    posterAspect: 16 / 9,
+    posterPosition: 'center 22%',
+  },
+  {
+    title: 'Twilight colonnade',
+    prompt: 'Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.',
+    poster: videoGuideStreet,
+    posterAspect: 16 / 9,
+    posterPosition: 'center 42%',
+  },
+];
+
+function AmbientStepVideo({ poster, clip, active, onSecond }: {
+  poster: string;
+  clip: string;
+  active: boolean;
+  onSecond: (second: number | null) => void;
+}) {
+  const frame = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const lastSecond = useRef<number | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const element = frame.current;
+    const player = video.current;
+    if (!element || !player || failed) return;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let inView = typeof IntersectionObserver === 'undefined';
+    const sync = () => {
+      player.defaultMuted = true;
+      player.muted = true;
+      const visible = active && inView && !document.hidden && !motion?.matches;
+      if (visible) void player.play?.()?.catch?.(() => {});
+      else player.pause?.();
+    };
+    const observer = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          inView = Boolean(entry?.isIntersecting);
+          sync();
+        })
+      : undefined;
+    observer?.observe(element);
+    document.addEventListener('visibilitychange', sync);
+    motion?.addEventListener?.('change', sync);
+    player.addEventListener('loadeddata', sync);
+    sync();
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+      motion?.removeEventListener?.('change', sync);
+      player.removeEventListener('loadeddata', sync);
+      player.pause?.();
+    };
+  }, [active, failed]);
+
+  return <div ref={frame} className="om-step-output-media">
+    {!failed ? (
+      <video
+        ref={video}
+        className="om-step-output-art"
+        poster={poster}
+        src={clip}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        onTimeUpdate={event => {
+          const sec = Math.min(5, Math.max(0, Math.floor(event.currentTarget.currentTime)));
+          if (sec !== lastSecond.current) {
+            lastSecond.current = sec;
+            onSecond(sec);
+          }
+        }}
+        onError={() => {
+          setFailed(true);
+          onSecond(null);
+        }}
+      />
+    ) : (
+      <img src={poster} alt="" className="om-step-output-art" />
+    )}
+  </div>;
+}
 
 function SceneComparisonGuide({ src, width, height, alt, title, description, wide }: {
   src: string; width: number; height: number; alt: string; title: string; description: string; wide?: boolean;
@@ -134,6 +234,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState(0);
+  const [stepSecond, setStepSecond] = useState<number | null>(null);
   const { scene } = destination;
   if (featuredExample) {
     const remixExample: SceneExample = {
@@ -171,9 +272,12 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
       title="Relight with flexible lighting controls"
       description="Adjust light direction, color temperature, and mood to make any photo look its best." />
   );
-  const options = studioExamples(destination);
+  const options = destination.studio.id === 'design' && scene.id === 'text-to-image'
+    ? atelierImageIdeas
+    : studioExamples(destination);
   const idea = options[selected] ?? options[0];
   if (destination.studio.id === 'cinema' && scene.modality === 'video') {
+    const timecode = `0:0${stepSecond ?? 3} / 0:05`;
     return <section className="om-scene-guide om-video-steps-stage" aria-label={t('Create AI video in 3 steps')}>
       <header className="om-video-steps-head">
         <span className="om-video-steps-kicker">{t('Video Studio')}</span>
@@ -184,7 +288,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
           <div className="om-video-step-visual" aria-hidden="true">
             <div className="om-step-media-stack">
               <div className="om-step-media-ambient">
-                <img src={idea.poster} alt="" />
+                <img src={videoGuidePerfume} alt="" />
               </div>
               <div className="om-step-media-back">
                 <img src={videoGuideStreet} alt="" />
@@ -216,7 +320,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
                   <span>Seedance 2.5</span>
                 </div>
                 <p className="om-step-prompt-text">
-                  {t('Handheld 35mm cinema close-up,')} <span className="om-step-prompt-mention">@Yoki</span> {t('walking in golden-hour backlit street light, breeze catching hair, turning to camera with natural film grain.')}
+                  {t('Slow 35mm cinema push-in,')} <span className="om-step-prompt-mention">@Yoki</span> {t('standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.')}
                 </p>
               </div>
               <div className="om-step-param-wrap">
@@ -244,11 +348,11 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
         <li className="om-video-step-card">
           <div className="om-video-step-visual" aria-hidden="true">
             <div className="om-step-output-frame">
-              <img src={videoGuidePortrait} alt="" className="om-step-output-art" />
+              <AmbientStepVideo poster={videoGuidePortrait} clip={videoGuideOutputClip} active={active} onSecond={setStepSecond} />
               <div className="om-step-output-scrim" />
               <div className="om-step-output-live">
                 <span className="om-step-live-dot" />
-                <span>0:03 / 0:05</span>
+                <span>{timecode}</span>
               </div>
               <div className="om-step-output-dock">
                 <span className="om-step-output-icon"><RemixIcon name="download-2-line" size={13} /></span>
@@ -269,7 +373,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
       <Button variant="plain" className="om-video-remix-bar" title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
         <span className="om-video-remix-fan" aria-hidden="true">
           <img src={videoGuideStreet} alt="" />
-          <img src={idea.poster} alt="" />
+          <img src={videoHeroTourer} alt="" />
           <img src={videoGuidePortrait} alt="" />
         </span>
         <span className="om-video-remix-copy">

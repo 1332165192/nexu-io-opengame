@@ -1130,15 +1130,22 @@
   overflow: hidden;
   background: var(--motion-inset);
 }
+.om-hero-model-media {
+  width: 100%;
+  height: 100%;
+}
 .om-hero-model-art {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
-  filter: brightness(0.78) saturate(0.94);
+  filter: brightness(0.92) contrast(1.03);
   transform-origin: center center;
   animation: om-hero-dolly 16s ease-in-out infinite alternate;
+}
+video.om-hero-model-art {
+  animation: none;
 }
 @keyframes om-hero-dolly {
   from { transform: scale(1.03) translate3d(0, 0, 0); }
@@ -1631,7 +1638,7 @@
   border: 0;
 }
 .om-strip-pill-static {
-  color: var(--motion-muted);
+  color: var(--motion-text);
   cursor: default;
 }
 [data-motion-studio] .om-strip-audio {
@@ -1754,7 +1761,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(0.84) saturate(0.92);
+  filter: brightness(0.96) contrast(1.03);
 }
 .om-step-media-back {
   position: absolute;
@@ -1864,7 +1871,7 @@
   border-radius: var(--motion-radius-md);
   background: var(--ea-surface, var(--motion-panel));
   border: 1px solid var(--ea-border, var(--motion-border-subtle));
-  color: var(--motion-muted);
+  color: var(--motion-text);
   font-size: var(--motion-text-step-10);
   font-variant-numeric: tabular-nums;
 }
@@ -1893,14 +1900,21 @@
   height: 100%;
   overflow: hidden;
 }
+.om-step-output-media {
+  width: 100%;
+  height: 100%;
+}
 .om-step-output-art {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 20%;
-  filter: brightness(0.82) saturate(0.94);
+  filter: brightness(0.96) contrast(1.03);
   animation: om-hero-dolly 18s ease-in-out infinite alternate;
+}
+video.om-step-output-art {
+  animation: none;
 }
 .om-step-output-scrim {
   position: absolute;

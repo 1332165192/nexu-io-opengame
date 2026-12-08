@@ -59,14 +59,24 @@ it('renders X-hosted remix video templates in a referrer-safe iframe without a r
   expect(container.querySelector('.om-canvas-idea-prompt')).toBeNull();
 });
 
-it('renders the 3-step video storyboard and populates the prompt from the bottom remix bar', async () => {
+it('renders the 3-step video storyboard with an ambient output preview video and populates the prompt from the bottom remix bar', async () => {
   const onPrompt = vi.fn();
   await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('text-to-video')} onPrompt={onPrompt} />));
   expect(container.querySelector('.om-video-steps-stage')).not.toBeNull();
   expect(container.querySelectorAll('.om-video-step-card')).toHaveLength(3);
+  expect(container.querySelector('video.om-step-output-art')).not.toBeNull();
   expect(container.querySelector('progress, [role="progressbar"]')).toBeNull();
   const remix = container.querySelector<HTMLButtonElement>('.om-video-remix-bar')!;
   expect(remix).not.toBeNull();
   await act(async () => remix.click());
   expect(onPrompt).toHaveBeenCalledExactlyOnceWith(sceneExamples['text-to-video'][0].prompt);
+});
+
+it('renders the curated 3-card editorial deck in Image Studio', async () => {
+  const onPrompt = vi.fn();
+  await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('text-to-image')} onPrompt={onPrompt} />));
+  const cards = container.querySelectorAll('.om-canvas-deck button');
+  expect(cards).toHaveLength(3);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-canvas-idea-prompt')!.click());
+  expect(onPrompt).toHaveBeenCalledTimes(1);
 });

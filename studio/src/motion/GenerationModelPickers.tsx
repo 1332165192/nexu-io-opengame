@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { isModelRunnableOnProvider, type Model, type ProviderState } from '../../../shared/gateway';
@@ -14,7 +14,82 @@ import { useI18n } from '../i18n/I18n';
 import { AccountOfferBadge } from './AccountOfferBadge';
 import { ModelAvatar, ProviderAvatar } from './settingsPrimitives';
 import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
-import videoHeroArt from './scene-art/video-guide-portrait.jpg';
+import videoHeroTourer from './scene-art/video-hero-tourer.jpg';
+import videoHeroTourerClip from './scene-art/video-hero-tourer.mp4?url';
+import videoGuideStreet from './scene-art/video-guide-street.jpg';
+import videoGuidePerfume from './scene-art/video-guide-perfume.jpg';
+
+function videoHeroVisual(model?: Model): { poster: string; clip?: string; position: string } {
+  const token = `${model?.modelId ?? ''} ${model?.label ?? ''}`.toLowerCase();
+  if (/magi|kling|veo/.test(token)) {
+    return { poster: videoGuideStreet, position: 'center 42%' };
+  }
+  if (/wan|hailuo|minimax|luma/.test(token)) {
+    return { poster: videoGuidePerfume, position: 'center 50%' };
+  }
+  return { poster: videoHeroTourer, clip: videoHeroTourerClip, position: 'center 55%' };
+}
+
+function HeroStageMedia({ visual, active }: { visual: { poster: string; clip?: string; position: string }; active: boolean }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => { setFailed(false); }, [visual.clip]);
+
+  useEffect(() => {
+    const element = stage.current;
+    const player = video.current;
+    if (!element || !player || !visual.clip || failed) return;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let inView = typeof IntersectionObserver === 'undefined';
+    const sync = () => {
+      player.defaultMuted = true;
+      player.muted = true;
+      const visible = active && inView && !document.hidden && !motion?.matches;
+      if (visible) void player.play?.()?.catch?.(() => {});
+      else player.pause?.();
+    };
+    const observer = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          inView = Boolean(entry?.isIntersecting);
+          sync();
+        })
+      : undefined;
+    observer?.observe(element);
+    document.addEventListener('visibilitychange', sync);
+    motion?.addEventListener?.('change', sync);
+    player.addEventListener('loadeddata', sync);
+    sync();
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+      motion?.removeEventListener?.('change', sync);
+      player.removeEventListener('loadeddata', sync);
+      player.pause?.();
+    };
+  }, [active, visual.clip, failed]);
+
+  const mediaStyle = { objectPosition: visual.position };
+  return <div ref={stage} className="om-hero-model-media">
+    {visual.clip && !failed ? (
+      <video
+        ref={video}
+        className="om-hero-model-art"
+        style={mediaStyle}
+        poster={visual.poster}
+        src={visual.clip}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(true)}
+      />
+    ) : (
+      <img src={visual.poster} alt="" className="om-hero-model-art" style={mediaStyle} />
+    )}
+  </div>;
+}
 
 /** Library creation outside a Studio: one model list across ready providers. */
 export function GenerationModelPickers({ models, preferred, modelHeading, disabled, onChoose }: {
@@ -34,9 +109,9 @@ export function GenerationModelPickers({ models, preferred, modelHeading, disabl
 /**
  * Studio creation: choose the provider, then one of its models. Providers needing setup keep their configuration action.
  */
-export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, appearance = 'standard', layout = 'default', popupClassName }: {
+export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, appearance = 'standard', layout = 'default', active = true, popupClassName }: {
   models: Model[]; providers: ProviderState[]; selected?: Model; providerHeading?: ReactNode; providerNotice?: ReactNode; modelHeading: ReactNode; disabled: boolean;
-  accountPrompt?: 'sign-in' | 'upgrade'; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-hero' | 'dock'; popupClassName?: string;
+  accountPrompt?: 'sign-in' | 'upgrade'; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-hero' | 'dock'; active?: boolean; popupClassName?: string;
 }) {
   const { t } = useI18n();
   const boxed = appearance === 'boxed';
@@ -215,10 +290,11 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <RemixIcon name="arrow-right-s-line" size={14} />
     </Button>;
 
+    const heroVisual = videoHeroVisual(selected);
     return <div className="om-hero-model-wrap" data-account-guide={accountLabel ? true : undefined}>
       <div className="om-hero-model-card">
         <div className="om-hero-model-stage" aria-hidden="true">
-          <img src={videoHeroArt} alt="" className="om-hero-model-art" />
+          <HeroStageMedia visual={heroVisual} active={active} />
           <div className="om-hero-model-scrim" />
           <div className="om-hero-model-caption">
             <div className="om-hero-model-headline">
