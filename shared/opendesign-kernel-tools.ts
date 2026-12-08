@@ -199,12 +199,12 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     annotations: readLocal,
   },
 
-  // 6. Cross-studio read-only verification (explicit studio required; flat optional params, no oneOf)
+  // 6. Cross-studio verification (explicit studio required; flat optional params, no oneOf)
   {
     name: 'opendesign_verify',
     title: 'OpenDesign · Verify',
     description:
-      'Run read-only verification with explicit studio and projectId: Game validate/playtest/simulate/compliance; Motion lint/info; Design check (static) or verify (isolated headless Chromium overflow/console/broken-image/steps/contactSheetPath + deck .pptx audit).',
+      'Verify a project. Game: validate/playtest/simulate/compliance. Strict playtest fails invalid self-tests. Studio authoring also gates ready. Motion: lint/info. Design: check or Chromium verify with steps and PPTX audit.',
     inputSchema: obj(
       {
         studio: studioEnum,
@@ -217,6 +217,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         room: { type: 'string', maxLength: 100 },
         movementThreshold: { type: 'number', minimum: 0, maximum: 100 },
         expectedPhase: { type: 'string', maxLength: 64 },
+        requireSelfTests: { type: 'boolean' },
         waitForReadyMs: { type: 'integer', minimum: 0, maximum: 30000 },
         query: { anyOf: [{ type: 'string', maxLength: 500 }, { type: 'object', additionalProperties: true }] },
         containerAudit: { type: 'boolean' },
@@ -754,6 +755,13 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
   const normalizedInput = normalizeGameKernelArgs(name, args);
   const input = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
   if (name === 'opendesign_job_read') return readOpen;
+  if (name === 'opendesign_verify' && input.studio === 'game' && input.verifier === 'playtest') {
+    // Strict playtests update the verification record used by the ready gate.
+    const requireSelfTests = input.requireSelfTests === undefined && isPlainRecord(input.params)
+      ? input.params.requireSelfTests
+      : input.requireSelfTests;
+    return requireSelfTests === true ? writeLocal : readLocal;
+  }
   if (name === 'opendesign_publish') {
     const target = typeof input.target === 'string' ? input.target : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;

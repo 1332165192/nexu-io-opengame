@@ -364,6 +364,14 @@ describe('Pilot session management', () => {
     assert.match(text, /Web Audio/);
   });
 
+  it('requires a passing self-test suite in the Pilot sandbox before the changed game is ready', () => {
+    const text = buildPilotInstructions({ gameId: 'game-a' });
+    assert.match(text, /window\.__omGame\.runSelfTests\(\).*sandbox browser before marking/);
+    assert.match(text, /empty or malformed result.*failed check/);
+    assert.match(text, /fix the rule or the hook and rerun/);
+    assert.doesNotMatch(text, /verifier="(?:playtest|simulate)"/);
+  });
+
   it('gives new sessions the configured Skills package and the OpenGame MCP endpoint', async () => {
     const skills = { resourceId: 'skills-resource', version: '1.4.0' };
     const { pilot, chat, sessions } = setup({ skills, mcpUrl: 'https://opengame.example/mcp' });
