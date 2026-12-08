@@ -3988,9 +3988,28 @@ export function createApiApp(deps: CreateApiAppDeps): {
   void warmCloudModels().catch(() => {});
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, guardedCloudBridge);
 
+  const CATALOG_SEARCH_RATE_LIMIT_PER_MIN = 30;
+  const CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN = 300;
+  const checkCatalogSearchRateLimit = (c: Context): Promise<boolean> =>
+    requestRateLimiter.allow(
+      'model-catalog-search',
+      resolveTrustedClientIp(c.req.raw.headers, {
+        trustProxyHops: config.TRUST_PROXY_HOPS,
+        fallback: 'local',
+      }),
+      {
+        perKeyLimit: CATALOG_SEARCH_RATE_LIMIT_PER_MIN,
+        globalLimit: CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN,
+      },
+    );
+
   for (const prefix of ['/cloud-api', '/motion-api']) {
     // Catalog reads use shared assets and do not need a workspace or the data disk.
     app.get(`${prefix}/model-catalog/search`, async c => {
+      if (!(await checkCatalogSearchRateLimit(c))) {
+        c.header('Retry-After', '60');
+        return c.json({ error: 'Too many catalog searches, please retry shortly' }, 429);
+      }
       const { q, dimension, cursor } = c.req.query();
       c.header('Cache-Control', 'no-store');
       try {
