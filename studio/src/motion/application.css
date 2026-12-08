@@ -1093,3 +1093,14 @@
     animation: none;
   }
 }
+/* Signed in: the plan's name sits beside the avatar; a plan with an upgrade above it is tinted as the way to one. */
+[data-motion-studio] .om-app-header .om-nav-item.om-account-trigger:has(.om-account-plan) { display: inline-flex; align-items: center; gap: var(--motion-space-6); padding: 0 var(--motion-space-10) 0 0; border-radius: var(--motion-radius-step-9) !important; }
+.om-account-plan {
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--motion-muted);
+}
+.om-account-plan[data-upgrade] { color: var(--motion-black-friday-amber, var(--motion-accent)); }
+.om-account-upgrade .om-menu-label { color: var(--motion-black-friday-amber, var(--motion-accent)); font-weight: var(--motion-weight-medium); }
