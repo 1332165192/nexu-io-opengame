@@ -4675,16 +4675,18 @@ server.listen(port, '127.0.0.1', () => {
     const started = options.requireSelfTests && current.source === 'mine' ? await this.mutate(async () => {
       const { dir } = await this.locate(id, true);
       const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
-      return game.selfTestVerification?.passed === false
-        ? { checkId: game.selfTestVerification.checkId, revision: game.updatedAt }
-        : null;
+      if (!game.selfTestVerification) return null;
+      const checkId = randomUUID();
+      game.selfTestVerification = { checkId, passed: false };
+      await this.save(id, game);
+      return { checkId, revision: game.updatedAt };
     }) : null;
     const result = await this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
     if (started) await this.mutate(async () => {
       const { dir } = await this.locate(id, true);
       const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
       if (game.selfTestVerification?.checkId !== started.checkId || game.updatedAt !== started.revision) {
-        throw new GameError('The game changed during playtest. Pass playtest with requireSelfTests=true against the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
+        throw new GameError('The game changed or a newer playtest started. Pass playtest with requireSelfTests=true on the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
       }
       game.selfTestVerification.passed = true;
       await this.save(id, game);
@@ -5004,7 +5006,7 @@ server.listen(port, '127.0.0.1', () => {
               const raw = await fn.call(hook);
               const json = JSON.stringify(raw);
               if (!json || json.length > 65536) throw Error('Return a serializable self-test result under 64 KiB');
-              if (json === 'null') throw Error('Return named self-test checks instead of null');
+              if (required && json === 'null') throw Error('Return named self-test checks instead of null');
               return JSON.parse(json);
             }, expectations.requireSelfTests === true),
             new Promise((_, reject) => {

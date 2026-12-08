@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GameProjects, normalizeSelfTestAssertions } from '../game-projects.ts';
+import { GameError, GameProjects, normalizeSelfTestAssertions } from '../game-projects.ts';
 
 const templates = fileURLToPath(new URL('../templates/games/', import.meta.url));
 const checkpoints = {
@@ -47,17 +47,27 @@ test('Authoring requires a passing playtest for the current source revision', as
   const reopened = new GameProjects(workspace, templates);
   await assert.rejects(reopened.status(game.id, 'ready'), { code: 'GAME_SELF_TEST_FAILED' });
 
-  const browser = t.mock.method(service as any, 'runBrowser', async () => ({ clients: [] }));
-  await service.playtest(game.id, { requireSelfTests: true });
+  const report = { clients: [{ assertions: [{ name: 'selfTest:score', passed: true }] }] };
+  const browser = t.mock.method(service as any, 'runBrowser', async () => report);
+  const requireSelfTests = { requireSelfTests: true };
+  await service.playtest(game.id, requireSelfTests);
+
+  browser.mock.mockImplementationOnce(async () => {
+    throw new GameError('selfTest:score failed', 422, 'GAME_SELF_TEST_FAILED', false);
+  });
+  await assert.rejects(service.playtest(game.id, requireSelfTests), { code: 'GAME_SELF_TEST_FAILED' });
+  await assert.rejects(reopened.status(game.id, 'ready'), { code: 'GAME_SELF_TEST_FAILED' });
+
+  await service.playtest(game.id, requireSelfTests);
   assert.equal((await reopened.status(game.id, 'ready')).status, 'ready');
 
   await writeGame('<canvas width="900"></canvas>');
   await assert.rejects(reopened.status(game.id, 'ready'), { code: 'GAME_SELF_TEST_FAILED' });
   browser.mock.mockImplementation(async () => {
     await writeGame('<canvas width="800"></canvas>');
-    return { clients: [] };
+    return report;
   });
-  await assert.rejects(service.playtest(game.id, { requireSelfTests: true }), { code: 'GAME_SELF_TEST_FAILED' });
+  await assert.rejects(service.playtest(game.id, requireSelfTests), { code: 'GAME_SELF_TEST_FAILED' });
   await assert.rejects(reopened.status(game.id, 'ready'), { code: 'GAME_SELF_TEST_FAILED' });
 });
 
