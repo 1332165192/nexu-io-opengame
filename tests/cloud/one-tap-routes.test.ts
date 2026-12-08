@@ -2376,6 +2376,31 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.equal(browserMissingSession.status, 302);
     assert.match(browserMissingSession.headers.get('location')!, /^\/auth\/login\?returnTo=/);
 
+    // A cancelled fresh sign-in stops at a recoverable notice instead of restarting authentication.
+    const cancelledFreshSignIn = await app.request(
+      '/auth/upgrade-handoff?targetPath=%2Fdashboard&requireAuth=1&prompt=login&auth_cancelled=1',
+      { headers: { Accept: 'text/html' } },
+    );
+    assert.equal(cancelledFreshSignIn.status, 401);
+    assert.equal(cancelledFreshSignIn.headers.get('location'), null);
+    const cancelledHtml = await cancelledFreshSignIn.text();
+    const retryHref = cancelledHtml.match(/href="(\/auth\/login\?[^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+    assert.ok(retryHref);
+    const retryLogin = new URL(retryHref, PUBLIC_ORIGIN);
+    assert.equal(retryLogin.searchParams.get('prompt'), 'login');
+    const retryReturn = new URL(retryLogin.searchParams.get('returnTo')!, PUBLIC_ORIGIN);
+    assert.equal(retryReturn.pathname, '/auth/upgrade-handoff');
+    assert.equal(retryReturn.searchParams.get('prompt'), 'login');
+    assert.equal(retryReturn.searchParams.has('auth_cancelled'), false);
+
+    const cancelledWithSession = await app.request(
+      '/auth/upgrade-handoff?targetPath=%2Fdashboard&requireAuth=1&prompt=login&auth_cancelled=1',
+      { headers: { Accept: 'text/html', Cookie: `${SESSION_COOKIE_NAME}=${legacySession.token}` } },
+    );
+    assert.equal(cancelledWithSession.status, 401);
+    assert.equal(cancelledWithSession.headers.get('location'), null);
+    await cancelledWithSession.body?.cancel();
+
     const browserMismatch = await app.request(
       '/auth/upgrade-handoff?targetPath=%2Fpricing&requireAuth=1&expectedAppUserId=usr_other',
       {
@@ -2435,6 +2460,11 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
         fallbackDashboard.headers.get('location'),
         'https://open-design.ai/cloud/dashboard?billing=plan&od_origin=openmotion',
       );
+      const fallbackCancelled = await noAmrApp.request(
+        '/auth/upgrade-handoff?targetPath=%2Fdashboard&requireAuth=1&prompt=login&auth_cancelled=1',
+      );
+      assert.equal(fallbackCancelled.status, 302);
+      assert.equal(fallbackCancelled.headers.get('location'), '/?auth_cancelled=1');
 
       // 4. OIDC deployment WITH OPENDESIGN_INTERNAL_API_TOKEN (AMR client present) but WITHOUT
       //    One Tap S2S env vars MUST also report upgradeHandoffEnabled: false and use the safe fallback redirect

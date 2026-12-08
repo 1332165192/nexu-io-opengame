@@ -7,6 +7,7 @@ import { I18nProvider, type Locale } from '../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { AccountSettings, fetchAccountSummary, resetAccountSummaryCacheForTest } from './AccountSettings';
 import { openPlansDialogWith } from './upgradeRouting';
+import { resetOdSilentSignInAfterSignIn } from './odSilentSignIn';
 import { clearActiveTemplateAttribution, readActiveTemplateAttribution, rememberActiveTemplateAttribution, setPendingAttribution } from './entitlementAttribution';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { notifyProvidersChanged } from './useProviderDirectory';
@@ -501,6 +502,7 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
   try {
     const page = await open({
       state: 'signed-in',
@@ -524,6 +526,10 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
     expect(document.body.textContent).not.toContain('Could not sign out');
     expect(page.textContent).toContain('Sign in now');
     expect(vi.mocked(notifyProvidersChanged)).toHaveBeenCalled();
+    await act(async () => button(page, 'Sign in now')!.click());
+    expect(assign).toHaveBeenCalledTimes(1);
+    const login = new URL(String(assign.mock.calls[0]?.[0]), window.location.origin);
+    expect(login.searchParams.get('prompt')).toBe('login');
 
     // Failed /auth/logout surfaces the localized sign-out error instead of silently succeeding.
     resetAccountSummaryCacheForTest();
@@ -542,7 +548,9 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
     expect(document.body.textContent).toContain('无法退出登录');
     expect(retryPage.textContent).toContain('退出登录');
   } finally {
+    assign.mockRestore();
     fetchSpy.mockRestore();
+    resetOdSilentSignInAfterSignIn();
     resetAccountSummaryCacheForTest();
     setCachedCloudDisklessMode(null);
   }

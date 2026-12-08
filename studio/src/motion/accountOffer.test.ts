@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
+import { attributedEntryId } from '../../../shared/product-identity';
 import { activeAccountOffer, buildCloudSubscriptionUrl, type AccountOffer } from './accountOffer';
+import { optOutOfOdSilentSignIn, resetOdSilentSignInAfterSignIn } from './odSilentSignIn';
 
 const campaign: AccountOffer = { title: 'Multimodal from $14/mo', detail: 'detail', startsAt: '2026-11-27T00:00:00Z', endsAt: '2026-12-04T23:59:59Z' };
 
@@ -38,4 +40,39 @@ it('asks the cloud upgrade handoff to sign a guest in when the caller requires a
   const known = new URL(buildCloudSubscriptionUrl(attribution, { state: 'signed-in', appUserId: 'usr_1', authMode: 'oidc' }, { requireAuth: true }));
   expect(known.searchParams.get('requireAuth')).toBe('1');
   expect(known.searchParams.get('expectedAppUserId')).toBe('usr_1');
+});
+
+it('requests fresh sign-in for an authenticated upgrade landing after Studio sign-out', () => {
+  const attribution = {
+    hookId: 'header_pricing' as const,
+    entryId: '00000000-0000-4000-8000-000000000003',
+  };
+  const guest = { state: 'signed-out', authMode: 'oidc' } as const;
+  resetOdSilentSignInAfterSignIn();
+  try {
+    expect(new URL(buildCloudSubscriptionUrl(attribution, guest, { requireAuth: true })).pathname).toBe('/auth/upgrade-handoff');
+    optOutOfOdSilentSignIn();
+    const login = new URL(buildCloudSubscriptionUrl(attribution, guest, { requireAuth: true }));
+    expect(login.pathname).toBe('/auth/login');
+    expect(login.searchParams.get('prompt')).toBe('login');
+    const handoff = new URL(login.searchParams.get('returnTo')!, window.location.origin);
+    expect(handoff.origin).toBe(window.location.origin);
+    expect(handoff.pathname).toBe('/auth/upgrade-handoff');
+    expect(handoff.searchParams.get('requireAuth')).toBe('1');
+    expect(handoff.searchParams.get('prompt')).toBe('login');
+    expect(handoff.searchParams.get('targetPath')).toBe('/dashboard');
+    expect(handoff.searchParams.get('od_entry_source')).toBe(attribution.hookId);
+    expect(handoff.searchParams.get('od_entry_id')).toBe(attributedEntryId(attribution.entryId));
+    expect(handoff.searchParams.has('expectedAppUserId')).toBe(false);
+
+    // An established product account retains its normal account-bound handoff.
+    const known = new URL(buildCloudSubscriptionUrl(attribution, { state: 'signed-in', authMode: 'oidc', appUserId: 'usr_1' }));
+    expect(known.pathname).toBe('/auth/upgrade-handoff');
+    expect(known.searchParams.get('expectedAppUserId')).toBe('usr_1');
+
+    resetOdSilentSignInAfterSignIn();
+    expect(new URL(buildCloudSubscriptionUrl(attribution, guest, { requireAuth: true })).pathname).toBe('/auth/upgrade-handoff');
+  } finally {
+    resetOdSilentSignInAfterSignIn();
+  }
 });
