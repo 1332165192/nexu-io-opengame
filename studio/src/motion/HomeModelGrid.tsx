@@ -109,7 +109,8 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
   const open = (entry: typeof GRID_MODELS[number], position: number) => {
     const scene = `text-to-${entry.medium}` as const;
     const served = cloudModel(catalog?.models, entry.modelId);
-    const previewable = !providerReady([...(catalog?.status.providers ?? [])], 'account')
+    // Only a loaded catalogue says the account is signed out; while it loads (or failed) the tile does not pin.
+    const previewable = Boolean(catalog) && !providerReady([...(catalog?.status.providers ?? [])], 'account')
       && openDesignModels.some(model => model.modelId === entry.modelId && model.placeholder !== false);
     let target: StudioDestination | undefined;
     if (served) { try { target = modelDestination(served); } catch { /* fall through to the editor scene */ } }
