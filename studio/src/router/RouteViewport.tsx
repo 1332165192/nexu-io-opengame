@@ -408,6 +408,7 @@ export function RouteViewport({
               active={!connectionsOpen}
               onOpenEditor={() => void openMotionEditor('first')}
               editorDisabled={motionEditorDisabled}
+              onOpenSkill={openSkill}
               onBackToExplore={fromExplore ? returnToExplore : undefined}
               onStartScenario={workflowsEnabled ? () => openScenario('motion-full-chain', undefined, true) : undefined}
               onOpenAgent={() => navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'motion', templates: false })}

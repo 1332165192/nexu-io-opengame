@@ -2668,7 +2668,7 @@ it('returns to the originating Super Agent conversation from Assets back action 
   expect(location.pathname + location.search).toBe('/agent?mode=game');
 });
 
-it('opens the News tab from the Explore News shelf', async () => {
+it('opens the Community tab from the Explore News shelf', async () => {
   history.replaceState(null, '', '/explore');
   await mount();
   const news = () => container.querySelector('.om-home-news');
