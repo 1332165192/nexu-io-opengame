@@ -100,12 +100,22 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
           onOpenAgent();
         }} />
       </div>
-      <section className="om-home-row om-home-row-studios" aria-label={t('Models')} data-count={modelHubs.length}>
-        {modelHubs.map(hub => (
+      <section className="om-home-row om-home-row-studios" aria-label={t('Models')} data-count={modelHubs.filter(hub => !hub.hiddenFromHomeRow).length} hidden>
+        {modelHubs.filter(hub => !hub.hiddenFromHomeRow).map(hub => (
           <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
         ))}
       </section>
-      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel} />
+      <HomeModelGrid
+        active={active}
+        showCampaign={showCampaignHero}
+        onExpireCampaign={onExpireCampaign}
+        onMarkCheckoutReturn={onMarkGridCheckoutReturn}
+        onNavigate={onOpenModel}
+        onOpenFeatured={() => {
+          track({ ...slugField('hub_id', 'nano-banana-3'), nav_target: 'model-hub' } as Record<string, string>);
+          onOpenModelHub('nano-banana-3');
+        }}
+      />
     </div>
   );
 }

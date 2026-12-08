@@ -864,7 +864,9 @@ it('shows the landscape home blocks in order and keeps media examples and the Sk
   expect(explore.getAttribute('data-home-landing')).toBe('true');
   expect(explore.querySelector('.om-home-agent')).not.toBeNull();
   const { modelHubs } = await import('./modelHubs');
-  expect([...explore.querySelectorAll<HTMLElement>('.om-home-model')].map(card => card.dataset.hub)).toEqual(modelHubs.map(hub => hub.id));
+  expect([...explore.querySelectorAll<HTMLElement>('.om-home-model')].map(card => card.dataset.hub))
+    .toEqual(modelHubs.filter(hub => !hub.hiddenFromHomeRow).map(hub => hub.id));
+  expect(explore.querySelector('.om-home-grid-featured')).not.toBeNull();
   expect([...explore.querySelector('.om-home-templates')!.children].map(node => node.getAttribute('aria-label') ?? node.getAttribute('aria-labelledby')))
     .toEqual(['explore-claude', 'Game templates', 'explore-seedance-banner', 'Motion templates', 'Design templates', 'om-home-news-title']);
   expect(explore.querySelector('.om-capability-index')).not.toBeNull();
@@ -1980,15 +1982,15 @@ it.each([
   await mount();
   const tile = () => container.querySelector<HTMLButtonElement>(`.om-explore-host:not([hidden]) .om-home-model-tile[data-model="${modelId}"]`);
   await waitForMount(tile, 'model grid tile');
-  // Only models the catalogue serves get a tile.
+  // All six curated showcase tiles always render alongside the featured spotlight card.
   expect([...container.querySelectorAll<HTMLElement>('.om-explore-host:not([hidden]) .om-home-model-tile')].map(node => node.dataset.model))
-    .toEqual(['magi-2', 'gpt-image-2.6-sunburst']);
+    .toEqual(['magi-2', 'doubao-seedance-2-5-260628', 'gpt-image-2.6-sunburst', 'doubao-seedance-2-5-flash-261115', 'seedream-5.5', 'nano-banana-2']);
   await act(async () => tile()!.click());
   expect(location.pathname).toBe('/create/' + mode);
   expect(page().studio).toMatchObject({ model: 'account:' + modelId, scene: { id: mode } });
   const clicks = trackMotion.mock.calls.filter(([event]) => event === 'ui_click').map(([, properties]) => properties);
   expect(clicks.at(-1)).toMatchObject({ page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'media-editor',
-    medium: modality, position: modelId === 'magi-2' ? 1 : 2, model_provider: 'account', model_id: modelId });
+    medium: modality, position: modelId === 'magi-2' ? 1 : 3, model_provider: 'account', model_id: modelId });
   expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/generations') && init?.method === 'POST')).toBe(false);
 });
 

@@ -4,6 +4,7 @@ import { findMediaStudio } from '../../../shared/studio-catalog';
 import { studioDestination, type StudioDestination } from './creativeStudios';
 import seedanceHeroPoster from './model-hubs/seedance-2-5/hero.webp?no-inline';
 import gptImageHeroPoster from './model-hubs/gpt-image-2-6/hero.webp?no-inline';
+import nanoBanana3HeroPoster from './model-hubs/nano-banana-3/hero.webp?no-inline';
 import castleValleyPoster from './game/community/omw-castle-valley.jpg';
 import { buildGptImageShowcaseCases, buildSeedanceShowcaseCases } from './model-hubs/curatedCases';
 import { FABLE_5_2_HUB_ID } from './model-hubs/fableCollection';
@@ -40,7 +41,9 @@ export interface HubShowcaseCase {
 export interface ModelHub {
   id: string;
   /** Optional hub surface kind; `'game'` renders the playable game collection & remix showcase. */
-  kind?: 'game';
+  kind?: 'game' | 'nano-banana-3';
+  /** Omit from the 4-card Explore model hub row when showcased elsewhere (e.g. HomeModelGrid). */
+  hiddenFromHomeRow?: true;
   title: string;
   /** Full name of the model people can use today, shown wherever access is explained. */
   modelName: string;
@@ -158,6 +161,25 @@ export const modelHubs: ModelHub[] = [
     modelPattern: /gemini-4/i,
     companionPattern: /google\/|nano-banana|veo|imagen/i,
     videos: gemini4Videos.map(withPoster),
+  },
+  {
+    id: 'nano-banana-3',
+    kind: 'nano-banana-3',
+    hiddenFromHomeRow: true,
+    title: 'Nano Banana 3',
+    modelName: 'Nano Banana 3',
+    latestModel: 'Nano Banana 3',
+    vendor: 'Google',
+    eyebrow: 'Shared Open Design Wallet',
+    summary: 'Generate and edit images in one sentence with your shared Open Design wallet.',
+    poster: nanoBanana3HeroPoster,
+    provider: 'opendesign',
+    modelPattern: /nano[\s._/-]*banana[\s._/-]*[23]/i,
+    companionPattern: /gpt[\s._/-]*image|seedream|imagen|flux/i,
+    primaryDestination: designTextToImage,
+    primaryCta: 'Create Image',
+    promoBadge: 'Shared Open Design Wallet',
+    videos: [],
   },
 ];
 
