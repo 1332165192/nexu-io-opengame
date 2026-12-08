@@ -87,7 +87,8 @@ export function paidGenerationForbiddenError(detail?: string): Error & {
  * preferences (`<workspaceDir>/super-agent/preferences.json`, or the store bound to the workspace in the cloud)
  * and `OPENMOTION_PAID_GENERATION_POLICY`.
  * Explicit saved `paidGenerationPolicy` takes precedence over env, which takes precedence
- * over legacy `autoMultimodalGeneration` boolean. Corrupt preferences fail closed ('ask').
+ * over legacy `autoMultimodalGeneration` boolean. Preferences that cannot be read (corrupt, or the bound store
+ * failing) fail closed: a saved 'forbid' may be among them, so env can only make it stricter ('forbid'), never 'auto'.
  */
 export async function readWorkspacePaidGenerationPolicy(
   workspaceDir: string,
@@ -101,8 +102,6 @@ export async function readWorkspacePaidGenerationPolicy(
     if (isPaidGenerationPolicy(stored?.paidGenerationPolicy)) return stored.paidGenerationPolicy;
     return resolvePaidGenerationPolicy(stored, env);
   } catch {
-    const envPolicy = env.OPENMOTION_PAID_GENERATION_POLICY?.trim().toLowerCase();
-    if (isPaidGenerationPolicy(envPolicy)) return envPolicy;
-    return 'ask';
+    return env.OPENMOTION_PAID_GENERATION_POLICY?.trim().toLowerCase() === 'forbid' ? 'forbid' : 'ask';
   }
 }

@@ -11,6 +11,9 @@ import {
   type CloudTrackingHandle,
   type CloudTrackingOptions,
 } from '../cloud-tracking.ts';
+import { validHostContext } from '../../tracking/host.ts';
+import type { MediaGenerationEntrySurface } from '../../tracking/tool-fields.ts';
+import type { MediaJobSubmissionContext } from '../routes/models.ts';
 import {
   CatalogFilmstripAutoBakeDispatcher,
   InMemoryCatalogFilmstripBakeState,
@@ -157,6 +160,7 @@ import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
+import { createPgGameTrailerStores } from '../services/game-trailer-store.ts';
 import type { GameReadersByOwner } from '../contracts/game-store.ts';
 import { diskGameRecords } from '../services/disk-game-records.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
@@ -193,7 +197,7 @@ import { createDbHandle, type Database, type DbHandle } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import { projects } from '../db/schema/projects.ts';
-import { getConfig, type AppConfig } from '../infra/config.ts';
+import { cloudDataRoot, getConfig, isCloudBridgeEnabled, type AppConfig } from '../infra/config.ts';
 import { createLogger, type Logger } from '../infra/logger.ts';
 import { WindowedRateLimiter, resolveTrustedClientIp } from '../infra/request-rate-limit.ts';
 import { QueueService } from '../infra/queues.ts';
@@ -205,7 +209,7 @@ import {
   cancelChannel,
   createRedisClient,
 } from '../infra/redis.ts';
-import { ShutdownCoordinator } from '../infra/shutdown.ts';
+import { ShutdownCoordinator, closeHttpServerWithDrain } from '../infra/shutdown.ts';
 import { StorageService, resolveCorsAllowedOrigins } from '../infra/storage.ts';
 import {
   DEFAULT_EMBEDDABLE_GAME_FRAME_ORIGINS,
@@ -605,10 +609,6 @@ let cloudLibraryIndexer: AssetLibraryService | undefined;
 /** The catalog and runtime root the MCP Skill and template tools read; the cloud bridge checks attachments against them. */
 let cloudMotionCatalog: MotionAttachmentCatalogSource | undefined;
 
-/** The bridge is enabled only when a persistent data disk is configured. */
-export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
-  return Boolean(config.APP_DATA_DIR);
-}
 
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
@@ -628,7 +628,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
     const pilotTurnTokens = authStore && createPilotTurnTokenIssuer(authStore, config);
     const amrPilotAuth = amrPilotAuthFromConfig(config);
     return bridgeModule.createCloudBridge({
-      dataDir: config.APP_DATA_DIR ?? '',
+      dataDir: cloudDataRoot(config),
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth,
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
@@ -659,6 +659,8 @@ export function loadCloudBridge(config: Pick<AppConfig,
             conversations: createPgConversationStores(db, { holder: PROCESS_TURN_HOLDER }),
             // Used with Shelf only; `cloudGameRecords` reads the same games for play, publish and search.
             games: createPgGameStores(db),
+            // Used with Shelf only, where the trailer video is kept.
+            trailers: createPgGameTrailerStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -709,6 +711,7 @@ export interface CreateApiAppDeps {
   readonly checkDbHealth?: () => Promise<boolean>;
   readonly checkRedisHealth?: () => Promise<boolean>;
   readonly checkStorageHealth?: () => Promise<boolean>;
+  readonly isShuttingDown?: () => boolean;
   readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly externalGameTool?: ExternalGameProjectTool;
@@ -932,6 +935,21 @@ async function readGsapFile(runtimeRoot: string, fileName = 'gsap.min.js'): Prom
 // Media Generation Job Port (PG `jobs` + BullMQ `media-generate` + Cancel Bus)
 // ---------------------------------------------------------------------------
 
+function splitCloudModelIdentity(rawModel: string): { modelProvider: string; modelId: string } {
+  const trimmed = rawModel.trim();
+  const colonIndex = trimmed.indexOf(':');
+  if (colonIndex > 0 && colonIndex < trimmed.length - 1) {
+    return {
+      modelProvider: trimmed.slice(0, colonIndex).trim().toLowerCase(),
+      modelId: trimmed.slice(colonIndex + 1).trim(),
+    };
+  }
+  return {
+    modelProvider: 'opendesign',
+    modelId: trimmed,
+  };
+}
+
 function createCloudMediaJobsPort(deps: {
   db: Database;
   queues: Pick<QueueService, 'enqueueMediaGenerate'>;
@@ -939,7 +957,11 @@ function createCloudMediaJobsPort(deps: {
   assets: AssetLibraryService;
   cloudTracking?: CloudTrackingHandle;
 }): MediaJobPort & {
-  handleMediaAction(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  handleMediaAction(
+    auth: AuthContext,
+    args: Record<string, unknown>,
+    context?: MediaJobSubmissionContext,
+  ): Promise<Record<string, unknown>>;
 } {
   const serializeJob = (row: typeof jobs.$inferSelect): Record<string, unknown> => {
     const input = (row.inputPayload ?? {}) as Record<string, unknown>;
@@ -1026,6 +1048,7 @@ function createCloudMediaJobsPort(deps: {
   const submitGeneration = async (
     auth: AuthContext,
     input: Record<string, unknown>,
+    context?: MediaJobSubmissionContext,
   ): Promise<Record<string, unknown>> => {
     const modality = input.modality;
     if (modality !== 'image' && modality !== 'video' && modality !== 'audio') {
@@ -1035,9 +1058,39 @@ function createCloudMediaJobsPort(deps: {
       });
     }
     const actorUserId = auth.appUserId ?? auth.userId;
+    const entrySurface: MediaGenerationEntrySurface =
+      context?.entrySurface ?? (auth.entry === 'web' ? 'studio' : 'unknown');
+    const hostContext = context?.hostContext && validHostContext(context.hostContext)
+      ? context.hostContext
+      : undefined;
+    const requestedProjectId = typeof input.projectId === 'string' && isUuid(input.projectId) ? input.projectId : null;
+    const requestedDestination: 'project' | 'library' = requestedProjectId ? 'project' : 'library';
+    const requestedMode =
+      input.mode === 'text-to-image' ||
+      input.mode === 'text-to-video' ||
+      input.mode === 'text-to-audio' ||
+      input.mode === 'text-to-speech'
+        ? input.mode
+        : modality === 'image'
+          ? 'text-to-image'
+          : modality === 'video'
+            ? 'text-to-video'
+            : 'text-to-audio';
+    const requestedCapabilityId = typeof input.capabilityId === 'string' ? input.capabilityId.trim() : '';
+    const requestedRefsCount = Array.isArray(input.references) ? input.references.length : 0;
+    const hasIdempotencyKey = typeof input.requestId === 'string' && input.requestId.trim().length > 0;
+
     deps.cloudTracking?.trackMediaGenerationRequested({
       modality,
       userId: actorUserId,
+      entrySurface,
+      destination: requestedDestination,
+      generationMode: requestedMode,
+      ...(requestedCapabilityId ? { capabilityId: requestedCapabilityId } : {}),
+      referenceCount: requestedRefsCount,
+      isEdit: requestedRefsCount > 0,
+      hasIdempotencyKey,
+      ...(hostContext ? { hostContext } : {}),
     });
     const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
     if (!prompt || prompt.length > MAX_GENERATION_PROMPT_LENGTH) {
@@ -1051,17 +1104,8 @@ function createCloudMediaJobsPort(deps: {
       throw new CloudError('INVALID_ARGUMENT', 'model is required', { status: 400, applied: false });
     }
     const modelId = rawModel.replace(/^opendesign:/, '');
-    const mode =
-      input.mode === 'text-to-image' ||
-      input.mode === 'text-to-video' ||
-      input.mode === 'text-to-audio' ||
-      input.mode === 'text-to-speech'
-        ? input.mode
-        : modality === 'image'
-          ? 'text-to-image'
-          : modality === 'video'
-            ? 'text-to-video'
-            : 'text-to-audio';
+    const { modelProvider, modelId: telemetryModelId } = splitCloudModelIdentity(rawModel);
+    const mode = requestedMode;
 
     const requestId =
       typeof input.requestId === 'string' && input.requestId.trim()
@@ -1178,7 +1222,11 @@ function createCloudMediaJobsPort(deps: {
     const inputPayload: Record<string, unknown> = {
       modality,
       mode,
+      modelProvider,
       modelId,
+      entrySurface,
+      ...(capabilityId ? { capabilityId } : {}),
+      ...(hostContext ? { hostContext } : {}),
       prompt,
       parameters,
       assetName,
@@ -1245,6 +1293,17 @@ function createCloudMediaJobsPort(deps: {
       modality,
       jobId,
       userId: actorUserId,
+      entrySurface,
+      destination: projectId ? 'project' : 'library',
+      generationMode: mode,
+      modelProvider,
+      modelId: telemetryModelId,
+      ...(capabilityId ? { capabilityId } : {}),
+      referenceCount: resolvedRefs.length,
+      isEdit: resolvedRefs.length > 0,
+      hasIdempotencyKey,
+      attemptKind: 'initial',
+      ...(hostContext ? { hostContext } : {}),
     });
     return { job: serializeJob(inserted), replayed: false };
   };
@@ -1620,11 +1679,12 @@ function createCloudMediaJobsPort(deps: {
   const handleMediaAction = async (
     auth: AuthContext,
     args: Record<string, unknown>,
+    context?: MediaJobSubmissionContext,
   ): Promise<Record<string, unknown>> => {
     const action = String(args.action ?? '');
     switch (action) {
       case 'generate':
-        return submitGeneration(auth, args);
+        return submitGeneration(auth, args, context);
       case 'jobs':
         return listJobs(auth, {
           projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
@@ -1726,7 +1786,11 @@ function createMcpDomainPorts(deps: {
   importAssets: CloudImportAssetsService;
   gateway: PlatformModelGateway;
   mediaJobs: MediaJobPort & {
-    handleMediaAction(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+    handleMediaAction(
+      auth: AuthContext,
+      args: Record<string, unknown>,
+      context?: MediaJobSubmissionContext,
+    ): Promise<Record<string, unknown>>;
   };
 }): McpDomainPorts {
   let editCli: Promise<{ url: string; sha256: string } | undefined> | undefined;
@@ -2288,7 +2352,7 @@ function createMcpDomainPorts(deps: {
     },
 
     assets: {
-      async handleAssetsUse(auth, args) {
+      async handleAssetsUse(auth, args, options) {
         const action = String(args.action ?? '');
 
         if (action === 'scenario') {
@@ -2419,7 +2483,10 @@ function createMcpDomainPorts(deps: {
         }
 
         if (['generate', 'jobs', 'status', 'cancel', 'resume', 'retry_save'].includes(action)) {
-          return deps.mediaJobs.handleMediaAction(auth, args);
+          return deps.mediaJobs.handleMediaAction(auth, args, {
+            entrySurface: options.entrySurface,
+            hostContext: options.hostContext,
+          });
         }
 
         if (action === 'read') {
@@ -2593,10 +2660,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
   const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   // With Shelf, game metadata is in PostgreSQL, where the cloud bridge keeps it (OPEND-6399).
-  const cloudGameRecords = config.APP_DATA_DIR
-    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(config.APP_DATA_DIR))
+  const cloudGameRecords = isCloudBridgeEnabled(config)
+    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(cloudDataRoot(config)))
     : null;
-  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
+  const bundleFiles = isCloudBridgeEnabled(config)
+    ? new GameBundleFiles(cloudDataRoot(config), shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && cloudGameRecords
     ? new ShelfGameSource({ games: cloudGameRecords, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
@@ -3050,6 +3118,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
     c.res = applyIsolatedPreviewHeaders(c.res, appOriginUrl.origin, corsAllowedOriginSet, requestOrigin);
   });
 
+  // Signal keep-alive clients and upstream proxies to release TCP sockets once shutdown starts.
+  app.use('*', async (c, next) => {
+    await next();
+    if (deps.isShuttingDown?.()) {
+      c.header('Connection', 'close');
+    }
+  });
+
   // -------------------------------------------------------------------------
   // 1. Unauthenticated Health Probes (`/api/health/live`, `/api/health/ready`, `/api/health`)
   // -------------------------------------------------------------------------
@@ -3060,6 +3136,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
     : mcpCapabilities;
 
   const checkReadiness = async () => {
+    if (deps.isShuttingDown?.()) {
+      return {
+        ok: false,
+        status: 'not_ready' as const,
+        shuttingDown: true,
+        version: VERSION,
+        checks: { postgres: false, redis: false, storage: false },
+        errors: ['server: shutting down'],
+      };
+    }
     const errors: string[] = [];
     const checkPg = async (): Promise<boolean> => {
       try {
@@ -4203,6 +4289,7 @@ export interface StartApiServerOptions {
   readonly config?: AppConfig;
   readonly logger?: Logger;
   readonly installSignals?: boolean;
+  readonly httpDrainTimeoutMs?: number;
   readonly onShutdownComplete?: (clean: boolean) => void;
 }
 
@@ -4265,10 +4352,10 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const authCache = createRedisAuthCache(redisCmd);
   const mcpSessionStore = new RedisMcpSessionStore(redisCmd);
 
-  // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
+  // Load the cloud bridge before serving so a wrong deployment mode or working directory stops startup.
   if (isCloudBridgeEnabled(config)) {
     await loadCloudBridge(config, authStore, authCache, dbHandle.db);
-    logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
+    logger.info('Cloud bridge enabled', { dataDir: cloudDataRoot(config) });
   }
 
   const { app, services, cloudTracking } = createApiApp({
@@ -4287,6 +4374,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     logger,
     checkDbHealth: () => dbHandle.checkHealth(),
     checkRedisHealth: async () => (await redisCmd.ping()) === 'PONG',
+    isShuttingDown: () => shutdown.isShuttingDown(),
   });
   shutdown.register('cloud-tracking', () => cloudTracking.shutdown({ timeoutMs: 3000 }));
 
@@ -4321,11 +4409,12 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     });
   });
 
-  shutdown.register('http-server', async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-  });
+  shutdown.register('http-server', () =>
+    closeHttpServerWithDrain(server, {
+      activeDrainTimeoutMs: options.httpDrainTimeoutMs,
+      logger,
+    }),
+  );
   // Runs before 'http-server' (LIFO): ends conversation event streams so close() is not held open.
   if (isCloudBridgeEnabled(config)) {
     shutdown.register('cloud-bridge', async () => {

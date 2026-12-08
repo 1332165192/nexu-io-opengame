@@ -125,6 +125,21 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
       await a.chats.save(odd, { version: oddVersion });
       assert.deepEqual((await messageRows('chat-2')).map(row => row.updated_at.getTime()), oddRows.map(row => row.updated_at.getTime()),
         'saving the same messages again writes none of them');
+      // A message ID from an Agent is any text: one too long or not storable as a key still saves, under a hashed key.
+      const longId = `tool:${'x'.repeat(400)}`;
+      const oddIds = chatWith('chat-3', 'Odd IDs', [message(longId, 'long'), message('tool:a\u0000b', 'nul'), message('m-1', 'plain')]);
+      await a.chats.save(oddIds, { version: null });
+      const oddIdsRead = (await b.chats.read('chat-3'))!;
+      assert.deepEqual(oddIdsRead.chat.messages.map(item => item.id), [longId, 'tool:ab', 'm-1']);
+      const oddIdRows = await messageRows('chat-3');
+      assert.equal(oddIdRows.length, 3);
+      assert.deepEqual(oddIdRows.slice(1).map(row => row.message_id), ['tool:ab', 'm-1'], 'a plain ID is keyed by the text kept of it');
+      assert.ok(oddIdRows[0].message_id.startsWith('#') && oddIdRows[0].message_id.length <= 300, 'a long ID is keyed by its hash');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await b.chats.save({ ...oddIdsRead.chat, title: 'Renamed' }, { version: oddIdsRead.version });
+      assert.deepEqual((await messageRows('chat-3')).map(row => [row.message_id, row.updated_at.getTime()]),
+        oddIdRows.map(row => [row.message_id, row.updated_at.getTime()]), 'the IDs read back keep their keys');
+      await b.chats.remove('chat-3');
       await a.preferences.update(() => ({ note: `x\u0000${halfEmoji}` }));
       assert.deepEqual(await b.preferences.read(), { note: 'x\ufffd' });
       await a.uploads.save({ id: 'u-odd', name: `file${halfEmoji}\u0000.png` });

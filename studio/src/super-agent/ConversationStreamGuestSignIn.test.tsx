@@ -10,34 +10,18 @@ import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { PILOT_AGENT_ID, PILOT_RUNTIME_ID } from '../../../shared/agent-runtimes';
 import type { GameCard } from '../../../shared/game-contract';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
+import { subscribeEntitlementModal, type EntitlementModalRequest } from '../motion/entitlementModalBus';
 
 const cloudState = vi.hoisted(() => ({ guest: true }));
-const desktopState = vi.hoisted(() => ({ desktop: false }));
 vi.mock('../utils/cloudRuntime', async importOriginal => ({
   ...(await importOriginal<typeof import('../utils/cloudRuntime')>()),
   useIsKnownCloudGuest: () => cloudState.guest,
 }));
-vi.mock('../utils/platformHost', async importOriginal => ({
-  ...(await importOriginal<typeof import('../utils/platformHost')>()),
-  isDesktopApp: () => desktopState.desktop,
-}));
 
 const startAccountLogin = vi.hoisted(() => vi.fn(async () => undefined));
-const openAuthPopup = vi.hoisted(() => vi.fn<typeof import('../motion/popupAuth').openAuthPopup>(async () => ({ kind: 'blocked' })));
-const syncHostedAccountAfterSignIn = vi.hoisted(() => vi.fn(async (): Promise<{ state: string } | null> => ({ state: 'signed-in' })));
-const probeHostedAccountAfterSignIn = vi.hoisted(() => vi.fn(async (): Promise<{ state: string } | null> => null));
-vi.mock('../motion/accountLogin', async importOriginal => ({
-  ...(await importOriginal<typeof import('../motion/accountLogin')>()), startAccountLogin,
-}));
-vi.mock('../motion/popupAuth', async importOriginal => ({
-  ...(await importOriginal<typeof import('../motion/popupAuth')>()), openAuthPopup,
-}));
-vi.mock('../motion/AccountSettings', async importOriginal => ({
-  ...(await importOriginal<typeof import('../motion/AccountSettings')>()),
-  syncHostedAccountAfterSignIn, probeHostedAccountAfterSignIn,
-}));
+vi.mock('../motion/accountLogin', () => ({ startAccountLogin }));
 
-vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued'), isBrowserTrackingSuppressed: () => true }));
+vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 
 const DRAFT_KEY = 'om:sa-guest-send-draft';
 let container: HTMLDivElement | null = null;
@@ -52,14 +36,7 @@ beforeEach(() => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   cloudState.guest = true;
-  desktopState.desktop = false;
   startAccountLogin.mockClear();
-  openAuthPopup.mockReset();
-  openAuthPopup.mockResolvedValue({ kind: 'blocked' });
-  syncHostedAccountAfterSignIn.mockReset();
-  syncHostedAccountAfterSignIn.mockResolvedValue({ state: 'signed-in' });
-  probeHostedAccountAfterSignIn.mockReset();
-  probeHostedAccountAfterSignIn.mockResolvedValue(null);
   sessionStorage.clear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
@@ -87,7 +64,6 @@ function render(
 ) {
   const id = seedId++;
   const onSend = vi.fn(async () => true);
-  const onError = vi.fn();
   act(() => {
     root!.render(
       <I18nProvider initialLocale="en">
@@ -126,207 +102,15 @@ function render(
           onCopyText={vi.fn()}
           onOpenAgentSettings={vi.fn()}
           onOpenMcp={vi.fn()}
-          onError={onError}
+          onError={vi.fn()}
         />
       </I18nProvider>,
     );
   });
-  return { onSend, onError };
+  return { onSend };
 }
 
 const sendButton = () => container!.querySelector<HTMLButtonElement>('.om-sa-send-btn');
-
-it('opens a sign-in popup from guest Send, keeps the original composer, and never auto-sends', async () => {
-  openAuthPopup.mockResolvedValue({ kind: 'success' });
-  const listener = vi.fn();
-  window.addEventListener('motion:account-changed', listener);
-  try {
-    const { onSend } = render('Build a simple puzzle game');
-    await flush();
-    const composer = container!.querySelector('[contenteditable="true"]');
-    await act(async () => { sendButton()!.click(); });
-    await flush();
-    expect(openAuthPopup).toHaveBeenCalledTimes(1);
-    expect(openAuthPopup).toHaveBeenCalledWith(expect.stringContaining('popup=1'), expect.any(Object));
-    expect(startAccountLogin).not.toHaveBeenCalled();
-    expect(syncHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(container!.querySelector('[contenteditable="true"]')).toBe(composer);
-    expect(container!.textContent).toContain('Build a simple puzzle game');
-    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
-    expect(onSend).not.toHaveBeenCalled();
-  } finally {
-    window.removeEventListener('motion:account-changed', listener);
-  }
-});
-
-it('keeps the current draft and allows retry when the popup is cancelled', async () => {
-  openAuthPopup.mockResolvedValue({ kind: 'cancelled' });
-  const { onSend } = render('Build a simple puzzle game');
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  expect(startAccountLogin).not.toHaveBeenCalled();
-  expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-  expect(sendButton()!.disabled).toBe(false);
-  expect(container!.textContent).toContain('Build a simple puzzle game');
-  expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
-  expect(onSend).not.toHaveBeenCalled();
-});
-
-it('unlocks Send after a popup disconnect without showing a delayed timeout error', async () => {
-  let finish!: (outcome: { kind: 'timeout' }) => void;
-  openAuthPopup.mockImplementation((_url, options) => new Promise(resolve => {
-    finish = resolve;
-    options?.onPopupDisconnected?.();
-  }));
-  const { onError } = render('Build a simple puzzle game');
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  expect(sendButton()!.disabled).toBe(false);
-  await act(async () => { finish({ kind: 'timeout' }); });
-  expect(onError).not.toHaveBeenCalled();
-  expect(container!.textContent).toContain('Build a simple puzzle game');
-});
-
-it('cancels superseded guest popup attempts and cleans up when another sign-in completes', async () => {
-  openAuthPopup.mockImplementation((_url, options) => new Promise(resolve => {
-    options?.signal?.addEventListener('abort', () => resolve({ kind: 'closed' }), { once: true });
-    options?.onPopupDisconnected?.();
-  }));
-  render('Build a simple puzzle game', undefined, { key: 9999 });
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  const first = openAuthPopup.mock.calls[0]![1]!.signal!;
-  expect(first.aborted).toBe(false);
-  await act(async () => { sendButton()!.click(); });
-  const second = openAuthPopup.mock.calls[1]![1]!.signal!;
-  expect(first.aborted).toBe(true);
-  expect(second.aborted).toBe(false);
-  cloudState.guest = false;
-  render(undefined, undefined, { key: 9999 });
-  await flush();
-  expect(second.aborted).toBe(true);
-});
-
-it('announces a verified session even if the popup attempt was cancelled while the probe was pending', async () => {
-  let completeProbe!: (value: { state: string }) => void;
-  probeHostedAccountAfterSignIn.mockImplementation(() => new Promise(resolve => { completeProbe = resolve; }));
-  let verify!: Promise<boolean>;
-  openAuthPopup.mockImplementation((_url, options) => new Promise(resolve => {
-    verify = options!.verifySessionOnClose!();
-    options?.signal?.addEventListener('abort', () => resolve({ kind: 'closed' }), { once: true });
-  }));
-  const listener = vi.fn();
-  window.addEventListener('motion:account-changed', listener);
-  try {
-    render('Build a simple puzzle game');
-    await flush();
-    await act(async () => { sendButton()!.click(); });
-    await flush();
-    expect(probeHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
-    const signal = openAuthPopup.mock.calls[0]![1]!.signal!;
-    act(() => { root!.unmount(); });
-    root = null;
-    expect(signal.aborted).toBe(true);
-    await act(async () => {
-      completeProbe({ state: 'signed-in' });
-      expect(await verify).toBe(true);
-    });
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-  } finally {
-    window.removeEventListener('motion:account-changed', listener);
-  }
-});
-
-it('announces a verified close result only once and does not sync the account twice', async () => {
-  probeHostedAccountAfterSignIn.mockResolvedValue({ state: 'signed-in' });
-  openAuthPopup.mockImplementation(async (_url, options) => {
-    expect(await options!.verifySessionOnClose!()).toBe(true);
-    return { kind: 'success', verifiedViaSession: true };
-  });
-  const listener = vi.fn();
-  window.addEventListener('motion:account-changed', listener);
-  try {
-    render('Build a simple puzzle game');
-    await flush();
-    await act(async () => { sendButton()!.click(); });
-    await flush();
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-  } finally {
-    window.removeEventListener('motion:account-changed', listener);
-  }
-});
-
-it('joins a pending account probe when a correlated popup callback arrives', async () => {
-  let completeProbe!: (value: { state: string }) => void;
-  probeHostedAccountAfterSignIn.mockImplementation(() => new Promise(resolve => { completeProbe = resolve; }));
-  openAuthPopup.mockImplementation(async (_url, options) => {
-    void options!.verifySessionOnClose!();
-    return { kind: 'success' };
-  });
-  const listener = vi.fn();
-  window.addEventListener('motion:account-changed', listener);
-  try {
-    render('Build a simple puzzle game');
-    await flush();
-    await act(async () => { sendButton()!.click(); });
-    await flush();
-    expect(probeHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
-    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-    await act(async () => { completeProbe({ state: 'signed-in' }); });
-    await flush();
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-  } finally {
-    window.removeEventListener('motion:account-changed', listener);
-  }
-});
-
-it('syncs from the server after a correlated callback if its pending close probe was signed out', async () => {
-  let completeProbe!: (value: null) => void;
-  probeHostedAccountAfterSignIn.mockImplementation(() => new Promise(resolve => { completeProbe = resolve; }));
-  openAuthPopup.mockImplementation(async (_url, options) => {
-    void options!.verifySessionOnClose!();
-    return { kind: 'success' };
-  });
-  const listener = vi.fn();
-  window.addEventListener('motion:account-changed', listener);
-  try {
-    render('Build a simple puzzle game');
-    await flush();
-    await act(async () => { sendButton()!.click(); });
-    await flush();
-    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
-    await act(async () => { completeProbe(null); });
-    await flush();
-    expect(syncHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledTimes(1);
-  } finally {
-    window.removeEventListener('motion:account-changed', listener);
-  }
-});
-
-it.each(['error', 'timeout'] as const)('shows an error for an active popup %s and allows retry', async kind => {
-  openAuthPopup.mockResolvedValue({ kind });
-  const { onError } = render('Build a simple puzzle game');
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  expect(onError).toHaveBeenCalledWith('Could not update account');
-  expect(sendButton()!.disabled).toBe(false);
-});
-
-it('shows an error if the popup success callback cannot be verified', async () => {
-  openAuthPopup.mockResolvedValue({ kind: 'success' });
-  syncHostedAccountAfterSignIn.mockResolvedValue(null);
-  const { onError } = render('Build a simple puzzle game');
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  await flush();
-  expect(onError).toHaveBeenCalledWith('Could not update account');
-  expect(sendButton()!.disabled).toBe(false);
-});
 
 it('lets a cloud guest press send to sign in, keeping the prompt for the return trip', async () => {
   const { onSend } = render('Make a game like Turbo Kart');
@@ -343,18 +127,6 @@ it('lets a cloud guest press send to sign in, keeping the prompt for the return 
   expect(startAccountLogin).toHaveBeenCalledWith(expect.objectContaining({ hookId: 'studio_generate', studioId: 'game' }));
   expect(onSend).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({ text: 'Make a game like Turbo Kart', example: false });
-});
-
-it('uses the existing desktop sign-in path without opening a web popup', async () => {
-  desktopState.desktop = true;
-  const { onSend } = render('Build a simple puzzle game');
-  await flush();
-  await act(async () => { sendButton()!.click(); });
-  await flush();
-  expect(openAuthPopup).not.toHaveBeenCalled();
-  expect(startAccountLogin).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({ text: 'Build a simple puzzle game' });
-  expect(onSend).not.toHaveBeenCalled();
 });
 
 it('keeps the picked template and its replaceable example prompt across the sign-in', async () => {
@@ -438,4 +210,211 @@ it('shows cloud models to a cloud guest while still triggering sign-in on send b
 
   expect(startAccountLogin).toHaveBeenCalledTimes(1);
   expect(onSend).not.toHaveBeenCalled();
+});
+
+it('opens the guest onboarding modal instead of redirecting directly when the modal host is mounted (OPEND-6463)', async () => {
+  const modalRequests: EntitlementModalRequest[] = [];
+  const unsubscribe = subscribeEntitlementModal(req => modalRequests.push(req));
+  try {
+    const { onSend } = render('Build a cozy island farming game');
+    await flush();
+    await act(async () => { sendButton()!.click(); });
+    await flush();
+
+    expect(startAccountLogin).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(modalRequests).toHaveLength(1);
+    expect(modalRequests[0]).toMatchObject({
+      mode: 'guest',
+      hookId: 'studio_generate',
+      preferPopup: true,
+      autoSendDraft: true,
+      attribution: { studioId: 'game' },
+    });
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    // The popup-blocked fallback persists the draft just before navigation.
+    await act(async () => { modalRequests[0].onBeforeAuthRedirect?.(); });
+    expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({
+      text: 'Build a cozy island farming game',
+      autoSend: true,
+    });
+
+    // Dismissing the modal cancels the pending auto-send draft while keeping the typed prompt in the composer.
+    await act(async () => { modalRequests[0].onAuthCancel?.(); });
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(container!.textContent).toContain('Build a cozy island farming game');
+  } finally {
+    unsubscribe();
+  }
+});
+
+it.each(['success', 'cancelled', 'edited'] as const)('only submits the current popup draft once after verified sign-in (%s)', async outcome => {
+  const modalRequests: EntitlementModalRequest[] = [];
+  const unsubscribe = subscribeEntitlementModal(req => modalRequests.push(req));
+  const cloudRuntime: AgentRuntimeInfo = {
+    id: PILOT_RUNTIME_ID,
+    kind: 'remote-service',
+    name: 'Cloud',
+    status: 'online',
+    agents: [{
+      id: PILOT_AGENT_ID, label: 'Cloud', bin: PILOT_AGENT_ID, icon: 'cloud', website: '',
+      installed: true, auth: 'signed-in', models: [{ id: 'vela/claude-haiku-5.5', label: 'Claude Haiku 5.5', source: 'cli', default: true }],
+    }],
+    runnableAgentIds: [PILOT_AGENT_ID],
+  };
+  const options = {
+    key: 9999,
+    runtimes: [cloudRuntime],
+    selection: { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'vela/claude-haiku-5.5', reasoning: 'default' } as AgentSelection,
+  };
+  try {
+    const { onSend } = render('Build a cozy island farming game', undefined, options);
+    await flush();
+    const composer = container!.querySelector('[contenteditable="true"]');
+    await act(async () => { sendButton()!.click(); });
+    const request = modalRequests[0]!;
+    expect(request.preferPopup).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    if (outcome === 'edited') {
+      render('A different prompt', undefined, options);
+      await flush();
+    }
+    await act(async () => {
+      if (outcome === 'cancelled') request.onAuthCancel?.();
+      await request.onAuthSuccess?.();
+      await request.onAuthSuccess?.();
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    cloudState.guest = false;
+    const signedIn = render(undefined, undefined, options);
+    await flush();
+    expect(container!.querySelector('[contenteditable="true"]')).toBe(composer);
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(signedIn.onSend).toHaveBeenCalledTimes(outcome === 'success' ? 1 : 0);
+    if (outcome === 'success') expect(signedIn.onSend).toHaveBeenCalledWith('Build a cozy island farming game', expect.objectContaining({ mode: 'game' }));
+  } finally {
+    unsubscribe();
+  }
+});
+
+it('automatically submits the saved prompt once after returning signed in with a runnable cloud engine (OPEND-6439)', async () => {
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+    text: 'Make a retro arcade shooter',
+    example: false,
+    gameTemplate: null,
+    modeId: 'game',
+    autoSend: true,
+    savedAt: Date.now(),
+  }));
+  const cloudRuntime: AgentRuntimeInfo = {
+    id: PILOT_RUNTIME_ID,
+    kind: 'remote-service',
+    name: 'Cloud',
+    status: 'online',
+    agents: [{
+      id: PILOT_AGENT_ID,
+      label: 'Cloud',
+      bin: PILOT_AGENT_ID,
+      icon: 'cloud',
+      website: '',
+      installed: true,
+      auth: 'signed-in',
+      models: [{ id: 'vela/claude-haiku-5.5', label: 'Claude Haiku 5.5', source: 'cli', default: true }],
+    }],
+    runnableAgentIds: [PILOT_AGENT_ID],
+  };
+  cloudState.guest = false;
+  const { onSend } = render(undefined, undefined, {
+    runtimes: [cloudRuntime],
+    selection: { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'vela/claude-haiku-5.5', reasoning: 'default' },
+  });
+  await flush();
+
+  expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(onSend).toHaveBeenCalledWith(
+    'Make a retro arcade shooter',
+    expect.objectContaining({ mode: 'game' }),
+  );
+});
+
+it('restores the prompt without auto-submitting when the guest returns after cancelling sign-in', async () => {
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+    text: 'Make a neon rhythm runner',
+    example: false,
+    gameTemplate: null,
+    modeId: 'game',
+    autoSend: true,
+    savedAt: Date.now(),
+  }));
+  window.history.replaceState(null, '', '/agent?auth_cancelled=1');
+  try {
+    const cloudRuntime: AgentRuntimeInfo = {
+      id: PILOT_RUNTIME_ID,
+      kind: 'remote-service',
+      name: 'Cloud',
+      status: 'online',
+      agents: [{
+        id: PILOT_AGENT_ID,
+        label: 'Cloud',
+        bin: PILOT_AGENT_ID,
+        icon: 'cloud',
+        website: '',
+        installed: true,
+        auth: 'signed-in',
+        models: [{ id: 'vela/claude-haiku-5.5', label: 'Claude Haiku 5.5', source: 'cli', default: true }],
+      }],
+      runnableAgentIds: [PILOT_AGENT_ID],
+    };
+    cloudState.guest = false;
+    const { onSend } = render(undefined, undefined, {
+      runtimes: [cloudRuntime],
+      selection: { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'vela/claude-haiku-5.5', reasoning: 'default' },
+    });
+    await flush();
+
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(container!.textContent).toContain('Make a neon rhythm runner');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('does not auto-submit a stale saved draft older than 30 minutes', async () => {
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+    text: 'Old prompt from yesterday',
+    example: false,
+    gameTemplate: null,
+    modeId: 'game',
+    autoSend: true,
+    savedAt: Date.now() - 31 * 60_000,
+  }));
+  const cloudRuntime: AgentRuntimeInfo = {
+    id: PILOT_RUNTIME_ID,
+    kind: 'remote-service',
+    name: 'Cloud',
+    status: 'online',
+    agents: [{
+      id: PILOT_AGENT_ID,
+      label: 'Cloud',
+      bin: PILOT_AGENT_ID,
+      icon: 'cloud',
+      website: '',
+      installed: true,
+      auth: 'signed-in',
+      models: [{ id: 'vela/claude-haiku-5.5', label: 'Claude Haiku 5.5', source: 'cli', default: true }],
+    }],
+    runnableAgentIds: [PILOT_AGENT_ID],
+  };
+  cloudState.guest = false;
+  const { onSend } = render(undefined, undefined, {
+    runtimes: [cloudRuntime],
+    selection: { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'vela/claude-haiku-5.5', reasoning: 'default' },
+  });
+  await flush();
+
+  expect(onSend).not.toHaveBeenCalled();
+  expect(container!.textContent).toContain('Old prompt from yesterday');
 });
