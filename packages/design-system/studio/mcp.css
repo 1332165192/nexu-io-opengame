@@ -57,13 +57,6 @@
 .om-mcp-policy-grid ul { list-style: disc; }
 .om-mcp-policy-grid li { margin-bottom: var(--motion-space-16); line-height: var(--motion-leading-prose); }
 .om-mcp-faq details > p { padding: 0 var(--motion-space-8) var(--motion-space-16); }
-[data-motion-studio] .om-mcp-footer { background: var(--motion-panel); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-xl); padding: var(--motion-space-40); }
-.om-mcp-footer-intro h2 { font-size: var(--motion-text-display); max-width: 15em; }
-.om-mcp-footer-intro > p { color: var(--motion-muted); margin: 0; }
-.om-mcp-footer-links h3 { font-size: var(--motion-text-body); }
-.om-mcp-footer-links :is(button, a) { padding: 0; background: transparent; border: 0; color: var(--motion-muted); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-.om-mcp-footer-links :is(button, a):hover { color: var(--motion-strong); text-decoration: underline; text-underline-offset: 4px; }
-.om-mcp-footer-links :is(button, a):focus-visible { outline: 2px solid var(--motion-accent); outline-offset: 4px; border-radius: var(--motion-radius-xs); }
 .om-mcp-content .om-mcp-footnote { color: var(--motion-muted); font-size: var(--motion-text-sm); margin-top: var(--motion-space-16); }
 .om-mcp-table[data-featured=true] tr > :nth-child(2) { background: var(--motion-panel); color: var(--motion-strong); }
 .om-mcp-table td > svg { color: var(--motion-accent); }

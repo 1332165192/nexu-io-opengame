@@ -8,7 +8,6 @@ import { PlatformIcon } from '../../../packages/design-system/react/PlatformIcon
 import { platformExportTargets } from '../../../shared/platform-export';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { brand, designSystemAsset } from '../../../packages/design-system/index.js';
-import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { manualConnection, setupPrompt, setupGuideUrl, templatePrompt, transcriptExamplePrompt } from '../../../shared/integration';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -27,11 +26,12 @@ import { studioSkillDefaults, skillShotPrompt, localizedSkillPrompt, motionSkill
 import { mcpCapabilities, mcpScenarios, searchRecoveryExample, platformExportExample, mcpBenefits, mcpReviewGuide, mcpFaq, mcpWorkflowComparison, mcpClientComparison } from './mcpCapabilities';
 import { mcpClients as clients, supportsLocalConnection } from './mcpClients';
 import { readWorkspacePage, type WorkspacePage } from './workspacePageRouting';
+import { SiteFooter, type SiteFooterNavigation } from './SiteFooter';
 import * as tracking from './pageTracking';
 import '../../../packages/design-system/studio/mcp.css';
 import './McpConnectionPage.css';
 
-export function McpConnectionPage({ openLibrary: openLibraryRaw, openProviders: openProvidersRaw, previewsEnabled = true, route, onRouteChange, entry = 'direct_link', hasProject = false, projectId, breadcrumb, inSettings = false }: { openLibrary: WorkspaceChrome['openLibrary']; openProviders: () => void; previewsEnabled?: boolean; route?: WorkspacePage; onRouteChange?: (patch: Partial<WorkspacePage>) => void; entry?: tracking.McpEntry; hasProject?: boolean; projectId?: string; breadcrumb?: ReactNode; inSettings?: boolean }) {
+export function McpConnectionPage({ openLibrary: openLibraryRaw, openProviders: openProvidersRaw, previewsEnabled = true, route, onRouteChange, entry = 'direct_link', hasProject = false, projectId, breadcrumb, inSettings = false, footerNav }: { openLibrary: WorkspaceChrome['openLibrary']; openProviders: () => void; previewsEnabled?: boolean; route?: WorkspacePage; onRouteChange?: (patch: Partial<WorkspacePage>) => void; entry?: tracking.McpEntry; hasProject?: boolean; projectId?: string; breadcrumb?: ReactNode; inSettings?: boolean; footerNav?: SiteFooterNavigation }) {
   const { t, locale } = useI18n(), toast = useToast();
   const community = useCommunityLink();
   const { info, failed, retry } = useIntegrationInfo();
@@ -182,16 +182,19 @@ export function McpConnectionPage({ openLibrary: openLibraryRaw, openProviders: 
       ].map(([icon, title, body, doc]) => <article className="om-mcp-feature" key={title}><RemixIcon name={icon} size={24} /><h3>{t(title)}</h3><p>{t(body)}</p><a className="om-text-link" href={`${GITHUB_REPOSITORY}/blob/main/${doc}`} target="_blank" rel="noreferrer" onClick={docLink('mcp_resources', docId(doc))}>{t('Documentation')}<RemixIcon name="external-link-line" size={14} /></a></article>)}</div></section>
       <section className="om-mcp-section om-mcp-policy-grid"><div><h2>{t('Costs & limits')}</h2><ul>{['Connecting does not run a model or start a render. Agent subscriptions and media-provider charges are separate.', 'Generation depends on provider access, model support and available quota. There is no universal free-generation allowance or fixed completion time.', 'Use the same generation or export job to check progress. Cancellation depends on the task and provider; it does not guarantee a refund.'].map(text => <li key={text}>{t(text)}</li>)}</ul><Button variant="ghost" className="om-button h-auto" onClick={openProviders('mcp_resources')}><RemixIcon name="sparkling-line" size={16} />{t('Manage providers')}</Button></div><div><h2>{t('Privacy & permissions')}</h2><ul>{['The local Agent receives access to workspace tools. Keep your existing MCP servers and connect the correct installation.', 'Provider credentials are stored outside projects and injected by the local service. Never paste API keys into a conversation.', 'Cloud generation sends the required prompt and reference material to the selected provider. Projects and local exports remain in your workspace.'].map(text => <li key={text}>{t(text)}</li>)}</ul></div></section>
       <section className="om-mcp-section om-mcp-faq" id="mcp-faq"><div className="om-mcp-faq-intro"><p className="om-mcp-eyebrow">{t('A little more clarity')}</p><h2>{t('Frequently asked questions')}</h2><p className="om-muted">{t('Connect, create, save and reuse—all in one guide.')}</p><div className="om-mcp-contact"><h3>{t('Contact us')}</h3><p>{t('Need a hand or have an idea? Talk with the community or send us feedback.')}</p><a className="om-text-link" href={community.href} target="_blank" rel="noopener noreferrer" onClick={() => click('mcp_faq', 'community')}>{community.label}<RemixIcon name="arrow-right-line" size={16} /></a><a className="om-text-link" href={`${GITHUB_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer" onClick={() => click('mcp_faq', 'report_issue')}>{t('Report an issue')}<RemixIcon name="external-link-line" size={14} /></a></div></div><div>{mcpFaq.map(([question, answer], index) => <details key={question} onToggle={event => { if (event.currentTarget.open) click('mcp_faq', 'faq_open', { faq_index: index + 1 }); }}><summary>{t(question)}<RemixIcon name="arrow-down-s-line" size={18} /></summary><p className="om-muted">{t(answer)}</p></details>)}</div></section>
-      <footer className="om-mcp-footer">
-        <div className="om-mcp-footer-intro"><BrandLogo /><p className="om-mcp-eyebrow">{t('The fullstack agentic video editor')}</p><h2>{t('Create in your Agent. Build on it in OpenMotion.')}</h2><p>{t('Connect with MCP. Keep editable projects, finished videos and assets together, ready for your next idea.')}</p><div className="om-mcp-actions"><Button variant="ghost" className="om-button h-auto" data-primary onClick={() => scrollTo('mcp-title')}>{t('Connect your Agent')}<RemixIcon name="arrow-right-line" size={16} /></Button><a className="om-button" href={community.href} target="_blank" rel="noopener noreferrer" onClick={() => click('mcp_footer', 'community')}>{community.label}</a></div></div>
-        <nav className="om-mcp-footer-links" aria-label={t('MCP resources')}>
-          <div><h3>{t('Create')}</h3><Button variant="plain" onClick={event => openLibrary('mcp_footer')(event.currentTarget)}>{t('Template library')}</Button><Button variant="plain" onClick={() => scrollTo('mcp-capabilities')}>{t('Motion & animation')}</Button><Button variant="plain" onClick={openProviders('mcp_footer')}>{t('Images, video, music and voice')}</Button><Button variant="plain" onClick={() => scrollTo('mcp-comparison')}>{t('Compare workflows')}</Button></div>
-          <div><h3>{t('Connect')}</h3><Button variant="plain" onClick={() => scrollTo('mcp-title')}>{t('Agent setup')}</Button><Button variant="plain" onClick={() => scrollTo('mcp-clients')}>{t('Client compatibility')}</Button><a href={`${GITHUB_REPOSITORY}/blob/main/docs/skills.md`} target="_blank" rel="noreferrer" onClick={docLink('mcp_footer', 'skills')}>{t('Production Skills')}</a><a href={`${GITHUB_REPOSITORY}/blob/main/docs/mcp-phase1-tools.md`} target="_blank" rel="noreferrer" onClick={docLink('mcp_footer', 'mcp_tools')}>{t('MCP tool reference')}</a></div>
-          <div><h3>{t('Resources')}</h3><a href={`${GITHUB_REPOSITORY}/tree/main/docs`} target="_blank" rel="noreferrer" onClick={docLink('mcp_footer', 'docs_home')}>{t('Documentation')}</a><a href={GITHUB_REPOSITORY} target="_blank" rel="noreferrer" onClick={docLink('mcp_footer', 'repository')}>GitHub</a><Button variant="plain" onClick={() => scrollTo('mcp-faq')}>{t('Frequently asked questions')}</Button><a href={`${GITHUB_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer" onClick={() => click('mcp_footer', 'report_issue')}>{t('Contact us')}</a></div>
-        </nav>
-      </footer>
-
-    </div><StudioToastViewport {...toast} />
+    </div>
+    <SiteFooter
+      active={false}
+      onNavigate={footerNav?.onNavigate}
+      onChooseStudio={footerNav?.onChooseStudio}
+      onBrandKit={footerNav?.onBrandKit}
+      onMcp={() => scrollTo('mcp-title')}
+      onStartScenario={footerNav?.onStartScenario}
+      onOpenScenarioHub={footerNav?.onOpenScenarioHub}
+      onOpenLibrary={openLibrary('mcp_footer')}
+      onOpenProviders={openProviders('mcp_footer')}
+    />
+    <StudioToastViewport {...toast} />
   </Tabs>;
 }
 

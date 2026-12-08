@@ -2,7 +2,12 @@
 .om-mcp-page { flex: 1; min-width: 0; min-height: 0; overflow: auto; container-type: inline-size; }
 .om-mcp-page[data-in-settings] { overflow: visible; }
 .om-mcp-page > :is(.om-mcp-content, .om-workspace-breadcrumb) { width: min(100%, 1248px); margin-inline: auto; padding-inline: var(--motion-space-32); }
-.om-mcp-content { padding-block-end: var(--motion-space-32); }
+.om-mcp-content { padding-block-end: var(--motion-space-48); }
+.om-mcp-page[data-in-settings] > .om-capability-index {
+  margin-top: var(--motion-space-16);
+  border-radius: var(--motion-radius-xl);
+  overflow: hidden;
+}
 .om-mcp-page > .om-workspace-breadcrumb { padding-block-start: var(--motion-space-8); }
 .om-mcp-section { padding-block: var(--motion-space-28); scroll-margin-top: var(--motion-space-24); }
 .om-mcp-hero.om-mcp-section { text-align: center; padding-top: var(--motion-space-12); }
@@ -68,16 +73,11 @@
 .om-mcp-faq summary { display: flex; align-items: center; justify-content: space-between; gap: var(--motion-space-16); }
 .om-mcp-contact { display: flex; flex-direction: column; align-items: flex-start; gap: var(--motion-space-12); margin-top: var(--motion-space-32); }
 .om-mcp-faq-intro { align-self: start; }
-.om-mcp-footer { margin-top: var(--motion-space-12); display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--motion-space-48); }
-.om-mcp-footer-intro { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--motion-space-20); overflow-wrap: anywhere; }
-.om-mcp-footer-intro > * { max-width: 100%; }
-.om-mcp-footer-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--motion-space-24); align-content: start; }
-.om-mcp-footer-links > div { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: var(--motion-space-16); }
 .om-mcp-table td > svg { display: inline; margin-right: var(--motion-space-6); vertical-align: middle; }
 
 @container (max-width: 800px) {
   .om-mcp-page > :is(.om-mcp-content, .om-workspace-breadcrumb) { padding-inline: var(--motion-space-20); }
-  .om-mcp-setup-grid, .om-mcp-faq, .om-mcp-footer { grid-template-columns: minmax(0, 1fr); }
+  .om-mcp-setup-grid, .om-mcp-faq { grid-template-columns: minmax(0, 1fr); }
   .om-mcp-template-grid { columns: 2; }
   .om-mcp-benefit-grid, .om-mcp-capability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -85,10 +85,8 @@
   .om-mcp-page > :is(.om-mcp-content, .om-workspace-breadcrumb) { padding-inline: var(--motion-space-12); }
   .om-mcp-section { padding-block: var(--motion-space-16); }
   .om-mcp-template-grid { columns: 1; }
-  .om-mcp-footer-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .om-mcp-benefit-grid, .om-mcp-capability-grid, .om-mcp-policy-grid, .om-mcp-tool-list { grid-template-columns: 1fr; }
   .om-mcp-benefit-grid .om-mcp-feature[data-featured=true] { grid-column: auto; }
   [data-motion-studio] .om-mcp-step { padding: var(--motion-space-16); }
-  [data-motion-studio] .om-mcp-footer { padding: var(--motion-space-24); }
   .om-mcp-starters { grid-template-columns: 1fr; }
 }
