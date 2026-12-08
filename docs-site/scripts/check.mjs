@@ -201,6 +201,7 @@ async function main() {
     }
   }
 
+  assert(Array.isArray(data.wishlist?.items), 'wishlist.items must be an array');
   for (const w of data.wishlist.items) {
     assert(SLUG_RE.test(w.id), `invalid wishlist slug "${w.id}"`);
     assert(statusKeys.has(w.status), `unknown wishlist status "${w.status}" on ${w.id}`);
@@ -347,6 +348,18 @@ async function checkCodeDrift(data, ledgerPlatformIds) {
   assert(
     data.meta.version === verMatch[1],
     `drift (${label}): meta.version "${data.meta.version}" !== bridge.sdkVersion "${verMatch[1]}"`,
+  );
+  const bridgeTs = await readRepoSource('packages/opengame-sdk/src/core/bridge.ts', gitRef);
+  const coreVerMatch = bridgeTs.match(/OPENGAME_SDK_VERSION\s*=\s*'([^']+)'/);
+  assert(coreVerMatch, `could not parse OPENGAME_SDK_VERSION from ${label}`);
+  assert(
+    coreVerMatch[1] === verMatch[1],
+    `drift (${label}): OPENGAME_SDK_VERSION "${coreVerMatch[1]}" !== bridge.sdkVersion "${verMatch[1]}"`,
+  );
+  const sdkPkg = JSON.parse(await readRepoSource('packages/opengame-sdk/package.json', gitRef));
+  assert(
+    sdkPkg.version === verMatch[1],
+    `drift (${label}): @opengame/sdk package.json version "${sdkPkg.version}" !== bridge.sdkVersion "${verMatch[1]}"`,
   );
 
   const gamePkgTs = await readRepoSource('studio/src/super-agent/gamePublish/gamePackage.ts', gitRef);

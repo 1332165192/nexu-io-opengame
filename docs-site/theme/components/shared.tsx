@@ -103,7 +103,6 @@ export interface LedgerData {
     repo: string;
     repoUrl: string;
     version: string;
-    displayVersion?: string;
     updatedAt: string;
   };
   statuses: Record<string, StatusDef>;

@@ -138,29 +138,102 @@ export function WishlistBoard() {
     return { fullTitle: `${prefix} ${cleanTitle}`, body };
   };
 
+  const hasAnyItems = ledger.wishlist.items.length > 0;
+
   return (
     <div className="od-block">
-      <div className="od-filter-bar">
-        <div className="od-seg" role="group" aria-label="许愿类别">
-          {(
-            [
-              ['all', '全部'],
-              ['platform', '新平台'],
-              ['sdk', 'SDK 能力'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              className={`od-seg__btn ${filter === val ? 'is-active' : ''}`}
-              aria-pressed={filter === val}
-              onClick={() => setFilter(val)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="od-row-wrap od-ml-auto">
+      {hasAnyItems ? (
+        <>
+          <div className="od-filter-bar">
+            <div className="od-seg" role="group" aria-label="许愿类别">
+              {(
+                [
+                  ['all', '全部'],
+                  ['platform', '新平台'],
+                  ['sdk', 'SDK 能力'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`od-seg__btn ${filter === val ? 'is-active' : ''}`}
+                  aria-pressed={filter === val}
+                  onClick={() => setFilter(val)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="od-row-wrap od-ml-auto">
+              <button
+                type="button"
+                id="openWishModalBtn"
+                className="od-btn od-btn--primary od-btn--sm"
+                onClick={() => setModalOpen(true)}
+              >
+                <SpriteIcon name="ri-add-line" size={14} />
+                <span>提交许愿</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="od-wish-list">
+            {items.map((w) => {
+              const prefix =
+                w.category === 'platform'
+                  ? ledger.wishlist.titlePrefixPlatform
+                  : ledger.wishlist.titlePrefixSdk;
+              const issueUrl = buildGithubIssueUrl(
+                `${prefix} ${w.title}`,
+                `### Request Type\n${w.category === 'platform' ? 'Platform' : 'SDK Capability'}\n\n### Target Region\n${REGION_EN[w.region] ?? w.region}\n\n### Description\n${w.summary}`,
+              );
+              return (
+                <div key={w.id} className="od-wish-card">
+                  <button
+                    type="button"
+                    className={`od-vote-btn ${w.voted ? 'is-voted' : ''}`}
+                    onClick={() => toggleVote(w.id)}
+                    aria-pressed={w.voted}
+                    aria-label={`投票支持 ${w.title}`}
+                  >
+                    <SpriteIcon name="ri-arrow-up-line" size={15} />
+                    <span className="od-vote-btn__count">{w.displayVotes}</span>
+                  </button>
+                  <div className="od-wish-card__body">
+                    <div className="od-wish-card__head">
+                      <span className="od-wish-card__title">{w.title}</span>
+                      <StatusPill statusId={w.status} />
+                    </div>
+                    <p className="od-wish-card__desc">{w.summary}</p>
+                    <div className="od-wish-card__foot">
+                      <span>{w.category === 'platform' ? '新平台' : 'SDK 能力'}</span>
+                      <span>·</span>
+                      <span>{w.region}</span>
+                      <span>·</span>
+                      <a
+                        className="od-text-link"
+                        href={issueUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        在 GitHub 讨论 ↗
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="od-wish-empty">
+          <span className="od-wish-empty__icon" aria-hidden="true">
+            <SpriteIcon name="ri-sparkling-line" size={20} />
+          </span>
+          <p className="od-wish-empty__title">还没有收到公开许愿</p>
+          <p className="od-wish-empty__desc">
+            想让我们优先接入哪个游戏渠道或 SDK 能力？提交你的需求，我们会根据创作者呼声评估后续支持计划。
+          </p>
           <button
             type="button"
             id="openWishModalBtn"
@@ -168,58 +241,10 @@ export function WishlistBoard() {
             onClick={() => setModalOpen(true)}
           >
             <SpriteIcon name="ri-add-line" size={14} />
-            <span>提交许愿</span>
+            <span>提交第一个许愿</span>
           </button>
         </div>
-      </div>
-
-      <div className="od-wish-list">
-        {items.map((w) => {
-          const prefix =
-            w.category === 'platform'
-              ? ledger.wishlist.titlePrefixPlatform
-              : ledger.wishlist.titlePrefixSdk;
-          const issueUrl = buildGithubIssueUrl(
-            `${prefix} ${w.title}`,
-            `### Request Type\n${w.category === 'platform' ? 'Platform' : 'SDK Capability'}\n\n### Target Region\n${REGION_EN[w.region] ?? w.region}\n\n### Description\n${w.summary}`,
-          );
-          return (
-            <div key={w.id} className="od-wish-card">
-              <button
-                type="button"
-                className={`od-vote-btn ${w.voted ? 'is-voted' : ''}`}
-                onClick={() => toggleVote(w.id)}
-                aria-pressed={w.voted}
-                aria-label={`投票支持 ${w.title}`}
-              >
-                <SpriteIcon name="ri-arrow-up-line" size={15} />
-                <span className="od-vote-btn__count">{w.displayVotes}</span>
-              </button>
-              <div className="od-wish-card__body">
-                <div className="od-wish-card__head">
-                  <span className="od-wish-card__title">{w.title}</span>
-                  <StatusPill statusId={w.status} />
-                </div>
-                <p className="od-wish-card__desc">{w.summary}</p>
-                <div className="od-wish-card__foot">
-                  <span>{w.category === 'platform' ? '新平台' : 'SDK 能力'}</span>
-                  <span>·</span>
-                  <span>{w.region}</span>
-                  <span>·</span>
-                  <a
-                    className="od-text-link"
-                    href={issueUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    在 GitHub 讨论 ↗
-                  </a>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      )}
 
       <Dialog.Root open={modalOpen} onOpenChange={setModalOpen}>
         <Dialog.Portal>
