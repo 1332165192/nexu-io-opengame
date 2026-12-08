@@ -922,6 +922,125 @@ test('nested stylesheet relative asset paths resolve cleanly in assetManifest', 
   assert.deepEqual(bg.referencedIn, ['styles/main.css']);
 });
 
+test('remixState routes workspace asset URLs to source="workspace" and skips external/data URLs', () => {
+  const wsAssetId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const wsVersionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const wsHeroId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const wsHeroVer = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+  const manifest = scanGameAssetManifest({
+    editableKind: 'source',
+    files: [
+      { path: 'index.html', bytes: 200 },
+      { path: 'remix-assets/local-bg.png', bytes: 2048 },
+    ],
+    textFiles: [
+      {
+        path: 'index.html',
+        content: `<script>const bg = '/motion-api/assets/${wsAssetId}/versions/${wsVersionId}/media';</script>`,
+      },
+    ],
+    remixState: {
+      skinId: 'custom',
+      params: {},
+      hero: `/motion-api/assets/${wsHeroId}/versions/${wsHeroVer}/file`,
+      heroAsset: 'hero',
+      assets: {
+        backdrop: { src: `/motion-api/assets/${wsAssetId}/versions/${wsVersionId}/media`, fit: 'cover' },
+        externalCdn: { src: 'https://cdn.example.invalid/banner.png' },
+        protocolRel: { src: '//cdn.example.invalid/icon.png' },
+        inlineData: { src: 'data:image/png;base64,AAAA' },
+        localFile: { src: 'remix-assets/local-bg.png' },
+      },
+    },
+    workspaceAssetMeta: new Map([
+      [`${wsHeroId}:${wsHeroVer}`, { modality: 'image', filename: 'media.png', mimeType: 'image/png', bytes: 4096 }],
+    ]),
+  });
+
+  // No mangled fake local paths for workspace/external/protocol-relative/data URLs
+  assert.equal(manifest.assets.some(a => a.source === 'local' && /(?:motion-api|https?:|cdn\.example)/i.test(a.path ?? a.id)), false);
+  assert.equal(manifest.summary.bySource.local, 1);
+  assert.equal(manifest.summary.bySource.workspace, 2);
+
+  // Merged workspace entry referenced by BOTH remixState and index.html
+  const backdrop = manifest.assets.find(a => a.assetId === wsAssetId);
+  assert.ok(backdrop);
+  assert.equal(backdrop.source, 'workspace');
+  assert.equal(backdrop.remixSlot, 'backdrop');
+  assert.deepEqual(backdrop.referencedIn, ['game.json#remixState', 'index.html']);
+
+  // Workspace hero only in remixState
+  const hero = manifest.assets.find(a => a.assetId === wsHeroId);
+  assert.ok(hero);
+  assert.equal(hero.source, 'workspace');
+  assert.equal(hero.remixSlot, 'hero');
+  assert.equal(hero.format, 'png');
+  assert.equal(hero.sizeBytes, 4096);
+  assert.deepEqual(hero.referencedIn, ['game.json#remixState']);
+});
+
+test('JS preservation lexer handles regex literals (quotes, slashes, char classes, escaped braces) and template interpolations without swallowing functions', () => {
+  const jsWithRegexes = `
+export function escapeHtml(s) {
+  return String(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/[/'"{}]/g, "");
+}
+
+export function stripProtocol(url) {
+  const ratio = 100 / 2 / 5;
+  const label = \`val=\${escapeHtml(url.replace(/https?:\\/\\//i, ""))} ratio=\${ratio}\`;
+  const hasBrace = /\\{/.test(label);
+  return hasBrace ? label : "";
+}
+
+export function updateWorld(dt) {
+  return dt / 16;
+}
+
+export function renderHud() {
+  return true;
+}
+
+window.__omGame = {
+  sanitize(s) { return s.replace(/}/g, ''); },
+  runSelfTests() { return [{ pass: true }]; },
+  getState() { return { ok: true }; },
+};
+`;
+
+  const anchors = extractProjectSemanticAnchors([{ path: 'client.js', content: jsWithRegexes }]);
+  assert.deepEqual(
+    [...anchors.jsFunctions].sort(),
+    ['escapeHtml', 'renderHud', 'stripProtocol', 'updateWorld'],
+    'Functions declared after regex literals containing quotes, //, or escaped braces must all be extracted',
+  );
+  assert.equal(anchors.gameHooks.has('__omGame'), true);
+  assert.equal(anchors.gameHooks.has('__omGame.sanitize'), true);
+  assert.equal(anchors.gameHooks.has('__omGame.runSelfTests'), true);
+  assert.equal(anchors.gameHooks.has('__omGame.getState'), true);
+
+  // Editing only escapeHtml without touching downstream functions produces 0 false warnings
+  const minorEdit = analyzeChangePreservation({
+    studio: 'game',
+    beforeFiles: [{ path: 'client.js', content: jsWithRegexes }],
+    afterFiles: [{ path: 'client.js', content: jsWithRegexes.replace('return dt / 16;', 'return dt / 30;') }],
+  });
+  assert.equal(minorEdit.warnings.length, 0);
+
+  // Accidentally dropping downstream functions after escapeHtml IS caught
+  const wipedDownstream = analyzeChangePreservation({
+    studio: 'game',
+    beforeFiles: [{ path: 'client.js', content: jsWithRegexes }],
+    afterFiles: [{
+      path: 'client.js',
+      content: `export function escapeHtml(s) { return String(s).replace(/"/g, "&quot;"); }\n`,
+    }],
+  });
+  const codes = new Set(wipedDownstream.warnings.map(w => w.code));
+  assert.equal(codes.has('JS_FUNCTIONS_DROPPED'), true);
+  assert.equal(codes.has('GAME_HOOKS_DROPPED'), true);
+});
+
 test('distribution registers gateway/publish-asset-refs.ts and shared/change-preservation.ts', async () => {
   const distSource = await readFile(path.join(repoRoot, 'scripts/distribution.ts'), 'utf8');
   assert.match(distSource, /'gateway\/publish-asset-refs\.ts'/);

@@ -95,117 +95,297 @@ function isJsPath(filePath: string): boolean {
   return /\.(?:m?js|cjs)$/i.test(filePath);
 }
 
-/** Strip JS line and block comments while keeping string and template literals intact. */
-function stripJsComments(source: string): string {
-  let out = '';
-  let i = 0;
-  const len = source.length;
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      out += ch;
-      i += 1;
-      while (i < len) {
-        const c = source[i];
-        out += c;
-        if (c === '\\' && i + 1 < len) {
-          out += source[i + 1];
-          i += 2;
-          continue;
-        }
-        i += 1;
-        if (c === quote) break;
-      }
-      continue;
-    }
-    if (ch === '/' && next === '/') {
-      out += '  ';
-      i += 2;
-      while (i < len && source[i] !== '\n') {
-        out += ' ';
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      out += '  ';
-      i += 2;
-      while (i < len) {
-        if (source[i] === '*' && source[i + 1] === '/') {
-          out += '  ';
-          i += 2;
-          break;
-        }
-        out += source[i] === '\n' ? '\n' : ' ';
-        i += 1;
-      }
-      continue;
-    }
-    out += ch;
-    i += 1;
-  }
-  return out;
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'return', 'throw', 'case', 'delete', 'void', 'typeof', 'in',
+  'instanceof', 'new', 'of', 'yield', 'await', 'else', 'do',
+]);
+const REGEX_PREFIX_PUNCT = new Set([
+  '', '(', '[', '{', ',', ';', ':', '?', '!', '=', '+', '-', '*', '%', '&', '|', '^', '~', '<', '>', '/',
+]);
+
+function isIdentChar(ch: string): boolean {
+  return /[A-Za-z0-9_$]/.test(ch);
 }
 
 /**
- * Mask quoted string/template contents and track top-level brace depth per character index.
- * Preserves whitespace and punctuation so top-level declarations can be scanned without false
- * matches inside nested functions or string literals.
+ * Locate the end index (exclusive) of a JS regex literal starting at `startSlash`,
+ * respecting backslash escapes and `[...]` character classes. Returns -1 if an unescaped
+ * newline or EOF is reached before closing `/`.
  */
-function buildDepthFilteredJs(cleanJs: string): { masked: string; depths: Int32Array } {
-  const len = cleanJs.length;
+function findRegexLiteralEnd(source: string, startSlash: number): number {
+  let i = startSlash + 1;
+  const len = source.length;
+  let inCharClass = false;
+  while (i < len) {
+    const ch = source[i];
+    if (ch === '\n' || ch === '\r') return -1;
+    if (ch === '\\') {
+      if (i + 1 >= len || source[i + 1] === '\n' || source[i + 1] === '\r') return -1;
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      i += 1;
+      continue;
+    }
+    if (ch === ']' && inCharClass) {
+      inCharClass = false;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && !inCharClass) {
+      i += 1;
+      while (i < len && /[a-z]/i.test(source[i])) i += 1;
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * Single-pass lexical scan producing two 1:1 index-aligned views of JS source plus brace depths:
+ * - `clean`: comments replaced by spaces, strings and regex literals preserved verbatim.
+ * - `masked`: comments, string interiors, and regex interiors replaced by spaces so quotes,
+ *   slashes, and braces inside literals never corrupt brace depth or declaration scans.
+ * - `depths`: code-level `{}` nesting depth at each character index.
+ */
+function scanJsLexicalStructure(source: string): { clean: string; masked: string; depths: Int32Array } {
+  const len = source.length;
+  const cleanChars = new Array<string>(len);
+  const maskedChars = new Array<string>(len);
   const depths = new Int32Array(len);
-  const chars = new Array<string>(len);
+
   let depth = 0;
   let i = 0;
+  let lastSigChar = '';
+  let prevAdjacentChar = '';
+  let lastWord = '';
+  // Stack of brace depths where active template literal `${...}` interpolations opened.
+  const templateExprDepths: number[] = [];
+
+  const recordCodeChar = (ch: string) => {
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
+      prevAdjacentChar = '';
+      return;
+    }
+    if (isIdentChar(ch)) {
+      lastWord = isIdentChar(prevAdjacentChar) ? lastWord + ch : ch;
+    } else {
+      lastWord = '';
+    }
+    prevAdjacentChar = ch;
+    lastSigChar = ch;
+  };
+
+  const canStartRegex = (): boolean => {
+    if (lastWord) return REGEX_PREFIX_KEYWORDS.has(lastWord);
+    return REGEX_PREFIX_PUNCT.has(lastSigChar);
+  };
+
+  // Track exact adjacent double operators (`++`, `--`) separately from single `+`, `-`.
+  let lastWasIncDec = false;
+
+  const scanTemplateChunk = () => {
+    while (i < len) {
+      const c = source[i];
+      depths[i] = depth;
+      if (c === '\\' && i + 1 < len) {
+        cleanChars[i] = c;
+        maskedChars[i] = ' ';
+        depths[i + 1] = depth;
+        cleanChars[i + 1] = source[i + 1];
+        maskedChars[i + 1] = source[i + 1] === '\n' ? '\n' : ' ';
+        i += 2;
+        continue;
+      }
+      if (c === '$' && source[i + 1] === '{') {
+        cleanChars[i] = '$';
+        maskedChars[i] = ' ';
+        depths[i + 1] = depth;
+        cleanChars[i + 1] = '{';
+        maskedChars[i + 1] = '{';
+        templateExprDepths.push(depth);
+        depth += 1;
+        lastSigChar = '{';
+        prevAdjacentChar = '{';
+        lastWord = '';
+        lastWasIncDec = false;
+        i += 2;
+        return;
+      }
+      if (c === '`') {
+        cleanChars[i] = '`';
+        maskedChars[i] = '`';
+        lastSigChar = '`';
+        prevAdjacentChar = '`';
+        lastWord = '';
+        lastWasIncDec = false;
+        i += 1;
+        return;
+      }
+      cleanChars[i] = c;
+      maskedChars[i] = c === '\n' ? '\n' : ' ';
+      i += 1;
+    }
+  };
+
   while (i < len) {
-    const ch = cleanJs[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    // Single-line comment
+    if (ch === '/' && next === '/') {
+      while (i < len && source[i] !== '\n') {
+        depths[i] = depth;
+        cleanChars[i] = ' ';
+        maskedChars[i] = ' ';
+        i += 1;
+      }
+      prevAdjacentChar = '';
+      continue;
+    }
+
+    // Block comment
+    if (ch === '/' && next === '*') {
+      depths[i] = depth;
+      cleanChars[i] = ' ';
+      maskedChars[i] = ' ';
+      depths[i + 1] = depth;
+      cleanChars[i + 1] = ' ';
+      maskedChars[i + 1] = ' ';
+      i += 2;
+      while (i < len) {
+        if (source[i] === '*' && source[i + 1] === '/') {
+          depths[i] = depth;
+          cleanChars[i] = ' ';
+          maskedChars[i] = ' ';
+          depths[i + 1] = depth;
+          cleanChars[i + 1] = ' ';
+          maskedChars[i + 1] = ' ';
+          i += 2;
+          break;
+        }
+        const nl = source[i] === '\n' ? '\n' : ' ';
+        depths[i] = depth;
+        cleanChars[i] = nl;
+        maskedChars[i] = nl;
+        i += 1;
+      }
+      prevAdjacentChar = '';
+      continue;
+    }
+
+    // Regex literal
+    if (ch === '/' && !lastWasIncDec && canStartRegex()) {
+      const regexEnd = findRegexLiteralEnd(source, i);
+      if (regexEnd > i) {
+        for (let k = i; k < regexEnd; k += 1) {
+          depths[k] = depth;
+          cleanChars[k] = source[k];
+          maskedChars[k] = k === i || k === regexEnd - 1 ? source[k] : ' ';
+        }
+        i = regexEnd;
+        lastSigChar = 'R';
+        prevAdjacentChar = 'R';
+        lastWord = '';
+        lastWasIncDec = false;
+        continue;
+      }
+    }
+
+    // Single or double quoted string literal
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       depths[i] = depth;
-      chars[i] = quote;
+      cleanChars[i] = quote;
+      maskedChars[i] = quote;
       i += 1;
       while (i < len) {
-        const c = cleanJs[i];
+        const c = source[i];
         depths[i] = depth;
         if (c === '\\' && i + 1 < len) {
-          chars[i] = ' ';
+          cleanChars[i] = c;
+          maskedChars[i] = ' ';
           depths[i + 1] = depth;
-          chars[i + 1] = ' ';
+          cleanChars[i + 1] = source[i + 1];
+          maskedChars[i + 1] = source[i + 1] === '\n' ? '\n' : ' ';
           i += 2;
           continue;
         }
         if (c === quote) {
-          chars[i] = quote;
+          cleanChars[i] = quote;
+          maskedChars[i] = quote;
           i += 1;
           break;
         }
-        chars[i] = c === '\n' ? '\n' : ' ';
+        cleanChars[i] = c;
+        maskedChars[i] = c === '\n' ? '\n' : ' ';
         i += 1;
       }
+      lastSigChar = quote;
+      prevAdjacentChar = quote;
+      lastWord = '';
+      lastWasIncDec = false;
       continue;
     }
+
+    // Template literal
+    if (ch === '`') {
+      depths[i] = depth;
+      cleanChars[i] = '`';
+      maskedChars[i] = '`';
+      i += 1;
+      scanTemplateChunk();
+      continue;
+    }
+
+    // Braces
     if (ch === '{') {
       depths[i] = depth;
-      chars[i] = ch;
+      cleanChars[i] = ch;
+      maskedChars[i] = ch;
       depth += 1;
+      lastWasIncDec = false;
+      recordCodeChar(ch);
       i += 1;
       continue;
     }
     if (ch === '}') {
       depth = Math.max(0, depth - 1);
       depths[i] = depth;
-      chars[i] = ch;
+      cleanChars[i] = ch;
+      maskedChars[i] = ch;
       i += 1;
+      if (templateExprDepths.length > 0 && templateExprDepths[templateExprDepths.length - 1] === depth) {
+        templateExprDepths.pop();
+        scanTemplateChunk();
+      } else {
+        lastWasIncDec = false;
+        recordCodeChar(ch);
+      }
       continue;
     }
+
+    // Ordinary code character
     depths[i] = depth;
-    chars[i] = ch;
+    cleanChars[i] = ch;
+    maskedChars[i] = ch;
+    if ((ch === '+' && prevAdjacentChar === '+') || (ch === '-' && prevAdjacentChar === '-')) {
+      lastWasIncDec = true;
+    } else if (!(ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v')) {
+      lastWasIncDec = false;
+    }
+    recordCodeChar(ch);
     i += 1;
   }
-  return { masked: chars.join(''), depths };
+
+  return {
+    clean: cleanChars.join(''),
+    masked: maskedChars.join(''),
+    depths,
+  };
 }
 
 function startsWithTopLevelIife(maskedJs: string): boolean {
@@ -213,32 +393,14 @@ function startsWithTopLevelIife(maskedJs: string): boolean {
   return /^(?:[!+~;-]\s*)?\(\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>)/.test(trimmed);
 }
 
-function extractObjectLiteralKeys(cleanJs: string, openBraceIndex: number): string[] {
+function extractObjectLiteralKeys(cleanJs: string, maskedJs: string, openBraceIndex: number): string[] {
   const keys: string[] = [];
   let depth = 0;
-  let i = openBraceIndex;
-  const len = cleanJs.length;
   let bodyStart = -1;
   let bodyEnd = -1;
 
-  while (i < len) {
-    const ch = cleanJs[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      i += 1;
-      while (i < len) {
-        if (cleanJs[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (cleanJs[i] === quote) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
+  for (let i = openBraceIndex; i < maskedJs.length; i += 1) {
+    const ch = maskedJs[i];
     if (ch === '{') {
       if (depth === 0) bodyStart = i + 1;
       depth += 1;
@@ -249,33 +411,18 @@ function extractObjectLiteralKeys(cleanJs: string, openBraceIndex: number): stri
         break;
       }
     }
-    i += 1;
   }
   if (bodyStart < 0 || bodyEnd < bodyStart) return keys;
 
-  // Walk direct top-level entries inside `{ ... }`
-  const slice = cleanJs.slice(bodyStart, bodyEnd);
+  // Walk direct top-level entries inside `{ ... }` using `maskedJs` for delimiters and `cleanJs` for keys.
   let nested = 0;
   let paren = 0;
   let bracket = 0;
-  let segmentStart = 0;
+  let segmentStart = bodyStart;
   const segments: string[] = [];
 
-  for (let j = 0; j < slice.length; j += 1) {
-    const ch = slice[j];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      j += 1;
-      while (j < slice.length) {
-        if (slice[j] === '\\') {
-          j += 2;
-          continue;
-        }
-        if (slice[j] === quote) break;
-        j += 1;
-      }
-      continue;
-    }
+  for (let j = bodyStart; j < bodyEnd; j += 1) {
+    const ch = maskedJs[j];
     if (ch === '{') nested += 1;
     else if (ch === '}') nested = Math.max(0, nested - 1);
     else if (ch === '(') paren += 1;
@@ -283,11 +430,11 @@ function extractObjectLiteralKeys(cleanJs: string, openBraceIndex: number): stri
     else if (ch === '[') bracket += 1;
     else if (ch === ']') bracket = Math.max(0, bracket - 1);
     else if (ch === ',' && nested === 0 && paren === 0 && bracket === 0) {
-      segments.push(slice.slice(segmentStart, j));
+      segments.push(cleanJs.slice(segmentStart, j));
       segmentStart = j + 1;
     }
   }
-  segments.push(slice.slice(segmentStart));
+  segments.push(cleanJs.slice(segmentStart, bodyEnd));
 
   for (const rawSeg of segments) {
     const seg = rawSeg.trim();
@@ -302,8 +449,7 @@ function extractObjectLiteralKeys(cleanJs: string, openBraceIndex: number): stri
 
 function extractJsAnchors(source: string, jsFunctions: Set<string>, gameHooks: Set<string>): void {
   if (!source.trim()) return;
-  const clean = stripJsComments(source);
-  const { masked, depths } = buildDepthFilteredJs(clean);
+  const { clean, masked, depths } = scanJsLexicalStructure(source);
   const maxTopDepth = startsWithTopLevelIife(masked) ? 1 : 0;
 
   // 1. Named / exported function declarations
@@ -337,25 +483,25 @@ function extractJsAnchors(source: string, jsFunctions: Set<string>, gameHooks: S
 
   // 4. window.__omGame hooks (object literal assignment, Object.assign, property assignment, defineProperty)
   const assignObjRe = /(?:window|globalThis|self)\.__omGame\s*=\s*\{/g;
-  for (const match of clean.matchAll(assignObjRe)) {
+  for (const match of masked.matchAll(assignObjRe)) {
     gameHooks.add('__omGame');
     const braceIndex = (match.index ?? 0) + match[0].length - 1;
-    for (const key of extractObjectLiteralKeys(clean, braceIndex)) {
+    for (const key of extractObjectLiteralKeys(clean, masked, braceIndex)) {
       gameHooks.add(`__omGame.${key}`);
     }
   }
 
   const objectAssignRe = /Object\.assign\s*\(\s*(?:window|globalThis|self)\.__omGame\s*,\s*\{/g;
-  for (const match of clean.matchAll(objectAssignRe)) {
+  for (const match of masked.matchAll(objectAssignRe)) {
     gameHooks.add('__omGame');
     const braceIndex = (match.index ?? 0) + match[0].length - 1;
-    for (const key of extractObjectLiteralKeys(clean, braceIndex)) {
+    for (const key of extractObjectLiteralKeys(clean, masked, braceIndex)) {
       gameHooks.add(`__omGame.${key}`);
     }
   }
 
   const directAssignRe = /(?:window|globalThis|self)\.__omGame\s*=(?!=)/g;
-  if (directAssignRe.test(clean)) {
+  if (directAssignRe.test(masked)) {
     gameHooks.add('__omGame');
   }
 
@@ -367,6 +513,9 @@ function extractJsAnchors(source: string, jsFunctions: Set<string>, gameHooks: S
   const propAssignRe =
     /(?:window|globalThis|self)\.__omGame(?:\.([A-Za-z_$][\w$]*)|\[['"]([A-Za-z_$][\w$]*)['"]\])\s*=(?!=)/g;
   for (const match of clean.matchAll(propAssignRe)) {
+    const idx = match.index ?? 0;
+    // Ignore matches inside masked string/regex literals by checking `masked` has `.__omGame` at the same offset.
+    if (!masked.slice(idx, idx + 32).includes('__omGame')) continue;
     gameHooks.add('__omGame');
     const key = match[1] ?? match[2];
     if (key) gameHooks.add(`__omGame.${key}`);

@@ -330,10 +330,60 @@ export function scanGameAssetManifest(input: ScanGameAssetManifestInput): GameAs
     });
   }
 
+  const recordWorkspaceAssetRef = (
+    ref: WorkspaceAssetRefMatch,
+    sourcePath: string,
+    remixSlot?: string,
+  ) => {
+    const key = `${ref.assetId}:${ref.versionId}`;
+    const existing = workspaceByKey.get(key);
+    if (existing) {
+      existing.referencedIn.add(sourcePath);
+      if (remixSlot && !existing.remixSlot) existing.remixSlot = remixSlot;
+      return;
+    }
+    const meta = input.workspaceAssetMeta?.get(key);
+    if (meta?.modality === 'video') return;
+    const kind = inferGameAssetKindFromMeta(meta) ?? inferWorkspaceAssetKindFromContext(ref.context);
+    const format = formatFromMeta(meta);
+    workspaceByKey.set(key, {
+      id: `workspace:${ref.assetId}@${ref.versionId}`,
+      url: ref.url,
+      assetId: ref.assetId,
+      versionId: ref.versionId,
+      ...(remixSlot ? { remixSlot } : {}),
+      ...(meta?.name ? { name: meta.name } : {}),
+      kind,
+      source: 'workspace',
+      replaceable: true,
+      referencedIn: new Set<string>([sourcePath]),
+      ...(format ? { format } : {}),
+      ...(meta?.mimeType ? { mimeType: meta.mimeType } : {}),
+      ...(typeof meta?.bytes === 'number' ? { sizeBytes: meta.bytes } : {}),
+      ...(typeof meta?.width === 'number' ? { width: meta.width } : {}),
+      ...(typeof meta?.height === 'number' ? { height: meta.height } : {}),
+      ...(typeof meta?.duration === 'number' ? { durationSec: meta.duration } : {}),
+    });
+  };
+
   // (c.1) remixState.hero and remixState.assets overrides (when present)
-  const registerRemixLocalAsset = (slot: string, rawSrc: string) => {
+  const registerRemixAsset = (slot: string, rawSrc: string) => {
     const trimmed = rawSrc.trim();
-    if (!trimmed || /^data:/i.test(trimmed)) return;
+    if (!trimmed) return;
+    // Route literal /motion-api/assets/.../(media|file) URLs into workspace assets instead of fake local paths.
+    const workspaceRefs = extractWorkspaceAssetRefs(trimmed);
+    if (workspaceRefs.length > 0) {
+      for (const ref of workspaceRefs) {
+        recordWorkspaceAssetRef(
+          { ...ref, context: `${slot} ${ref.context}` },
+          'game.json#remixState',
+          slot,
+        );
+      }
+      return;
+    }
+    // Skip inline data:/blob: URIs and external http(s):// or protocol-relative // URLs.
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(trimmed)) return;
     const normalized = normalizePosix(trimmed);
     if (!normalized) return;
     const lower = normalized.toLowerCase();
@@ -363,12 +413,12 @@ export function scanGameAssetManifest(input: ScanGameAssetManifestInput): GameAs
   };
 
   if (input.remixState?.hero) {
-    registerRemixLocalAsset(input.remixState.heroAsset || 'hero', input.remixState.hero);
+    registerRemixAsset(input.remixState.heroAsset || 'hero', input.remixState.hero);
   }
   if (input.remixState?.assets) {
     for (const slot of Object.keys(input.remixState.assets).sort()) {
       const override = input.remixState.assets[slot];
-      if (override?.src) registerRemixLocalAsset(slot, override.src);
+      if (override?.src) registerRemixAsset(slot, override.src);
     }
   }
 
@@ -392,33 +442,7 @@ export function scanGameAssetManifest(input: ScanGameAssetManifestInput): GameAs
 
     // (b) Literal /motion-api/assets/<assetId>/versions/<versionId>/(media|file) references
     for (const ref of extractWorkspaceAssetRefs(content)) {
-      const key = `${ref.assetId}:${ref.versionId}`;
-      const existing = workspaceByKey.get(key);
-      if (existing) {
-        existing.referencedIn.add(sourcePath);
-        continue;
-      }
-      const meta = input.workspaceAssetMeta?.get(key);
-      if (meta?.modality === 'video') continue;
-      const kind = inferGameAssetKindFromMeta(meta) ?? inferWorkspaceAssetKindFromContext(ref.context);
-      const format = formatFromMeta(meta);
-      workspaceByKey.set(key, {
-        id: `workspace:${ref.assetId}@${ref.versionId}`,
-        url: ref.url,
-        assetId: ref.assetId,
-        versionId: ref.versionId,
-        ...(meta?.name ? { name: meta.name } : {}),
-        kind,
-        source: 'workspace',
-        replaceable: true,
-        referencedIn: new Set<string>([sourcePath]),
-        ...(format ? { format } : {}),
-        ...(meta?.mimeType ? { mimeType: meta.mimeType } : {}),
-        ...(typeof meta?.bytes === 'number' ? { sizeBytes: meta.bytes } : {}),
-        ...(typeof meta?.width === 'number' ? { width: meta.width } : {}),
-        ...(typeof meta?.height === 'number' ? { height: meta.height } : {}),
-        ...(typeof meta?.duration === 'number' ? { durationSec: meta.duration } : {}),
-      });
+      recordWorkspaceAssetRef(ref, sourcePath);
     }
 
     // (c.2) opengame-kits references
@@ -518,12 +542,21 @@ export async function collectGameAssetManifestFromDir(options: {
   let workspaceAssetMeta: Map<string, WorkspaceAssetMetaLookup> | undefined;
   if (options.resolveWorkspaceAssetMeta) {
     const uniqueRefs = new Map<string, { assetId: string; versionId: string }>();
-    for (const file of textFiles) {
-      for (const ref of extractWorkspaceAssetRefs(file.content)) {
+    const collectRefsFromText = (text: string) => {
+      for (const ref of extractWorkspaceAssetRefs(text)) {
         const key = `${ref.assetId}:${ref.versionId}`;
         if (!uniqueRefs.has(key)) {
           uniqueRefs.set(key, { assetId: ref.assetId, versionId: ref.versionId });
         }
+      }
+    };
+    for (const file of textFiles) {
+      collectRefsFromText(file.content);
+    }
+    if (options.remixState?.hero) collectRefsFromText(options.remixState.hero);
+    if (options.remixState?.assets) {
+      for (const override of Object.values(options.remixState.assets)) {
+        if (override?.src) collectRefsFromText(override.src);
       }
     }
     if (uniqueRefs.size > 0) {
