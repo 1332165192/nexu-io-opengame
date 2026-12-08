@@ -454,23 +454,23 @@ it.each([
   ['free', 'Free plan', true],
   ['plus', 'Plus plan', true],
   ['max', 'Max plan', false],
-])('shows the %s plan beside the header avatar and offers an upgrade only below the top plan', async (plan, label, upgrade) => {
+])('keeps the header avatar bare on the %s plan and offers an upgrade in the menu only below the top plan', async (plan, label, upgrade) => {
   accountMock.account = { state: 'signed-in', plan, user: { name: 'hui' } };
   const openSettings = vi.fn();
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={openSettings} /></I18nProvider>);
   await settle();
-  const tag = document.querySelector('.om-account-trigger .om-account-plan');
-  expect(tag?.textContent).toBe(label);
-  expect(tag?.hasAttribute('data-upgrade')).toBe(upgrade);
+  expect(document.querySelector('.om-account-trigger')?.textContent).toBe('h');
   await click(document.querySelector('[aria-label="Account menu"]'));
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain(label);
   const item = document.querySelector('.om-account-upgrade');
   expect(item !== null).toBe(upgrade);
   if (item) { await click(item); expect(openSettings).toHaveBeenCalledWith('subscription'); }
 });
 
-it('shows no plan tag while billing is unavailable', async () => {
+it('offers no upgrade while billing is unavailable', async () => {
   accountMock.account = { state: 'signed-in', plan: 'free', billingUnavailable: true, user: { name: 'hui' } };
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
   await settle();
-  expect(document.querySelector('.om-account-plan')).toBeNull();
+  await click(document.querySelector('[aria-label="Account menu"]'));
+  expect(document.querySelector('.om-account-upgrade')).toBeNull();
 });
