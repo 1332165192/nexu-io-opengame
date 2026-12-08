@@ -437,3 +437,34 @@ test('an upload written to Shelf is handed to the library; screenshots are not, 
   const kept = await attachments.write({ kind: 'upload', id: 'u-2', name: 'b.png', relativePath: 'b.png' }, Buffer.from('png!'), 'image/png');
   assert.ok(shelf.has(kept.shelf!.projectId, 'u-2/b.png'));
 }));
+
+test('a Motion Skill or template is named by its ID and catalog title, with or without a game (OPEND-6350)', async () => {
+  const lookups: string[] = [];
+  const withCatalog = sources({
+    catalogEntry: async (kind, id) => {
+      lookups.push(`${kind}:${id}`);
+      if (kind === 'skill' && id === 'brand-promo') return { title: 'Brand promo' };
+      if (kind === 'motion-template' && id === 'tpl-1') return { title: 'Product launch' };
+      return null;
+    },
+  });
+  const skill: SuperAgentResourceAttachment = { id: 'brand-promo', kind: 'skill', title: 'Old title' };
+  const template: SuperAgentResourceAttachment = { id: 'tpl-1', kind: 'motion-template', title: 'Launch' };
+  for (const projectId of [undefined, 'game-p']) {
+    const { text, attachments } = await handOver([skill, template], { projectId, sources: withCatalog });
+    assert.deepEqual(parse(text), [
+      { type: 'skill', skillId: 'brand-promo', title: 'Brand promo' },
+      { type: 'motion-template', templateId: 'tpl-1', title: 'Product launch' },
+    ]);
+    assert.deepEqual(attachments, []);
+  }
+  assert.deepEqual(lookups.slice(0, 2), ['skill:brand-promo', 'motion-template:tpl-1']);
+
+  const rejects = (attachment: SuperAgentResourceAttachment, using: PilotAttachmentSources, code: string, message: string) =>
+    assert.rejects(preparePilotAttachments([attachment], using),
+      (error: unknown) => error instanceof CloudTurnError && error.status === 400 && error.code === code && error.message === message);
+  await rejects({ ...skill, id: 'gone' }, withCatalog, 'skill_not_found', PILOT_ATTACHMENT_MESSAGES.skillNotFound);
+  await rejects({ ...template, id: 'gone' }, withCatalog, 'template_not_found', PILOT_ATTACHMENT_MESSAGES.templateNotFound);
+  // A deployment without the Motion catalog refuses them rather than dropping them.
+  await rejects(skill, sources(), 'attachment_unsupported', PILOT_ATTACHMENT_MESSAGES.unsupported);
+});

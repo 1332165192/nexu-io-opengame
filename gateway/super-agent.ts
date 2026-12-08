@@ -183,6 +183,7 @@ import { gameShelf } from './cloud/shelf/client.ts';
 import { libraryAccessFor } from './cloud/shelf/library-index.ts';
 import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
 import { preparePilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
+import { pilotCatalog } from './cloud/pilot/catalog.ts';
 import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import {
@@ -5588,6 +5589,12 @@ export class SuperAgentConversations {
         const located = await shelf.find({ kind: 'screenshot', dir: '', id, filename });
         return located ? { shelf: { projectId: located.projectId, path: located.path }, sizeBytes: located.size } : null;
       },
+      ...(pilotCatalog()
+        ? {
+            catalogEntry: (kind: 'skill' | 'motion-template', id: string) =>
+              kind === 'skill' ? pilotCatalog()!.skill(id) : pilotCatalog()!.template(id),
+          }
+        : {}),
       ...(libraryAccessFor(this.store.directory)
         ? { libraryVersion: (assetId: string, versionId: string) => libraryAccessFor(this.store.directory)!.versionFile(assetId, versionId) }
         : {}),
