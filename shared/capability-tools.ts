@@ -133,7 +133,7 @@ export const jobManageTool = {
       additionalProperties: true,
     })),
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
 export const assetManageTool = {
