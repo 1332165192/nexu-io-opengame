@@ -60,6 +60,7 @@ type LegacyCloudShareFile = {
 };
 
 export interface WebPublishAccountClient {
+  readLocalSessionState?(): Promise<{ identity?: string; signedIn: boolean }>;
   isSignedIn(): Promise<boolean>;
   listWorkspaces(): Promise<OpenDesignWorkspaceInfo[]>;
   runWithEnv(

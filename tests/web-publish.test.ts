@@ -89,6 +89,7 @@ function createMockWebPublishAccount() {
   ];
 
   const client: WebPublishAccountClient = {
+    async readLocalSessionState() { return { signedIn: true, identity: 'web-publish-test' }; },
     async isSignedIn() {
       return true;
     },
@@ -912,7 +913,12 @@ test('OpenDesignAccount Vela JSON error envelope parsing and signed-out workspac
 });
 
 test('WebPublish retries a new link without interrupting the old one and allows status and unpublish after local project deletion', () => fixture(async store => {
-  const { webPublishOperation } = await import('../gateway/web-publish-ops.ts');
+  const { webPublishOperation: dispatch } = await import('../gateway/web-publish-ops.ts');
+  const { approvePublishCall } = await import('./publish-approval-fixture.ts');
+  const webPublishOperation: typeof dispatch = (store, args, origin, service) =>
+    args?.command === 'publish' || args?.command === 'unpublish'
+      ? approvePublishCall(input => dispatch(store, input, origin, service), args, store.directory, 'web-publish-test')
+      : dispatch(store, args, origin, service);
   const { designProjectsFor } = await import('../design-projects.ts');
   const { client } = createMockWebPublishAccount();
   const calls: Array<{ args: string[]; workspaceId?: string }> = [];
@@ -1001,7 +1007,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
 }));
 
 test('WebPublish deploys embeddable community games via an OpenDesign Cloud wrapper and rejects non-https embedUrl', () => fixture(async store => {
-  const { resolveWebPublishTarget, webPublishOperation } = await import('../gateway/web-publish-ops.ts');
+  const { resolveWebPublishTarget, webPublishOperation: dispatch } = await import('../gateway/web-publish-ops.ts');
+  const { approvePublishCall } = await import('./publish-approval-fixture.ts');
+  const webPublishOperation: typeof dispatch = (store, args, origin, service) =>
+    args?.command === 'publish' || args?.command === 'unpublish'
+      ? approvePublishCall(input => dispatch(store, input, origin, service), args, store.directory, 'web-publish-test')
+      : dispatch(store, args, origin, service);
   const { client } = createMockWebPublishAccount();
   const service = new WebPublishService(store.directory, client);
 

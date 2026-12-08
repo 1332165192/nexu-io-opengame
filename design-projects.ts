@@ -24,6 +24,7 @@ import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/pre
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
 import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
+import { requireLocalPublishApproval } from './gateway/publish-approval.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import {
   designEditorHref, designExportFormats, designRoutes, designScenarios, findDesignScenario, isDesignScenario,
@@ -4108,6 +4109,12 @@ export async function dispatchDesignTool(
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const project = await service.get(args.projectId, origin);
         const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
+        const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
+          kind: 'design', project: project.id, action: 'deploy',
+          parameters: { filePath: args.filePath ?? project.entry, workspaceId: args.workspaceId,
+            mode: args.deployMode ?? 'publish', title: args.title, revision: project.revision },
+        }, args.approvalId);
+        if (approval) return approval;
         try {
           return await deployService.deploy(project, project.path, {
             filePath: args.filePath,
@@ -4172,6 +4179,11 @@ export async function dispatchDesignTool(
             throw error;
           }
         }
+        const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
+          kind: 'design', project: project.id, action: 'unpublish',
+          parameters: { filePath: args.filePath ?? project.entry },
+        }, args.approvalId);
+        if (approval) return approval;
         try {
           return await deployService.unpublish(project, {
             filePath: args.filePath,

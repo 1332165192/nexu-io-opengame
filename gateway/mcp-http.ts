@@ -90,7 +90,7 @@ function isLocalPublicOrigin(origin: string | undefined): boolean {
   }
 }
 
-function isDirectLoopback(req: IncomingMessage): boolean {
+export function isDirectLoopback(req: IncomingMessage): boolean {
   // Forwarding headers can require authentication, but can never grant local trust.
   return isLoopbackAddress(req.socket.remoteAddress)
     && isLoopbackAddress(req.socket.localAddress)

@@ -98,6 +98,7 @@ export const designTools = [
       versionId: uuid,
       filePath: relPath,
       workspaceId: { type: 'string', minLength: 1, maxLength: 128, description: 'Optional OpenDesign workspace ID for action=deploy (defaults to the signed-in personal workspace).' },
+      approvalId: { ...uuid, description: 'Approval ID from a Studio-confirmed deploy or unpublish request.' },
       deployMode: { enum: ['publish', 'resume', 'new_link'], description: 'Deployment mode for action=deploy: publish (deploy or update live link), resume (reopen a stopped link), or new_link (allocate a fresh share URL).' },
       refresh: { type: 'boolean', description: 'When true on action=deploy_status, verify live remote share status with OpenDesign.' },
       outputPath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Optional local destination path for export.' },

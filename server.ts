@@ -8,7 +8,7 @@ import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
 import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
-import { mcpHttpFor } from './gateway/mcp-http.ts';
+import { isDirectLoopback, mcpHttpFor } from './gateway/mcp-http.ts';
 import { contentBatchesFor } from './gateway/content-batch.ts';
 import { triggersFor } from './gateway/triggers.ts';
 import { wechatMinigameFor } from './gateway/wechat-minigame.ts';
@@ -110,6 +110,9 @@ import { brandKitsFor } from './gateway/brand-kits.ts';
 import { AssetLibrary } from './gateway/asset-library.ts';
 import { scenarioHttp } from './gateway/scenario-http.ts';
 import { designHttp } from './design-projects.ts';
+import { localPublishApprovals, localPublishIdentity } from './gateway/publish-approval.ts';
+import { publishApprovalId, publishApprovalPath } from './shared/publish-approval.ts';
+import { isPublishApprovalSubmission, publishApprovalPage, publishApprovalPageHeaders } from './shared/publish-approval-page.ts';
 
 const sharedStore = new WorkspaceStore();
 export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; startupCommit?: string; lastActivityAt?: number; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; mcpManagementToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
@@ -646,6 +649,32 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         invokePhase1: payload => invokePhase1WithTracking(store, context, originUrl, payload),
       });
       return;
+    }
+    if (rawPath.startsWith(publishApprovalPath + '/')) {
+      const id = rawPath.slice(publishApprovalPath.length + 1);
+      const respond = (status: number, state: Parameters<typeof publishApprovalPage>[0], record?: Parameters<typeof publishApprovalPage>[1]) => {
+        res.writeHead(status, publishApprovalPageHeaders);
+        res.end(publishApprovalPage(state, record));
+      };
+      if (!publishApprovalId.test(id) || !isDirectLoopback(req) || req.headers.authorization || !['GET', 'POST'].includes(req.method ?? '')) {
+        return respond(404, 'unavailable');
+      }
+      const identity = await localPublishIdentity(webPublishFor((store.workspaceStore ?? store).directory));
+      if (!identity) return respond(401, 'signed_out');
+      const record = await localPublishApprovals.read(id, identity);
+      if (!record) return respond(404, 'unavailable');
+      if (req.method === 'GET') return respond(200, record.approved ? 'approved' : 'pending', record);
+      if (!isPublishApprovalSubmission({
+        origin: req.headers.origin,
+        site: String(req.headers['sec-fetch-site'] ?? ''),
+        mode: String(req.headers['sec-fetch-mode'] ?? ''),
+        destination: String(req.headers['sec-fetch-dest'] ?? ''),
+        activation: String(req.headers['sec-fetch-user'] ?? ''),
+      }, originUrl)) return respond(403, 'unavailable');
+      const decision = new URLSearchParams(await readRawBody(req, 1024)).get('decision');
+      if (decision !== 'approve' && decision !== 'decline') return respond(400, 'unavailable');
+      if (!await localPublishApprovals.decide(id, identity, decision === 'approve')) return respond(409, 'unavailable');
+      return respond(200, decision === 'approve' ? 'approved' : 'declined');
     }
     const isBridgeDaemonRoute =
       /^\/(?:motion|design)-api\/agent-runtimes\/bridge\/(?:register|heartbeat|stream|events|tool-call)$/.test(rawPath)
