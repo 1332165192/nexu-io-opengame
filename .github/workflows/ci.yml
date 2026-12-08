@@ -356,9 +356,11 @@ jobs:
           python3 -B tests/test_stitch_part.py
           python3 -B tests/test_game_model_tools.py
           python3 -B tests/test_game_template_dev_delivery.py
-      - name: Local workspace review comment reads
+      - name: Local workspace read ownership
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
-        run: node --test --test-name-pattern='comment reads isolate workspaces' tests/review-comments.test.ts
+        run: |
+          node --test tests/local-read-ownership.test.ts
+          node --test --test-name-pattern='comment reads isolate workspaces' tests/review-comments.test.ts
       - name: Application diagnostics
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --test --test-skip-pattern="^CLI works without a running app" tests/diagnostics.test.ts
@@ -379,6 +381,10 @@ jobs:
       - name: Built-in template playback and export regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --experimental-strip-types --test tests/decision-tree.test.ts
+      - name: Verify sandboxed Chromium in Docker Compose
+        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        timeout-minutes: 12
+        run: bash tests/compose-chromium-sandbox.sh
       - name: Validate Design Studio projects and comment previews
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'rendering'
         # Keep Chrome startup separate from the parallel installation and packaging tests.
