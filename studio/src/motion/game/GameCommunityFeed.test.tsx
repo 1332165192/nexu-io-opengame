@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, Activity } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../../tracking/core';
@@ -246,6 +246,23 @@ it('marks a post opened from the hot posts board as popular in its click and det
   expect(packets().find(entry => entry.properties.element === 'open_post')!.properties).toMatchObject({ news_item_id: 'older', position: 2, placement: 'popular' });
   expect(packets().find(entry => entry.event === 'surface_view' && entry.properties.element === 'detail')!.properties)
     .toMatchObject({ area: 'game_community', news_item_id: 'older', placement: 'popular' });
+});
+
+it('counts one detail view per open, even when the kept-alive page is shown again, and counts a reopen', async () => {
+  const detailViews = () => packets().filter(entry => entry.event === 'surface_view' && entry.properties.element === 'detail');
+  const render = (mode: 'visible' | 'hidden') => act(async () => {
+    root.render(<Activity mode={mode}><GameCommunityFeed items={items} /></Activity>);
+  });
+  await render('visible');
+  click(document.querySelector('[data-community-item="newest"] .om-game-community-open')!);
+  expect(detailViews()).toHaveLength(1);
+  await render('hidden');
+  await render('visible');
+  expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
+  expect(detailViews()).toHaveLength(1);
+  click(button('Back to the feed'));
+  click(document.querySelector('[data-community-item="newest"] .om-game-community-open')!);
+  expect(detailViews().map(entry => entry.properties.placement)).toEqual(['catalog', 'catalog']);
 });
 
 it('shows the topic as a hashtag on the card and narrows the feed from it', () => {

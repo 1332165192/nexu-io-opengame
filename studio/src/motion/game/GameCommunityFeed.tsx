@@ -207,13 +207,20 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
     rootRef.current?.scrollIntoView?.({ block: 'start' });
   };
   const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source, server.version]);
-  const shownDetailId = openItem?.id;
+  // The post whose detail view was already reported. Kept in a ref so a feed refresh or the keep-alive
+  // <Activity> showing this page again does not count the same open twice; closing the detail clears it.
+  const reportedDetailRef = useRef<string | null>(null);
+  const shownDetailId = openItem?.id ?? null;
   useEffect(() => {
-    if (!openItem) return;
+    if (!openItem) {
+      if (!openId) reportedDetailRef.current = null;
+      return;
+    }
+    if (reportedDetailRef.current === openItem.id) return;
+    reportedDetailRef.current = openItem.id;
     reportCommunityDetailShown(openItem, openPlacementRef.current);
     openPlacementRef.current = 'navigation';
-    // Keyed on the post id: once per opened post, not on every feed refresh.
-  }, [shownDetailId]);
+  }, [shownDetailId, openId]);
   const returnToFeed = () => {
     restoreFocusIdRef.current = openId;
     clearCommunityEntryTarget();
