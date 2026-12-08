@@ -3,7 +3,7 @@
   "title": "Color Up Bounce",
   "description": "Bounce a glowing color-shifting orb through rotating neon rings—pass only through matching color arcs as the tempo rises.",
   "genre": "platformer",
-  "style": "minimalist",
+  "style": "minimal",
   "setting": "modern",
   "multiplayer": false,
   "maxPlayers": 1,

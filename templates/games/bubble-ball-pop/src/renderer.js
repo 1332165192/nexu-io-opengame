@@ -102,10 +102,10 @@ function orbSprite(palette) {
 }
 
 const HERO = [
-  { x: 76, y: 288, r: 21, color: 'Y' }, { x: 323, y: 255, r: 26, color: 'P' },
-  { x: 104, y: 355, r: 52, color: 'R' }, { x: 298, y: 348, r: 57, color: 'G' },
-  { x: 199, y: 301, r: 79, color: 'B' }, { x: 246, y: 388, r: 21, color: 'Y' },
-];
+  [76, 288, 21, 'Y'], [323, 255, 26, 'P'],
+  [104, 355, 52, 'R'], [298, 348, 57, 'G'],
+  [199, 301, 79, 'B'], [246, 388, 21, 'Y'],
+].map(([x, y, r, color]) => ({ x, y, r, color }));
 
 export class Renderer {
   constructor(canvas) {
