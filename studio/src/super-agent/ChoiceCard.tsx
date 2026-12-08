@@ -1,10 +1,11 @@
 /**
  * Stateless Turn 1 Creative Alignment Choice Card rendered at the bottom of an
- * assistant message in `creative-align` track. Uses borderless tonal surfaces
- * and shared ODUI Button primitives with zero native <button> elements.
+ * assistant message in `creative-align` track. Uses borderless tonal elevation,
+ * aligned responsive CSS grids, a real sliding switch for opt-in concept art,
+ * and a single high-contrast primary CTA built on shared ODUI Button primitives.
  */
 import { Button } from 'open-design-ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_CHOICE_CARD_ACTION_LABEL,
   DEFAULT_CONCEPT_ART_LABEL,
@@ -30,6 +31,21 @@ export interface ChoiceCardProps {
   onSubmit?: (submission: SuperAgentChoiceCardSubmit) => Promise<boolean> | boolean;
 }
 
+function selectionsMatchDefaults(
+  card: SuperAgentChoiceCard,
+  current: Record<string, string[]>,
+  defaults: Record<string, string[]>,
+): boolean {
+  for (const group of card.groups) {
+    const picked = current[group.id] ?? group.defaultOptionIds;
+    const base = defaults[group.id] ?? group.defaultOptionIds;
+    if (picked.length !== base.length) return false;
+    const baseSet = new Set(base);
+    if (picked.some(id => !baseSet.has(id))) return false;
+  }
+  return true;
+}
+
 export function ChoiceCard({
   card,
   isLatestTurn,
@@ -37,9 +53,11 @@ export function ChoiceCard({
   onSubmit,
 }: ChoiceCardProps) {
   const { t } = useI18n();
-  const [selections, setSelections] = useState<Record<string, string[]>>(() =>
-    resolveChoiceCardDefaultSelections(card),
+  const defaultSelections = useMemo(
+    () => resolveChoiceCardDefaultSelections(card),
+    [card],
   );
+  const [selections, setSelections] = useState<Record<string, string[]>>(defaultSelections);
   // Strictly opt-in: concept art generation always starts unchecked.
   const [generateConceptArt, setGenerateConceptArt] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -105,6 +123,8 @@ export function ChoiceCard({
   }
 
   const isLocked = disabled || submitting || !onSubmit;
+  const isDirty = (conceptArtVisible && generateConceptArt)
+    || !selectionsMatchDefaults(card, selections, defaultSelections);
 
   const handleToggleOption = (groupId: string, optionId: string, mode: 'single' | 'multi') => {
     if (isLocked) return;
@@ -122,11 +142,18 @@ export function ChoiceCard({
     });
   };
 
-  const handleSubmit = async (useDefaults: boolean) => {
+  const handleReset = () => {
+    if (isLocked || !isDirty) return;
+    setSelections(resolveChoiceCardDefaultSelections(card));
+    setGenerateConceptArt(false);
+  };
+
+  const handleSubmit = async () => {
     if (isLocked || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
 
+    const useDefaults = !isDirty;
     const chosenSelections = useDefaults ? resolveChoiceCardDefaultSelections(card) : selections;
     const chosenConceptArt = useDefaults ? false : (conceptArtVisible && generateConceptArt);
     const summaryItems = summarizeChoiceCardSelections(card, chosenSelections);
@@ -169,6 +196,7 @@ export function ChoiceCard({
     ? t('Start with defaults')
     : card.defaultActionLabel;
   const confirmButtonLabel = card.confirmActionLabel || t('Confirm & start');
+  const primaryButtonLabel = isDirty ? confirmButtonLabel : defaultButtonLabel;
   const conceptLabel = card.conceptArtOption?.label === DEFAULT_CONCEPT_ART_LABEL
     ? t('Generate 1 concept art anchor first')
     : (card.conceptArtOption?.label || t('Generate 1 concept art anchor first'));
@@ -203,7 +231,10 @@ export function ChoiceCard({
                 <span className="om-sa-choice-group-label">{group.label}</span>
                 {!isSingle && <span className="om-sa-choice-group-hint">{t('Multi-select')}</span>}
               </div>
-              <div className="om-sa-choice-options">
+              <div
+                className="om-sa-choice-options"
+                data-count={String(group.options.length)}
+              >
                 {group.options.map(option => {
                   const isSelected = picked.includes(option.id);
                   return (
@@ -219,19 +250,19 @@ export function ChoiceCard({
                       data-choice-option-id={option.id}
                       onClick={() => handleToggleOption(group.id, option.id, group.selectionMode)}
                     >
-                      <span
-                        className="om-sa-choice-option-check"
-                        data-mode={group.selectionMode}
-                        aria-hidden="true"
-                      >
-                        {isSelected ? <Check size={10} /> : null}
-                      </span>
-                      <span className="om-sa-choice-option-copy">
+                      <span className="om-sa-choice-option-top">
                         <span className="om-sa-choice-option-label">{option.label}</span>
-                        {option.description && (
-                          <span className="om-sa-choice-option-desc">{option.description}</span>
-                        )}
+                        <span
+                          className="om-sa-choice-option-check"
+                          data-mode={group.selectionMode}
+                          aria-hidden="true"
+                        >
+                          {isSelected ? <Check size={10} /> : null}
+                        </span>
                       </span>
+                      {option.description && (
+                        <span className="om-sa-choice-option-desc">{option.description}</span>
+                      )}
                     </Button>
                   );
                 })}
@@ -242,54 +273,61 @@ export function ChoiceCard({
       </div>
 
       {conceptArtVisible && (
-        <Button
-          variant="plain"
-          type="button"
-          role="switch"
-          aria-checked={generateConceptArt}
-          disabled={isLocked}
-          className="om-sa-choice-concept-toggle"
-          data-checked={generateConceptArt ? 'true' : undefined}
-          data-choice-concept-art="true"
-          onClick={() => {
-            if (!isLocked) setGenerateConceptArt(prev => !prev);
-          }}
-        >
-          <span className="om-sa-choice-concept-left">
-            <Palette size={14} className="om-sa-choice-concept-icon" aria-hidden="true" />
-            <span className="om-sa-choice-concept-copy">
-              <span className="om-sa-choice-concept-label">{conceptLabel}</span>
-              <span className="om-sa-choice-concept-desc">
-                {card.conceptArtOption?.description || t('Creates one style-anchor image before generating other visuals.')}
+        <div className="om-sa-choice-concept-section">
+          <Button
+            variant="plain"
+            type="button"
+            role="switch"
+            aria-checked={generateConceptArt}
+            disabled={isLocked}
+            className="om-sa-choice-concept-toggle"
+            data-checked={generateConceptArt ? 'true' : undefined}
+            data-choice-concept-art="true"
+            onClick={() => {
+              if (!isLocked) setGenerateConceptArt(prev => !prev);
+            }}
+          >
+            <span className="om-sa-choice-concept-left">
+              <Palette size={15} className="om-sa-choice-concept-icon" aria-hidden="true" />
+              <span className="om-sa-choice-concept-copy">
+                <span className="om-sa-choice-concept-label">{conceptLabel}</span>
+                <span className="om-sa-choice-concept-desc">
+                  {card.conceptArtOption?.description || t('Creates one style-anchor image before generating other visuals.')}
+                </span>
               </span>
             </span>
-          </span>
-          <span className="om-sa-choice-switch-pill" aria-hidden="true">
-            {generateConceptArt ? t('On') : t('Off')}
-          </span>
-        </Button>
+            <span className="om-sa-choice-switch-track" aria-hidden="true">
+              <span className="om-sa-choice-switch-thumb" />
+            </span>
+          </Button>
+        </div>
       )}
 
       <div className="om-sa-choice-foot">
+        <div className="om-sa-choice-foot-left">
+          {isDirty && (
+            <Button
+              variant="plain"
+              type="button"
+              className="om-sa-choice-btn-reset"
+              disabled={isLocked}
+              data-choice-action="reset"
+              onClick={handleReset}
+            >
+              {t('Reset to defaults')}
+            </Button>
+          )}
+        </div>
         <Button
           variant="plain"
           type="button"
-          className="om-sa-choice-btn-tonal"
+          className="hf-od-primary om-sa-choice-btn-primary"
           disabled={isLocked}
-          data-choice-action="defaults"
-          onClick={() => void handleSubmit(true)}
+          loading={submitting}
+          data-choice-action={isDirty ? 'confirm' : 'defaults'}
+          onClick={() => void handleSubmit()}
         >
-          {defaultButtonLabel}
-        </Button>
-        <Button
-          variant="plain"
-          type="button"
-          className="om-sa-choice-btn-primary"
-          disabled={isLocked}
-          data-choice-action="confirm"
-          onClick={() => void handleSubmit(false)}
-        >
-          {confirmButtonLabel}
+          {primaryButtonLabel}
         </Button>
       </div>
     </section>

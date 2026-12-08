@@ -112,6 +112,10 @@ describe('ChoiceCard', () => {
     expect(conceptBtn).toBeTruthy();
     expect(conceptBtn.getAttribute('aria-checked')).toBe('false');
 
+    // Clean resting state: single primary CTA ("Start with defaults"), zero reset button.
+    expect(container!.querySelector('[data-choice-action="reset"]')).toBeNull();
+    expect(container!.querySelector('[data-choice-action="defaults"]')?.textContent).toContain('Start with defaults');
+
     // Change single-select, add multi-select option, and opt in to concept art.
     await act(async () => {
       exploreBtn.click();
@@ -122,6 +126,7 @@ describe('ChoiceCard', () => {
     expect(wavesBtn.getAttribute('aria-checked')).toBe('false');
     expect(bossesBtn.getAttribute('aria-checked')).toBe('true');
     expect(conceptBtn.getAttribute('aria-checked')).toBe('true');
+    expect(container!.querySelector('[data-choice-action="reset"]')).toBeTruthy();
 
     // Rapid double-click on "Confirm & start" MUST submit strictly once.
     const confirmBtn = container!.querySelector<HTMLButtonElement>('[data-choice-action="confirm"]')!;
@@ -155,7 +160,7 @@ describe('ChoiceCard', () => {
     expect(container!.querySelector('[data-choice-action="confirm"]')).toBeNull();
   });
 
-  it('supports 1-click Start with defaults and hides concept art toggle when omitted', async () => {
+  it('supports resetting edits back to defaults, 1-click default submit, and hides concept art toggle when omitted', async () => {
     const onSubmit = vi.fn(async () => true);
     const card = makeChoiceCard({ conceptArtOption: undefined });
 
@@ -169,12 +174,20 @@ describe('ChoiceCard', () => {
     // Concept art toggle must not render when omitted (forbid / unavailable).
     expect(container!.querySelector('[data-choice-concept-art="true"]')).toBeNull();
 
-    // Change an option, then click "Start with defaults" -> must submit original defaults with generateConceptArt: false.
+    // Edit an option -> quiet Reset appears and primary switches to Confirm; clicking Reset restores defaults cleanly.
     const exploreBtn = container!.querySelector<HTMLButtonElement>('[data-choice-option-id="explore"]')!;
-    const defaultsBtn = container!.querySelector<HTMLButtonElement>('[data-choice-action="defaults"]')!;
     await act(async () => {
       exploreBtn.click();
     });
+    const resetBtn = container!.querySelector<HTMLButtonElement>('[data-choice-action="reset"]')!;
+    expect(resetBtn).toBeTruthy();
+    expect(container!.querySelector('[data-choice-action="confirm"]')).toBeTruthy();
+
+    await act(async () => {
+      resetBtn.click();
+    });
+    expect(container!.querySelector('[data-choice-action="reset"]')).toBeNull();
+    const defaultsBtn = container!.querySelector<HTMLButtonElement>('[data-choice-action="defaults"]')!;
     await act(async () => {
       defaultsBtn.click();
     });
@@ -203,9 +216,16 @@ describe('ChoiceCard', () => {
     await flush();
 
     const active = container!.querySelector('[data-choice-card-active="true"]')!;
+    expect(active.textContent).toContain('按默认开始');
+    expect(active.textContent).toContain('先生成 1 张概念图定画风');
+
+    // Editing reveals localized Reset and switches primary CTA to Confirm.
+    const exploreBtn = active.querySelector<HTMLButtonElement>('[data-choice-option-id="explore"]')!;
+    await act(async () => {
+      exploreBtn.click();
+    });
     expect(active.textContent).toContain('确认并开始');
-    expect(active.textContent).toContain('按默认直接开始');
-    expect(active.textContent).toContain('先生成 1 张概念图锚定画风');
+    expect(active.textContent).toContain('恢复默认');
 
     const superseded = container!.querySelector('[data-superseded="true"]')!;
     expect(superseded).toBeTruthy();
@@ -270,9 +290,9 @@ describe('ChoiceCard', () => {
     const activeCard = assistantArticle.querySelector('[data-choice-card-active="true"]')!;
     expect(activeCard).toBeTruthy();
 
-    const confirmBtn = activeCard.querySelector<HTMLButtonElement>('[data-choice-action="confirm"]')!;
+    const primaryBtn = activeCard.querySelector<HTMLButtonElement>('[data-choice-action="defaults"]')!;
     await act(async () => {
-      confirmBtn.click();
+      primaryBtn.click();
     });
     await flush();
 
