@@ -14,14 +14,20 @@ import {
   type BrowserTrackingRuntimeConfig,
 } from '../shared/tracking-runtime-config.ts';
 import { createTracker, deviceContext, uuid, validProperties } from '../tracking/core.ts';
-import { cloudStudioEvents, mcpToolNames, omEvents } from '../tracking/events.ts';
+import { cloudStudioEvents, mcpRawToolNames, mcpToolNames, omEvents } from '../tracking/events.ts';
+import { validHostContext, type HostContext } from '../tracking/host.ts';
 import { createPosthogSender, type PosthogEventIdentity } from '../tracking/node.ts';
 import {
   exportFailureCodes,
   exportFailureStages,
+  gameToolFields,
+  normalizeMcpCallerSurface,
+  resolveCanonicalMcpToolName,
+  resolveKernelToolStudioId,
   toolFailureFields,
   toolInputFields,
   webLoginStages,
+  type McpCallerSurface,
   type WebLoginStage,
 } from '../tracking/tool-fields.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
@@ -167,7 +173,11 @@ export interface CloudTrackingHandle {
   trackMcpToolFinished(params: {
     canonicalToolName: string;
     publicToolName?: string;
+    rawToolName?: string;
     args?: unknown;
+    result?: unknown;
+    callerSurface?: McpCallerSurface;
+    hostContext?: HostContext;
     callId?: string;
     operationId?: string | null;
     accepted: boolean;
@@ -485,6 +495,7 @@ export function createCloudTracking(
     userId?: string | null;
     deviceId?: string | null;
     anonymousId?: string | null;
+    hostContext?: HostContext;
     eventId?: string;
     occurredAt?: Date;
     tracertEntrypoint?: string;
@@ -514,6 +525,9 @@ export function createCloudTracking(
     const trimmedUserId = sanitizeIdentity(params.userId);
     const safeDeviceId = sanitizeBrowserDeviceId(params.deviceId);
     const trimmedAnonId = sanitizeIdentity(params.anonymousId) ?? safeDeviceId ?? eventId;
+    const safeHostContext = params.hostContext && validHostContext(params.hostContext)
+      ? params.hostContext
+      : undefined;
 
     if (posthogOn && targetTracker) {
       rememberEventIdentity(eventId, {
@@ -527,6 +541,7 @@ export function createCloudTracking(
         occurred_at: occurredAt.toISOString(),
         entrypoint: params.entrypoint,
         ...deviceContext(),
+        ...(safeHostContext ? { host_context: safeHostContext } : {}),
         properties: cleanProps,
       });
       if (status === 'duplicate') return;
@@ -551,6 +566,7 @@ export function createCloudTracking(
             : { anonymousId: trimmedAnonId },
           properties: {
             ...cleanProps,
+            ...(safeHostContext ? safeHostContext : {}),
             ...(params.tracertEntrypoint ? { entrypoint: params.tracertEntrypoint } : {}),
           },
         });
@@ -894,7 +910,11 @@ export function createCloudTracking(
     trackMcpToolFinished({
       canonicalToolName,
       publicToolName,
+      rawToolName,
       args,
+      result,
+      callerSurface,
+      hostContext,
       callId,
       operationId,
       accepted,
@@ -904,10 +924,25 @@ export function createCloudTracking(
       error,
       userId,
     }) {
-      if (!MCP_TOOL_NAME_SET.has(canonicalToolName)) return;
+      const publicName = publicToolName ?? canonicalToolName;
+      const rawName = rawToolName ?? publicName;
+      const isV2Tool = rawName.startsWith('opendesign_');
+      const resolvedCanonical = isV2Tool
+        ? resolveCanonicalMcpToolName(rawName, args, result)
+        : canonicalToolName;
+      if (!MCP_TOOL_NAME_SET.has(resolvedCanonical)) return;
+
+      const rawToolForTracking = mcpRawToolNames.includes(rawName)
+        ? rawName
+        : mcpRawToolNames.includes(publicName)
+          ? publicName
+          : undefined;
+      const studioId = resolveKernelToolStudioId(publicName, args, result);
+      const safeCallerSurface = normalizeMcpCallerSurface(callerSurface);
       const safeCallId = callId && uuid.test(callId) ? callId : crypto.randomUUID();
       const safeOpId = operationId && uuid.test(operationId) ? operationId : undefined;
       const inputDimensions = publicToolName ? toolInputFields(publicToolName, args) : {};
+      const gameDimensions = gameToolFields(isV2Tool ? rawName : resolvedCanonical, args, result);
       const failureDimensions = outcome === 'failure' ? toolFailureFields(error) : {};
 
       emitServerEvent({
@@ -915,10 +950,16 @@ export function createCloudTracking(
         entrypoint: 'mcp',
         userId,
         anonymousId: safeCallId,
+        hostContext,
         tracertEntrypoint: 'mcp',
         properties: {
-          tool_name: canonicalToolName,
+          tool_name: resolvedCanonical,
+          ...(rawToolForTracking ? { raw_tool_name: rawToolForTracking } : {}),
+          kernel_version: isV2Tool ? 'v2' : 'v1',
+          ...(studioId ? { studio_id: studioId } : {}),
+          ...(safeCallerSurface ? { caller_surface: safeCallerSurface } : {}),
           ...inputDimensions,
+          ...gameDimensions,
           call_id: safeCallId,
           ...(safeOpId ? { operation_id: safeOpId } : {}),
           accepted,

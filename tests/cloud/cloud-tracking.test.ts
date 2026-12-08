@@ -23,7 +23,10 @@ import {
   sanitizeHookId,
 } from '../../src/cloud-tracking.ts';
 import { createApiApp, type ApiEventBusPort, type ApiQueuesPort } from '../../src/entrypoints/api.ts';
+import { InMemoryMcpSessionStore, McpStreamableHttpHandler } from '../../src/mcp/http-transport.ts';
 import { McpToolDispatcher } from '../../src/mcp/tool-dispatcher.ts';
+import { externalGameTools } from '../../shared/external-game-mcp.ts';
+import { LocalPublishApprovalStore, PublishApprovals } from '../../shared/publish-approval.ts';
 import type { AuthContext } from '../../src/contracts/auth.ts';
 import type { AuthStore } from '../../src/auth/store.ts';
 import { createBrowserSession } from '../../src/auth/session.ts';
@@ -711,6 +714,9 @@ test('createCloudTracking dual-writes all OPEND-5807 P0-2 server & worker result
   const mcpEvents = sinks.posthogEvents.filter((ev) => ev.event === 'mcp_tool_finished');
   assert.equal(mcpEvents.length, 1);
   assert.equal(mcpEvents[0]?.properties.tool_name, 'motion_list_templates');
+  assert.equal(mcpEvents[0]?.properties.raw_tool_name, 'openmotion_list_templates');
+  assert.equal(mcpEvents[0]?.properties.kernel_version, 'v1');
+  assert.equal(mcpEvents[0]?.properties.caller_surface, 'external_mcp');
   assert.equal(mcpEvents[0]?.properties.accepted, true);
   assert.equal(mcpEvents[0]?.properties.outcome, 'success');
 });
@@ -1270,5 +1276,310 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     assert.equal(trFailure.properties.entrypoint, 'api');
     assert.equal(trFailure.properties.web_failed_stage, 'token_exchange');
     assert.equal(trFailure.properties.error_code, 'credentials_rejected');
+  });
+
+  it('distinguishes external MCP from cloud Pilot turns via caller_surface, canonicalizes v2 game tools, and forwards session clientInfo', async () => {
+    const sinks = createMockSinks();
+    const tracker = createCloudTracking(
+      '1.6.0',
+      {
+        ...BASE_ENV,
+        APP_PRODUCT: 'opengame',
+        APP_TRACERT_SPM_A: '11',
+      },
+      {
+        posthogFetch: sinks.posthogFetch,
+        tracertFetch: sinks.tracertFetch,
+        serviceEntrypoint: 'api',
+      },
+    );
+
+    const config = parseConfig({
+      NODE_ENV: 'development',
+      WORKER_ROLE: 'api',
+      APP_PRODUCT: 'opengame',
+      AUTH_MODE: 'dev',
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+      S3_ENDPOINT: 'http://127.0.0.1:9000',
+      S3_BUCKET: 'openmotion',
+    });
+
+    const createdGameId = crypto.randomUUID();
+    const pilotGameId = crypto.randomUUID();
+    const userId = 'amr_user_mcp_surface_01';
+    const workspaceId = crypto.randomUUID();
+    const internalUserId = crypto.randomUUID();
+
+    const publishApprovals = new PublishApprovals(new LocalPublishApprovalStore());
+    const dispatcher = new McpToolDispatcher(
+      config,
+      {
+        publishApprovals,
+        pilotGames: {
+          callGameTool: async (_claims, call) => {
+            if (call.name === 'openmotion_game_set_status') {
+              return { id: pilotGameId, studio: 'game', status: 'ready' };
+            }
+            return { ok: true, id: pilotGameId };
+          },
+        },
+      },
+      { cloudTracking: tracker },
+    );
+
+    const externalGameTool = async (_auth: AuthContext, toolName: string, args: Record<string, unknown>) => {
+      if (toolName === 'opendesign_project_write') {
+        return { projectId: createdGameId, versionId: '1', studioUrl: `https://opengame.example.com/studios/game?game=${createdGameId}` };
+      }
+      if (toolName === 'opendesign_file_read') {
+        return { projectId: createdGameId, versionId: '1', path: args.path, content: '<h1>hi</h1>' };
+      }
+      if (toolName === 'opendesign_file_write') {
+        return { projectId: createdGameId, versionId: '2', studioUrl: `https://opengame.example.com/studios/game?game=${createdGameId}` };
+      }
+      return { projectId: createdGameId, status: 'published', versionId: '2', url: 'https://opengame.example.com/share/game/abc' };
+    };
+
+    const externalAuth: AuthContext = {
+      workspaceId,
+      userId: internalUserId,
+      appUserId: userId,
+      role: 'owner',
+      scopes: ['mcp:tools', 'projects:read', 'projects:write'],
+      authMode: 'oidc',
+      authMethod: 'oauth_bearer',
+      entry: 'mcp',
+      effectiveWriteAccess: 'writable',
+    };
+
+    const pilotAuth: AuthContext = {
+      workspaceId,
+      userId: internalUserId,
+      appUserId: userId,
+      role: 'owner',
+      scopes: ['mcp:tools', 'projects:read', 'projects:write'],
+      authMode: 'oidc',
+      authMethod: 'pilot_turn',
+      entry: 'mcp',
+      effectiveWriteAccess: 'writable',
+      pilotTurn: {
+        turnId: 'turn-1',
+        chatId: 'chat-1',
+        gameId: pilotGameId,
+      },
+    };
+
+    // 1. Exercise full Streamable HTTP /mcp session for external Codex client (initialize -> tools/call).
+    const httpHandler = new McpStreamableHttpHandler({
+      config,
+      dispatcher,
+      sessionStore: new InMemoryMcpSessionStore(),
+      externalGameTool,
+    });
+    const initRes = await httpHandler.handle(
+      new Request('http://127.0.0.1:4173/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            clientInfo: { name: 'codex-mcp-client', version: '0.1.0' },
+          },
+        }),
+      }),
+      externalAuth,
+    );
+    assert.equal(initRes.status, 200);
+    const sessionId = initRes.headers.get('mcp-session-id');
+    assert.ok(sessionId);
+
+    const callHttpTool = async (id: number, name: string, args: Record<string, unknown>) => {
+      const res = await httpHandler.handle(
+        new Request('http://127.0.0.1:4173/mcp', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-session-id': sessionId,
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        externalAuth,
+      );
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { result?: { isError?: boolean } };
+      assert.notEqual(body.result?.isError, true, `unexpected error calling ${name}`);
+    };
+
+    await callHttpTool(2, 'opendesign_project_write', {
+      studio: 'game',
+      action: 'create',
+      title: 'Star Catch',
+      requestId: crypto.randomUUID(),
+    });
+    await callHttpTool(3, 'opendesign_file_read', {
+      studio: 'game',
+      action: 'read',
+      projectId: createdGameId,
+      path: 'index.html',
+    });
+    await callHttpTool(4, 'opendesign_file_write', {
+      studio: 'game',
+      action: 'write',
+      projectId: createdGameId,
+      expectedVersionId: '1',
+      requestId: crypto.randomUUID(),
+      files: [{ path: 'index.html', content: '<h1>v2</h1>' }],
+    });
+    await callHttpTool(5, 'opendesign_present', {
+      studio: 'game',
+      target: 'share',
+      action: 'status',
+      projectId: createdGameId,
+    });
+
+    // 2. Exercise direct dispatcher call for publish share action (external_mcp, approved via Studio publish approval)
+    //    and Pilot turn calls (studio_super_agent).
+    const presentDef = externalGameTools.find((t) => t.name === 'opendesign_present')!;
+    const publishArgs = { studio: 'game', target: 'share', action: 'publish', projectId: createdGameId, versionId: '2' };
+    const sharePending = await dispatcher.dispatch(
+      'opendesign_present',
+      publishArgs,
+      {
+        auth: externalAuth,
+        clientInfo: { name: 'claude-code', version: '2.0.1' },
+        supportsMcpAppsUi: false,
+        externalGame: { definition: presentDef, call: externalGameTool },
+      },
+    );
+    const approvalId = String(sharePending.structuredContent?.approvalId ?? '');
+    assert.ok(approvalId);
+    assert.equal(await publishApprovals.decide(approvalId, { workspace: workspaceId, user: internalUserId }, true), true);
+    const sharePublish = await dispatcher.dispatch(
+      'opendesign_present',
+      { ...publishArgs, approvalId },
+      {
+        auth: externalAuth,
+        clientInfo: { name: 'claude-code', version: '2.0.1' },
+        supportsMcpAppsUi: false,
+        externalGame: { definition: presentDef, call: externalGameTool },
+      },
+    );
+    assert.notEqual(sharePublish.isError, true);
+
+    const pilotSetStatus = await dispatcher.dispatch(
+      'opendesign_project_write',
+      { studio: 'game', action: 'set_status', projectId: pilotGameId, status: 'ready' },
+      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevision: 'rev-1' },
+    );
+    assert.notEqual(pilotSetStatus.isError, true);
+
+    const pilotValidate = await dispatcher.dispatch(
+      'opendesign_verify',
+      { studio: 'game', verifier: 'validate', projectId: pilotGameId },
+      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevision: 'rev-1' },
+    );
+    assert.notEqual(pilotValidate.isError, true);
+
+    await tracker.flush({ timeoutMs: 3000 });
+    await tracker.shutdown({ timeoutMs: 3000 });
+
+    const phMcp = sinks.posthogEvents.filter((ev) => ev.event === 'mcp_tool_finished');
+    const trMcp = sinks.tracertEvents.filter((ev) => ev.event === 'mcp_tool_finished');
+    assert.equal(phMcp.length, 7);
+    assert.equal(trMcp.length, 7);
+
+    const byKey = (
+      list: Array<{ properties: Record<string, unknown> }>,
+      predicate: (p: Record<string, unknown>) => boolean,
+    ) => list.find((ev) => predicate(ev.properties))?.properties;
+
+    // External MCP create (via HTTP /mcp session with Codex clientInfo)
+    const phCreate = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_project_write' && p.action === 'create');
+    assert.ok(phCreate);
+    assert.equal(phCreate.tool_name, 'motion_game_create');
+    assert.equal(phCreate.kernel_version, 'v2');
+    assert.equal(phCreate.studio_id, 'game');
+    assert.equal(phCreate.game_id, createdGameId);
+    assert.equal(phCreate.caller_surface, 'external_mcp');
+    assert.equal(phCreate.host_agent, 'codex');
+    assert.equal(phCreate.host_agent_source, 'mcp_client_info');
+    assert.equal(phCreate.mcp_client_name, 'codex-mcp-client');
+    assert.equal(phCreate.mcp_client_version, '0.1.0');
+
+    const trCreate = byKey(trMcp, (p) => p.raw_tool_name === 'opendesign_project_write' && p.action === 'create');
+    assert.ok(trCreate);
+    assert.equal(trCreate.tool_name, 'motion_game_create');
+    assert.equal(trCreate.caller_surface, 'external_mcp');
+    assert.equal(trCreate.host_agent, 'codex');
+    assert.equal(trCreate.mcp_client_name, 'codex-mcp-client');
+
+    // External MCP file_read & file_write
+    const phRead = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_file_read');
+    assert.ok(phRead);
+    assert.equal(phRead.tool_name, 'motion_game_read_file');
+    assert.equal(phRead.action, 'read');
+    assert.equal(phRead.studio_id, 'game');
+    assert.equal(phRead.game_id, createdGameId);
+    assert.equal(phRead.caller_surface, 'external_mcp');
+
+    const phWrite = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_file_write');
+    assert.ok(phWrite);
+    assert.equal(phWrite.tool_name, 'motion_game_write_files');
+    assert.equal(phWrite.action, 'write');
+    assert.equal(phWrite.studio_id, 'game');
+    assert.equal(phWrite.game_id, createdGameId);
+    assert.equal(phWrite.caller_surface, 'external_mcp');
+
+    // External MCP share status & publish (target='share', action='status'|'publish', no game_status leakage)
+    const phShareStatus = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_present' && p.action === 'status');
+    assert.ok(phShareStatus);
+    assert.equal(phShareStatus.tool_name, 'opendesign_present');
+    assert.equal(phShareStatus.target, 'share');
+    assert.equal(phShareStatus.studio_id, 'game');
+    assert.equal(phShareStatus.game_id, createdGameId);
+    assert.equal(phShareStatus.game_status, undefined);
+    assert.equal(phShareStatus.caller_surface, 'external_mcp');
+
+    const phSharePublish = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_present' && p.action === 'publish');
+    assert.ok(phSharePublish);
+    assert.equal(phSharePublish.tool_name, 'opendesign_present');
+    assert.equal(phSharePublish.target, 'share');
+    assert.equal(phSharePublish.action, 'publish');
+    assert.equal(phSharePublish.studio_id, 'game');
+    assert.equal(phSharePublish.game_id, createdGameId);
+    assert.equal(phSharePublish.game_status, undefined);
+    assert.equal(phSharePublish.caller_surface, 'external_mcp');
+    assert.equal(phSharePublish.host_agent, 'claude');
+    assert.equal(phSharePublish.mcp_client_name, 'claude-code');
+
+    // Cloud Pilot turn calls -> caller_surface='studio_super_agent'
+    const phPilotStatus = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_project_write' && p.action === 'set_status');
+    assert.ok(phPilotStatus);
+    assert.equal(phPilotStatus.tool_name, 'motion_game_set_status');
+    assert.equal(phPilotStatus.kernel_version, 'v2');
+    assert.equal(phPilotStatus.studio_id, 'game');
+    assert.equal(phPilotStatus.game_id, pilotGameId);
+    assert.equal(phPilotStatus.game_status, 'ready');
+    assert.equal(phPilotStatus.caller_surface, 'studio_super_agent');
+
+    const trPilotStatus = byKey(trMcp, (p) => p.raw_tool_name === 'opendesign_project_write' && p.action === 'set_status');
+    assert.ok(trPilotStatus);
+    assert.equal(trPilotStatus.caller_surface, 'studio_super_agent');
+    assert.equal(trPilotStatus.tool_name, 'motion_game_set_status');
+
+    const phPilotValidate = byKey(phMcp, (p) => p.raw_tool_name === 'opendesign_verify');
+    assert.ok(phPilotValidate);
+    assert.equal(phPilotValidate.tool_name, 'motion_game_validate');
+    assert.equal(phPilotValidate.action, 'validate');
+    assert.equal(phPilotValidate.studio_id, 'game');
+    assert.equal(phPilotValidate.game_id, pilotGameId);
+    assert.equal(phPilotValidate.caller_surface, 'studio_super_agent');
   });
 });
