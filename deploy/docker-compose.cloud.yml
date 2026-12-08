@@ -18,7 +18,7 @@ services:
       APP_ALLOWED_HOSTS: ${APP_ALLOWED_HOSTS:-}
       APP_MCP_REQUIRE_AUTH: ${APP_MCP_REQUIRE_AUTH:-1}
       APP_HEADLESS: ${APP_HEADLESS:-1}
-      # Keep the renderer sandbox enabled by default in the shared cloud service.
+      # Keep Chromium sandboxed unless a local operator explicitly opts out.
       OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: ${OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT:-0}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
       APP_COMMUNITY_FEED_URL: ${APP_COMMUNITY_FEED_URL:-}
