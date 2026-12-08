@@ -379,9 +379,9 @@ const footerBarLegalLinks = [
 ] as const;
 const footerStudioOrder: ReadonlyArray<{ id: CreativeStudio['id']; label: string }> = [
   { id: 'game', label: 'Game Studio' },
-  { id: 'ads', label: 'Ad Studio' },
   { id: 'motion', label: 'Motion Studio' },
   { id: 'design', label: 'Design Studio' },
+  { id: 'ads', label: 'Ad Studio' },
 ];
 const footerVideoScene = studioScenes.find(scene => scene.id === 'text-to-video')!;
 const fallbackFooterImageModels = openDesignModels
