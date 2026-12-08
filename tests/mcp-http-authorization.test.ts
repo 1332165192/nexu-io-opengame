@@ -8,8 +8,9 @@ import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_ME
 import { McpHttpGateway, McpTokenStore, mcpHttpFor } from '../gateway/mcp-http.ts';
 import { handler, startServer } from '../server.ts';
 import { designTools } from '../shared/design-tools.ts';
-import { gameTools } from '../shared/game-tools.ts';
-import { getKernelTool } from '../shared/opendesign-kernel-tools.ts';
+import { gameToolAnnotations, gameTools } from '../shared/game-tools.ts';
+import { getKernelTool, kernelToolAnnotations } from '../shared/opendesign-kernel-tools.ts';
+import { phase1Tools } from '../shared/phase1-tools.ts';
 import { fixture } from './fixtures.ts';
 
 test('MCP authorization accepts direct loopback and requires Bearer for remote and proxied peers', () => fixture(async store => {
@@ -70,18 +71,27 @@ test('MCP authorization accepts direct loopback and requires Bearer for remote a
   }
 }, false));
 
-test('MCP token scopes default to read in new and previously stored records', () => fixture(async store => {
+test('MCP token issuance rejects invalid scopes and verifies previously issued valid scopes', () => fixture(async store => {
   const tokenStore = new McpTokenStore(store.directory);
-  const created = await tokenStore.create('Unrecognized scope', 'custom', 'http://localhost/mcp');
-  assert.equal(created.summary.scope, 'read');
-  const omitted = await tokenStore.create('Omitted scope', undefined, 'http://localhost/mcp');
+  const endpoint = 'http://localhost/mcp';
+  for (const scope of ['custom', '', 'READ', null, [], 42]) {
+    await assert.rejects(tokenStore.create('Invalid scope', scope, endpoint), /scope must be read, write, or admin/);
+  }
+  assert.deepEqual(await tokenStore.list(), []);
+  const omitted = await tokenStore.create('Omitted scope', undefined, endpoint);
   assert.equal(omitted.summary.scope, 'read');
+  const existing = await Promise.all(['read', 'write', 'admin'].map(scope => tokenStore.create(scope, scope, endpoint)));
+  const corrupt = await tokenStore.create('Corrupt record', 'read', endpoint);
   const stored = JSON.parse(await readFile(tokenStore.file, 'utf8'));
-  stored.tokens[0].scope = 'unrecognized-legacy-scope';
+  stored.tokens.find((entry: { id: string }) => entry.id === corrupt.summary.id).scope = 'unrecognized-legacy-scope';
   await writeFile(tokenStore.file, JSON.stringify(stored));
   const reopened = new McpTokenStore(store.directory);
-  assert.equal((await reopened.list())[0].scope, 'read');
+  assert.ok(!(await reopened.list()).some(entry => entry.id === corrupt.summary.id));
+  await assert.rejects(reopened.verify(`Bearer ${corrupt.token}`), /Invalid MCP Bearer token/);
   assert.equal((await reopened.verify(`Bearer ${omitted.token}`)).scope, 'read');
+  for (const { token, summary } of existing) {
+    assert.equal((await reopened.verify(`Bearer ${token}`)).scope, summary.scope);
+  }
 }, false));
 
 test('MCP token management in auth-required mode accepts only the editor credential', () => fixture(async store => {
@@ -125,6 +135,12 @@ test('MCP management credential file bootstraps tokens without granting tool acc
   const running = await startServer(store, 0, { editor: false });
   const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
   try {
+    const rejected = await fetch(origin + '/motion-api/mcp/tokens', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ label: 'Invalid scope', scope: 'invalid' }),
+    });
+    assert.equal(rejected.status, 400);
     const issued = await fetch(origin + '/motion-api/mcp/tokens', {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
@@ -160,8 +176,8 @@ for (const { kernel, modern } of [
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
     const version = '2026-07-28';
-    const rpc = async (token: string, method: string, params: { name?: string; arguments?: object } = {}) => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+    const rpc = async (token: string | undefined, method: string, params: { name?: string; arguments?: object } = {}) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
       if (modern) {
         headers.Accept = 'application/json, text/event-stream';
         headers['Mcp-Protocol-Version'] = version;
@@ -192,13 +208,16 @@ for (const { kernel, modern } of [
     try {
       for (const scope of ['read', 'write', 'admin'] as const) {
         const { token } = await gateway.tokenStore.create(scope, scope, endpoint);
-        const tools = (await rpc(token, 'tools/list')).result.tools as { name: string; annotations?: { readOnlyHint?: boolean } }[];
+        const tools = (await rpc(token, 'tools/list')).result.tools as { name: string }[];
         const names = tools.map(tool => tool.name);
         assert.ok(names.includes(read));
         assert.equal(names.includes(write), scope !== 'read');
-        assert.equal(names.includes(admin), scope === 'admin');
+        assert.equal(names.includes(admin), isV2 || scope === 'admin');
         if (scope === 'read') {
-          assert.ok(tools.every(tool => tool.annotations?.readOnlyHint === true));
+          assert.deepEqual((await rpc(undefined, 'tools/list')).result.tools, tools);
+          assert.equal((await rpc(undefined, 'tools/call', { name: write, arguments: writeArgs })).error?.code, -32003);
+          assert.ok(names.includes(isV2 ? 'opendesign_studio_action' : 'openmotion_game_wechat'));
+          assert.ok(!names.includes(isV2 ? 'opendesign_capability_run' : 'openmotion_game_write_files'));
           if (!isV2) {
             for (const catalogTool of ['openmotion_list_templates', 'openmotion_get_template', 'openmotion_list_skills', 'openmotion_get_skill']) {
               assert.ok(names.includes(catalogTool));
@@ -233,6 +252,20 @@ for (const { kernel, modern } of [
         if (scope === 'admin') assert.equal(restored.result?.structuredContent?.dispatched, restore.name);
         else assert.equal(restored.error?.code, -32003);
 
+        const destructiveWrites = isV2 ? [
+          { name: 'opendesign_file_write', arguments: { action: 'write', studio: 'design', projectId, deletes: ['old.html'] } },
+          { name: 'opendesign_file_write', arguments: { action: 'write', studio: 'game', projectId, files: [{ path: 'index.html', content: '' }], params: { replaceAll: true } } },
+          { name: 'opendesign_asset_write', arguments: { action: 'brand_kit_write', operation: 'remove', kitId: projectId } },
+        ] : [
+          { name: 'openmotion_design_edit', arguments: { action: 'write', projectId, deletes: ['old.html'] } },
+          { name: 'openmotion_game_write_files', arguments: { id: projectId, files: [], deletePaths: ['old.html'] } },
+        ];
+        for (const operation of destructiveWrites) {
+          const result = await rpc(token, 'tools/call', operation);
+          if (scope === 'admin') assert.equal(result.result?.structuredContent?.dispatched, operation.name);
+          else assert.equal(result.error?.code, -32003);
+        }
+
         if (!isV2) {
           const name = 'openmotion_assets_use';
           const batch = await rpc(token, 'tools/call', {
@@ -256,25 +289,40 @@ for (const { kernel, modern } of [
 
 test('MCP static annotations snapshot covers destructive operations and cloud publishing', () => {
   function annotations(name: string) {
-    return (getKernelTool(name) ?? designTools.find(tool => tool.name === name) ?? gameTools.find(tool => tool.name === name))?.annotations;
+    return (getKernelTool(name) ?? designTools.find(tool => tool.name === name) ?? gameTools.find(tool => tool.name === name) ?? phase1Tools.find(tool => tool.name === name))?.annotations;
   }
   const cases = [
     'opendesign_publish', 'openmotion_design_comments', 'openmotion_design_project',
     'opendesign_file_write', 'openmotion_design_edit', 'opendesign_asset_write', 'opendesign_studio_action',
-    'openmotion_game_write_files', 'opendesign_project_write',
+    'openmotion_game_write_files', 'opendesign_project_write', 'openmotion_game_wechat',
+    'openmotion_game_tune', 'opendesign_automation',
   ];
   const local = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
   const external = { ...local, openWorldHint: true };
   const nonIdempotent = { ...local, idempotentHint: false };
   assert.deepEqual(Object.fromEntries(cases.map(name => [name, annotations(name)])), {
-    opendesign_publish: external,
+    opendesign_publish: { ...external, idempotentHint: false },
     openmotion_design_comments: nonIdempotent,
     openmotion_design_project: { ...nonIdempotent, openWorldHint: true },
-    opendesign_file_write: local,
-    openmotion_design_edit: local,
+    opendesign_file_write: nonIdempotent,
+    openmotion_design_edit: nonIdempotent,
     opendesign_asset_write: external,
     opendesign_studio_action: nonIdempotent,
     openmotion_game_write_files: nonIdempotent,
     opendesign_project_write: nonIdempotent,
+    openmotion_game_wechat: { ...external, idempotentHint: false },
+    openmotion_game_tune: nonIdempotent,
+    opendesign_automation: { ...external, idempotentHint: false },
   });
+  assert.deepEqual(
+    kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action: 'upload' }),
+    gameToolAnnotations('openmotion_game_wechat', { action: 'upload' }),
+  );
+  assert.deepEqual(
+    kernelToolAnnotations('opendesign_studio_action', { studio: 'design', action: 'comments', params: { action: 'delete' } }),
+    annotations('openmotion_design_comments'),
+  );
+  for (const name of ['openmotion_edit_project', 'openmotion_restore_version']) {
+    assert.equal(annotations(name)?.destructiveHint, true, name);
+  }
 });
