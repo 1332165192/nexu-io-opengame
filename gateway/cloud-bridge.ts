@@ -18,6 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
 import type { ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
+import { setChatProjectStore } from './chat-project-bindings.ts';
 import type { CloudGameCreateCall, CloudGameCreated, CloudGameToolCall } from './cloud/game-tools.ts';
 import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
 import type { SuperAgentCluster } from '../src/contracts/super-agent-cluster.ts';
@@ -263,6 +264,7 @@ export async function createCloudBridge(
       store = new workspace.WorkspaceStore(cloudDataDir(dataDir, owner));
       if (options.turns) superAgent.setPilotTurnStore(store.directory, options.turns.forOwner(owner));
       if (options.conversations) superAgent.setConversationStores(store.directory, options.conversations.forOwner(owner));
+      if (options.projects) setChatProjectStore(store.directory, options.projects.forOwner(owner));
       if (options.cluster) superAgent.setSuperAgentCluster(store.directory, options.cluster.forOwner(owner));
       if (pilotAuthorization && pilotSession) {
         superAgent.setSuperAgentPilotAccessResolver(

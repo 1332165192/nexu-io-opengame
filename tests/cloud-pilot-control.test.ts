@@ -93,7 +93,16 @@ class FakePilot {
 
   async getSession(sessionId: string) {
     this.ask();
-    return { sessionId, project: (this.sessionConfig as { project?: { shelfProjectId: string } }).project };
+    const projects = (this.sessionConfig as { projects?: { shelfProjectId: string; name: string; access: 'rw' | 'ro' }[] }).projects ?? [];
+    return {
+      sessionId,
+      mounts: projects.map(project => ({
+        name: project.name,
+        shelfProjectId: project.shelfProjectId,
+        path: `${project.access === 'rw' ? '/workspace/projects' : '/workspace/refs'}/${project.name}/`,
+        writable: project.access === 'rw',
+      })),
+    };
   }
 
   createSession(config: unknown, requestId = 'session') {
@@ -181,8 +190,8 @@ function turnSetup(chat = chatRecord()) {
   const controller = new AbortController();
   const shown: AgentRunEvent[] = [];
   const sessions: PilotSessions = {
-    ensureSession: async () => ({ sessionId: 's-1', fresh: !chat.remote?.cursor }),
-    rebuildSession: async () => ({ sessionId: 's-1', fresh: true }),
+    ensureSession: async () => ({ sessionId: 's-1', fresh: !chat.remote?.cursor, projects: [] }),
+    rebuildSession: async () => ({ sessionId: 's-1', fresh: true, projects: [] }),
     sessionSummary: async () => '',
     createPilotClient: () => pilot as any,
   };
@@ -1447,8 +1456,8 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
     }, { ...runtime, origin: 'https://studio.example' });
     const requestId = pilotInputRequestId(chat.id, 'publish');
     await until(() => pilot.inputs.has(requestId), 'Pilot received the TapTap turn');
-    assert.deepEqual((pilot.sessionConfig as { project: unknown }).project, { shelfProjectId: 'owned-shelf' });
-    assert.match(pilot.texts[0], /"title": "Space Game"/);
+    assert.deepEqual((pilot.sessionConfig as { projects: unknown }).projects, [{ shelfProjectId: 'owned-shelf', name: id, access: 'rw' }]);
+    assert.match(pilot.texts[0], /<title>Space Game<\/title>/);
     for (const resource of ['files', 'export', 'play/']) {
       assert.ok(pilot.texts[0].includes('https://studio.example/motion-api/games/space-game/' + resource + '?revision=17'));
     }
@@ -1471,7 +1480,7 @@ function publishTurn(target: SuperAgentResourceAttachment['publishTarget'], acti
   const attachment: SuperAgentResourceAttachment = { id: 'space-game', title: 'Space Game', kind: 'game-project',
     versionId: '17', publishTarget: target, publishAction: action, publishChecks: ['Entry', 'browser-only-marker'] };
   const setup = turnSetup(chatRecord({ messages: [{ id: 'user-1', role: 'user', text: 'Help with this package', createdAt: 1, attachments: [attachment] }] }));
-  setup.deps.sessions.ensureSession = async () => ({ sessionId: 's-1', fresh: true, game: { gameId: 'space-game', shelfProjectId: 'owned-shelf' } });
+  setup.deps.sessions.ensureSession = async () => ({ sessionId: 's-1', fresh: true, game: { gameId: 'space-game', shelfProjectId: 'owned-shelf' }, projects: [] });
   setup.deps.readGame = async () => ({ title: 'Space Game', description: '', remixOf: null, genre: 'casual', style: 'pixel', setting: 'space', status: 'ready', updatedAt: '2026-12-07' });
   setup.deps.appOrigin = 'https://studio.example';
   setup.deps.readPublishRevision = async id => { assert.equal(id, 'owned-shelf'); return '17'; };

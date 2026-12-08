@@ -118,11 +118,17 @@ export function renderTurnContext(context: TurnContext): string {
     for (let index = optional.length - 1; index >= 0; index--) {
       const value = optional[index][field];
       if (!value) continue;
-      const over = bytes(render()) - TURN_CONTEXT_MAX_BYTES;
-      if (over <= 0) return render();
-      // Escaping can make the rendered text longer than the value, so cut generously and drop what is left.
-      const kept = field === 'description' ? clip(value, bytes(value) - over * 2) : '';
-      optional[index][field] = kept || undefined;
+      if (bytes(render()) <= TURN_CONTEXT_MAX_BYTES) return render();
+      if (field === 'controls') {
+        optional[index][field] = undefined;
+        continue;
+      }
+      // Escaping can make the rendered text longer than the value, so cut again until the block fits or nothing is left.
+      let kept = value;
+      for (let over = bytes(render()) - TURN_CONTEXT_MAX_BYTES; kept && over > 0; over = bytes(render()) - TURN_CONTEXT_MAX_BYTES) {
+        kept = clip(kept, bytes(kept) - over);
+        optional[index][field] = kept || undefined;
+      }
     }
   }
   return render();

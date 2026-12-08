@@ -19,7 +19,8 @@ export interface ChatProjectStore {
   list(chatId: string): Promise<ChatProjectRecord[]>;
   /**
    * Records a project for the conversation and returns its record. A project the conversation already has keeps
-   * its first record, so repeating the call with the same project changes nothing.
+   * its first record, so repeating the call with the same project changes nothing; the one exception is a record
+   * without a Shelf project, which takes the Shelf project given once the project has one.
    */
   add(chatId: string, project: Omit<ChatProjectRecord, 'addedAt'>): Promise<ChatProjectRecord>;
 }

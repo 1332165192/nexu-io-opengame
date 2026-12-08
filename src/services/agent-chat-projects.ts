@@ -1,8 +1,8 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ProjectAccess, StudioId } from '../../shared/agent-projects.ts';
 import type { ChatProjectOwner, ChatProjectRecord, ChatProjectStore, ChatProjectStores } from '../contracts/agent-chat-projects.ts';
 import type { Database } from '../db/client.ts';
-import { asInsert } from '../db/helpers.ts';
+import { asInsert, asUpdate } from '../db/helpers.ts';
 import { agentChatProjects } from '../db/schema/agent-conversations.ts';
 
 type Row = typeof agentChatProjects.$inferSelect;
@@ -44,11 +44,17 @@ export function createPgChatProjectStores(db: Database): ChatProjectStores {
               access: project.access,
             }))
             .onConflictDoNothing();
-          const [row] = await db.select().from(agentChatProjects).where(and(
+          const ofProject = and(
             ofChat(chatId),
             eq(agentChatProjects.studio, project.studio),
             eq(agentChatProjects.projectId, project.projectId),
-          ));
+          );
+          // A project recorded before its Shelf copy existed gets its Shelf project once it has one.
+          if (project.shelfProjectId) {
+            await db.update(agentChatProjects).set(asUpdate(agentChatProjects, { shelfProjectId: project.shelfProjectId }))
+              .where(and(ofProject, isNull(agentChatProjects.shelfProjectId)));
+          }
+          const [row] = await db.select().from(agentChatProjects).where(ofProject);
           if (!row) throw new Error('CHAT_PROJECT_NOT_RECORDED');
           return toRecord(row);
         },

@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AttachmentRef, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import {
-  PILOT_GAME_CONTEXT_MAX_BYTES,
   buildPilotInput,
-  formatGameContext,
+  conversationEntryMode,
+  formatTurnContext,
   type PilotGame,
 } from '../gateway/cloud/pilot/input.ts';
+import { TURN_CONTEXT_MAX_BYTES } from '../shared/agent-turn-context.ts';
 import {
   PILOT_MESSAGES,
   pilotInputRequestId,
@@ -38,6 +39,7 @@ class FakeSdkError extends Error {
 const game: PilotGame = {
   title: 'Star Runner',
   description: 'An endless runner through an asteroid field.',
+  controls: 'Arrow keys to steer',
   remixOf: null,
   genre: 'action',
   style: null,
@@ -167,14 +169,14 @@ function setup(options: {
     async ensureSession() {
       calls.push('ensure');
       if (options.ensureError) throw options.ensureError;
-      return { sessionId: 's-1', fresh: false, game: { gameId: 'g-1' }, ...options.session };
+      return { sessionId: 's-1', fresh: false, game: { gameId: 'g-1' }, projects: [], ...options.session };
     },
     async rebuildSession() {
       calls.push('rebuild');
       sessionCount++;
       const sessionId = `s-${sessionCount}`;
       pilot.sessions.add(sessionId);
-      return { sessionId, fresh: true, game: { gameId: 'g-1' } };
+      return { sessionId, fresh: true, game: { gameId: 'g-1' }, projects: [] };
     },
     async sessionSummary() {
       calls.push('summary');
@@ -202,25 +204,37 @@ function setup(options: {
 const turnInput = { requestId: 'req-1', text: 'Make the ship faster' };
 const sendId = pilotInputRequestId('chat-1', 'req-1');
 
-test('pilot input: user text first, then game facts; local-only instructions are not part of it', () => {
-  const text = buildPilotInput({ text: 'Make the ship faster', game });
-  assert.ok(text.startsWith('Make the ship faster\n\n<openmotion-game-context>\n'));
-  assert.match(text, /"title": "Star Runner"/);
-  assert.match(text, /"orientation": "portrait"/);
-  assert.doesNotMatch(text, /openmotion-task-instructions|openmotion-compacted-history/);
+const activeRecord = { studio: 'game' as const, projectId: 'g-1', shelfProjectId: 'shelf-1', access: 'rw' as const, addedAt: 1 };
+
+test('pilot input: user text first, then the turn context; local-only instructions are not part of it', () => {
+  const text = buildPilotInput({ text: 'Make the ship faster', turnContext: formatTurnContext('game', { record: activeRecord, game }, []) });
+  assert.ok(text.startsWith('Make the ship faster\n\n<opendesign_turn_context>\n'));
+  assert.match(text, /<entry_mode>game<\/entry_mode>/);
+  assert.match(text, /<active_project studio="game" category="game" id="g-1">/);
+  assert.match(text, /<title>Star Runner<\/title>/);
+  assert.match(text, /<mount writable="true">\/workspace\/projects\/g-1\/<\/mount>/);
+  assert.match(text, /<status>draft<\/status>/);
+  assert.match(text, /<controls>Arrow keys to steer<\/controls>/);
+  assert.doesNotMatch(text, /openmotion-task-instructions|openmotion-compacted-history|openmotion-game-context/);
   assert.equal(buildPilotInput({ text: 'Hi' }), 'Hi');
   assert.match(buildPilotInput({ text: 'Hi', summary: 'Earlier work' }), /<openmotion-compacted-history>\n[^]*Earlier work\n<\/openmotion-compacted-history>$/);
   assert.equal(buildPilotInput({ text: 'a\0b' }), 'ab');
 });
 
-test('pilot input: the game context block stays within its byte budget', () => {
-  const block = formatGameContext({ ...game, description: '星'.repeat(5000) + '"\n'.repeat(500) });
-  assert.ok(Buffer.byteLength(block) <= PILOT_GAME_CONTEXT_MAX_BYTES, `${Buffer.byteLength(block)} bytes`);
-  assert.match(block, /"description": "星/);
-  assert.doesNotThrow(() => JSON.parse(block.split('\n').slice(1, -1).join('\n')));
+test('pilot input: the turn context lists other projects read-only or writable and stays within its byte budget', () => {
+  const block = formatTurnContext('super-agent', { record: activeRecord, game: { ...game, description: '星'.repeat(5000) + '"\n'.repeat(500) } }, [
+    { record: { studio: 'game', projectId: 'ref-1', shelfProjectId: 'shelf-r', access: 'ro', addedAt: 2 } },
+    { record: { studio: 'game', projectId: 'local-1', access: 'rw', addedAt: 3 }, game: { ...game, title: 'Other' } },
+  ]);
+  assert.ok(Buffer.byteLength(block) <= TURN_CONTEXT_MAX_BYTES, `${Buffer.byteLength(block)} bytes`);
+  assert.match(block, /<description>星/);
+  assert.match(block, /<project studio="game" category="game" id="ref-1">\n\s+<title>ref-1<\/title>\n\s+<mount writable="false" access="owned">\/workspace\/refs\/ref-1\/<\/mount>/);
+  assert.match(block, /<project studio="game" category="game" id="local-1">\n\s+<title>Other<\/title>\n\s+<status>/);
+  assert.equal(conversationEntryMode({ projectKind: 'game' }), 'game');
+  assert.equal(conversationEntryMode({}), 'super-agent');
 });
 
-test('pilot turn: records the send ID before sending, then sends user text with game facts', async () => {
+test('pilot turn: records the send ID before sending, then sends user text with the turn context', async () => {
   const { record, pilot, writes, turn, deps } = setup();
   const outcome = await runPilotTurn(turn, turnInput, deps);
   assert.deepEqual(outcome, { state: 'idle', game: { gameId: 'g-1' } });
@@ -231,7 +245,8 @@ test('pilot turn: records the send ID before sending, then sends user text with 
   assert.equal(send.sessionId, 's-1');
   assert.deepEqual((send.persisted as any).activeInput.requestId, sendId);
   assert.equal((send.persisted as any).activeInput.sessionId, 's-1');
-  assert.ok(send.text.startsWith('Make the ship faster\n\n<openmotion-game-context>'));
+  assert.ok(send.text.startsWith('Make the ship faster\n\n<opendesign_turn_context>'));
+  assert.match(send.text, /<active_project studio="game" category="game" id="g-1">\n\s+<title>Star Runner<\/title>/);
   assert.doesNotMatch(send.text, /compacted-history/);
   assert.equal(record.remote?.activeInput, undefined, 'cleared once the turn completed');
   assert.equal((writes.at(-1) as any).activeInput, undefined);
@@ -271,7 +286,7 @@ test('pilot turn: each send carries the OpenGame MCP tokens of this input, issue
   const [first, second] = pilot.sends;
   assert.equal(second.mcpToken, first.mcpToken);
   assert.equal(second.mcpRefreshToken, first.mcpRefreshToken);
-  const claims = { workspaceId: WORKSPACE_ID, userId: USER_ID, gameId: 'g-1', chatId: 'chat-1', turnId: sendId };
+  const claims = { workspaceId: WORKSPACE_ID, userId: USER_ID, chatId: 'chat-1', turnId: sendId };
   assert.deepEqual(verifyPilotTurnToken(first.mcpToken, SECRET), claims);
   assert.equal(claims.turnId, (first.persisted as any).activeInput.requestId);
   assert.equal(verifyPilotTurnToken(first.mcpToken, 'another-secret-0123456789-0123456789'), null);
@@ -312,15 +327,14 @@ test('pilot turn: a conversation without a game gets tokens without a game, for 
   const outcome = await runPilotTurn(gameless.turn, turnInput, { ...gameless.deps, turnToken: tokens.turnToken });
   assert.deepEqual(outcome, { state: 'idle' });
   assert.equal(tokens.issued.length, 1);
-  assert.equal(tokens.issued[0].gameId, undefined);
   assert.equal('gameId' in tokens.issued[0], false);
   const accessToken = gameless.pilot.sends[0].mcpToken;
   assert.ok(accessToken);
   const claims = verifyPilotTurnToken(accessToken, SECRET);
   assert.ok(claims);
-  assert.equal(claims.gameId, undefined);
+  assert.equal('gameId' in claims, false);
   assert.equal(claims.turnId, tokens.issued[0].turnId);
-  assert.equal(tokens.store.pilotTurnGrants.get(claims.turnId)?.gameId, null);
+  assert.equal(tokens.store.pilotTurnGrants.get(claims.turnId)?.gameId ?? null, null);
 });
 
 test('pilot turn token: issued for the owner of a cloud data directory', () => {
@@ -334,12 +348,27 @@ test('pilot turn token: issued for the owner of a cloud data directory', () => {
   assert.equal(pilotTurnTokenAccess('/data/ws/not-a-uuid/u/someone', dataDir, issuer), undefined);
 });
 
-test('pilot turn: a fresh session carries the summary; a chat without a game sends no game facts', async () => {
+test('pilot turn: a fresh session carries the summary; a chat without a game names no active project', async () => {
   const { pilot, turn, deps } = setup({ session: { fresh: true, game: undefined } });
   await runPilotTurn(turn, turnInput, deps);
   const [send] = pilot.sends;
-  assert.doesNotMatch(send.text, /openmotion-game-context/);
+  assert.match(send.text, /<opendesign_turn_context><entry_mode>super-agent<\/entry_mode><\/opendesign_turn_context>/);
   assert.match(send.text, /<openmotion-compacted-history>[^]*space runner/);
+});
+
+test('pilot turn: the turn context lists the conversation\'s other projects, newest first', async () => {
+  const projects = [
+    { studio: 'game' as const, projectId: 'old', shelfProjectId: 'shelf-old', access: 'ro' as const, addedAt: 1 },
+    { studio: 'game' as const, projectId: 'g-1', shelfProjectId: 'shelf-1', access: 'rw' as const, addedAt: 2 },
+    { studio: 'game' as const, projectId: 'new', shelfProjectId: 'shelf-new', access: 'rw' as const, addedAt: 3 },
+  ];
+  const { pilot, turn, deps } = setup({ session: { game: { gameId: 'g-1', shelfProjectId: 'shelf-1' }, projects } });
+  turn.chat.projectKind = 'game';
+  await runPilotTurn(turn, turnInput, deps);
+  const [send] = pilot.sends;
+  assert.match(send.text, /<entry_mode>game<\/entry_mode>/);
+  assert.match(send.text, /<active_project studio="game" category="game" id="g-1">[^]*\/workspace\/projects\/g-1\/<\/mount>/);
+  assert.match(send.text, /<project studio="game" category="game" id="new">[^]*\/workspace\/projects\/new\/<\/mount>[^]*<project studio="game" category="game" id="old">[^]*\/workspace\/refs\/old\/<\/mount>/);
 });
 
 test('pilot turn: an uncertain send is resent with the same ID and Pilot holds the input once', async () => {
