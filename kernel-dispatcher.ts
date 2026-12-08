@@ -655,20 +655,12 @@ export async function dispatchKernelTool(
           verifier,
         };
       }
-      // Fast static design check
-      const detail: any = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: args.projectId }, store.directory, origin);
-      const files: Array<{ path: string }> = detail.files ?? detail.project?.files ?? [];
-      const entry = detail.project?.entry ?? 'index.html';
-      const hasEntry = files.some(f => f.path === entry);
+      // Fast static design check (entry integrity + deterministic design system audit)
+      const checkResult = await designProjectsFor(store.directory).check(args.projectId);
       return {
         studio: 'design',
-        projectId: args.projectId,
         verifier: 'check',
-        ok: hasEntry,
-        entry,
-        fileCount: files.length,
-        revision: detail.revision ?? detail.project?.revision,
-        ...(hasEntry ? {} : { errors: [`Entry file "${entry}" is missing`] }),
+        ...checkResult,
       };
     }
 

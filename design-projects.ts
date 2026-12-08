@@ -23,6 +23,18 @@ import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
+import {
+  auditDesignSystem,
+  extractCssCustomProperties,
+  injectTokensStylesheetLink,
+  tokensCssHrefForEntry,
+  type DesignSystemAuditInput,
+  type DesignSystemAuditResult,
+  type DesignSystemHardDiagnostic,
+  type DesignSystemHardDiagnosticCode,
+  type DesignSystemSoftWarning,
+  type DesignSystemSoftWarningItem,
+} from './shared/design-system-audit.ts';
 import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
 import { requireLocalPublishApproval, requireLocalPublishIdentity } from './gateway/publish-approval.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
@@ -210,6 +222,19 @@ export type DesignDeckHtmlAudit = {
   slideOverflows: Array<{ slideNumber: number; overflowX: boolean; overflowDeltaPx: number }>;
 };
 
+export type DesignCheckResult = {
+  projectId: string;
+  ok: boolean;
+  passed: boolean;
+  entry: string;
+  fileCount: number;
+  revision: string;
+  designSystemAudit?: DesignSystemAuditResult;
+  warnings?: string[];
+  errors?: string[];
+  issues?: string[];
+};
+
 export type DesignVerifyResult = {
   ok: boolean;
   passed: boolean;
@@ -229,6 +254,7 @@ export type DesignVerifyResult = {
   contactSheetLegend: string;
   deckHtmlAudit?: DesignDeckHtmlAudit;
   pptxAudit?: DesignPptxAudit;
+  designSystemAudit?: DesignSystemAuditResult;
   staleExport?: boolean;
   blockedExternalResources?: string[];
   blockedExternalResourceCount?: number;
@@ -1494,7 +1520,20 @@ export class DesignProjects {
 
       if (system) {
         await writeFile(path.join(dir, 'DESIGN.md'), system.designMd, 'utf8');
-        if (system.tokensCss) await writeFile(path.join(dir, 'tokens.css'), system.tokensCss, 'utf8');
+        if (system.tokensCss) {
+          await writeFile(path.join(dir, 'tokens.css'), system.tokensCss, 'utf8');
+          if (fileKind(entry) === 'html') {
+            const entryPath = path.join(dir, entry);
+            const rawHtml = await readFile(entryPath, 'utf8').catch(() => null);
+            if (rawHtml !== null) {
+              const tokensHref = tokensCssHrefForEntry(entry, 'tokens.css');
+              const linkedHtml = injectTokensStylesheetLink(rawHtml, tokensHref, entry, 'tokens.css');
+              if (linkedHtml !== rawHtml) {
+                await writeFile(entryPath, linkedHtml, 'utf8');
+              }
+            }
+          }
+        }
       }
 
       const now = Date.now();
@@ -2653,6 +2692,51 @@ export class DesignProjects {
     }
   }
 
+  private runDesignSystemAudit(
+    stored: StoredProject,
+    files: Map<string, Buffer>,
+    entry: string,
+  ): DesignSystemAuditResult {
+    const catalogSystem = stored.designSystemId ? designCatalog().system(stored.designSystemId) : null;
+    const expectedTokensCss = stored.designSystemId
+      ? (catalogSystem ? (catalogSystem.tokensCss ?? '') : undefined)
+      : undefined;
+    return auditDesignSystem({
+      entry,
+      files,
+      designSystemId: stored.designSystemId,
+      expectedTokensCss,
+    });
+  }
+
+  async check(id: string, input: { entry?: string } = {}): Promise<DesignCheckResult> {
+    const pid = validateId(id);
+    const { stored, files } = await this.snapshotMap(pid);
+    const fileManifest = [...files.entries()].map(([p, b]) => ({ path: p, size: b.length, sha256: sha256(b) }));
+    const revision = computeRevision(fileManifest);
+    const entry = input.entry ? cleanDesignPath(input.entry) : stored.entry;
+    const hasEntry = files.has(entry);
+    const designSystemAudit = this.runDesignSystemAudit(stored, files, entry);
+
+    const errors: string[] = [];
+    if (!hasEntry) errors.push(`Entry file "${entry}" is missing`);
+    if (designSystemAudit.applicable && designSystemAudit.issues.length > 0) {
+      errors.push(...designSystemAudit.issues);
+    }
+    const ok = errors.length === 0;
+    return {
+      projectId: pid,
+      ok,
+      passed: ok,
+      entry,
+      fileCount: files.size,
+      revision,
+      ...(designSystemAudit.applicable ? { designSystemAudit } : {}),
+      ...(designSystemAudit.applicable && designSystemAudit.warnings.length > 0 ? { warnings: designSystemAudit.warnings } : {}),
+      ...(errors.length > 0 ? { errors, issues: errors } : {}),
+    };
+  }
+
   async verify(
     id: string,
     input: {
@@ -3336,6 +3420,15 @@ export class DesignProjects {
     if (pptxAudit && !pptxAudit.ok) {
       issues.push(...pptxAudit.issues);
     }
+    const designSystemAudit = this.runDesignSystemAudit(stored, files, entry);
+    if (designSystemAudit.applicable) {
+      if (designSystemAudit.issues.length > 0) {
+        issues.push(...designSystemAudit.issues);
+      }
+      if (designSystemAudit.warnings.length > 0) {
+        warnings.push(...designSystemAudit.warnings);
+      }
+    }
     if (blockedExternalSeen.size > 0) {
       warnings.push(buildBlockedResourceWarning(blockedExternalSamples, blockedExternalSeen.size, blockedExternalCountTruncated));
     }
@@ -3369,6 +3462,7 @@ export class DesignProjects {
       contactSheetLegend,
       ...(deckHtmlAudit ? { deckHtmlAudit } : {}),
       ...(pptxAudit ? { pptxAudit } : {}),
+      ...(designSystemAudit.applicable ? { designSystemAudit } : {}),
       ...(staleExport ? { staleExport: true } : {}),
       ...(blockedExternalSeen.size > 0 ? {
         blockedExternalResources: blockedExternalSamples,
@@ -4305,4 +4399,16 @@ export async function dispatchDesignTool(
   throw new DesignError('INVALID_ARGUMENT', `Unknown design tool: ${name}`);
 }
 
-export { designScenarios };
+export {
+  auditDesignSystem,
+  designScenarios,
+  extractCssCustomProperties,
+  injectTokensStylesheetLink,
+  tokensCssHrefForEntry,
+  type DesignSystemAuditInput,
+  type DesignSystemAuditResult,
+  type DesignSystemHardDiagnostic,
+  type DesignSystemHardDiagnosticCode,
+  type DesignSystemSoftWarning,
+  type DesignSystemSoftWarningItem,
+};
