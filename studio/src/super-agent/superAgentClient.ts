@@ -517,12 +517,14 @@ export function subscribeSuperAgentChat(
   onError?: () => void,
 ): () => void {
   if (typeof EventSource === 'undefined') return () => {};
+  const owner = synchronizeCacheOwner();
   let source: EventSource;
   let current: SuperAgentChat | null = null;
   /** The SSE ID of the event `current` came from; a patch applies only to that state. */
   let currentEventId = '';
   let closed = false;
   const show = (next: SuperAgentChat) => {
+    if (closed || owner !== superAgentCacheOwner()) return;
     current = next;
     seedCachedSuperAgentChat(next);
     onChat(next);

@@ -109,6 +109,7 @@ import {
   peekCachedWorkspaceResources,
   prefetchSuperAgentChat,
   seedCachedSuperAgentChat,
+  superAgentCacheOwner,
   sendSuperAgentQueuedMessageNow,
   startSuperAgentTurn,
   stopSuperAgentChat,
@@ -629,6 +630,8 @@ export function SuperAgentWorkspace({
   const externalAgentSetup = useExternalAgentSetupAvailable();
   const cloudGuest = useIsKnownCloudGuest();
   const cloudAccountEpoch = useCloudAccountEpoch();
+  const chatOwner = superAgentCacheOwner();
+  const previousChatOwner = useRef(chatOwner);
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
   const { data: runtimesDir, error: runtimesError, loading: runtimesLoading, refresh: refreshRuntimes } = useAgentRuntimes();
@@ -1418,6 +1421,18 @@ export function SuperAgentWorkspace({
 
   // Load selected chat & keep SSE alive while active or while a task is running in the background
   useEffect(() => {
+    // The first account summary after an authenticated cold navigation can establish
+    // the cache owner while the chat GET is in flight. Restart under the new owner
+    // rather than letting the rejected, old-scope request leave this route in error.
+    if (previousChatOwner.current !== chatOwner) {
+      previousChatOwner.current = chatOwner;
+      latestSnapshot.current = null;
+      setActiveChat(null);
+      if (lastArtifactStateRef.current.chatId !== null) {
+        resetViewerState(lastArtifactStateRef.current.artifactIds);
+      }
+      if (!active) return;
+    }
     // A confirmed guest has no access to any conversation: close the SSE subscription, drop the
     // previous account's chat and viewer tabs, and never fetch or resync (which would 401-loop
     // on an in-place sign-out while `/agent/<chatId>` stays mounted).
@@ -1447,10 +1462,16 @@ export function SuperAgentWorkspace({
     let cancelled = false;
     const targetId = subscribedChatId;
     let lastSnapshotAt = 0;
+    let receivedSnapshot = false;
+    const isCurrent = () => !cancelled && chatOwner === superAgentCacheOwner();
     const acceptSnapshot = (snapshot: SuperAgentChat, initial = false) => {
-      if (cancelled || snapshot.id !== targetId || snapshot.updatedAt < lastSnapshotAt) return;
+      if (!isCurrent() || snapshot.id !== targetId || snapshot.updatedAt < lastSnapshotAt) return;
       lastSnapshotAt = snapshot.updatedAt;
-      applyChatSnapshot(snapshot, initial);
+      applyChatSnapshot(snapshot, initial || (active && !receivedSnapshot));
+      receivedSnapshot = true;
+      // A stream or resync can succeed even if the initial HTTP read failed.
+      setLoadFailed(false);
+      setLoadingChat(false);
     };
     if (active) {
       const cached = chatRetry === 0 ? peekCachedSuperAgentChat(targetId) : undefined;
@@ -1466,16 +1487,16 @@ export function SuperAgentWorkspace({
           if (result.conversation !== cached) acceptSnapshot(result.conversation, true);
         })
         .catch(() => {
-          if (!cancelled && !cached) setLoadFailed(true);
+          if (isCurrent() && !receivedSnapshot) setLoadFailed(true);
         })
         .finally(() => {
-          if (!cancelled) setLoadingChat(false);
+          if (isCurrent()) setLoadingChat(false);
         });
     }
 
     let resyncTimer: number | null = null;
     const resyncChat = () => {
-      if (cancelled) return;
+      if (!isCurrent()) return;
       void getSuperAgentChat(targetId, { fresh: true })
         .then(result => {
           acceptSnapshot(result.conversation);
@@ -1483,7 +1504,7 @@ export function SuperAgentWorkspace({
         .catch(() => { /* keep last known state while offline */ });
     };
     const scheduleResync = () => {
-      if (cancelled || resyncTimer !== null) return;
+      if (!isCurrent() || resyncTimer !== null) return;
       resyncTimer = window.setTimeout(() => {
         resyncTimer = null;
         resyncChat();
@@ -1514,7 +1535,7 @@ export function SuperAgentWorkspace({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubscribe();
     };
-  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState, cloudGuest]);
+  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState, cloudGuest, chatOwner]);
 
   useEffect(() => {
     if (viewerOpen || (activeChat?.artifacts.length ?? 0) > 0) {
