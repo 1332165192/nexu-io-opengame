@@ -2332,11 +2332,11 @@ export function ConversationStream({
             <CreationHome
               active={active}
               onEnterMode={(mode, designModule, options) => {
+                enterMode(mode, designModule, options);
                 if (mode === 'game' && onOpenGameStudio) {
                   onOpenGameStudio();
                   return;
                 }
-                enterMode(mode, designModule, options);
                 if (mode === 'design') {
                   onChangeRequestedMode?.('design', designModule ?? null);
                 }

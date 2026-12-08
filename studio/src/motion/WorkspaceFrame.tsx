@@ -699,14 +699,18 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const isAgentOwnedHeader = navPage.superAgent && !navPage.settings && !navTemplatesPage;
   const isEditorSurface = navEditorActive || (!navSettings && !navTemplatesPage && Boolean(navPage.designScene));
   const showTopHeaderBase = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
-  // Unified Option 1 navigation: persistent top bar across all desktop pages, with the left workspace rail
-  // (New task · Library · Tasks) docked below it inside Studios/creation/personal views and hidden as a
-  // drawer on full-bleed browse pages (Explore home, Community, MCP, Skills).
+  // Unified Option 1 navigation: persistent top bar across all desktop pages.
+  // Browse pages (Explore home, Community, MCP, Skills) and standalone media generators
+  // (Image, Video, Audio) keep full-bleed width; only Studios, Agent tasks, and Library
+  // dock the left workspace rail directly below the top bar.
   const unifiedTopNav = !hostChrome && !narrow;
+  const isMediaToolPage = !navSettings && !navPage.designScene && !navPage.specialty && !navPage.cinemaLanding
+    && (Boolean(navPage.soundTab) || Boolean(navPage.studio?.scene.modality));
   const isBrowseFullWidth = !navTemplatesPage
     && ((navPage.explore && !navPage.community && !navPage.medium && !navSettings)
       || navCurrentPage === 'mcp'
-      || (navPage.skills && !navSettings));
+      || (navPage.skills && !navSettings)
+      || isMediaToolPage);
   const dockWorkspaceRail = unifiedTopNav && !isBrowseFullWidth;
   const showCollapsedWorkspaceBar = dockWorkspaceRail && !appSidebarOpen;
   const showTopHeader = (showTopHeaderBase && !unifiedTopNav) || showCollapsedWorkspaceBar;

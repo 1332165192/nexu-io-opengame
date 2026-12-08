@@ -3427,7 +3427,8 @@ export function SuperAgentWorkspace({
             onBack={onBack}
             onChangeRequestedMode={(mode, designModule) => {
               setDraftSeed(null);
-              onChangeRequestedMode?.(mode, designModule);
+              if (designModule !== undefined) onChangeRequestedMode?.(mode, designModule);
+              else onChangeRequestedMode?.(mode);
             }}
             onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
