@@ -177,11 +177,18 @@ test('/api/integration, /connect/guide, and /mcp consistently serve Kernel v2 by
       v2Auto.tools.map((tool: any) => tool.name),
     );
     const localList = await mcpRpc({ jsonrpc: '2.0', id: 6, method: 'tools/list' }, undefined, false);
-    const privilegedTools = new Set(['opendesign_automation', 'opendesign_publish']);
-    assert.deepEqual(
-      localList.payload.result.tools.map((tool: any) => tool.name),
-      v2Auto.tools.map((tool: any) => tool.name).filter((name: string) => !privilegedTools.has(name)),
-    );
+    assert.deepEqual(localList.payload.result.tools.map((tool: any) => tool.name), [
+      'opendesign_discover',
+      'opendesign_catalog',
+      'opendesign_project_read',
+      'opendesign_file_read',
+      'opendesign_asset_read',
+      'opendesign_verify',
+      'opendesign_studio_action',
+      'opendesign_job_read',
+      'opendesign_publish',
+      'opendesign_present',
+    ]);
     delete process.env.OPENDESIGN_ENABLE_AUTOMATION;
 
     process.env.OPENDESIGN_MCP_KERNEL = 'legacy';

@@ -356,6 +356,9 @@ jobs:
           python3 -B tests/test_stitch_part.py
           python3 -B tests/test_game_model_tools.py
           python3 -B tests/test_game_template_dev_delivery.py
+      - name: Local workspace review comment reads
+        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        run: node --test --test-name-pattern='comment reads isolate workspaces' tests/review-comments.test.ts
       - name: Application diagnostics
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --test --test-skip-pattern="^CLI works without a running app" tests/diagnostics.test.ts

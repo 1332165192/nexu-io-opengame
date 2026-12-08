@@ -4,9 +4,9 @@
  * Server-side execution lives in design-projects.ts (dispatchDesignTool).
  */
 import { designExportFormats, designScenarios } from './design-project.ts';
+import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 
 const read = { readOnlyHint: true, openWorldHint: false };
-const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: 'object', properties, required, additionalProperties: false,
@@ -103,7 +103,7 @@ export const designTools = [
       outputPath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Optional local destination path for export.' },
       sourcePath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Local ZIP file or project folder path for import.' },
     }, ['action']),
-    annotations: { ...destructive, idempotentHint: false, openWorldHint: true },
+    annotations: externalDestructiveActionAnnotations,
   },
   {
     name: 'openmotion_design_edit',
@@ -129,7 +129,7 @@ export const designTools = [
       versionId: uuid,
       cursor: { type: 'string', maxLength: 40 },
     }, ['action', 'projectId']),
-    annotations: destructive,
+    annotations: destructiveActionAnnotations,
   },
   {
     name: 'openmotion_design_comments',
@@ -146,7 +146,7 @@ export const designTools = [
       status: { enum: ['open', 'resolved'] },
       anchor: anchorSchema,
     }, ['action', 'projectId']),
-    annotations: { ...destructive, idempotentHint: false },
+    annotations: destructiveActionAnnotations,
   },
   {
     name: 'openmotion_design_verify',
