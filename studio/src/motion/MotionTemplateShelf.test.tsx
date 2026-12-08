@@ -79,6 +79,34 @@ test('Motion templates expand filtered results in place on View all when maxItem
   }
 });
 
+test('Motion templates expand compared results in place on View all without restoring the excluded brand', async () => {
+  const original = [...catalog];
+  try {
+    catalog.splice(
+      0,
+      catalog.length,
+      template('acme-1', 'Acme'),
+      ...Array.from({ length: 6 }, (_, index) => template(`other-${index}`, `Brand ${index}`)),
+    );
+    await act(async () => root.render(<I18nProvider initialLocale="en"><MotionTemplateShelf root={createRef()} active maxItems={4} /></I18nProvider>));
+    const pills = [...host.querySelectorAll<HTMLButtonElement>('.om-filter-pill')];
+    await act(async () => pills[1]!.click());
+    const acmeCard = [...host.querySelectorAll<HTMLElement>('[data-series-id]')].find(card => card.textContent?.includes('Acme'))!;
+    await act(async () => acmeCard.querySelector('button')!.click());
+    const dialog = document.querySelector('dialog')!;
+    const compareBtn = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('Compare'))!;
+    await act(async () => compareBtn.click());
+    expect(host.querySelectorAll('[data-template-id]')).toHaveLength(4);
+    const viewAll = [...host.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('View all'))!;
+    await act(async () => viewAll.click());
+    const ids = [...host.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'));
+    expect(ids).toHaveLength(6);
+    expect(ids).not.toContain('acme-1');
+  } finally {
+    catalog.splice(0, catalog.length, ...original);
+  }
+});
+
 test('Motion templates support live search, sort, and zero-result recovery', async () => {
   await act(async () => root.render(<I18nProvider initialLocale="en"><MotionTemplateShelf root={createRef()} active /></I18nProvider>));
   const input = host.querySelector<HTMLInputElement>('input[type="search"]');

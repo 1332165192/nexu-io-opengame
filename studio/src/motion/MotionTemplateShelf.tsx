@@ -102,7 +102,7 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
   const conditions = groups.flatMap(group => (filters[group.key] ?? []).map(value => ({ key: group.key, value })));
   const filterCount = conditions.length + Number(Boolean(collection));
   const resultSize = topBrands ? series.length : matches.length;
-  const hasInlineQueryState = Boolean(keyword || conditions.length > 0 || sort !== 'recommended');
+  const hasInlineQueryState = Boolean(keyword || conditions.length > 0 || sort !== 'recommended' || compareWithout);
   const visibleLimit = maxItems != null && !expanded ? maxItems : limit;
   const visible = topBrands ? [] : matches.slice(0, visibleLimit);
   const playing = useTemplatePlayback(root, visible.map(item => item.id).join('|'), active && !story, true, priority, true);
