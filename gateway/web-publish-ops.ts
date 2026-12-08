@@ -12,7 +12,7 @@ import {
 } from '../shared/web-publish.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { buildMediaSettingsHandoff } from './media-use.ts';
-import { requireLocalPublishApproval } from './publish-approval.ts';
+import { requireLocalPublishApproval, requireLocalPublishIdentity } from './publish-approval.ts';
 import {
   DEFAULT_SOCIAL_IMAGE_URL,
   defaultGameShareDescription,
@@ -330,6 +330,9 @@ export async function resolveWebPublishTarget(
 }
 
 export function mapWebPublishError(error: unknown): { status: number; code: string; message: string } {
+  if ((error as { code?: string } | null)?.code === 'PUBLISH_ACCOUNT_CHANGED') {
+    return { status: 409, code: 'PUBLISH_ACCOUNT_CHANGED', message: (error as Error).message };
+  }
   if (error instanceof DesignError) {
     const status =
       error.code === 'NOT_FOUND'
@@ -355,6 +358,9 @@ export function mapWebPublishError(error: unknown): { status: number; code: stri
       code: 'AUTH_REQUIRED',
       message: raw.replace(/^OPENDESIGN_SIGN_IN_REQUIRED:\s*/, ''),
     };
+  }
+  if (raw.startsWith('DEPLOY_CONFLICT:')) {
+    return { status: 409, code: 'DEPLOY_CONFLICT', message: raw.replace(/^DEPLOY_CONFLICT:\s*/, '') };
   }
   if (raw.startsWith('SHARE_STOPPED_RESUME_REQUIRED')) {
     return {
@@ -430,16 +436,28 @@ export async function webPublishOperation(
     }
   }
 
+  if (command === 'publish' || command === 'unpublish') {
+    for (const key of ['targetId', 'sourcePath', 'filePath', 'title', 'embedUrl', 'workspaceId', 'deployMode']) {
+      if (input[key] !== undefined && typeof input[key] !== 'string') throw new Error('INVALID_ARGUMENT: ' + key + ' must be a string');
+    }
+    if (input.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(input.deployMode as string)) {
+      throw new Error('INVALID_ARGUMENT: Unknown publish mode');
+    }
+  }
+
   if (command === 'publish') {
     const resolved = await resolveWebPublishTarget(
       store,
       { targetKind, targetId, sourcePath, filePath, title, embedUrl },
       origin,
     );
+    await requireLocalPublishIdentity(service, targetKind);
+    const selection = await service.publishSelection(resolved, filePath);
     const approval = await requireLocalPublishApproval(service, origin, {
       kind: targetKind, project: resolved.id, action: 'deploy',
-      parameters: { sourcePath, filePath: filePath ?? resolved.entryPath, title, embedUrl,
-        projectTitle: resolved.title, revision: resolved.sourceRevision,
+      parameters: { sourcePath, filePath: selection.filePath, title, embedUrl,
+        projectTitle: resolved.title, revision: selection.contentFingerprint,
+        publication: selection.publication, publicationDigest: selection.digest,
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
         mode: typeof input.deployMode === 'string' ? input.deployMode : 'publish' },
     }, input.approvalId);
@@ -450,7 +468,7 @@ export async function webPublishOperation(
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
         mode: typeof input.deployMode === 'string' ? (input.deployMode as WebPublishMode) : undefined,
         name: title,
-        authorization: { identity: approval.identity },
+        authorization: { identity: approval.identity, publicationDigest: selection.digest, contentFingerprint: selection.contentFingerprint },
       });
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);

@@ -30,5 +30,6 @@ export function publishApprovalRetry(params: { requestState?: unknown; inputResp
   const action = responses?.[elicitationKey]?.action;
   if (typeof params.requestState !== 'string') return;
   if (action === 'accept') return { approvalId: params.requestState };
+  if (action === 'decline' || action === 'cancel') return { cancelled: true };
   if (Array.isArray(params.droppedInputResponseKeys) && params.droppedInputResponseKeys.includes(elicitationKey)) return { cancelled: true };
 }

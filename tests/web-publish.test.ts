@@ -1778,3 +1778,51 @@ test('buildPublishBundle injects silent Web Fallback SDK only when injectWebSdk=
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Deploy approval binds the bundle and link state, and a changed account cannot publish', () => fixture(async store => {
+  const { webPublishOperation: dispatch, resolveWebPublishTarget } = await import('../gateway/web-publish-ops.ts');
+  const { localPublishApprovals } = await import('../gateway/publish-approval.ts');
+  const { client } = createMockWebPublishAccount();
+  let cloudCalls = 0;
+  let identity = 'web-publish-test';
+  let changeAccount = false;
+  const originalRun = client.runWithEnv.bind(client);
+  const originalList = client.listWorkspaces.bind(client);
+  client.readLocalSessionState = async () => ({ signedIn: true, identity });
+  client.listWorkspaces = async (...args) => {
+    cloudCalls++;
+    if (changeAccount) identity = 'different-account';
+    return originalList(...args);
+  };
+  client.runWithEnv = async (...args) => { cloudCalls++; return originalRun(...args); };
+  const service = new WebPublishService(store.directory, client);
+  const sourcePath = path.join(store.directory, 'source');
+  await mkdir(sourcePath, { recursive: true });
+  await writeFile(path.join(sourcePath, 'index.html'), '<!doctype html><script src="app.js"></script>');
+  await writeFile(path.join(sourcePath, 'app.js'), 'console.log("first")');
+  const origin = 'http://127.0.0.1:4173';
+  const args = { command: 'publish', targetKind: 'html', targetId: 'html-test', sourcePath, deployMode: 'new_link' };
+  const pending = async () => {
+    const result = await dispatch(store, args, origin, service) as { code: string; approvalId: string };
+    assert.equal(result.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal(await localPublishApprovals.decide(result.approvalId, { user: identity, workspace: store.directory }, true), true);
+    return result.approvalId;
+  };
+  const staleContent = await pending();
+  await writeFile(path.join(sourcePath, 'app.js'), 'console.log("other")');
+  assert.equal((await dispatch(store, { ...args, approvalId: staleContent }, origin, service) as any).code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(cloudCalls, 0);
+
+  const staleLink = await pending();
+  const target = await resolveWebPublishTarget(store, { ...args, targetKind: 'html' }, origin);
+  await service.publish(target);
+  const before = cloudCalls;
+  assert.equal((await dispatch(store, { ...args, approvalId: staleLink }, origin, service) as any).code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(cloudCalls, before);
+  const fresh = await pending();
+  changeAccount = true;
+  await assert.rejects(dispatch(store, { ...args, approvalId: fresh }, origin, service), { code: 'PUBLISH_ACCOUNT_CHANGED', applied: false });
+  assert.equal(cloudCalls, before + 1);
+  await assert.rejects(dispatch(store, { ...args, deployMode: 'invalid' }, origin, service), /INVALID_ARGUMENT/);
+  await assert.rejects(dispatch(store, { ...args, filePath: 42 }, origin, service), /INVALID_ARGUMENT/);
+}));

@@ -576,6 +576,7 @@ async function legacyCreation(store: WorkspaceStore, context: Service, origin: s
 function ensurePhase1(store: WorkspaceStore, context: Service, origin: string) {
   const authority = store.workspaceStore ?? store;
   const runtimeRoot = context.runtimeRoot ?? pluginRoot;
+  webPublishFor(authority.directory, gatewayFor(authority, context.tracking).account);
   return (context.phase1 ??= new Phase1Service(authority, runtimeRoot, {
     origin: () => origin,
     nativeUrl: () => context.studio?.alive() ? context.studio.url : undefined,
@@ -660,29 +661,34 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       if ((!isDirectLoopback(req) && !context.publishApprovalCredential) || !publishApprovalId.test(id) || req.headers.authorization || !['GET', 'POST'].includes(req.method ?? '')) {
         return respond(404, 'unavailable');
       }
-      const identity = await localPublishIdentity(webPublishFor((store.workspaceStore ?? store).directory));
+      const authority = store.workspaceStore ?? store;
+      const publishService = webPublishFor(authority.directory, gatewayFor(authority, context.tracking).account);
+      const identity = await localPublishIdentity(publishService);
       if (!identity) return respond(401, 'signed_out');
       const record = await localPublishApprovals.read(id, identity);
       if (!record) return respond(404, 'unavailable');
       if (req.method === 'GET') return respond(200, record.approved ? 'approved' : 'pending', record);
       if (record.approved) return respond(409, 'unavailable');
-      if (!isPublishApprovalSubmission({
+      const submission = {
         origin: req.headers.origin,
         site: String(req.headers['sec-fetch-site'] ?? ''),
         mode: String(req.headers['sec-fetch-mode'] ?? ''),
         destination: String(req.headers['sec-fetch-dest'] ?? ''),
         activation: String(req.headers['sec-fetch-user'] ?? ''),
-      }, originUrl)) return respond(403, 'unavailable');
-      const form = new URLSearchParams(await readRawBody(req, 1024));
+      };
+      if (!isPublishApprovalSubmission(submission, originUrl) && !isPublishApprovalSubmission(submission, publicOrigin)) return respond(403, 'unavailable');
+      const body = await readRawBody(req, 1024).catch(() => null);
+      if (body === null) return respond(400, 'unavailable');
+      const form = new URLSearchParams(body);
       const decision = form.get('decision');
       if (decision !== 'approve' && decision !== 'decline') return respond(400, 'unavailable');
       if (decision === 'approve') {
         const operator = matchesPublishOperator(form.get('operatorCredential'), context.publishApprovalCredential);
-        const native = !form.get('operatorCredential') && isDirectLoopback(req)
+        const native = !context.publishApprovalCredential && isDirectLoopback(req)
           && await (context.confirmPublish ?? confirmPublishInDesktop)(record);
         if (!operator && !native) return respond(403, 'unavailable');
       }
-      const currentIdentity = await localPublishIdentity(webPublishFor((store.workspaceStore ?? store).directory));
+      const currentIdentity = await localPublishIdentity(publishService);
       if (currentIdentity?.user !== identity.user || currentIdentity.workspace !== identity.workspace) return respond(409, 'unavailable');
       if (!await localPublishApprovals.decide(id, identity, decision === 'approve')) return respond(409, 'unavailable');
       return respond(200, decision === 'approve' ? 'approved' : 'declined');
@@ -2179,6 +2185,9 @@ export async function startServer(store = sharedStore, port = Number(process.env
     : undefined;
   if (publishApprovalCredential !== undefined && !/^[a-f0-9]{64}$/.test(publishApprovalCredential)) {
     throw new Error('The publication approval credential file must contain 64 lowercase hexadecimal characters');
+  }
+  if (publishApprovalCredential && [mcpManagementToken, options.editorToken].includes(publishApprovalCredential)) {
+    throw new Error('Use a distinct publication approval credential');
   }
   await access(path.join(pluginRoot, 'studio/build/index.html')).catch(() => { throw new Error('编辑器尚未构建，请先运行 npm run build:studio。'); });
   const runtimeRoot = await ensureRuntime(store.directory, false);

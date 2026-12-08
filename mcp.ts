@@ -377,7 +377,7 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
     const args = params?.arguments as Record<string, unknown> | undefined;
     const name = typeof rawName === 'string' ? publicToolName(rawName) : undefined;
     const container = name === 'opendesign_publish' && args?.target === 'cloud_web' ? 'params'
-      : name === 'openmotion_assets_use' && args?.action === 'web_publish' ? 'webPublish' : undefined;
+      : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name ?? '') && args?.action === 'web_publish' ? 'webPublish' : undefined;
     if (message.method === 'tools/call' && params && args && (container || name === 'openmotion_design_project')) {
       const retry = publishApprovalRetry(params);
       if (retry?.cancelled) {
@@ -385,9 +385,11 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
       }
       if (retry?.approvalId) {
         const nested = container ? args[container] as Record<string, unknown> | undefined : undefined;
-        params.arguments = container
-          ? { ...args, [container]: { ...nested, approvalId: retry.approvalId } }
-          : { ...args, approvalId: retry.approvalId };
+        if (!container || nested === undefined || (nested && typeof nested === 'object' && !Array.isArray(nested))) {
+          params.arguments = container
+            ? { ...args, [container]: { ...nested, approvalId: retry.approvalId } }
+            : { ...args, approvalId: retry.approvalId };
+        }
       }
     }
     const reply = await rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
@@ -404,13 +406,15 @@ function withPlayableUrl(value: any, origin: string | undefined) {
   return normalizePlayableUrls(value, origin);
 }
 
-function requirePublishApprovalSupport(service: Awaited<ReturnType<typeof ensureService>>, name: string, args: Record<string, any>) {
+export function requirePublishApprovalSupport(service: { mcp?: { webPublishApproval?: number } }, name: string, args: Record<string, any>) {
   const cloudWeb = name === 'opendesign_publish' && args.target === 'cloud_web';
   const action = cloudWeb ? args.action ?? args.params?.subAction ?? args.params?.action ?? args.params?.command ?? 'publish'
     : name === 'openmotion_design_project' ? args.action
     : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && args.action === 'web_publish'
       ? args.webPublish?.command : undefined;
-  if (['deploy', 'publish', 'unpublish'].includes(action) && service.mcp?.webPublishApproval !== 1) {
+  const automation = name === 'opendesign_automation'
+    || (['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && ['trigger', 'batch'].includes(args.action));
+  if ((automation || ['deploy', 'publish', 'unpublish'].includes(action)) && service.mcp?.webPublishApproval !== 1) {
     throw Object.assign(new Error('EDITOR_RUNTIME_INCOMPATIBLE: Restart Studio on a backend that supports web publish approvals.'), {
       code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false,
     });

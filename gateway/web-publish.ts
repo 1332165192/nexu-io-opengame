@@ -73,7 +73,11 @@ export interface WebPublishAccountClient {
   summary?: (refresh?: boolean) => Promise<AccountSummary>;
 }
 
-export type PublishAuthorization = { identity: string; publicationDigest?: string };
+function publicationDigest(publication: WebPublicationRecord | undefined) {
+  return sha256Canonical(publication ? [publication.cloudProjectId, publication.workspaceId, publication.slug, publication.versionId, publication.status, publication.version] : null);
+}
+
+export type PublishAuthorization = { identity: string; publicationDigest: string; contentFingerprint?: string };
 type PublishOptions = {
   authorization?: PublishAuthorization;
   filePath?: string;
@@ -571,7 +575,7 @@ export class WebPublishService {
     if (expectedIdentity) {
       const session = await this.account.readLocalSessionState?.();
       if (!session?.signedIn || session.identity !== expectedIdentity) {
-        throw new Error('OPENDESIGN_SIGN_IN_REQUIRED: The approved OpenDesign account changed. Request a new approval.');
+        throw Object.assign(new Error('The approved OpenDesign account changed. Request a new approval.'), { code: 'PUBLISH_ACCOUNT_CHANGED', applied: false });
       }
     }
     return expectedIdentity;
@@ -836,6 +840,24 @@ export class WebPublishService {
     };
   }
 
+  private publishBundle(target: WebPublishTarget, filePath: string) {
+    return buildPublishBundle({
+      dataDirectory: this.dataDirectory,
+      kind: target.kind,
+      targetId: target.id,
+      sourcePath: target.sourcePath,
+      entryPath: filePath,
+      injectWebSdk: this.shouldInjectWebSdk(target),
+      ...(target.virtualEntryHtml !== undefined ? { virtualEntryHtml: target.virtualEntryHtml } : {}),
+    });
+  }
+
+  async publishSelection(target: WebPublishTarget, filePath?: string) {
+    const selection = await this.publicationSelection(target, filePath);
+    const bundle = await this.publishBundle(target, selection.filePath);
+    return { ...selection, contentFingerprint: bundle.contentFingerprint };
+  }
+
   async publish(target: WebPublishTarget, options: PublishOptions = {}) {
     const filePath = normalizeEntryPath(options.filePath, target.entryPath || 'index.html');
     const run = () => withProcessLock(this.operationLock(target, filePath), () => this.publishEntry(target, filePath, options));
@@ -849,16 +871,16 @@ export class WebPublishService {
     updated: boolean;
   }> {
     const mode: WebPublishMode = options.mode ?? 'publish';
+    if (!['publish', 'resume', 'new_link'].includes(mode)) throw new Error('INVALID_ARGUMENT: Unknown publish mode');
     const defaultBrandName = currentProductId() === 'opengame' ? 'OpenGame Web' : 'OpenMotion Web';
     const displayName = (options.name || target.title || filePath).trim().slice(0, 120) || defaultBrandName;
-
-    const expectedIdentity = await this.verifyApprovedAccount();
-    const workspaces = await this.account.listWorkspaces(undefined, expectedIdentity);
-    const workspace = selectTargetWorkspace(workspaces, options.workspaceId);
 
     const existingState = await this.readState(target.kind, target.id);
     const existingPublication = existingState.publications[filePath];
 
+    if (options.authorization && options.authorization.publicationDigest !== publicationDigest(existingPublication)) {
+      throw new Error('DEPLOY_CONFLICT: The public link changed. Request a new approval.');
+    }
     if (existingPublication?.status === 'stopped' && mode === 'publish') {
       throw new Error(
         'SHARE_STOPPED_RESUME_REQUIRED: Existing share link is stopped. Pass deployMode="resume" to reopen it or deployMode="new_link" to create a new link.',
@@ -866,15 +888,13 @@ export class WebPublishService {
     }
 
     const existingProjectId = existingPublication?.cloudProjectId || cloudProjectIdFor(target.kind, target.id);
-
-    const bundle = await buildPublishBundle({
-      dataDirectory: this.dataDirectory,
-      kind: target.kind,
-      targetId: target.id,
-      sourcePath: target.sourcePath,
-      entryPath: filePath,
-      injectWebSdk: this.shouldInjectWebSdk(target),
-    });
+    const bundle = await this.publishBundle(target, filePath);
+    if (options.authorization && options.authorization.contentFingerprint !== bundle.contentFingerprint) {
+      throw new Error('DEPLOY_CONFLICT: The project content changed. Request a new approval.');
+    }
+    const expectedIdentity = await this.verifyApprovedAccount();
+    const workspaces = await this.account.listWorkspaces(undefined, expectedIdentity);
+    const workspace = selectTargetWorkspace(workspaces, options.workspaceId);
 
     const contentMatches =
       existingPublication?.contentFingerprint
@@ -1189,7 +1209,7 @@ export class WebPublishService {
     return {
       filePath: entry,
       publication: publication?.url ?? undefined,
-      digest: sha256Canonical(publication ? [publication.cloudProjectId, publication.workspaceId, publication.slug, publication.versionId, publication.status] : null),
+      digest: publicationDigest(publication),
     };
   }
 
