@@ -125,14 +125,50 @@ function sanitizeOptionalShortString(raw: unknown, maxLength = 256): string | un
 }
 
 
+function sanitizeTouchAttributionRecord(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of [
+    'utm_source',
+    'utm_medium',
+    'utm_campaign',
+    'utm_content',
+    'utm_term',
+    'landing_path',
+    'referrer_host',
+    'referrer_kind',
+    'utmSource',
+    'utmMedium',
+    'utmCampaign',
+    'utmContent',
+    'utmTerm',
+    'landingPath',
+    'referrerHost',
+    'referrerKind',
+  ] as const) {
+    const val = sanitizeV2ShortText(typeof obj[key] === 'string' ? obj[key] : undefined, 256);
+    if (val) out[key] = val;
+  }
+  for (const key of ['ref_share_id', 'ref_work_id', 'referral_code', 'refShareId', 'refWorkId', 'referralCode'] as const) {
+    const val = sanitizeV2EntityId(typeof obj[key] === 'string' ? obj[key] : undefined);
+    if (val) out[key] = val;
+  }
+  for (const key of ['captured_at', 'capturedAt', 'at'] as const) {
+    const rawTs = sanitizeOptionalShortString(obj[key], 64);
+    if (rawTs && !Number.isNaN(Date.parse(rawTs))) {
+      out[key] = rawTs;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function parseJsonCookieRecord(rawCookieValue: string | undefined): Record<string, unknown> | undefined {
   if (!rawCookieValue) return undefined;
   try {
     const decoded = decodeURIComponent(rawCookieValue);
     const parsed = JSON.parse(decoded) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
+    return sanitizeTouchAttributionRecord(parsed);
   } catch {
     // Ignore malformed cookies.
   }
@@ -166,11 +202,13 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   if (v2RefShareId) out.refShareId = v2RefShareId;
   const v2RefWorkId = sanitizeV2EntityId(typeof obj.refWorkId === 'string' ? obj.refWorkId : undefined);
   if (v2RefWorkId) out.refWorkId = v2RefWorkId;
-  if (obj.firstTouch && typeof obj.firstTouch === 'object' && !Array.isArray(obj.firstTouch)) {
-    out.firstTouch = obj.firstTouch as Record<string, unknown>;
+  const sanitizedFirstTouch = sanitizeTouchAttributionRecord(obj.firstTouch);
+  if (sanitizedFirstTouch) {
+    out.firstTouch = sanitizedFirstTouch;
   }
-  if (obj.lastTouch && typeof obj.lastTouch === 'object' && !Array.isArray(obj.lastTouch)) {
-    out.lastTouch = obj.lastTouch as Record<string, unknown>;
+  const sanitizedLastTouch = sanitizeTouchAttributionRecord(obj.lastTouch);
+  if (sanitizedLastTouch) {
+    out.lastTouch = sanitizedLastTouch;
   }
   if (obj.odEntry && typeof obj.odEntry === 'object' && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
@@ -1538,14 +1576,8 @@ function renderAuthPopupCallbackResponse(options: {
       const v2TraceId =
         sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.traceId)) ??
         sanitizeV2EntityId(c.req.header('x-request-id'));
-      const rawFirstTouch =
-        !dntSuppressed && rawBody.firstTouch && typeof rawBody.firstTouch === 'object' && !Array.isArray(rawBody.firstTouch)
-          ? (rawBody.firstTouch as Record<string, unknown>)
-          : undefined;
-      const rawLastTouch =
-        !dntSuppressed && rawBody.lastTouch && typeof rawBody.lastTouch === 'object' && !Array.isArray(rawBody.lastTouch)
-          ? (rawBody.lastTouch as Record<string, unknown>)
-          : undefined;
+      const rawFirstTouch = !dntSuppressed ? sanitizeTouchAttributionRecord(rawBody.firstTouch) : undefined;
+      const rawLastTouch = !dntSuppressed ? sanitizeTouchAttributionRecord(rawBody.lastTouch) : undefined;
       const firstTouch = dntSuppressed
         ? undefined
         : (baseAttribution?.firstTouch ??

@@ -1047,7 +1047,7 @@ export function sanitizeAppCommit(raw: string | null | undefined): string {
 }
 
 const CREDENTIAL_TOKEN_RE =
-  /(?:^|[\s:=,;'"(/])(?:(?:sk|pk|rk|SK|PK|RK)[_-][A-Za-z0-9_-]{6,}|(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|xox[baprs]-[A-Za-z0-9-]{6,}|AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,})/;
+  /(?:^|[\s:=,;'"(/])(?:(?:sk|pk|rk|SK|PK|RK)[_-][A-Za-z0-9_-]{6,}|(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|ph[cx]_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{6,}|AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,})/;
 const BEARER_TOKEN_RE = /(?:^|[\s,;'"(])bearer\s+\S+/i;
 
 function passesLuhnCheck(digits: string): boolean {
