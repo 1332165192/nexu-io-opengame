@@ -1,6 +1,6 @@
 import { cloudPublicationDigest } from './publish-approval.ts';
 import { randomUUID } from 'node:crypto';
-import { injectWebFallbackSdkHtml } from '../../shared/game-sdk/web-fallback-script.ts';
+import { injectWebFallbackSdkHtml, type WebFallbackAnalyticsOptions } from '../../shared/game-sdk/web-fallback-script.ts';
 import type { WebPublicationRecord, WebPublishStatusResponse } from '../../shared/web-publish.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
@@ -35,15 +35,18 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
   private readonly projects: GameProjectReadPort;
   private readonly store: GamePublicationStore;
   private readonly retire?: (projectId: string) => Promise<void>;
+  private readonly analytics?: WebFallbackAnalyticsOptions;
   constructor(options: {
     files: GameBundleFiles; projects: GameProjectReadPort; store: GamePublicationStore;
     origin: string; retire?: (projectId: string) => Promise<void>;
+    analytics?: WebFallbackAnalyticsOptions;
   }) {
     this.files = options.files;
     this.projects = options.projects;
     this.store = options.store;
     this.origin = new URL(options.origin).origin;
     this.retire = options.retire;
+    this.analytics = options.analytics;
   }
 
   async project(auth: AuthContext | null | undefined, id: string, write = false) {
@@ -146,6 +149,7 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     const row = await this.store.bySlug(slug);
     return row && {
       slug, gameId: row.gameId, title: row.title, description: '', coverUrl: null, revision: row.frozenRevision,
+      version: row.version,
       webSdkFallback: row.webSdkFallback,
       status: row.status === 'published' ? 'active' as const : 'revoked' as const, updatedAt: row.updatedAt.toISOString(),
       location: { id: row.gameId, ownerUserId: row.ownerId, workspaceId: row.workspaceId, shelfProjectId: row.shelfProjectId },
@@ -171,7 +175,19 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
       revision: snapshot.revision,
       mime: gameMimeForPath(asset),
       gameId: snapshot.gameId,
-      data: asset === 'index.html' && snapshot.webSdkFallback ? injectWebFallbackSdkHtml(data, { gameId: snapshot.gameId }) : data,
+      data: asset === 'index.html' && snapshot.webSdkFallback
+        ? injectWebFallbackSdkHtml(data, {
+            gameId: snapshot.gameId,
+            ...(this.analytics
+              ? {
+                  publicationId: snapshot.slug,
+                  publishVersion: `v${snapshot.version}`,
+                  channel: 'web_publish',
+                  analytics: this.analytics,
+                }
+              : {}),
+          })
+        : data,
     };
   }
 

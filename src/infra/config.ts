@@ -171,6 +171,14 @@ const rawConfigSchema = z.object({
   // Cloud web analytics (Tracert spmA injected into Studio HTML at runtime; empty = disabled)
   APP_TRACERT_SPM_A: optionalNonEmptyString,
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
+
+  // Public game runtime analytics relay (same-origin /t/events proxy on share host; empty = disabled)
+  GAME_RUNTIME_TRACERT_SPM_A: optionalNonEmptyString,
+  GAME_RUNTIME_TRACERT_ENDPOINT: optionalNonEmptyString,
+  GAME_RUNTIME_TRACERT_ENVIRONMENT: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['prod', 'test']).optional(),
+  ),
 });
 
 export type AppConfig = z.infer<typeof rawConfigSchema> & {
@@ -275,6 +283,24 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(
       'INVALID_CONFIG: APP_TRACERT_ENDPOINT must be an HTTPS URL, loopback HTTP URL, or same-origin path without query/hash.',
     );
+  }
+
+  if (config.GAME_RUNTIME_TRACERT_SPM_A) {
+    const parsedGameSpmA = Number(config.GAME_RUNTIME_TRACERT_SPM_A);
+    if (!/^[1-9]\d*$/.test(config.GAME_RUNTIME_TRACERT_SPM_A) || !Number.isSafeInteger(parsedGameSpmA)) {
+      throw new Error(
+        'INVALID_CONFIG: GAME_RUNTIME_TRACERT_SPM_A must be a positive safe integer.',
+      );
+    }
+  }
+
+  if (config.GAME_RUNTIME_TRACERT_ENDPOINT) {
+    const parsedEndpoint = parseTracertEndpoint(config.GAME_RUNTIME_TRACERT_ENDPOINT);
+    if (!parsedEndpoint || parsedEndpoint.startsWith('/')) {
+      throw new Error(
+        'INVALID_CONFIG: GAME_RUNTIME_TRACERT_ENDPOINT must be an absolute HTTPS URL (or loopback HTTP URL for local testing) without query/hash.',
+      );
+    }
   }
 
   return Object.freeze({

@@ -132,6 +132,187 @@ export function webPublicationRoutes(
   return router;
 }
 
+export const GAME_RUNTIME_ANALYTICS_RELAY_PATH = '/t/events';
+export const DEFAULT_GAME_RUNTIME_TRACERT_UPSTREAM = 'https://tracert-analytics.com/t/events';
+const MAX_RELAY_BODY_BYTES = 48 * 1024; // 49,152 bytes (Collector v1 hard limit)
+const MAX_RELAY_BATCH_EVENTS = 100;
+const RELAY_UPSTREAM_TIMEOUT_MS = 5000;
+
+function relayCorsHeaders(): Record<string, string> {
+  return {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+}
+
+/**
+ * Reads up to `maxBytes` from a Request stream, cancelling immediately if the body exceeds the cap
+ * so unauthenticated chunked requests without `Content-Length` cannot allocate unbounded memory.
+ */
+async function readBoundedRequestBody(req: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const stream = req.body;
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Same-origin Tracert Collector v1 relay mounted on the public share host (`/t/events`).
+ *
+ * Solves three browser constraints for sandboxed game shares (`sandbox allow-scripts allow-pointer-lock`):
+ * 1. Sandboxed shares send `Origin: null`, which Tracert Collector rejects with `403 ORIGIN_NOT_ALLOWED`.
+ *    Relaying server-to-server omits `Origin: null` and cookies cleanly.
+ * 2. Keeps requests on the share host (`/t/events`, no `analytics` keyword) to avoid AdBlocker drops.
+ * 3. Strictly validates `schema_version === 1`, `spmA === expectedSpmA`, `1..100` batch entries, and `<= 48 KiB`
+ *    so the route cannot be abused as an open proxy.
+ */
+export function tracertRelayRoutes(options: {
+  spmA: number;
+  upstreamEndpoint?: string;
+  fetchFn?: typeof fetch;
+}) {
+  const router = new Hono();
+  const upstream = (options.upstreamEndpoint || DEFAULT_GAME_RUNTIME_TRACERT_UPSTREAM).trim();
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  router.options('/', () => new Response(null, { status: 204, headers: relayCorsHeaders() }));
+
+  router.post('/', async (c) => {
+    const headers = relayCorsHeaders();
+    const contentLengthHeader = c.req.header('content-length');
+    if (contentLengthHeader) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_RELAY_BODY_BYTES) {
+        return new Response(JSON.stringify({ code: 'PAYLOAD_TOO_LARGE' }), {
+          status: 413,
+          headers: { ...headers, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    const rawBytes = await readBoundedRequestBody(c.req.raw, MAX_RELAY_BODY_BYTES);
+    if (rawBytes === null) {
+      return new Response(JSON.stringify({ code: 'PAYLOAD_TOO_LARGE' }), {
+        status: 413,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+    if (rawBytes.byteLength === 0) {
+      return new Response(JSON.stringify({ code: 'EMPTY_BODY' }), {
+        status: 400,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBytes));
+    } catch {
+      return new Response(JSON.stringify({ code: 'INVALID_JSON' }), {
+        status: 400,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return new Response(JSON.stringify({ code: 'INVALID_PAYLOAD' }), {
+        status: 400,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const record = payload as Record<string, unknown>;
+    if (record.schema_version !== 1 || !Array.isArray(record.batch)) {
+      return new Response(JSON.stringify({ code: 'INVALID_SCHEMA' }), {
+        status: 400,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+    if (record.spmA !== options.spmA) {
+      return new Response(JSON.stringify({ code: 'SPM_A_MISMATCH' }), {
+        status: 403,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+    if (record.batch.length === 0 || record.batch.length > MAX_RELAY_BATCH_EVENTS) {
+      return new Response(JSON.stringify({ code: 'INVALID_BATCH_SIZE' }), {
+        status: 400,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+    for (const item of record.batch) {
+      if (
+        !item
+        || typeof item !== 'object'
+        || Array.isArray(item)
+        || (item as Record<string, unknown>).schema_version !== 1
+        || (item as Record<string, unknown>).type !== 'capture'
+        || typeof (item as Record<string, unknown>).event !== 'string'
+      ) {
+        return new Response(JSON.stringify({ code: 'INVALID_EVENT_ENVELOPE' }), {
+          status: 400,
+          headers: { ...headers, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    try {
+      const upstreamRes = await fetchImpl(upstream, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(RELAY_UPSTREAM_TIMEOUT_MS),
+      });
+      await upstreamRes.body?.cancel().catch(() => undefined);
+      if (upstreamRes.ok || (upstreamRes.status >= 200 && upstreamRes.status < 300)) {
+        return new Response(null, { status: 204, headers });
+      }
+      if (upstreamRes.status === 413 || upstreamRes.status === 429) {
+        return new Response(null, { status: upstreamRes.status, headers });
+      }
+      return new Response(JSON.stringify({ code: 'UPSTREAM_REJECTED', upstreamStatus: upstreamRes.status }), {
+        status: 502,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    } catch {
+      return new Response(JSON.stringify({ code: 'UPSTREAM_UNAVAILABLE' }), {
+        status: 502,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+    }
+  });
+
+  router.all('*', () => new Response(null, { status: 405, headers: relayCorsHeaders() }));
+  return router;
+}
+
 /** Mounted before session resolution. Shared documents have an opaque origin even on localhost. */
 export function publicPreviewRoutes(
   kind: 'game' | 'motion',
@@ -142,6 +323,7 @@ export function publicPreviewRoutes(
   },
   appOrigin: string,
   cloudTracking?: Pick<CloudTrackingHandle, 'trackWebShareView'>,
+  options?: { analyticsEndpoint?: string },
 ) {
   const router = publicationRouter();
   if (kind === 'game') router.use('*', gameRequestContext);
@@ -180,11 +362,12 @@ export function publicPreviewRoutes(
     }
     const assets = service.origin + prefix;
     const scopedScripts = kind === 'motion' ? assets : assets + ' ' + GAME_CDN_ORIGINS;
+    const analyticsConnect = kind === 'game' && options?.analyticsEndpoint ? ` ${options.analyticsEndpoint}` : '';
     const csp = [
       kind === 'motion' ? 'sandbox allow-scripts' : 'sandbox allow-scripts allow-pointer-lock', "default-src 'none'",
       `script-src 'unsafe-inline' 'unsafe-eval' ${scopedScripts}`,
       `style-src 'unsafe-inline' ${assets}`, `img-src data: blob: ${assets}`, `media-src blob: data: ${assets}`,
-      `font-src data: ${assets}`, `connect-src blob: data: ${scopedScripts}`,
+      `font-src data: ${assets}`, `connect-src blob: data: ${scopedScripts}${analyticsConnect}`,
       ...(kind === 'motion' ? ['frame-src about: blob:', `worker-src blob: ${assets}`] : []),
       "base-uri 'none'", "form-action 'none'", `frame-ancestors 'self' ${appOrigin}`,
     ].join('; ');
