@@ -5,7 +5,7 @@ export const destructiveActionAnnotations = {
   openWorldHint: false,
 };
 
-export const externalReleaseAnnotations = {
+export const externalDestructiveActionAnnotations = {
   ...destructiveActionAnnotations,
   openWorldHint: true,
 };
