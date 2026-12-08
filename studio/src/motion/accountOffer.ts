@@ -1,6 +1,8 @@
 import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
 import { isDesktopApp } from '../utils/platformHost';
 import type { EntryAttribution } from './entitlementAttribution';
+import { buildLoginUrl } from './accountLogin';
+import { isOdSilentSignInOptedOut } from './odSilentSignIn';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -122,15 +124,18 @@ export function buildCloudSubscriptionUrl(
         : DEFAULT_CONSOLE_URL;
     const handoff = new URL('/auth/upgrade-handoff', baseOrigin);
     handoff.searchParams.set('targetPath', '/dashboard');
-    if (options?.requireAuth || account?.state === 'signed-in') {
+    const freshSignIn = account?.state !== 'signed-in' && isOdSilentSignInOptedOut();
+    if (options?.requireAuth || account?.state === 'signed-in' || freshSignIn) {
       handoff.searchParams.set('requireAuth', '1');
-      if (account?.appUserId) {
+      if (account?.appUserId && !freshSignIn) {
         handoff.searchParams.set('expectedAppUserId', account.appUserId);
       }
     }
     for (const [key, value] of params.entries()) {
       handoff.searchParams.set(key, value);
     }
+    // A guest who explicitly signed out must authenticate before the subscription handoff.
+    if (freshSignIn) return new URL(buildLoginUrl(handoff.pathname + handoff.search), baseOrigin).href;
     return handoff.href;
   }
   const consoleBase = (account?.consoleUrl || DEFAULT_CONSOLE_URL).replace(/\/+$/, '');
