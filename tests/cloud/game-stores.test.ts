@@ -100,6 +100,21 @@ test('PostgreSQL game store: games per person, exactly-once receipts and one del
       await Promise.all([firstDelivery, secondDelivery]);
       assert.deepEqual(order, ['first:start', 'other game', 'first:end', 'second']);
       assert.equal(await a.withDeliveryLock(kept, async () => 'result'), 'result');
+
+      // A delivery's reads and saves use the connection holding its lock: one connection is enough for it.
+      const single = createDbHandle({ connectionString, max: 1, connectionTimeoutMs: 2_000 });
+      try {
+        const store = createPgGameStores(single.db).forOwner(owner);
+        const delivered = await store.withDeliveryLock(kept, async () => {
+          const game = (await store.read(kept))!;
+          await store.save({ ...game, shelfFiles: 'digest' }, game);
+          return store.read(kept);
+        });
+        assert.equal(delivered?.shelfFiles, 'digest');
+        assert.equal((await a.read(kept))?.shelfFiles, 'digest', 'the save is committed with the lock');
+      } finally {
+        await single.close();
+      }
     } finally {
       await handle.close();
     }
