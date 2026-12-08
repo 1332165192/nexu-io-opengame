@@ -1,7 +1,17 @@
 {
   "name": "@opendesignai/game-sdk",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0-next.0",
+  "private": false,
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nexu-io/opengame.git",
+    "directory": "packages/opengame-sdk"
+  },
+  "homepage": "https://github.com/nexu-io/opengame/tree/main/packages/opengame-sdk",
   "type": "module",
   "sideEffects": false,
   "description": "Modular, channel-agnostic GameBridge SDK base and multi-platform runtime drivers for OpenGame",
