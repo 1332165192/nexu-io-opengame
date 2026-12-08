@@ -6,7 +6,7 @@ import { inlineVideoUri } from './inline-video.ts';
 import { providerSetupEntries } from './workspace-url.ts';
 import { designScenarios } from './design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from './game-contract.ts';
-import { communityFeedFilterProperties } from './game-tools.ts';
+import { communityFeedFilterProperties, wechatGameToolAnnotations } from './game-tools.ts';
 import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 import {
   KERNEL_GATE_LIMITS,
@@ -767,8 +767,8 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
           : typeof params.action === 'string'
             ? params.action
             : '';
-      if (action === 'status' && !hasConflictingControlParams(params, ['subAction', 'action'], action)) {
-        return readLocal;
+      if (!hasConflictingControlParams(params, ['subAction', 'action'], action)) {
+        return wechatGameToolAnnotations(action);
       }
       return externalDestructiveActionAnnotations;
     }
