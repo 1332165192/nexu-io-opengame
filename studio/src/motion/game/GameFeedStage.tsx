@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -77,7 +76,7 @@ import './gameFeedStage.css';
 
 const WHEEL_SWITCH_COOLDOWN_MS = 550;
 const SWIPE_THRESHOLD_PX = 42;
-const LIKE_BURST_DURATION_MS = 760;
+const LIKE_POP_RESET_MS = 760;
 const NEXT_TIP_SEEN_KEY = 'om.game-feed.next-tip.v1';
 const NUDGE_DISMISSED_SESSION_KEY = 'om.game-feed.nudge-dismissed.v1';
 const NUDGE_SHOW_DELAY_MS = 2200;
@@ -101,51 +100,6 @@ export function resolveViewerReaction(
   if (!isCloudMode) return resolveEffectiveGameReaction(game);
   if (trustCardViewerState) return apiValueToReaction(game.reaction);
   return getGameReactionUserScope() ? readStoredGameReaction(game.id) : null;
-}
-
-type LikeBurstParticle = {
-  dx: string;
-  dy: string;
-  rot: string;
-  delay: string;
-  size: number;
-  tone: 'danger' | 'warning' | 'accent';
-};
-
-const LIKE_BURST_PARTICLES: readonly LikeBurstParticle[] = [
-  { dx: '-28px', dy: '-54px', rot: '-18deg', delay: '0ms', size: 15, tone: 'danger' },
-  { dx: '-10px', dy: '-66px', rot: '12deg', delay: '45ms', size: 13, tone: 'warning' },
-  { dx: '-42px', dy: '-38px', rot: '-26deg', delay: '90ms', size: 12, tone: 'accent' },
-  { dx: '-20px', dy: '-44px', rot: '10deg', delay: '130ms', size: 11, tone: 'danger' },
-];
-
-function renderLikeBurstLayer(burstId: number) {
-  return (
-    <span
-      key={burstId}
-      className="om-gf-like-burst-layer"
-      data-game-like-burst={burstId}
-      aria-hidden="true"
-    >
-      <span className="om-gf-like-ring" />
-      <span className="om-gf-like-plus">+1</span>
-      {LIKE_BURST_PARTICLES.map((p, idx) => (
-        <span
-          key={idx}
-          className="om-gf-like-thumb-particle"
-          data-tone={p.tone}
-          style={{
-            '--om-gf-dx': p.dx,
-            '--om-gf-dy': p.dy,
-            '--om-gf-rot': p.rot,
-            '--om-gf-delay': p.delay,
-          } as CSSProperties}
-        >
-          <RemixIcon name="thumb-up-fill" size={p.size} />
-        </span>
-      ))}
-    </span>
-  );
 }
 
 // Consume `?info=news` once for the matching game and drop it from the URL so closing the card or
@@ -346,9 +300,9 @@ export function GameFeedStage({
   const fullscreenFallbackTimerRef = useRef<number | null>(null);
   const isFullscreen = nativeFullscreen || fallbackFullscreen;
   const [swipeHint, setSwipeHint] = useState<'next' | 'previous' | null>(null);
-  const [likeBurst, setLikeBurst] = useState<{ id: number; surface: 'rail' | 'info' } | null>(null);
-  const likeBurstSeqRef = useRef(0);
-  const likeBurstTimerRef = useRef<number | null>(null);
+  const [likePop, setLikePop] = useState<{ id: number; surface: 'rail' | 'info' } | null>(null);
+  const likePopSeqRef = useRef(0);
+  const likePopTimerRef = useRef<number | null>(null);
   const [showNextTip, setShowNextTip] = useState(() => !readBoolStorage(NEXT_TIP_SEEN_KEY));
   const [nudgeVisible, setNudgeVisible] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(() =>
@@ -427,10 +381,10 @@ export function GameFeedStage({
   reactionOrderRef.current = reactionOrder;
   const [initialGameId] = useState(game.id);
 
-  const clearLikeBurstTimer = useCallback(() => {
-    if (likeBurstTimerRef.current !== null) {
-      window.clearTimeout(likeBurstTimerRef.current);
-      likeBurstTimerRef.current = null;
+  const clearLikePopTimer = useCallback(() => {
+    if (likePopTimerRef.current !== null) {
+      window.clearTimeout(likePopTimerRef.current);
+      likePopTimerRef.current = null;
     }
   }, []);
 
@@ -439,9 +393,9 @@ export function GameFeedStage({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      clearLikeBurstTimer();
+      clearLikePopTimer();
     };
-  }, [clearLikeBurstTimer]);
+  }, [clearLikePopTimer]);
 
   const [accountEpoch, setAccountEpoch] = useState(0);
   const accountEpochRef = useRef(0);
@@ -511,12 +465,12 @@ export function GameFeedStage({
       if (game.id !== initialGameIdRef.current) {
         setHighIntentReached(true);
       }
-      clearLikeBurstTimer();
-      setLikeBurst(null);
+      clearLikePopTimer();
+      setLikePop(null);
       setMoreOpen(false);
       setInfoOpen(false);
     }
-  }, [accountEpoch, cardReactionSignal, clearLikeBurstTimer, game.id, isCloudMode, trustCardViewerState]);
+  }, [accountEpoch, cardReactionSignal, clearLikePopTimer, game.id, isCloudMode, trustCardViewerState]);
 
   // In cloud mode, hydrate authoritative account-scoped interaction state on load and account switches.
   useEffect(() => {
@@ -817,13 +771,13 @@ export function GameFeedStage({
               if (currentGameIdRef.current === targetGameId) {
                 setReaction(authoritative);
                 if (authoritative === 'like') {
-                  clearLikeBurstTimer();
-                  likeBurstSeqRef.current += 1;
-                  setLikeBurst({ id: likeBurstSeqRef.current, surface });
-                  likeBurstTimerRef.current = window.setTimeout(() => {
-                    likeBurstTimerRef.current = null;
-                    setLikeBurst(null);
-                  }, LIKE_BURST_DURATION_MS);
+                  clearLikePopTimer();
+                  likePopSeqRef.current += 1;
+                  setLikePop({ id: likePopSeqRef.current, surface });
+                  likePopTimerRef.current = window.setTimeout(() => {
+                    likePopTimerRef.current = null;
+                    setLikePop(null);
+                  }, LIKE_POP_RESET_MS);
                 }
               }
               if (resumeReactionToken !== undefined) {
@@ -869,16 +823,16 @@ export function GameFeedStage({
         writeStoredGameReaction(targetGameId, next, undefined, scopeAtStart);
       }
       setReaction(next);
-      clearLikeBurstTimer();
+      clearLikePopTimer();
       if (next === 'like') {
-        likeBurstSeqRef.current += 1;
-        setLikeBurst({ id: likeBurstSeqRef.current, surface });
-        likeBurstTimerRef.current = window.setTimeout(() => {
-          likeBurstTimerRef.current = null;
-          setLikeBurst(null);
-        }, LIKE_BURST_DURATION_MS);
+        likePopSeqRef.current += 1;
+        setLikePop({ id: likePopSeqRef.current, surface });
+        likePopTimerRef.current = window.setTimeout(() => {
+          likePopTimerRef.current = null;
+          setLikePop(null);
+        }, LIKE_POP_RESET_MS);
       } else {
-        setLikeBurst(null);
+        setLikePop(null);
       }
       if (gameSnapshot.source !== 'community' || isCloudMode) {
         void gameApi
@@ -950,7 +904,7 @@ export function GameFeedStage({
             }
             if (currentGameIdRef.current === targetGameId) {
               setReaction(rollback);
-              setLikeBurst(null);
+              setLikePop(null);
             }
             const status =
               error && typeof error === 'object' && 'status' in error
@@ -974,7 +928,7 @@ export function GameFeedStage({
           });
       }
     },
-    [clearLikeBurstTimer, isCloudMode, reaction, showToast, t, trustCardViewerState],
+    [clearLikePopTimer, isCloudMode, reaction, showToast, t, trustCardViewerState],
   );
 
   const handleToggleFullscreen = useCallback(() => {
@@ -1484,12 +1438,11 @@ export function GameFeedStage({
                 <LikeIcon
                   liked={isLiked}
                   size={14}
-                  pop={likeBurst?.surface === 'info' ? likeBurst.id : 0}
+                  pop={likePop?.surface === 'info' ? likePop.id : 0}
                   className="om-gf-like-icon"
                 />
                 <span>{t(isLiked ? 'Liked' : 'Like')}</span>
                 <RollingCount className="om-gf-info-pill-count" value={displayLikes} text={formattedLikes} liked={isLiked} identity={game.id} />
-                {likeBurst?.surface === 'info' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
               <Button
                 variant="plain"
@@ -1591,13 +1544,12 @@ export function GameFeedStage({
                 <LikeIcon
                   liked={isLiked}
                   size={18}
-                  pop={likeBurst?.surface === 'rail' ? likeBurst.id : 0}
+                  pop={likePop?.surface === 'rail' ? likePop.id : 0}
                   className="om-gf-like-icon"
                 />
                 <span className="om-gf-dock-inline-label">
                   <RollingCount value={displayLikes} text={formattedLikes} liked={isLiked} identity={game.id} />
                 </span>
-                {likeBurst?.surface === 'rail' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
             </Tooltip>
             <span className="om-gf-rail-label" data-liked={isLiked || undefined}>
