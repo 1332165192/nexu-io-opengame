@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { isPricingExperimentHook } from '../../../shared/pricing-experiment';
 import { campaignPlansAttribution, pricingLinkTargetProps, type CampaignEntrySource, type CampaignPricingContext } from './campaignAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { UPGRADE_PLANS_OPENED_EVENT, getMotionSignedIn, setMotionSignedIn, type UpgradePlansOpenedDetail } from './trackingContext';
@@ -100,7 +101,12 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution, 
  * could start, so the caller falls back to public Pricing.
  */
 async function signInThenOpenPlans(run: number, attribution: PlansAttribution, pricingHref: string): Promise<UpgradeDestination> {
-  let summary = await gatewayRequest<AccountSummary>('settings/account');
+  // Carry the entry to the authoritative guest check before login, not to the eventual sign-in result.
+  // No experiment assignment affects navigation in this preparation release.
+  const accountPath = isPricingExperimentHook(attribution.hookId) && navigator.doNotTrack !== '1'
+    ? 'settings/account?' + new URLSearchParams({ pricing_hook_id: attribution.hookId, pricing_entry_id: attribution.entryId })
+    : 'settings/account';
+  let summary = await gatewayRequest<AccountSummary>(accountPath);
   if (summary.state !== 'signed-in') {
     if (run !== pendingSignIn) return 'sign_in';
     summary = await gatewayRequest<AccountSummary>('settings/account/login', 'POST', attribution);

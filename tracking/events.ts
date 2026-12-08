@@ -38,6 +38,7 @@ import {
   toolFailureDimensions,
 } from './tool-field-enums.ts';
 import type { Entry, Registry } from './core.ts';
+import { pricingExperimentHooks, pricingExperimentId } from '../shared/pricing-experiment.ts';
 import { studioUsageEvents } from './studio-events.ts';
 import { templateEntries } from '../shared/template-attribution.ts';
 import { OPENDESIGN_KERNEL_ALL_TOOL_NAMES } from '../shared/opendesign-kernel-tool-names.ts';
@@ -368,6 +369,11 @@ export const omEvents = {
     runtime_source: nativeRuntimeSources,
   }, required: ['modality', 'job_id', 'job_state', 'asset_count'] },
   export_result: { producers: ['worker'], fields: { job_id: 'uuid', job_state: ['completed', 'failed', 'cancelled'], duration_ms: 'integer', technical_check: ['passed', 'failed', 'unknown'], diagnostics_version: 'integer', check_code: 'code', rule_count: 'integer', verification_reason: verifyFailureReasons, verification_exit_code: 'integer', interruption_reason: exportInterruptionReasons, system_error: exportSystemErrorCodes, terminal_signal: ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'SIGSEGV', 'other'], render_reason: renderFailureReasons, renderer_exit_code: 'integer', stage_duration_ms: 'integer', queue_duration_ms: 'integer', failure_stage: exportFailureStages, error_code: exportFailureCodes }, required: ['job_id', 'job_state', 'duration_ms', 'technical_check'] },
+  pricing_entry_attribution: { producers: ['mcp'], fields: {
+    experiment_id: [pricingExperimentId], experiment_phase: ['baseline', 'aa'],
+    experiment_arm: ['control', 'treatment', 'unassigned'], hook_id: pricingExperimentHooks,
+    entry_id: 'uuid', entry_occurred_at: 'timestamp',
+  }, required: ['experiment_id', 'experiment_phase', 'experiment_arm', 'hook_id', 'entry_id', 'entry_occurred_at'] },
   // One per finished OpenDesign sign-in attempt. `replaced` is an interrupted attempt the service refused; the same
   // sign-in continues with a new attempt. Times are milliseconds since the click. Stage values come from the connector
   // protocol; only confirmed account IDs are allowed, never links, authorization codes or credentials.

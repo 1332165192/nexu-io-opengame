@@ -110,3 +110,9 @@ Exclude free grants, zero-amount invoices, wallet recharges and renewals. Return
 to Studio or loading a new plan balance does not confirm a purchase. An upgrade
 initiated elsewhere or a receipt without the click's entry ID cannot be attributed
 to this card. Manage subscription, retry controls and header Pricing are separate actions. A fallback browser link continues the original upgrade click.
+
+For the planned local OpenGame visitor Pricing-first experiment, use
+[the separate preparation and A/A protocol](../docs/experiments/pricing-first/design.md).
+Its authoritative guest-entry event is independent of sign-in completion,
+and its device assignment is distinct from the installation-level cohort
+used above. The preparation release never changes pricing navigation.

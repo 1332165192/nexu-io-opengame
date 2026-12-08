@@ -86,6 +86,7 @@ import { flushCodexSessionTracking, syncActiveCodexThreads } from './shared/code
 import { flushHostSessionTracking, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { flushSuperAgentSessionTracking } from './shared/super-agent-session-tracking.ts';
 import { studioEvents } from './tracking/events.ts';
+import { trackPricingEntry } from './shared/pricing-experiment-tracking.ts';
 import {
   clearNativeRuntimeProbeCache,
   configureNativeEnvironment,
@@ -1778,7 +1779,14 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       if (url.pathname === '/api/settings/default-model' && req.method === 'PUT') {
         const body = await input(req); await setDefaultModel(gateway, body.kind, body.model); return json(res, 200, { ok: true });
       }
-      if (url.pathname === '/api/settings/account' && req.method === 'GET') return json(res, 200, await gateway.account.summary(url.searchParams.get('refresh') === 'true'));
+      if (url.pathname === '/api/settings/account' && req.method === 'GET') {
+        const summary = await gateway.account.summary(url.searchParams.get('refresh') === 'true');
+        // The click's authoritative account read precedes the existing CLI route, regardless of its result.
+        if (url.searchParams.has('pricing_entry_id')) {
+          void trackPricingEntry(context.tracking, summary.state, url.searchParams, req.headers.dnt === '1').catch(() => {});
+        }
+        return json(res, 200, summary);
+      }
       if (url.pathname === '/api/settings/account/login' && req.method === 'POST') {
         const attribution = await accountAttribution(req);
         const rawHeader = req.headers['x-tracking-context'];

@@ -33,7 +33,7 @@ const plans = { url: 'https://open-design.ai/dashboard?billing=plan', opened: tr
 /** Answers each local service path from a queue; the last answer of a path repeats. */
 function serve(answers: Record<string, unknown[]>) {
   request.mockImplementation(async (path: string) => {
-    const queue = answers[path];
+    const queue = answers[path] ?? answers[path.split('?')[0]!];
     if (!queue?.length) throw new Error('unexpected ' + path);
     const next = queue.length > 1 ? queue.shift() : queue[0];
     if (next instanceof Error) throw next;
@@ -265,4 +265,14 @@ it('registers destination in the closed click schema', () => {
   expect(validProperties(studioEvents, 'ui_click', { page_name: 'studio', area: 'header', element: 'open_pricing', destination: 'amr_plans' })).toBe(true);
   expect(validProperties(studioEvents, 'ui_click', { page_name: 'studio', area: 'header', element: 'open_pricing', destination: 'sign_in' })).toBe(true);
   expect(validProperties(studioEvents, 'ui_click', { page_name: 'studio', area: 'header', element: 'open_pricing', destination: 'checkout' })).toBe(false);
+});
+
+it('attributes a public guest click at the authoritative check without changing its CLI route', async () => {
+  setMotionSignedIn(false);
+  serve({ 'settings/account': [signedOut], 'settings/account/login': [authorizing] });
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_header_pricing', entryId);
+  await flush();
+  expect(request).toHaveBeenCalledWith('settings/account?pricing_hook_id=header_pricing&pricing_entry_id=' + entryId);
+  expect(request).toHaveBeenCalledWith('settings/account/login', 'POST', { hookId: 'header_pricing', entryId, studioId: 'header', modality: 'all' });
+  expect(window.open).not.toHaveBeenCalled();
 });
