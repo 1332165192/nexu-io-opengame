@@ -1,3 +1,5 @@
+import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
+
 /** Hosted OpenGame project operations available to external MCP clients. */
 const studio = { enum: ['game'] };
 const projectId = { type: 'string', minLength: 1, maxLength: 128 };
@@ -47,7 +49,7 @@ export const externalGameTools = [
     inputSchema: object({ studio, action: { enum: ['write'] }, projectId, expectedVersionId: versionId, requestId,
       files: { type: 'array', minItems: 1, maxItems: 100, items: object({ path, content: { type: 'string' } }) },
     }),
-    annotations: write,
+    annotations: destructiveActionAnnotations,
   },
   {
     name: 'opendesign_present', title: 'OpenGame · Manage Public Share',
@@ -59,7 +61,7 @@ export const externalGameTools = [
         ...['status', 'stop', 'resume'].map(action => object({ studio, target: shareTarget, projectId, action: { enum: [action] } })),
       ],
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    annotations: externalDestructiveActionAnnotations,
   },
 ] as const;
 
