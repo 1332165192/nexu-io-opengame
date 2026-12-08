@@ -22,12 +22,14 @@ import {
   type PilotSessions,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
-import { SuperAgentConversations, setPilotTurnStore } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, setConversationStores, setPilotTurnStore } from '../gateway/super-agent.ts';
+import { readWorkspacePaidGenerationPolicy } from '../gateway/settings-storage.ts';
 import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import type { SuperAgentChat, SuperAgentPilotInput, SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
 import { fixture } from './fixtures.ts';
+import { sharedConversations } from './shared-conversations.ts';
 
 const sdkError = (code: string) => Object.assign(new Error(code), { code });
 const usage = { input: 1, output: 1, total: 2, cost: 0 };
@@ -835,6 +837,69 @@ test('cloud turn: a turn another replica runs is neither started nor picked up h
       await replicaB.close();
     }
   });
+}));
+
+test('cloud turn: a rename another replica saves during the turn is kept, and a replica that lost the turn cannot overwrite the conversation', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations((chatId, holder) => {
+    const hold = turns.holds.get(chatId);
+    return Boolean(hold && hold.holder !== holder && Date.now() - hold.heartbeatAt <= PILOT_TURN_HOLD_TTL_MS);
+  });
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await assert.rejects(access(path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`)), 'the conversation is not kept on the disk');
+
+    setPilotTurnStore(store.directory, turns.replica('replica-b'));
+    setConversationStores(store.directory, conversations.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+    try {
+      const listed = await replicaB.list();
+      assert.deepEqual(listed.map(item => [item.id, item.state]), [[chat.id, 'running']], 'another replica sees the running turn');
+      assert.equal((await replicaB.update(chat.id, { title: 'Runner game', pinned: true })).title, 'Runner game');
+
+      pilot.emit(reply('1', 'Building the runner.'));
+      await until(() => conversations.stored(chat.id).messages.some(message => message.text === 'Building the runner.'), 'the reply is saved');
+      const saved = conversations.stored(chat.id);
+      assert.equal(saved.title, 'Runner game', 'the turn keeps the rename saved meanwhile');
+      assert.equal(saved.pinned, true);
+      assert.equal(replicaA.active.get(chat.id)?.chat.title, 'Runner game');
+
+      // Replica B has taken the turn over while replica A still runs it: A saves nothing more and lets the turn go.
+      turns.holds.set(chat.id, { holder: 'replica-b', heartbeatAt: Date.now() });
+      pilot.emit(reply('2', 'Words from a lost turn.'));
+      await until(() => !replicaA.active.has(chat.id), 'replica A lets the turn go');
+      assert.ok(!conversations.stored(chat.id).messages.some(message => message.text?.includes('lost turn')), 'replica A saved nothing after losing the turn');
+      assert.equal(pilot.cancels, 0, 'the input keeps running on Pilot for replica B');
+    } finally {
+      await replicaB.close();
+    }
+  });
+}));
+
+test('cloud preferences: what one replica saves is what every replica reads next', () => fixture(async store => {
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  const replicaA = new SuperAgentConversations(store);
+  setConversationStores(store.directory, conversations.replica('replica-b'));
+  const replicaB = new SuperAgentConversations(store);
+  try {
+    assert.equal((await replicaA.getPreferences()).paidGenerationPolicy, undefined);
+    await replicaB.updatePreferences({ paidGenerationPolicy: 'forbid' });
+    assert.equal((await replicaA.getPreferences()).paidGenerationPolicy, 'forbid', 'no replica keeps an older copy');
+    assert.equal(await readWorkspacePaidGenerationPolicy(store.directory, {}), 'forbid', 'media generation reads the same preferences');
+    await replicaA.updatePreferences({ paidGenerationPolicy: 'auto' });
+    assert.equal((await replicaB.getPreferences()).autoMultimodalGeneration, true);
+    await assert.rejects(access(path.join(store.directory, 'super-agent', 'preferences.json')), 'nothing is kept on the disk');
+  } finally {
+    await replicaA.close();
+    await replicaB.close();
+  }
 }));
 
 test('cloud turn: a conversation that cannot be read right now keeps its grant until it can be', () => fixture(async store => {

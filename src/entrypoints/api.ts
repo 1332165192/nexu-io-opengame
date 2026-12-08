@@ -155,6 +155,7 @@ import { MotionShareStorage } from '../services/motion-share-storage.ts';
 import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores } from '../services/agent-turns.ts';
+import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
 import { WechatPublishStore } from '../services/wechat-publish-store.ts';
@@ -610,8 +611,9 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
  * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
- * picked up without waiting for a request (OPEND-6259). With the database, turn holds and Pilot grants are kept in
- * PostgreSQL so every replica sees them (OPEND-6399). The first call decides.
+ * picked up without waiting for a request (OPEND-6259). With the database, turn holds, Pilot grants, conversations,
+ * Agent preferences and upload records are kept in PostgreSQL so every replica sees them (OPEND-6399). The first
+ * call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
@@ -650,6 +652,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
               ALLOW_INSECURE_DEV_AUTH: config.ALLOW_INSECURE_DEV_AUTH ?? false,
               NODE_ENV: config.NODE_ENV ?? 'production',
             }),
+            conversations: createPgConversationStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),

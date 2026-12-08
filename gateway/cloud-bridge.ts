@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
+import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { CloudError } from '../src/contracts/errors.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
@@ -55,6 +56,11 @@ export type CloudBridgeOptions = {
    * PostgreSQL. Without it they stay in each person's data directory.
    */
   turns?: PilotTurnStores;
+  /**
+   * Where conversations, Agent preferences and upload records are kept, so every replica serves them (OPEND-6399);
+   * the api binds it to PostgreSQL. Without it they stay in each person's data directory.
+   */
+  conversations?: ConversationStoresByOwner;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -165,6 +171,7 @@ export async function createCloudBridge(
     if (!store) {
       store = new workspace.WorkspaceStore(cloudDataDir(dataDir, owner));
       if (options.turns) superAgent.setPilotTurnStore(store.directory, options.turns.forOwner(owner));
+      if (options.conversations) superAgent.setConversationStores(store.directory, options.conversations.forOwner(owner));
       if (shelf) {
         games.gameProjectsFor(store.directory).setShelfClient(shelf, dataDir);
       } else if (runtimeEnv.with(env).get('prismEnv')) {

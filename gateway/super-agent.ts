@@ -8,7 +8,7 @@ import {
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pluginRoot } from '../hyperframes.ts';
@@ -195,9 +195,18 @@ import {
   type PilotSessions,
 } from './cloud/pilot/sessions.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
-import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
+import { AssetLibrary, assetHash } from './asset-library.ts';
 import { pilotTurnStoreFor } from './super-agent-turns.ts';
 export { setPilotTurnStore } from './super-agent-turns.ts';
+import { conversationStoresFor } from './super-agent-stores.ts';
+export { setConversationStores } from './conversation-store-bindings.ts';
+import {
+  CHAT_SAVE_CONFLICT,
+  CHAT_TURN_HELD_ELSEWHERE,
+  type ConversationStores,
+  type StoredChat,
+  type StoredUpload,
+} from '../src/contracts/agent-conversations.ts';
 import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
 import { acquireCatalogFile, catalogDimension, catalogQuery, getBuiltInKitMeta } from './model-catalog.ts';
@@ -208,7 +217,7 @@ import { loadCapabilityCatalog, subscribeCapabilityProgress } from './capability
 import { resolveLocalAgent } from './local-agents.ts';
 import { buildMediaSettingsHandoff, compactModelForDiscovery, MCP_DEFAULT_MODEL_PAGE_LIMIT, resolveMediaSetupEntry } from './media-use.ts';
 import { gatewayFor } from './service.ts';
-import { paidGenerationForbiddenError, readSettings, writeSettings } from './settings-storage.ts';
+import { paidGenerationForbiddenError } from './settings-storage.ts';
 import {
   AcpBootstrapError,
   agentExitError,
@@ -1425,6 +1434,10 @@ export type UploadMeta = {
   sizeBytes: number;
   filePath: string;
   shelf?: { projectId: string; path: string };
+  /** The library asset an uploaded image, audio or video file was added as. */
+  assetId?: string;
+  versionId?: string;
+  modality?: LibraryAsset['modality'];
 };
 
 /**
@@ -2308,6 +2321,25 @@ async function closeRpcAndWait(rpc?: AssetAgentRpc): Promise<void> {
 }
 
 const TURN_HELD_ELSEWHERE = 'This task is running in another window. Control it from that window or wait until it finishes.';
+/** How many times a change to a conversation is applied when other requests keep saving it first. */
+const CHAT_SAVE_ATTEMPTS = 3;
+
+/**
+ * Takes over what a request handled by another process may change while a turn runs here: the title, pin and
+ * permission mode, and artifacts it added. The turn keeps everything else, its messages included.
+ */
+function adoptStoredChatFields(chat: SuperAgentChat, fields: Record<string, unknown>): void {
+  const stored = fields as Partial<SuperAgentChat>;
+  if (typeof stored.title === 'string') chat.title = stored.title;
+  if (stored.titleCustomized) chat.titleCustomized = true;
+  else delete chat.titleCustomized;
+  if (stored.pinned !== undefined) chat.pinned = stored.pinned;
+  else delete chat.pinned;
+  if (stored.permissionMode) chat.permissionMode = stored.permissionMode;
+  for (const artifact of stored.artifacts ?? []) {
+    if (!chat.artifacts.some(item => item.id === artifact.id)) chat.artifacts.push(artifact);
+  }
+}
 /** How often a process renews its holds on running turns; well within `PILOT_TURN_HOLD_TTL_MS`. */
 const PILOT_TURN_HEARTBEAT_MS = 15_000;
 
@@ -2315,6 +2347,10 @@ export class SuperAgentConversations {
   readonly store: WorkspaceStore;
   /** Which process runs each turn, and each cloud turn's Pilot grant (OPEND-6399). */
   private readonly turns: PilotTurnStore;
+  /** Where conversations, preferences and upload records are kept: the disk, or PostgreSQL in the cloud. */
+  private readonly stores: ConversationStores;
+  /** The version each conversation object was read or last saved at, so a save does not overwrite a newer one. */
+  private readonly chatVersions = new WeakMap<SuperAgentChat, number>();
   /** When renewing a running turn's hold started failing; cleared once it succeeds. */
   /** When each running turn's hold was last confirmed, so a turn whose renewals fail is let go in time. */
   private readonly holdRenewedAt = new WeakMap<ActiveSuperAgentChat, number>();
@@ -2331,7 +2367,6 @@ export class SuperAgentConversations {
   private streamEventSeq = 0;
   private emitTimers = new Map<string, NodeJS.Timeout>();
   private heartbeatTimer: NodeJS.Timeout;
-  private preferencesCache?: SuperAgentPreferences;
   /** Preference updates run one at a time so each merges onto the previous write. */
   private preferencesUpdate: Promise<unknown> = Promise.resolve();
   private pilotSessions?: PilotSessions;
@@ -2363,6 +2398,7 @@ export class SuperAgentConversations {
   constructor(store: WorkspaceStore, options: SuperAgentConversations['options'] = {}) {
     this.store = store.workspaceStore ?? store;
     this.turns = pilotTurnStoreFor(this.store, this.root);
+    this.stores = conversationStoresFor(this.store, this.root);
     this.options = options;
     this.heartbeatTimer = setInterval(() => {
       void this.renewHolds();
@@ -2482,17 +2518,9 @@ export class SuperAgentConversations {
     return this.store.safePath(`chats/${id}.json`, this.root);
   }
 
-  private preferencesFile() {
-    return this.store.safePath('preferences.json', this.root);
-  }
-
   async getPreferences(): Promise<SuperAgentPreferences> {
-    if (this.preferencesCache) return { ...this.preferencesCache };
     try {
-      const stored = await readSettings<Partial<SuperAgentPreferences>>(
-        await this.preferencesFile(),
-        DEFAULT_SUPER_AGENT_PREFERENCES,
-      );
+      const stored: Partial<SuperAgentPreferences> = (await this.stores.preferences.read()) ?? DEFAULT_SUPER_AGENT_PREFERENCES;
       const cloudModel = typeof stored?.cloudModel === 'string' && splitModelValue(stored.cloudModel) ? stored.cloudModel : undefined;
       const validPolicy = isPaidGenerationPolicy(stored?.paidGenerationPolicy)
         ? stored.paidGenerationPolicy
@@ -2515,11 +2543,10 @@ export class SuperAgentConversations {
         ...(validFailFast !== undefined ? { failFastOnApproval: validFailFast } : {}),
         ...(cloudModel ? { cloudModel } : {}),
       };
-      this.preferencesCache = normalized;
-      return { ...normalized };
+      return normalized;
     } catch {
-      // Fail closed on corrupt or unreadable preferences.json without caching, so paid generation
-      // requires confirmation until the file is readable again or explicitly updated.
+      // Fail closed on corrupt or unreadable preferences, so paid generation requires confirmation until they are
+      // readable again or explicitly updated.
       return { autoMultimodalGeneration: false };
     }
   }
@@ -2595,8 +2622,7 @@ export class SuperAgentConversations {
       ...(nextFailFast !== undefined ? { failFastOnApproval: nextFailFast } : {}),
       ...(cloudModel ? { cloudModel } : {}),
     };
-    await writeSettings(await this.preferencesFile(), next);
-    this.preferencesCache = next;
+    await this.stores.preferences.write(next);
 
     const effectivePolicy = resolvePaidGenerationPolicy(next, process.env);
     // Turning paid generation to forbid immediately rejects waiting generation approvals.
@@ -2702,14 +2728,66 @@ export class SuperAgentConversations {
       this.syncProjectDir(live);
       return structuredClone(live);
     }
-    let raw: string;
-    try {
-      raw = await readFile(await this.file(id), 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('CONVERSATION_NOT_FOUND');
-      throw error;
+    return this.prepareStoredChat(await this.readStoredChat(id), hydrateFiles);
+  }
+
+  /** Reads a stored conversation and remembers the version it was read at. */
+  private async readStoredChat(id: string): Promise<SuperAgentChat> {
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    const found = await this.stores.chats.read(id);
+    if (!found) throw new Error('CONVERSATION_NOT_FOUND');
+    const chat = found.chat as unknown as SuperAgentChat;
+    this.chatVersions.set(chat, found.version);
+    return chat;
+  }
+
+  /**
+   * Saves a conversation. One read from the store is saved over the version it was read at, and `CHAT_SAVE_CONFLICT`
+   * is thrown when another request saved it since; one this process did not read is saved over the stored version.
+   * `versionOf` is the conversation whose version a copy saves; `turn` marks a running turn's save, which is refused
+   * when another process now holds the turn.
+   */
+  private async saveChat(
+    chat: SuperAgentChat,
+    options: { versionOf?: SuperAgentChat; created?: boolean; turn?: boolean } = {},
+  ): Promise<void> {
+    const versionOf = options.versionOf ?? chat;
+    let version = options.created ? null : this.chatVersions.get(versionOf);
+    if (version === undefined) {
+      const stored = await this.stores.chats.readFields(chat.id);
+      if (!stored) throw new Error('CONVERSATION_NOT_FOUND');
+      version = stored.version;
     }
-    const chat: SuperAgentChat = JSON.parse(raw);
+    const saved = await this.stores.chats.save(chat as unknown as StoredChat, { version, turn: options.turn });
+    this.chatVersions.set(versionOf, saved);
+  }
+
+  /**
+   * Saves a running turn's conversation. A request handled by another process may have changed its title, pin,
+   * permission mode or artifacts meanwhile; the turn takes those over and saves again.
+   */
+  private async saveTurnChat(active: ActiveSuperAgentChat, snapshot: SuperAgentChat): Promise<void> {
+    try {
+      await this.saveChat(snapshot, { versionOf: active.chat, turn: true });
+      return;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      // This process lost the turn: checking the hold lets the turn go.
+      if (code === CHAT_TURN_HELD_ELSEWHERE) void this.renewHold(active.chat.id, active);
+      if (code !== CHAT_SAVE_CONFLICT) throw error;
+    }
+    const stored = await this.stores.chats.readFields(active.chat.id);
+    if (!stored) throw new Error('CONVERSATION_NOT_FOUND');
+    adoptStoredChatFields(active.chat, stored.fields);
+    adoptStoredChatFields(snapshot, stored.fields);
+    this.chatVersions.set(active.chat, stored.version);
+    await this.saveChat(snapshot, { versionOf: active.chat, turn: true });
+    this.scheduleNotify(active, true);
+  }
+
+  /** Marks a stored turn that no process runs as interrupted, and fills in what is derived from the conversation. */
+  private async prepareStoredChat(chat: SuperAgentChat, hydrateFiles: boolean): Promise<SuperAgentChat> {
+    const id = chat.id;
     if (chat.state === 'running' || chat.state === 'waiting') {
       const ownedElsewhere = !this.starting.has(id) && !this.steering.has(id)
         ? await this.turns.heldElsewhere(id)
@@ -2755,16 +2833,13 @@ export class SuperAgentConversations {
   }
 
   private async loadAllChats(): Promise<SuperAgentChat[]> {
-    const dir = path.join(this.root, 'chats');
-    const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    });
-    return Promise.all(
-      names
-        .filter(name => name.endsWith('.json') && isSuperAgentId(name.slice(0, -5)))
-        .map(name => this.readChat(name.slice(0, -5), false)),
-    );
+    const stored = await this.stores.chats.list();
+    return Promise.all(stored.map(({ chat: storedChat, version }) => {
+      if (this.active.has(storedChat.id)) return this.readChat(storedChat.id, false);
+      const chat = storedChat as unknown as SuperAgentChat;
+      this.chatVersions.set(chat, version);
+      return this.prepareStoredChat(chat, false);
+    }));
   }
 
   async list(gameId?: string): Promise<SuperAgentChatSummary[]> {
@@ -2956,7 +3031,7 @@ export class SuperAgentConversations {
       if (workDir) await mkdir(workDir, { recursive: true, mode: 0o700 });
     }
     this.syncProjectDir(chat);
-    await atomicAssetJson(await this.file(chat.id), chat);
+    await this.saveChat(chat, { created: true });
     return chat;
   }
 
@@ -3038,26 +3113,33 @@ export class SuperAgentConversations {
   private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
     const file = await this.file(conversationId);
     return withProcessLock(`${file}.presentation.lock`, async () => {
-      const snapshot = await this.readChat(conversationId, false);
-      const draft = await resolve(snapshot);
-      const { id } = draft;
-      const live = this.active.get(conversationId);
-      const chat = live?.chat ?? snapshot;
-      const existing = chat.artifacts.find(item => item.id === id);
-      const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
-      const artifact = upsertChatArtifact(chat, {
-        ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
-      });
-      const messageId = `presentation:${id}`;
-      if (!chat.messages.some(message => message.id === messageId)) {
-        chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const snapshot = await this.readChat(conversationId, false);
+          const draft = await resolve(snapshot);
+          const { id } = draft;
+          const live = this.active.get(conversationId);
+          const chat = live?.chat ?? snapshot;
+          const existing = chat.artifacts.find(item => item.id === id);
+          const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
+          const artifact = upsertChatArtifact(chat, {
+            ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
+          });
+          const messageId = `presentation:${id}`;
+          if (!chat.messages.some(message => message.id === messageId)) {
+            chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
+          }
+          if (live) {
+            (live.presentedArtifactIds ??= new Set()).add(id);
+            (live.turnArtifactIds ??= new Set()).add(id);
+          }
+          await this.persistChatState(chat, live);
+          return { presented: true, conversationId, artifact };
+        } catch (error) {
+          // Another request saved the conversation since it was read here: present the artifact on that version.
+          if (!(error instanceof Error) || error.message !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
+        }
       }
-      if (live) {
-        (live.presentedArtifactIds ??= new Set()).add(id);
-        (live.turnArtifactIds ??= new Set()).add(id);
-      }
-      await this.persistChatState(chat, live);
-      return { presented: true, conversationId, artifact };
     });
   }
 
@@ -3073,6 +3155,17 @@ export class SuperAgentConversations {
       removeArtifactId?: string;
     },
   ): Promise<SuperAgentChat> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.applyUpdate(id, patch);
+      } catch (error) {
+        // Another request saved the conversation since it was read: the patch is applied again to that version.
+        if (!(error instanceof Error) || error.message !== CHAT_SAVE_CONFLICT || attempt >= CHAT_SAVE_ATTEMPTS) throw error;
+      }
+    }
+  }
+
+  private async applyUpdate(id: string, patch: Parameters<SuperAgentConversations['update']>[1]): Promise<SuperAgentChat> {
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     if (patch.title !== undefined) {
@@ -3115,7 +3208,7 @@ export class SuperAgentConversations {
       await this.persist(live, true);
       return structuredClone(live.chat);
     }
-    await atomicAssetJson(await this.file(chat.id), chat);
+    await this.saveChat(chat);
     this.broadcast(chat.id, chat);
     return chat;
   }
@@ -3147,7 +3240,7 @@ export class SuperAgentConversations {
       await this.turns.removeGrant(id, stored.grant.id);
     }
     const existingBeforeDelete = await this.readChat(id, false).catch(() => null);
-    const file = await this.file(id);
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
     const set = this.listeners.get(id);
     if (set) {
       for (const res of set) res.end();
@@ -3158,7 +3251,7 @@ export class SuperAgentConversations {
       clearTimeout(timer);
       this.emitTimers.delete(id);
     }
-    await rm(file, { force: true });
+    await this.stores.chats.remove(id);
     if (existingBeforeDelete) {
       const handoffGameId = existingBeforeDelete.externalHandoff?.projectId;
       const studioGameIds = new Set<string>();
@@ -3180,10 +3273,14 @@ export class SuperAgentConversations {
 
   /**
    * Where uploads and annotation screenshots keep their bytes: Shelf when the deployment configures it, so the
-   * cloud Agent's sandbox can read them (OPEND-6095); otherwise the data disk.
+   * cloud Agent's sandbox can read them (OPEND-6095); otherwise the data disk of the local app. The cloud keeps no
+   * file on its disk (OPEND-6399), so without Shelf it refuses the file.
    */
   private attachmentStore(): AttachmentStore {
-    return this.shelfAttachmentStore() ?? diskAttachmentStore(this.store, this.root);
+    const shelf = this.shelfAttachmentStore();
+    if (shelf) return shelf;
+    if (deploymentMode() === 'cloud') throw new CloudTurnError(503, 'attachments_unavailable', ATTACHMENT_MESSAGES.unavailable);
+    return diskAttachmentStore(this.store, this.root);
   }
 
   /** The store that holds an upload's bytes, by where they were recorded when it was saved. */
@@ -3203,8 +3300,6 @@ export class SuperAgentConversations {
         client,
         store: shelfAttachmentStore({
           client,
-          store: this.store,
-          root: this.root,
           workspaceKey,
           indexLibrary: () => libraryAccessFor(this.store.directory)?.index,
         }),
@@ -3295,21 +3390,9 @@ export class SuperAgentConversations {
         return att;
       }
       if (att.assetId && att.versionId) return att;
-      const metaPath = await this.store.safePath(`uploads/${att.id}/meta.json`, this.root).catch(() => null);
-      if (!metaPath) return att;
-      const metaRaw = await readFile(metaPath, 'utf8').catch(() => null);
-      if (!metaRaw) return att;
       try {
-        const meta = JSON.parse(metaRaw) as {
-          id?: string;
-          name?: string;
-          mimeType?: string;
-          sizeBytes?: number;
-          filePath?: string;
-          assetId?: string;
-          versionId?: string;
-          modality?: LibraryAsset['modality'];
-        };
+        const meta = await this.uploadMeta(att.id);
+        if (!meta) return att;
         if (meta.assetId && meta.versionId) {
           return {
             ...att,
@@ -3323,7 +3406,7 @@ export class SuperAgentConversations {
         const effectiveMime = att.mimeType || meta.mimeType;
         const imported = await this.autoImportUploadedMedia(att.id, safeFilePath, safeName, effectiveMime);
         if (!imported) return att;
-        await atomicAssetJson(metaPath, { ...meta, ...imported }).catch(() => {});
+        await this.stores.uploads.save({ ...meta, ...imported }).catch(() => {});
         return {
           ...att,
           assetId: imported.assetId,
@@ -3354,12 +3437,9 @@ export class SuperAgentConversations {
     for (const att of attachments) {
       if (out.length >= MAX_CODEX_TURN_IMAGES) break;
       if (att.kind === 'file' && att.rootKey === 'upload' && isSuperAgentId(att.id)) {
-        const metaPath = await this.store.safePath(`uploads/${att.id}/meta.json`, this.root).catch(() => null);
-        if (!metaPath) continue;
-        const metaRaw = await readFile(metaPath, 'utf8').catch(() => null);
-        if (!metaRaw) continue;
         try {
-          const meta = JSON.parse(metaRaw) as { name?: string; mimeType?: string };
+          const meta = await this.uploadMeta(att.id);
+          if (!meta) continue;
           const safeName = meta.name ? path.basename(meta.name) : path.basename(att.title);
           const effectiveMime = att.mimeType || meta.mimeType;
           if (!isCodexNativeImageUpload(effectiveMime, safeName)) continue;
@@ -3428,7 +3508,7 @@ export class SuperAgentConversations {
       ...imported,
       ...(location.shelf ? { shelf: location.shelf } : {}),
     };
-    await atomicAssetJson(await this.store.safePath(`uploads/${id}/meta.json`, this.root), meta);
+    await this.stores.uploads.save(meta as unknown as StoredUpload);
     return {
       id,
       kind: 'file',
@@ -3447,10 +3527,8 @@ export class SuperAgentConversations {
   /** The recorded metadata of an upload in this workspace, or null when there is none. */
   async uploadMeta(uploadId: string): Promise<UploadMeta | null> {
     if (!isSuperAgentId(uploadId)) return null;
-    const metaRaw = await readFile(await this.store.safePath(`uploads/${uploadId}/meta.json`, this.root), 'utf8')
-      .catch(() => null);
-    if (!metaRaw) return null;
-    const meta = JSON.parse(metaRaw) as UploadMeta;
+    const meta = (await this.stores.uploads.read(uploadId)) as unknown as UploadMeta | null;
+    if (!meta) return null;
     return { ...meta, relativePath: meta.relativePath || path.basename(meta.name) };
   }
 
@@ -3777,7 +3855,7 @@ export class SuperAgentConversations {
       .catch(() => {})
       .then(async () => {
         if (active.deleted) return;
-        await atomicAssetJson(path.join(this.root, 'chats', `${snapshot.id}.json`), snapshot);
+        await this.saveTurnChat(active, snapshot);
       })
       .catch(error => {
         console.error(`[super-agent] Failed to persist chat ${snapshot.id}:`, error instanceof Error ? error.message : error);
@@ -4268,7 +4346,7 @@ export class SuperAgentConversations {
       return structuredClone(live.chat);
     }
     chat.updatedAt = Date.now();
-    await atomicAssetJson(await this.file(chat.id), chat);
+    await this.saveChat(chat);
     this.broadcast(chat.id, chat);
     return chat;
   }
