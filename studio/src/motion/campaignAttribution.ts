@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { attributedEntryId, buildPlacementId, currentProductId, type MonetizationModality } from '../../../shared/product-identity';
 import type { EntitlementHookId } from '../../../tracking/events.ts';
 import { isDesktopApp } from '../utils/platformHost';
-import { readActiveTemplateAttribution } from './entitlementAttribution';
+import { resolveTemplateAttribution } from './entitlementAttribution';
 import { appendV2CheckoutParams } from './trackingV2';
 import type { ExploreFilters } from './workspacePageRouting';
 
@@ -172,11 +172,8 @@ const defaultStudioForSource: Record<CampaignEntrySource, string> = {
   opengame_explore_bf_grid: 'explore',
 };
 
-const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
-const validGameId = (value?: string) => (value && gameIdPattern.test(value) ? value : undefined);
-const validTemplateId = (value?: string) => (value && gameIdPattern.test(value) ? value : undefined);
-
 export type CampaignPricingContext = {
+  hookId?: EntitlementHookId;
   studioId?: string;
   modality?: MonetizationModality;
   gameId?: string;
@@ -201,9 +198,7 @@ export function campaignPricingUrl(
   const context: CampaignPricingContext | undefined = isDate ? contextOverride : (atOrContext ?? contextOverride);
   const at = isDate ? atOrContext : (context?.at ?? new Date());
   const campaign = campaignOverride ?? context?.campaign ?? blackFridayActive(at.getTime());
-  const active = readActiveTemplateAttribution();
-  const gameId = validGameId(context?.gameId) ?? (!context?.templateId ? active?.gameId : undefined);
-  const templateId = validTemplateId(context?.templateId) ?? (!gameId ? active?.templateId : undefined);
+  const { gameId, templateId } = resolveTemplateAttribution(context) ?? {};
   const url = new URL((locale ?? '').startsWith('zh') ? 'https://open-design.ai/zh/pricing/' : 'https://open-design.ai/pricing/');
   const searchParams = new URLSearchParams({
     od_origin: currentProductId(),
@@ -221,7 +216,7 @@ export function campaignPricingUrl(
     ...(templateId ? { template_id: templateId } : {}),
   });
   appendV2CheckoutParams(searchParams, {
-    hookId: entrySourceHookId[source],
+    hookId: context?.hookId ?? entrySourceHookId[source],
     entryId,
     studio: context?.studioId ?? defaultStudioForSource[source],
     workType: context?.modality === 'video' ? 'motion' : context?.studioId === 'game' ? 'game' : undefined,
@@ -261,12 +256,10 @@ export function campaignPricingHref(
  * console plans dialog (`/dashboard?billing=plan`) with the same `od_entry_source`, `od_entry_id` (product-prefixed) and
  * `od_placement_id` this entry's Pricing link carries.
  */
-export function campaignPlansAttribution(source: CampaignEntrySource, entryId: string, context?: Pick<CampaignPricingContext, 'studioId' | 'modality' | 'gameId' | 'templateId'>) {
-  const active = readActiveTemplateAttribution();
-  const gameId = validGameId(context?.gameId) ?? (!context?.templateId ? active?.gameId : undefined);
-  const templateId = validTemplateId(context?.templateId) ?? (!gameId ? active?.templateId : undefined);
+export function campaignPlansAttribution(source: CampaignEntrySource, entryId: string, context?: Pick<CampaignPricingContext, 'studioId' | 'modality' | 'gameId' | 'templateId' | 'hookId'>) {
+  const { gameId, templateId } = resolveTemplateAttribution(context) ?? {};
   return {
-    hookId: entrySourceHookId[source],
+    hookId: context?.hookId ?? entrySourceHookId[source],
     entryId,
     studioId: context?.studioId ?? defaultStudioForSource[source],
     modality: context?.modality ?? 'all',

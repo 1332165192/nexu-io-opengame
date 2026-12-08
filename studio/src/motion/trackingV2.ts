@@ -34,6 +34,7 @@ import {
   sanitizeAppCommit,
   sanitizeSearchQuery,
   sanitizeV2EntityId,
+  sanitizeSnakeEnum,
   sanitizeV2ShortText,
   sanitizeV2Uuid,
 } from '../../../tracking/v2/contract.ts';
@@ -370,6 +371,16 @@ export function readV2FirstTouch(): V2FirstTouch | undefined {
 
 export function readV2LastTouch(): V2LastTouch | undefined {
   return parseJsonCookie<Record<string, unknown>>(V2_COOKIE_NAMES.lastTouch) as V2LastTouch | undefined;
+}
+
+export function readV2ShareReferral(): { refShareId?: string } {
+  if (!isTrackingV2Active() || typeof window === 'undefined') return {};
+  const query = new URLSearchParams(window.location.search).get('od_ref_share');
+  for (const candidate of [query, readV2LastTouch()?.ref_share_id, readV2FirstTouch()?.ref_share_id]) {
+    const refShareId = typeof candidate === 'string' ? sanitizeV2EntityId(candidate) : undefined;
+    if (refShareId) return { refShareId };
+  }
+  return {};
 }
 
 export function writeV2AuthContext(ctx: Omit<V2AuthContextCookie, 'surface'>): void {
@@ -812,7 +823,7 @@ export function trackV2PageViewed(
 
 export function trackV2ElementViewed(
   props: V2ElementViewedProps,
-  ctx?: V2ClientEventContext,
+  ctx?: V2ClientEventContext & { viewKey?: string },
 ): V2TrackStatus {
   if (!isTrackingV2Active()) return 'disabled';
   const visitId = getV2VisitId();
@@ -827,6 +838,7 @@ export function trackV2ElementViewed(
     validWorkId ?? '',
     validTemplateId ?? '',
     validShareId ?? '',
+    sanitizeSnakeEnum(ctx?.viewKey) ?? '',
   ].join('|');
   let seen = seenViewsByVisit.get(visitId);
   if (!seen) {
@@ -874,7 +886,8 @@ export function trackV2ElementClicked(
     clean.position = props.position;
   }
   if (props.nav_target) clean.nav_target = props.nav_target;
-  if (props.option_value) clean.option_value = props.option_value;
+  const option = sanitizeSnakeEnum(props.option_value);
+  if (option) clean.option_value = option;
   const validWorkId = sanitizeV2EntityId(props.work_id);
   const validTemplateId = sanitizeV2EntityId(props.template_id);
   const validShareId = sanitizeV2EntityId(props.share_id);

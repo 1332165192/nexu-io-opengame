@@ -51,13 +51,19 @@ export function GamePublishPanel({
 }) {
   const { t, locale, localeExplicit } = useI18n();
   const { account, error: accountError } = useAccountSummary();
-  const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_panel_signin', false);
   const session = useGamePublishSession(artifactId);
   const [localShareStatus, setLocalShareStatus] = useState<WebPublishStatusResponse | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const [showChinaPlatforms, setShowChinaPlatforms] = useState(false);
 
   const effectiveShareStatus = shareStatus !== undefined ? shareStatus : localShareStatus;
+  const cardNeedsSignIn = effectiveShareStatus
+    ? !effectiveShareStatus.accountSignedIn
+    : Boolean(account && account.state !== 'signed-in');
+  const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(
+    artifactId, onNotify, 'game_publish_panel_signin', Boolean(session?.link && !onOpenShare && cardNeedsSignIn &&
+      (effectiveShareStatus?.active?.status !== 'published' || !effectiveShareStatus.active.url)),
+  );
   const onShareStatusChangeRef = useRef(onShareStatusChange);
   onShareStatusChangeRef.current = onShareStatusChange;
   const handleShareStatusChange = (next: WebPublishStatusResponse | null) => {
@@ -244,10 +250,7 @@ export function GamePublishPanel({
                 onOpenShare();
                 return;
               }
-              const isSignedOut = effectiveShareStatus
-                ? !effectiveShareStatus.accountSignedIn
-                : Boolean(account && account.state !== 'signed-in');
-              if (isSignedOut) {
+              if (cardNeedsSignIn) {
                 void startCardSignIn();
                 return;
               }
@@ -607,32 +610,28 @@ function OpenDesignChoice({
   onNotify?: Notify;
 }) {
   const { locale, t } = useI18n();
-  const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(session.artifactId, onNotify, 'game_publish_panel_signin', false);
+  const { account: panelAccount } = useAccountSummary();
   const campaign = useBlackFridayActive();
   const [upgradeEntryId, setUpgradeEntryId] = useState(newCampaignEntryId);
   const markCheckoutReturn = useCheckoutReturnRefresh('creative_studio', 'game_publish_unlisted_upgrade');
   const reportedGateRef = useRef<string | null>(null);
 
-  const plan = readAccountPlan(account);
-  const isFreePlan = signedIn && plan === 'free';
-  const isPaidPlan = signedIn && Boolean(plan) && plan !== 'free';
   const isStopped = shareStatus?.active?.status === 'stopped';
   const liveUrl = isStopped
     ? undefined
     : shareStatus?.active?.status === 'published' && shareStatus.active.url
       ? shareStatus.active.url
       : session.linkUrl;
-  const needsSignIn = Boolean(account && !signedIn && (session.linkToo || session.linkError?.authRequired));
+  const needsSignIn = Boolean(panelAccount && panelAccount.state !== 'signed-in' && (session.linkToo || session.linkError?.authRequired));
+  const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(
+    session.artifactId, onNotify, 'game_publish_panel_signin', needsSignIn && !liveUrl,
+  );
+  const plan = readAccountPlan(account);
+  const isFreePlan = signedIn && plan === 'free';
+  const isPaidPlan = signedIn && Boolean(plan) && plan !== 'free';
 
-  // Report gate impression once per distinct state.
   useEffect(() => {
-    if (needsSignIn && reportedGateRef.current !== 'signin') {
-      reportedGateRef.current = 'signin';
-      reportEntitlementGateView('creative_studio', 'game_publish_panel_signin', {
-        studio_id: 'game',
-        publish_target: 'game',
-      });
-    } else if (isFreePlan && reportedGateRef.current !== 'unlisted') {
+    if (isFreePlan && reportedGateRef.current !== 'unlisted') {
       reportedGateRef.current = 'unlisted';
       reportEntitlementGateView('creative_studio', 'game_publish_unlisted_upgrade', {
         studio_id: 'game',
@@ -641,7 +640,7 @@ function OpenDesignChoice({
         ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
       });
     }
-  }, [needsSignIn, isFreePlan, upgradeEntryId, campaign]);
+  }, [isFreePlan, upgradeEntryId, campaign]);
 
   function handleUpgradeClick(event: MouseEvent<HTMLAnchorElement>) {
     const clickedId = upgradeEntryId;

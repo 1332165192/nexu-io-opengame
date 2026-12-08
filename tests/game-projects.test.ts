@@ -14,6 +14,8 @@ import { once } from 'node:events';
 import vm from 'node:vm';
 import { diskGameStore, BoundedExternalCoverCache, EXTERNAL_COVER_CACHE_TTL_MS, EXTERNAL_COVER_MAX_BYTES, EXTERNAL_COVER_MAX_ENTRIES, GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableCover, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability, TERMINAL_GAME_PHASES, isTerminalGameState } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
+import { installCloudTrackingBridgeHooks, runWithCloudTrackingActor } from '../gateway/cloud-tracking-context.ts';
+import type { CloudBridgeWorkCreatedEvent, CloudTrackingBridgeHooks } from '../shared/cloud-tracking-bridge.ts';
 import type { ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { gameTools } from '../shared/game-tools.ts';
@@ -68,6 +70,31 @@ test('renaming a game updates the entry title and preserves it across Agent edit
   const regeneratedIndex = (await service.read(game.id, 'index.html')).content;
   assert.equal(regeneratedIndex.replace(managedTitleScript, ''), '<!doctype html><title>Nova &amp; &lt;Stars&gt;</title><svg><title>Icon</title></svg>');
 }));
+
+test('forwards sanitized share referrals on game creation and remix without affecting request replay', () =>
+  fixture(async (service, workspace) => {
+    const events: CloudBridgeWorkCreatedEvent[] = [];
+    installCloudTrackingBridgeHooks({
+      onWorkCreated(_actor, event) { events.push(event); },
+    } as CloudTrackingBridgeHooks);
+    try {
+      await runWithCloudTrackingActor({ accountId: 'creator', externalWorkspaceId: null, workspaceType: 'personal' }, workspace, async () => {
+        const created = await service.create({ ...brief, requestId: 'referral-create', refShareId: 'share_1' });
+        const replay = await service.create({ ...brief, requestId: 'referral-create', refShareId: 'share_2' });
+        assert.equal(replay.game.id, created.game.id);
+        const remixed = await service.remix(created.game.id, { requestId: 'referral-remix', refShareId: ' share_3 ' });
+        const replayedRemix = await service.remix(created.game.id, { requestId: 'referral-remix' });
+        assert.equal(replayedRemix.game.id, remixed.game.id);
+        const privateRemix = await service.remix(created.game.id, { refShareId: 'https://private.example/path' });
+
+        assert.deepEqual(events.map(event => [event.workId, event.sourceWorkId, event.refShareId]), [
+          [created.game.id, undefined, 'share_1'],
+          [remixed.game.id, created.game.id, 'share_3'],
+          [privateRemix.game.id, created.game.id, undefined],
+        ]);
+      });
+    } finally { installCloudTrackingBridgeHooks(null); }
+  }));
 
 test('draft lifecycle, remix, persisted local viewer and concurrent counters',()=>fixture(async(service,workspace)=>{
   assert.deepEqual(await service.catalog(),{games:[]});

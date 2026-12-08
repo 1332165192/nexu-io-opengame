@@ -20,6 +20,8 @@ export interface EntitlementAttributionContext {
   modality?: 'image' | 'video' | 'audio';
   studioId?: string;
   sceneId?: string;
+  gameId?: string;
+  templateId?: string;
   gateReason?: EntitlementGateReason;
   userPlan?: string;
 }

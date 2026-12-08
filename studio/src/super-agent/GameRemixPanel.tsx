@@ -113,7 +113,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
                 data-skin={skin.id}
                 onClick={() => {
                   if (selection.skinId === skin.id) return;
-                  reportGameRemixClick('skin_option', game, skin.id, index + 1);
+                  reportGameRemixClick('skin_option', game ?? gameId, skin.id, index + 1);
                   onChange({ ...selection, skinId: skin.id });
                 }}
               >
@@ -139,7 +139,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
                 title={theme.prompt}
                 onClick={() => {
                   if (selection.skinId === theme.id) return;
-                  reportGameRemixClick('skin_option', game, 'ai');
+                  reportGameRemixClick('skin_option', game ?? gameId, 'ai');
                   onChange({ ...selection, skinId: theme.id });
                 }}
               >
@@ -195,7 +195,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
                     // Every step reaches the running game; the report is sent once, when the thumb is let go.
                     onPreview={next => (onPreview ?? onChange)({ ...selection, params: { ...selection.params, [param.id]: next } })}
                     onCommit={next => onChange({ ...selection, params: { ...selection.params, [param.id]: next } })}
-                    onTrack={() => reportGameRemixClick('param_slider', game, param.id)}
+                    onTrack={() => reportGameRemixClick('param_slider', game ?? gameId, param.id)}
                   />
                 </div>
               );
@@ -208,7 +208,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
               className="om-remix-link"
               data-testid="remix-reset-params"
               onClick={() => {
-                reportGameRemixClick('reset_params', game);
+                reportGameRemixClick('reset_params', game ?? gameId);
                 onChange({ ...selection, params: {} });
               }}
             >
@@ -296,7 +296,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
         <p>{t('You made {score} against a goal of {goal}.', { score: `$${cleared.score}`, goal: `$${cleared.goal}` })}</p>
       )}
       {mode === 'copy' && (
-        <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('share_copy', game, 'cleared'); props.onShare?.(); }}>
+        <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('share_copy', game ?? gameId, 'cleared'); props.onShare?.(); }}>
           <RemixIcon name="share-forward-line" size={14} /><span>{t('Send to a friend')}</span>
         </Button>
       )}
@@ -374,7 +374,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
                 data-side={side}
                 onClick={() => {
                   if (compare === side) return;
-                  reportGameRemixClick('compare_toggle', game, side);
+                  reportGameRemixClick('compare_toggle', game ?? gameId, side);
                   props.onCompare?.(side);
                 }}
               >
@@ -406,7 +406,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
               className="om-remix-suggestion"
               data-testid="remix-suggestion"
               onClick={() => {
-                reportGameRemixClick('agent_suggestion', game, undefined, index + 1);
+                reportGameRemixClick('agent_suggestion', game ?? gameId, undefined, index + 1);
                 send(t(item), 'gameplay');
               }}
             >
@@ -430,7 +430,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
             data-testid="remix-swap-send"
             disabled={!subject.trim()}
             onClick={() => {
-              reportGameRemixClick('swap_hero', game, 'text');
+              reportGameRemixClick('swap_hero', game ?? gameId, 'text');
               send(t('Replace the main character with {subject}. Keep the art style and the gameplay the same.', { subject: subject.trim() }), 'swap');
             }}
           >
@@ -438,7 +438,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
           </Button>
         </div>
       </Section>
-      <Button variant="ghost" className="om-button h-auto om-remix-share" data-testid="remix-share" onClick={() => { reportGameRemixClick('share_copy', game, 'panel'); props.onShare?.(); }}>
+      <Button variant="ghost" className="om-button h-auto om-remix-share" data-testid="remix-share" onClick={() => { reportGameRemixClick('share_copy', game ?? gameId, 'panel'); props.onShare?.(); }}>
         <RemixIcon name="share-forward-line" size={15} /><span>{t('Send to a friend')}</span>
       </Button>
     </aside>

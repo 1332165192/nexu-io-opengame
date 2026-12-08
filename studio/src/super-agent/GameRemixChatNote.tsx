@@ -107,10 +107,10 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
         <dd>{clock((edit.finishedAt ?? now) - edit.startedAt)}</dd>
       </dl>
       <div className="om-remix-row">
-        <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('play_new_version'); onReplay?.(); }}>
+        <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('play_new_version', gameId); onReplay?.(); }}>
           <RemixIcon name="play-fill" size={14} /><span>{t('Play the new version')}</span>
         </Button>
-        <Button variant="ghost" className="om-button h-auto" onClick={() => { reportGameRemixClick('share_copy', null, 'result'); onShare?.(); }}>
+        <Button variant="ghost" className="om-button h-auto" onClick={() => { reportGameRemixClick('share_copy', gameId, 'result'); onShare?.(); }}>
           <RemixIcon name="share-forward-line" size={14} /><span>{t('Send to a friend')}</span>
         </Button>
       </div>
@@ -124,7 +124,7 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
             className="om-remix-suggestion"
             data-testid="remix-again"
             onClick={() => {
-              reportGameRemixClick('remix_again', null, undefined, index + 1);
+              reportGameRemixClick('remix_again', gameId, undefined, index + 1);
               startAgentEdit(gameId, { prompt: t(item), kind: 'gameplay' });
               if (chatId && !onSendBindsChat) claimAgentEdit(gameId, chatId);
               void Promise.resolve(onSend(t(item))).then(sent => { if (sent === false) clearAgentEdit(gameId); }, () => clearAgentEdit(gameId));

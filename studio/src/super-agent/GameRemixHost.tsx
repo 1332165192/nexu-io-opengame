@@ -345,12 +345,17 @@ export function GameRemixHost({
   }, [pendingHere, resumed, signedIn]);
   useEffect(() => { setCleared(null); }, [selection?.skinId, compare]);
 
+  // The conversation takes over after the copy is handed to the Agent.
+  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  const inFeed = Boolean(feedRail) && mode === 'trial';
+  const showPanel = !handedToAgent && (!inFeed || panelOpen);
+  const panelVisible = Boolean(showPanel && (mode === 'copy' || (mode === 'trial' && template && selection)));
   const shownRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!mode || !templateGame || shownRef.current === `${mode}:${gameId}`) return;
+    if (!panelVisible || shownRef.current === `${mode}:${gameId}`) return;
     shownRef.current = `${mode}:${gameId}`;
-    reportGameRemixShown(templateGame);
-  }, [gameId, mode, templateGame]);
+    reportGameRemixShown(templateGame ?? gameId);
+  }, [gameId, mode, panelVisible, templateGame]);
 
   const backfilled = useRef(new Set<string>());
   useEffect(() => {
@@ -406,10 +411,10 @@ export function GameRemixHost({
       const key = `${gameId}:${selection?.skinId}`;
       if (readyReportedRef.current !== key) {
         readyReportedRef.current = key;
-        reportGameRemixResult('remix_ready', templateGame ?? null, sinceLoadMs);
+        reportGameRemixResult('remix_ready', templateGame ?? gameId, sinceLoadMs);
       }
     } else if (event.event === 'level_clear') {
-      reportGameRemixResult('level_clear', templateGame ?? null);
+      reportGameRemixResult('level_clear', templateGame ?? gameId);
       setCleared(event);
     } else if (event.event === 'level_start') {
       inPlayRef.current = true;
@@ -443,8 +448,6 @@ export function GameRemixHost({
 
   if (!mode) return <>{children}</>;
 
-  // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
-  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
   const agentWorking = handedToAgent && !remix.agentEdits[gameId]?.finishedAt;
   // The comparison belongs to the panel; without the panel the copy itself is always what plays.
   const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
@@ -461,7 +464,6 @@ export function GameRemixHost({
   const revision = heldRevision.current.revision;
 
   // In the trial the feed stage keeps its side rail and only its picture is swapped for the remix frame.
-  const inFeed = Boolean(feedRail) && mode === 'trial';
   const frameNode = remixFrame && template && selection ? (
       <GameRemixFrame
         // The original side of the comparison plays the template's own untouched files.
@@ -482,7 +484,7 @@ export function GameRemixHost({
 
   const handleMakeMine = () => {
     if (!template) return;
-    reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
+    reportGameRemixClick('make_mine', templateGame ?? gameId, selection?.skinId);
     if (!signedIn) {
       setPendingMakeMine(template.id);
       return;
@@ -490,7 +492,6 @@ export function GameRemixHost({
     void runMakeMine();
   };
 
-  const showPanel = !handedToAgent && (!inFeed || panelOpen);
   const reskinToggle = inFeed && template && !handedToAgent
     ? { open: panelOpen, onToggle: () => setPanelOpen(open => !open) }
     : undefined;

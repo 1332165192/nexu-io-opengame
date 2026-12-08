@@ -11,6 +11,8 @@ import { clearActiveTemplateAttribution, readActiveTemplateAttribution, remember
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { trackMotion } from './tracking';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from './trackingV2';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config.ts';
 import { peekUpgradeIntent, resetUpgradeIntent } from './upgradeIntent';
 
 const hooks = vi.hoisted(() => ({ account: undefined as unknown, request: vi.fn() }));
@@ -606,5 +608,42 @@ it('opens hosted /auth/upgrade-handoff for Manage subscription and openPlansDial
     openSpy.mockRestore();
     resetAccountSummaryCacheForTest();
     setCachedCloudDisklessMode(null);
+  }
+});
+
+it('gives the Account upgrade card one v2 click with the same template and entry as hosted checkout', async () => {
+  setCachedCloudDisklessMode(true);
+  resetAccountSummaryCacheForTest();
+  const openSpy = vi.spyOn(window, 'open').mockReturnValue({ opener: window } as Window);
+  const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+  vi.stubGlobal('fetch', vi.fn(async (_input, init?: RequestInit) => {
+    sent.push(...JSON.parse(String(init?.body)).events);
+    return Response.json({ ok: true });
+  }));
+  configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+    protocol: 'v2', env: 'test', surface: 'cloud_web', posthogEnabled: true, allowlistEnabled: true,
+    appVersion: '2.0.0', appCommit: '1234567', testRunId: '55555555-5555-4555-8555-555555555555',
+  }));
+  try {
+    const page = await open({ state: 'signed-in', plan: 'free', authMode: 'oidc' });
+    rememberActiveTemplateAttribution({ templateId: 'motion-demo' });
+    const upgrade = [...page.querySelectorAll('button')].find(item => item.textContent === 'Upgrade to Plus');
+    expect(upgrade).toBeDefined();
+    await act(async () => upgrade!.click());
+    await flushTrackingV2();
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    const checkout = new URL(String(openSpy.mock.calls[0]?.[0])).searchParams;
+    expect(checkout.get('template_id')).toBe('motion-demo');
+    expect(checkout.get('entry_id')).toMatch(uuid);
+    expect(sent.filter(event => event.event_name === 'element_clicked').map(event => event.properties)).toMatchObject([
+      { page: 'settings', element: 'view_plans', template_id: 'motion-demo', hook_id: checkout.get('hook_id'), entry_id: checkout.get('entry_id') },
+    ]);
+  } finally {
+    openSpy.mockRestore();
+    clearActiveTemplateAttribution();
+    resetAccountSummaryCacheForTest();
+    setCachedCloudDisklessMode(null);
+    resetTrackingV2ForTests();
+    vi.unstubAllGlobals();
   }
 });

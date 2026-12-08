@@ -4,6 +4,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import type { CreativePage } from './exploreTracking';
 import type { AccountSummary } from '../../../shared/provider-directory';
+import { templateTrackingIds } from './entitlementAttribution';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
@@ -68,6 +69,7 @@ export function BalanceMenuItem({ balance, quota, trackingPage, openUsage }: { b
         area: 'header',
         element: 'manage_subscription',
         nav_target: 'account',
+        ...templateTrackingIds(),
       });
     }
     openUsage();

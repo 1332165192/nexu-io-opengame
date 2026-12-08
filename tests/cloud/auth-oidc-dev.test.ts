@@ -1897,7 +1897,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.match(cancelCbRes.headers.get('location') ?? '', /auth_cancelled=1/);
   });
 
-  it('forwards v2 attribution on silent_sync and handles silent/interactive callback failures and forged callbacks without legacy sign-in telemetry', async () => {
+  it('keeps silent sync out of active login attribution and handles callback failures and forged callbacks', async () => {
     const config = makeConfig({
       APP_PUBLIC_ORIGIN: 'http://127.0.0.1:4173',
       OIDC_CLIENT_SECRET: 'hs256-client-secret-32-bytes-minimum!',
@@ -1967,17 +1967,16 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
 
     const deviceId = '33333333-4444-4555-8666-777777777777';
 
-    // 1. silent_sync login_required -> forwards v2 handoff (surface, device_id, hook_id, paired entry_id) to AMR
-    //    and redirects quietly to /auth/silent-complete?od_sso=miss on login_required.
+    // Silent sync must not enter the active sign-in funnel, even if a link supplied attribution.
     const missLogin = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
     assert.equal(missLogin.status, 302);
     const missAuthUrl = new URL(missLogin.headers.get('location')!);
-    assert.equal(missAuthUrl.searchParams.get('surface'), 'cloud_web');
-    assert.equal(missAuthUrl.searchParams.get('device_id'), deviceId);
-    assert.equal(missAuthUrl.searchParams.get('hook_id'), 'other_hook');
-    assert.ok(missAuthUrl.searchParams.get('entry_id'));
+    assert.equal(missAuthUrl.searchParams.get('prompt'), 'none');
+    for (const key of ['surface', 'device_id', 'hook_id', 'entry_id']) {
+      assert.equal(missAuthUrl.searchParams.get(key), null);
+    }
     const missState = missAuthUrl.searchParams.get('state')!;
     const missCookies = missLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const missCb = await app.request(
@@ -1992,8 +1991,8 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
     const okAuth1 = new URL(okLogin1.headers.get('location')!);
-    assert.equal(okAuth1.searchParams.get('surface'), 'cloud_web');
-    assert.equal(okAuth1.searchParams.get('device_id'), deviceId);
+    assert.equal(okAuth1.searchParams.get('surface'), null);
+    assert.equal(okAuth1.searchParams.get('device_id'), null);
     currentNonce = okAuth1.searchParams.get('nonce')!;
     const okCookies1 = okLogin1.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const okCb1 = await app.request(

@@ -927,8 +927,7 @@ function renderAuthPopupCallbackResponse(options: {
     const { authorizationUrl, txCookieValue, state } = await deps.oidc.startLogin(returnTo, {
       popup, popupAttemptId,
       prompt: switchAccount ? 'login' : prompt,
-      ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : {}),
-      v2Handoff,
+      ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : { v2Handoff }),
     });
     const headers = new Headers();
     if (silent) {
@@ -938,7 +937,7 @@ function renderAuthPopupCallbackResponse(options: {
         'Set-Cookie',
         serializeCookie(
           silentSignInCookieName(state),
-          encodeURIComponent(JSON.stringify({ tx: txCookieValue, returnTo, hookId, entryId, deviceId, startedAt: Date.now() })),
+          encodeURIComponent(JSON.stringify({ tx: txCookieValue, returnTo })),
           {
             httpOnly: true,
             secure: secureCookie,
@@ -1391,7 +1390,7 @@ function renderAuthPopupCallbackResponse(options: {
       try {
         const challenge = await amrIdentity.requestOneTapChallenge({
           expectedOrigin,
-          surface: 'motion_web',
+          surface: 'cloud_web',
           attemptId,
           browserBindingHash,
         });
@@ -1622,7 +1621,7 @@ function renderAuthPopupCallbackResponse(options: {
           challengeId,
           idToken,
           expectedOrigin,
-          surface: 'motion_web',
+          surface: 'cloud_web',
           browserBindingHash,
           attribution,
           ...(referralCode ? { referralCode } : {}),

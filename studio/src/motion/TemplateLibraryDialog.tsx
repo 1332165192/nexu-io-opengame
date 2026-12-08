@@ -655,8 +655,9 @@ export function TemplateLibraryDialog(props: Props) {
       if (previewLatest.current?.id === template?.id && detailView.current?.id === view?.id) { setManualCopy(''); setCopiedHandoff(!hasDismissedLocalAgentHandoff()); showToast(handoffPreview ? t(submit ? 'Contribution instruction copied. Paste into your Agent to prepare a reusable template and contribution PR.' : 'Copied. Paste into your Agent, add your materials and requirements, then send.') : 'Copied. Paste into your Agent.', 'info'); }
       if (template) tracking.reportCopyResult(template, 'clipboard_written', attemptId, submit, view, method);
     } catch {
-      if (previewLatest.current?.id === template?.id && detailView.current?.id === view?.id) { setManualCopy(text); setCopiedHandoff(false); setPromptExpanded(true); showToast(handoffPreview ? t('Copy failed. Select the instruction in this section to copy manually, or try again.') : 'Copy failed. Select and copy the instruction below.', 'error', 'feedback'); }
-      if (template) tracking.reportCopyResult(template, 'manual_fallback_shown', attemptId, submit, view);
+      const showFallback = previewLatest.current?.id === template?.id && detailView.current?.id === view?.id;
+      if (showFallback) { setManualCopy(text); setCopiedHandoff(false); setPromptExpanded(true); showToast(handoffPreview ? t('Copy failed. Select the instruction in this section to copy manually, or try again.') : 'Copy failed. Select and copy the instruction below.', 'error', 'feedback'); }
+      if (template) tracking.reportCopyResult(template, showFallback ? 'manual_fallback_shown' : 'failed', attemptId, submit, view);
     }
   }
   async function copyBrandInstruction(template: GalleryTemplate, submit = false): Promise<string | null> {

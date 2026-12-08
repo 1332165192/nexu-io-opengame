@@ -165,7 +165,7 @@ export function routeUpgradeClick(
   source: CampaignEntrySource,
   entryId: string,
   options: {
-    context?: Pick<CampaignPricingContext, 'studioId' | 'modality' | 'gameId' | 'templateId'>;
+    context?: Pick<CampaignPricingContext, 'studioId' | 'modality' | 'gameId' | 'templateId' | 'hookId'>;
     /** The entry's own sign-in state when it knows it (a card shown only to signed-in accounts); otherwise the app's. */
     signedIn?: boolean;
     report?: (destination: UpgradeDestination) => void;

@@ -1,5 +1,6 @@
 import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
 import { isDesktopApp } from '../utils/platformHost';
+import { appendV2CheckoutParams } from './trackingV2';
 import type { EntryAttribution } from './entitlementAttribution';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
@@ -113,6 +114,12 @@ export function buildCloudSubscriptionUrl(
     ),
     ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
     ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
+  });
+  appendV2CheckoutParams(params, {
+    hookId: attribution.hookId,
+    entryId: attribution.entryId,
+    studio: attribution.studioId,
+    workType: attribution.gameId ? 'game' : attribution.templateId || attribution.modality === 'video' ? 'motion' : undefined,
   });
   const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';
   if (useUpgradeHandoff) {

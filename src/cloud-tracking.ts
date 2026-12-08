@@ -195,6 +195,7 @@ export interface CloudTrackingHandle {
   browserConfig(): BrowserTrackingRuntimeConfig;
   setInternalPrincipalsMatcher(matcher: InternalPrincipalsMatcher): void;
   flushUnknownHostSummary(now?: Date): UnknownHostSummary;
+  allowsBrowserOrigin(origin: string | null): boolean;
   acceptBrowserBatch(payload: unknown, context?: BrowserBatchContext): number;
 
   // OpenDesign Server v2 Emitters (8 events — direct replacement, no legacy methods)
@@ -246,6 +247,7 @@ function disabledCloudTracking(
     browserConfig: () => browserRuntimeConfig,
     setInternalPrincipalsMatcher: () => {},
     flushUnknownHostSummary: (now?: Date) => hostGate.flushDailySummary(now),
+    allowsBrowserOrigin: () => false,
     acceptBrowserBatch: () => 0,
     trackWorkCreated: () => false,
     trackWorkUsableReached: () => false,
@@ -640,6 +642,14 @@ export function createCloudTracking(
     return enqueueValidated(record);
   }
 
+  function allowsBrowserOrigin(origin: string | null): boolean {
+    const hostCheck = hostGate.checkClientHost(trackingEnv, origin);
+    if (!hostCheck.allowed) {
+      options.onDroppedEvent?.('prod_host_not_allowlisted', { host: hostCheck.hostname });
+    }
+    return hostCheck.allowed;
+  }
+
   return {
     isEnabled: isActive,
     isPosthogEnabled: isPosthogActive,
@@ -682,19 +692,10 @@ export function createCloudTracking(
     flushUnknownHostSummary(now?: Date): UnknownHostSummary {
       return hostGate.flushDailySummary(now);
     },
+    allowsBrowserOrigin,
     acceptBrowserBatch(payload: unknown, context: BrowserBatchContext = {}): number {
       if (!isPosthogActive() && !(isTracertActive() && tracertNode)) return 0;
-      if (context.doNotTrack) return 0;
-
-      // Gate 2: enforce production hostname allowlist on client-originated batches.
-      const hostCheck = hostGate.checkClientHost(
-        trackingEnv,
-        context.origin ?? context.host ?? null,
-      );
-      if (!hostCheck.allowed) {
-        options.onDroppedEvent?.('prod_host_not_allowlisted', { host: hostCheck.hostname });
-        return 0;
-      }
+      if (context.doNotTrack || !allowsBrowserOrigin(context.origin ?? context.host ?? null)) return 0;
 
       const rawItems =
         payload && typeof payload === 'object' && Array.isArray((payload as { events?: unknown }).events)

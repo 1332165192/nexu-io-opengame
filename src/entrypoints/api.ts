@@ -1,5 +1,6 @@
 import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type PublishApprovalStore } from '../../shared/publish-approval.ts';
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
+import { parseWebMcpTrackingReport } from '../routes/webmcp-tracking.ts';
 import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
@@ -4254,6 +4255,43 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
     return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);
   });
+
+  for (const prefix of ['/motion-api', '/cloud-api']) {
+    app.post(`${prefix}/tracking/webmcp`, bodyLimit({ maxSize: 2048 }), async (c) => {
+      if (!/^application\/json(?:\s*;|$)/i.test(c.req.header('content-type') ?? '')) {
+        return c.json({ error: 'Content-Type must be application/json' }, 415);
+      }
+      const origin = c.req.header('origin');
+      const requestOrigin = new URL(c.req.url).origin;
+      const expectedOrigin = config.APP_PUBLIC_ORIGIN ? new URL(config.APP_PUBLIC_ORIGIN).origin : requestOrigin;
+      if (c.req.header('sec-fetch-site') !== 'same-origin' || (origin && origin !== expectedOrigin)) {
+        return c.json({ error: 'Same-origin browser fetch required' }, 403);
+      }
+      if (!cloudTracking.isEnabled() || c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1' ||
+        !cloudTracking.allowsBrowserOrigin(origin ?? c.req.header('host') ?? requestOrigin)) {
+        return c.json({ accepted: false }, 202);
+      }
+      const ip = resolveTrustedClientIp(c.req.raw.headers, { trustProxyHops: config.TRUST_PROXY_HOPS, fallback: 'local' });
+      if (!(await checkTrackingRateLimit(ip))) return c.json({ error: 'Too many tracking requests' }, 429);
+
+      const report = parseWebMcpTrackingReport(await c.req.json().catch(() => null));
+      if (!report) return c.json({ error: 'Invalid WebMCP tracking report' }, 400);
+      const auth = await resolveOptionalTrackingAuth(authDeps, c.req.raw);
+      const cookies = parseCookies(c.req.header('cookie'));
+      const accepted = cloudTracking.trackToolCallFinished({
+        accountId: auth?.appUserId ?? auth?.userId,
+        workspaceId: auth?.externalWorkspaceId,
+        workspaceType: auth?.workspaceType,
+        email: auth?.email,
+        deviceId: c.req.header(V2_HEADER_NAMES.deviceId) ?? cookies[V2_COOKIE_NAMES.deviceId],
+        studio: report.studio,
+        workType: report.props.work_id && report.studio !== 'super_agent' ? report.studio : 'none',
+        surface: 'cloud_web',
+        traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? report.props.tool_call_id,
+      }, report.props);
+      return c.json({ accepted }, 202);
+    });
+  }
 
   // POST /motion-api/feedback — Authoritative server persistence + `feedback_submitted` emission.
   // Stores optional free-text `note` strictly in first-party PG (`work_feedback`) and NEVER emits it to analytics.

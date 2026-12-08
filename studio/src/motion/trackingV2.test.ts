@@ -45,6 +45,9 @@ import { resolveV2PageArrival } from '../router/routeRegistry';
 import { readWorkspacePage } from './workspacePageRouting';
 import { EntitlementModalHost, preloadEntitlementPromoModal } from './EntitlementModalHost';
 import { openEntitlementModal } from './entitlementModalBus';
+import { PricingEntry } from './PricingEntry';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { clearActiveTemplateAttribution, rememberActiveTemplateAttribution } from './entitlementAttribution';
 import { StudioFreeGateCard } from './monetization/StudioFreeGateCard';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import {
@@ -56,7 +59,7 @@ import {
 import { finishAgentEdit, resetGameSkinsForTest, startAgentEdit } from './game/gameSkins';
 import { GameRemixPanel, GameSkinStrip } from '../super-agent/GameRemixPanel';
 import { GameRemixChatNote } from '../super-agent/GameRemixChatNote';
-import { GameShareGuide, resetShareGuideMemoryForTests } from '../super-agent/GameShareGuide';
+import { GameShareGuide, openGameShareFromRemix, resetShareGuideMemoryForTests } from '../super-agent/GameShareGuide';
 import type { GameCard } from '../../../shared/game-contract';
 import type { GameSkinTemplate } from './game/gameSkins';
 
@@ -385,6 +388,7 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
     try {
       act(() => root.render(createElement(EntitlementModalHost)));
       act(() => {
+        rememberActiveTemplateAttribution({ gameId: 'game-template-4' });
         openEntitlementModal({ mode: 'guest', hookId: 'assets_empty' });
       });
       act(() => {
@@ -396,14 +400,77 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       const clicks = sent.filter((e) => e.event_name === 'element_clicked');
       expect(views).toHaveLength(1);
       expect(clicks).toHaveLength(1);
+      expect(views[0]!.properties).toMatchObject({ work_id: 'game-template-4' });
+      expect(clicks[0]!.properties).toMatchObject({ work_id: 'game-template-4' });
       expect((views[0]!.properties as Record<string, unknown>).entry_id).toBe(
         (clicks[0]!.properties as Record<string, unknown>).entry_id,
       );
       expect((clicks[0]!.properties as Record<string, unknown>).element).toBe('dismiss');
       expect((clicks[0]!.properties as Record<string, unknown>).option_value).toBe('close_button');
     } finally {
+      clearActiveTemplateAttribution();
       act(() => root.unmount());
     }
+  });
+
+  it('stamps the Pricing entry with the same click ID and expires template attribution after 30 minutes', async () => {
+    const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      sent.push(...JSON.parse(String(init?.body)).events);
+      return Response.json({ ok: true });
+    }));
+    configureTrackingV2(v2RuntimeConfig());
+    setCachedCloudDisklessMode(true);
+    const clicked = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const now = vi.spyOn(Date, 'now');
+    const began = Date.now();
+    now.mockReturnValue(began);
+    try {
+      rememberActiveTemplateAttribution({ templateId: 'saved-motion-template' });
+      await act(async () => root.render(createElement(PricingEntry, { trackingPage: 'explore', onCheckout: clicked })));
+      const link = host.querySelector('a')!;
+      link.addEventListener('click', event => event.preventDefault());
+      act(() => link.click());
+      const checkout = new URL(link.href).searchParams;
+      expect(checkout.get('entry_id')).toBe(clicked.mock.calls[0]![0]);
+      expect(checkout.get('template_id')).toBe('saved-motion-template');
+      await flushTrackingV2();
+      expect(sent[0]?.properties).toMatchObject({
+        element: 'pricing_entry', entry_id: checkout.get('entry_id'), template_id: 'saved-motion-template',
+      });
+
+      now.mockReturnValue(began + 30 * 60 * 1000 + 1);
+      act(() => link.click());
+      expect(new URL(link.href).searchParams.has('template_id')).toBe(false);
+      await flushTrackingV2();
+      expect(sent[1]?.properties).not.toHaveProperty('template_id');
+    } finally {
+      act(() => root.unmount());
+      now.mockRestore();
+      setCachedCloudDisklessMode(null);
+      clearActiveTemplateAttribution();
+    }
+  });
+
+  it('keeps exposure instance keys local and validates dynamic click option slugs', async () => {
+    const sent: Array<{ properties: Record<string, unknown> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      sent.push(...JSON.parse(String(init?.body)).events);
+      return Response.json({ ok: true });
+    }));
+    configureTrackingV2(v2RuntimeConfig());
+    const view = { page: 'library', area: 'template_detail', element: 'detail' } as const;
+    expect(trackV2ElementViewed(view, { viewKey: 'Skill-One' })).toBe('queued');
+    expect(trackV2ElementViewed(view, { viewKey: 'skill_one' })).toBe('duplicate');
+    expect(trackV2ElementViewed(view, { viewKey: 'skill-two' })).toBe('queued');
+    expect(trackV2ElementClicked({ ...view, option_value: 'Skill.One' })).toBe('queued');
+    expect(trackV2ElementClicked({ ...view, option_value: 'test@example.test' })).toBe('queued');
+    await flushTrackingV2();
+    expect(sent.map(event => event.properties.option_value)).toEqual([undefined, undefined, 'skill_one', undefined]);
+    expect(sent.every(event => !Object.hasOwn(event.properties, 'viewKey'))).toBe(true);
   });
 
   it('fixes cross-subdomain referrer classification, DNT cookie suppression, async config activation, work_load trace_id, template search, MAGI-2 checkout params, and studio feedback scenes', async () => {
@@ -602,8 +669,7 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       expect(sent.filter((e) => e.event_name === 'element_viewed')).toHaveLength(0);
       expect(sent.filter((e) => e.event_name === 'element_clicked')).toHaveLength(1);
 
-      // 2. GameRemixPanel cleared (win) card, panel Share, and GameRemixChatNote Share chained to
-      // .om-sa-share-trigger inside an ACTIVE GameShareGuide (which invokes reportGameClick('game_share_guide', 'share_from_guide'))
+      // 2. Remix share actions open the toolbar control without being counted as guide clicks.
       sent.length = 0;
       resetShareGuideMemoryForTests();
       resetGameSkinsForTest();
@@ -649,14 +715,14 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
                 selection: { skinId: 'neon', params: {} },
                 cleared: { level: 1, score: 500, goal: 300 },
                 onChangeSelection: vi.fn(),
-                onShare: () => container.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click(),
+                onShare: () => openGameShareFromRemix(container.querySelector<HTMLButtonElement>('.om-sa-share-trigger')),
               }),
               createElement(GameRemixChatNote, {
                 gameId: 'copy-1',
                 chatId: 'chat-1',
                 busy: false,
                 onSend: vi.fn(),
-                onShare: () => container.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click(),
+                onShare: () => openGameShareFromRemix(container.querySelector<HTMLButtonElement>('.om-sa-share-trigger')),
               }),
             ),
           );
@@ -674,7 +740,7 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
         expect(document.body.querySelector('.om-sa-share-guide-bubble')).toBeNull();
         const clearedClicks = sent.filter((e) => e.event_name === 'element_clicked');
         expect(clearedClicks).toHaveLength(1);
-        expect((clearedClicks[0]!.properties as Record<string, unknown>).element).toBe('share');
+        expect(clearedClicks[0]!.properties).toMatchObject({ area: 'game_remix', element: 'share_copy', option_value: 'cleared' });
 
         // 2b. Panel Share with active GameShareGuide
         sent.length = 0;
@@ -687,7 +753,7 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
         expect(shareTriggerClicked).toHaveBeenCalledTimes(2);
         const panelClicks = sent.filter((e) => e.event_name === 'element_clicked');
         expect(panelClicks).toHaveLength(1);
-        expect((panelClicks[0]!.properties as Record<string, unknown>).element).toBe('share');
+        expect(panelClicks[0]!.properties).toMatchObject({ area: 'game_remix', element: 'share_copy', option_value: 'panel' });
 
         // 2c. GameRemixChatNote "Send to a friend" Share with active GameShareGuide
         sent.length = 0;
@@ -702,14 +768,22 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
         expect(shareTriggerClicked).toHaveBeenCalledTimes(3);
         const chatNoteClicks = sent.filter((e) => e.event_name === 'element_clicked');
         expect(chatNoteClicks).toHaveLength(1);
-        expect((chatNoteClicks[0]!.properties as Record<string, unknown>).element).toBe('share');
+        expect(chatNoteClicks[0]!.properties).toMatchObject({ area: 'game_remix', element: 'share_copy', option_value: 'result', work_id: 'copy-1' });
+
+        sent.length = 0;
+        renderShareChain('copy-guide-4');
+        act(() => container.querySelector<HTMLButtonElement>('.om-sa-share-trigger')!.click());
+        await flushTrackingV2();
+        const guideClicks = sent.filter((e) => e.event_name === 'element_clicked');
+        expect(guideClicks).toHaveLength(1);
+        expect(guideClicks[0]!.properties).toMatchObject({ area: 'game_share_guide', element: 'share_from_guide' });
       } finally {
         rectSpy.mockRestore();
         resetGameSkinsForTest();
         resetShareGuideMemoryForTests();
       }
 
-      // 3. Gallery card one-click skin strip stops propagation to parent card cover click and emits exactly 1 v2 element_clicked (element: 'play')
+      // 3. The gallery skin strip records its own click and stops propagation to the card cover.
       sent.length = 0;
       const parentTileClicked = vi.fn(() => {
         reportGameClick('game_market', 'open_game', sampleGame);
@@ -723,7 +797,6 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
               template: sampleTemplate,
               onOpen: () => {
                 reportGameRemixClick('skin_option', sampleGame, 'open');
-                reportGameClick('game_market', 'open_game', sampleGame);
               },
             }),
           ),
@@ -738,8 +811,9 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       expect(skinClicks).toHaveLength(1);
       expect((skinClicks[0]!.properties as Record<string, unknown>)).toMatchObject({
         page: 'studio',
-        area: 'game_gallery',
-        element: 'play',
+        area: 'game_remix',
+        element: 'skin_option',
+        option_value: 'open',
         work_id: 'gold-miner',
       });
 
@@ -757,15 +831,17 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       expect(leaderboardClicks).toHaveLength(2);
       expect(leaderboardClicks[0]!.properties).toMatchObject({
         page: 'studio',
-        area: 'game_gallery',
-        element: 'play',
+        area: 'game_leaderboard',
+        element: 'open',
+        option_value: 'market_trends',
         position: 1,
         work_id: 'gold-miner',
       });
       expect(leaderboardClicks[1]!.properties).toMatchObject({
         page: 'studio',
-        area: 'game_gallery',
+        area: 'game_leaderboard',
         element: 'remix',
+        option_value: 'market_trends',
         position: 2,
         work_id: 'gold-miner',
       });

@@ -398,11 +398,11 @@ export function GameLeaderboards({
   };
 
   /** A board chip scrolls its column to the start of the row; every board stays on screen. */
-  const jumpToColumn = (key: string) => {
+  const jumpToColumn = (key: string, position: number) => {
     dismissGuide();
     setActiveChip(key);
     const column = spreadColumns.find(item => item.key === key);
-    if (column) reportLeaderboardChipClick(column.board);
+    if (column) reportLeaderboardChipClick(column.board, position);
     const scroller = scrollerRef.current;
     const node = scroller?.querySelector<HTMLElement>(`[data-board="${key}"]`);
     if (scroller && node && typeof scroller.scrollTo === 'function') {
@@ -415,7 +415,7 @@ export function GameLeaderboards({
       <div className="om-game-boards-toolbar">
         {spreadColumns.length > 1 ? (
           <ChipRail className="om-game-boards-chips" role="group" aria-label={t('Jump to a leaderboard')}>
-            {spreadColumns.map(column => (
+            {spreadColumns.map((column, index) => (
               <Button
                 key={column.key}
                 variant="plain"
@@ -423,7 +423,7 @@ export function GameLeaderboards({
                 className="om-game-boards-subchip"
                 data-board-chip={column.key}
                 aria-pressed={(activeChip ?? spreadColumns[0]?.key) === column.key}
-                onClick={() => jumpToColumn(column.key)}
+                onClick={() => jumpToColumn(column.key, index + 1)}
               >
                 {column.label}
               </Button>
