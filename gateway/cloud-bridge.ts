@@ -137,7 +137,12 @@ export type CloudBridge = {
    * optional string `code`) on failure.
    */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
-  /** Stops running conversations and ends open event streams before the HTTP server closes. */
+  /**
+   * Starts shutting down while requests keep being served: stops picking up other servers' conversation turns and
+   * ends open conversation event streams so the HTTP server can drain. Call it before the server closes, `close()` after.
+   */
+  drain(): void;
+  /** Stops accepting conversation requests and hands running conversations over; call it after the HTTP server drained. */
   close(): Promise<void>;
 };
 
@@ -217,6 +222,7 @@ export async function createCloudBridge(
   const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   const pilotSession = pilotAuthorization ? options.pilotSession : undefined;
   let closing = false;
+  let draining = false;
 
   // Conversation services are cached per store object, so each person keeps one store for
   // the lifetime of the process. The store is created synchronously so concurrent first
@@ -288,7 +294,7 @@ export async function createCloudBridge(
   };
   const resumeDetachedPilotTurns = async (session: (sessionKey: string) => AmrPilotSession) => {
     for (const owner of await ownersWithDetachedTurns()) {
-      if (closing) return;
+      if (closing || draining) return;
       const store = await storeFor(owner);
       const recoveredActor = await ensureOwnerTrackingActor(owner, store.directory);
       await runWithCloudTrackingActor(recoveredActor, store.directory, () =>
@@ -297,7 +303,7 @@ export async function createCloudBridge(
     }
   };
   const scanPilotTurns = () => {
-    if (closing || scanning || !pilotSession) return;
+    if (closing || draining || scanning || !pilotSession) return;
     scanning = resumeDetachedPilotTurns(pilotSession)
       .catch(error => console.warn('[cloud-bridge] Could not pick up cloud turns', { error: (error as Error)?.message }))
       .finally(() => { scanning = undefined; });
@@ -314,7 +320,7 @@ export async function createCloudBridge(
   };
 
   const resumeDetachedOwnerTurn = async (owner: CloudDataOwner, chatId: string) => {
-    if (closing || !pilotSession || !isCloudDataOwner(owner)) return;
+    if (closing || draining || !pilotSession || !isCloudDataOwner(owner)) return;
     const store = await storeFor(owner);
     const recoveredActor = await ensureOwnerTrackingActor(owner, store.directory);
     const storedGrant = options.turns
@@ -341,7 +347,7 @@ export async function createCloudBridge(
       : Promise.resolve(undefined),
     options.cluster && pilotSession
       ? options.cluster.subscribeTurnDetached((owner, chatId) => {
-          if (!closing) {
+          if (!closing && !draining) {
             void resumeDetachedOwnerTurn(owner, chatId).catch(error => {
               console.warn('[cloud-bridge] Could not pick up detached cloud turn', {
                 chatId,
@@ -423,6 +429,11 @@ export async function createCloudBridge(
     async stopPilotSession(sessionKey) {
       await stopLocalPilotSession(sessionKey);
       await options.cluster?.publishSessionRevoked(sessionKey).catch(() => {});
+    },
+    drain() {
+      draining = true;
+      clearInterval(scanTimer);
+      for (const store of stores.values()) superAgent.superAgentConversations(store).endEventStreams();
     },
     async close() {
       closing = true;

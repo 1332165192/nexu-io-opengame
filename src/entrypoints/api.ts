@@ -555,7 +555,26 @@ interface CloudBridge {
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
+  /** Stops picking up other servers' conversation turns and ends open event streams; requests are still served. */
+  drain(): void;
+  /** Refuses further conversation requests and hands running turns over. */
   close(): Promise<void>;
+}
+
+/**
+ * Registers the HTTP server and the Cloud Bridge for shutdown. Hooks run LIFO: conversation event streams end first
+ * so they do not hold the drain open, then requests already in flight complete, and only then does the bridge
+ * refuse conversation requests and hand running turns over. Closing the bridge first answered requests caught
+ * mid-flight by SIGTERM with 503 during a rolling deploy (OPEND-6399).
+ */
+export function registerHttpShutdown(
+  shutdown: Pick<ShutdownCoordinator, 'register'>,
+  closeServer: () => Promise<void>,
+  bridge?: () => Promise<Pick<CloudBridge, 'drain' | 'close'>>,
+): void {
+  if (bridge) shutdown.register('cloud-bridge', async () => (await bridge()).close());
+  shutdown.register('http-server', closeServer);
+  if (bridge) shutdown.register('cloud-bridge-drain', async () => (await bridge()).drain());
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
 type CloudLibraryIndexInput = Omit<Parameters<AssetLibraryService['indexShelfFiles']>[0], 'workspaceId'>;
@@ -5615,18 +5634,11 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     });
   });
 
-  shutdown.register('http-server', () =>
-    closeHttpServerWithDrain(server, {
-      activeDrainTimeoutMs: options.httpDrainTimeoutMs,
-      logger,
-    }),
+  registerHttpShutdown(
+    shutdown,
+    () => closeHttpServerWithDrain(server, { activeDrainTimeoutMs: options.httpDrainTimeoutMs, logger }),
+    isCloudBridgeEnabled(config) ? () => loadCloudBridge(config, authStore) : undefined,
   );
-  // Runs before 'http-server' (LIFO): ends conversation event streams so close() is not held open.
-  if (isCloudBridgeEnabled(config)) {
-    shutdown.register('cloud-bridge', async () => {
-      await (await loadCloudBridge(config, authStore)).close();
-    });
-  }
 
   // Periodic cleanup of anonymous DCR OAuth clients that never exchanged a token (spec §6.6).
   if (config.AUTH_MODE === 'oidc' && config.MCP_OAUTH_MODE === 'proxy') {

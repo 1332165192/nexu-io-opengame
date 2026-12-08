@@ -1793,6 +1793,8 @@ function renderAuthPopupCallbackResponse(options: {
       const rawSession = readBrowserSessionToken(cookies);
       const isUnavailableView = c.req.query('unavailable') === '1';
       const isReauthReturn = c.req.query('reauth') === '1';
+      const requestsFreshSignIn = c.req.query('prompt') === 'login';
+      const cancelledFreshSignIn = requestsFreshSignIn && c.req.query('auth_cancelled') === '1';
       const signUpgradeSessionBinding = (sessionToken: string): string =>
         createHmac('sha256', trackingAttestationSecret)
           .update(`upgrade-retry:${sha256Hex(sessionToken)}`)
@@ -1826,6 +1828,7 @@ function renderAuthPopupCallbackResponse(options: {
         reauthUrl.searchParams.delete('expectedSession');
         reauthUrl.searchParams.delete('expectedAppUserId');
         reauthUrl.searchParams.delete('unavailable');
+        if (requestsFreshSignIn) reauthUrl.searchParams.delete('auth_cancelled');
         if (options?.markReauth) {
           reauthUrl.searchParams.set('reauth', '1');
         } else {
@@ -1856,11 +1859,11 @@ function renderAuthPopupCallbackResponse(options: {
         });
       const authRequiredResponse = (code: 'UNAUTHORIZED' | 'REAUTH_REQUIRED', errorMessage: string, options?: { promptLogin?: boolean; markReauth?: boolean }) => {
         const loginHref = buildLoginHref({
-          promptLogin: options?.promptLogin,
+          promptLogin: options?.promptLogin || requestsFreshSignIn,
           markReauth: options?.markReauth,
         });
         if (prefersHtml) {
-          if (deps.oidc && !(options?.markReauth && isReauthReturn)) {
+          if (deps.oidc && !cancelledFreshSignIn && !(options?.markReauth && isReauthReturn)) {
             return c.redirect(loginHref, 302);
           }
           return htmlNoticeResponse(
@@ -1931,6 +1934,12 @@ function renderAuthPopupCallbackResponse(options: {
         return htmlNoticeResponse(503, renderUpgradeHandoffUnavailableHtml(boundRetryPath));
       };
 
+      if (cancelledFreshSignIn) {
+        return authRequiredResponse(
+          'UNAUTHORIZED',
+          'Sign-in was cancelled. Please sign in again before upgrading.',
+        );
+      }
       if (!rawSession) {
         // Bound retries/reloads (requireAuth=1, expectedSession, or expectedAppUserId)
         // MUST NEVER fall back to unbound guest Pricing when the session cookie disappears.
@@ -2082,6 +2091,9 @@ function renderAuthPopupCallbackResponse(options: {
         );
       }
 
+      if (c.req.query('prompt') === 'login' && c.req.query('auth_cancelled') === '1') {
+        return c.redirect('/?auth_cancelled=1', 302);
+      }
       const attributionParams = extractUpgradeAttributionParams(c.req.url);
       const targetPath = resolveSafeUpgradeTargetPath(c.req.query('targetPath'), attributionParams);
       const fallbackUrl = resolveFallbackUpgradeRedirectUrl(targetPath, deps.config);

@@ -1199,6 +1199,30 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       const interactive = await startInteractive('/create');
       assert.ok(!interactive.state.startsWith('s.'));
     }
+    // A hosted sign-in after logout requests fresh authentication without switching
+    // or revoking an unrelated session. Both browser presentations forward the prompt.
+    const existing = store.seedWorkspace({ role: 'owner' });
+    const existingSession = await createBrowserSession(store, {
+      userId: existing.user.id,
+      workspaceId: existing.workspace.id,
+    });
+    const existingHeaders = { Cookie: `${SESSION_COOKIE_NAME}=${existingSession.token}` };
+    for (const popup of ['', '&popup=1']) {
+      const interactive = await app.request(`/auth/login?returnTo=%2Fcreate&prompt=login${popup}`, {
+        headers: existingHeaders,
+      });
+      assert.equal(interactive.status, 302);
+      const authorizeUrl = new URL(interactive.headers.get('location')!);
+      assert.equal(authorizeUrl.searchParams.get('prompt'), 'login');
+      assert.ok(!authorizeUrl.searchParams.get('state')!.startsWith('s.'));
+      const setCookies = interactive.headers.getSetCookie();
+      assert.equal(setCookies.some(isSilentCookie), false);
+      assert.ok(extractCookieValue(setCookies, 'om_oidc_tx'));
+      assert.equal(setCookies.some((cookie) => cookie.startsWith(`${SESSION_COOKIE_NAME}=`)), false);
+      const session = await app.request('/auth/session', { headers: existingHeaders });
+      assert.equal(session.status, 200);
+      assert.equal((await session.json() as { authenticated: boolean }).authenticated, true);
+    }
     // switch=1 always forces an interactive login, even when prompt=none is supplied.
     {
       const switching = await app.request('/auth/login?returnTo=%2Fcreate&switch=1&prompt=none');

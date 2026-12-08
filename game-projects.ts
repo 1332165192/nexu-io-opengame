@@ -4804,6 +4804,23 @@ server.listen(port, '127.0.0.1', () => {
     }
     return {root,resolvedId:located.resolvedId};
   }
+  /**
+   * A Shelf-bound game's current revision copied into a temporary workspace (OPEND-6399): this server's folder for the
+   * game is only a cache and may hold none of its files. Undefined for a game kept on disk.
+   */
+  private async copyShelfGame(id:string):Promise<GameRevisionCopy|undefined> {
+    const located=await this.locateCard(id);
+    if(located.source!=='mine')return undefined;
+    const projectId=await this.getShelfBinding(located.resolvedId);
+    if(!projectId)return undefined;
+    const snapshot=await this.listShelfFiles(projectId);
+    if(snapshot.files.reduce((sum,file)=>sum+file.bytes,0)>maxGameExportBytes)throw gameExportTooLarge(maxGameExportBytes);
+    const byPath=new Map(snapshot.files.map(file=>[file.path,file]));
+    return copyGameRevision({
+      gameId:located.resolvedId,metadata:await this.gameMetadata(located),files:snapshot.files,runtimeRoot:this.runtimeRoot,
+      read:relative=>this.readShelfEntry(projectId,snapshot.revision,byPath.get(relative)!),
+    });
+  }
   private async readTrailer(id:string):Promise<GameTrailer|null> {
     const {resolvedId,root}=await this.trailerLocation(id);
     let job=await this.trailers.read(resolvedId);
@@ -4840,9 +4857,14 @@ server.listen(port, '127.0.0.1', () => {
     const game=await this.get(id);
     if(!['ready','published'].includes(game.status))throw new GameError('The game must be ready or published before recording a trailer',409);
     if(game.external)throw new GameError('External games cannot be recorded locally. Import a playable local game first.',409);
-    const validation=await this.validate(id);if(!validation.passed)throw new GameError('Game validation failed before trailer recording: '+JSON.stringify(validation.diagnostics),409,'GAME_VALIDATION_FAILED',false);
-    const {resolvedId,root}=await this.trailerLocation(id,true);
     if(game.trailer&&trailerRunning(game.trailer.status))return this.trailer(id);
+    // A Shelf-bound game is validated, and its cover read, from one copy of its current revision.
+    const copy=await this.copyShelfGame(id);
+    let started=false;
+    try{
+    const validation=copy?await copy.service.validate(path.basename(copy.dir)):await this.validate(id);
+    if(!validation.passed)throw new GameError('Game validation failed before trailer recording: '+JSON.stringify(validation.diagnostics),409,'GAME_VALIDATION_FAILED',false);
+    const {resolvedId,root}=await this.trailerLocation(id,true);
     const runId=randomUUID(),job:StoredTrailer={runId,ownerPid:process.pid,status:'recording',progress:0,clips:[],updatedAt:new Date().toISOString()};
     const current=await this.trailers.begin(resolvedId,job);
     if(current.runId!==runId)return publicTrailer(current);
@@ -4854,7 +4876,7 @@ server.listen(port, '127.0.0.1', () => {
           await this.updateTrailer(id,runId,{progress:.1+current.length*.08,clips:current.map(file=>`/api/games/${id}/play/${file}`)});
         },{mode});
         await this.updateTrailer(id,runId,{status:'composing',progress:.4});
-        const projectId=await this.composeTrailer(game,root,recorded.clips,async projectId=>this.updateTrailer(id,runId,{projectId}),{mode,withAudio:recorded.hasAudio});
+        const projectId=await this.composeTrailer(game,root,recorded.clips,async projectId=>this.updateTrailer(id,runId,{projectId}),{mode,withAudio:recorded.hasAudio,gameDir:copy?.dir});
         await this.updateTrailer(id,runId,{status:'rendering',progress:.7,projectId});
         const rendered=await this.renderTrailer(projectId,{withAudio:recorded.hasAudio});
         const output=await safeFile(root,'trailer/trailer.mp4',true);await copyFile(rendered,output);
@@ -4866,9 +4888,10 @@ server.listen(port, '127.0.0.1', () => {
             .catch(error=>console.warn('[game-trailers] Could not remove earlier trailer clips',{error:(error as Error)?.message}));
         }
       }catch(error){const stage=(await this.readTrailer(id))?.status??'Trailer';await this.updateTrailer(id,runId,{status:'failed',error:(stage+' failed: '+(error instanceof Error?error.message:String(error))).slice(0,2000)});}
-    }).finally(()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);});
-    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});
+    }).finally(async()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);await copy?.dispose();});
+    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});started=true;
     return publicTrailer(job);
+    }finally{if(!started)await copy?.dispose();}
   }));}
   protected async recordTrailer(id:string,root:string,runId:string,onClip:(clips:string[])=>Promise<void>,options:{mode?:'default'|'playable_fail_close'}={}):Promise<{clips:string[];hasAudio:boolean}> {
     const {ffmpeg}=verificationBinaries();
@@ -4877,7 +4900,7 @@ server.listen(port, '127.0.0.1', () => {
     const result=await this.runBrowser(id,1,[[]],0,undefined,true,mode==='playable_fail_close'?{viewport:{width:720,height:1280}}:{}, {root,runId,ffmpeg,onClip,mode});
     return {clips:result.recordedClips,hasAudio:Boolean(result.recordedWithAudio)};
   }
-  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{mode?:'default'|'playable_fail_close';withAudio?:boolean}={}):Promise<string> {
+  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{mode?:'default'|'playable_fail_close';withAudio?:boolean;gameDir?:string}={}):Promise<string> {
     const {Phase1Service}=await import('./phase1.ts');
     const store=new WorkspaceStore(path.dirname(this.root));
     const phase1=new Phase1Service(store,this.runtimeRoot,{origin:()=> 'http://127.0.0.1',nativeUrl:()=>undefined,openProject:async()=>{},mutation:async task=>task(),cancel:async()=>{throw new Error('Trailer composition does not cancel exports');}});
@@ -4889,10 +4912,12 @@ server.listen(port, '127.0.0.1', () => {
       const target=`assets/gameplay-${i+1}.mp4`,source=await safeFile(root,clips[i]);
       await project.importAsset((await project.get()).revision,source,target);media.push(target);
     }
-    const located=await this.locate(game.id),stored=await this.gameMetadata(located);
+    const located=await this.locate(game.id);
+    // A copied revision brings its own metadata, so the cover path and file come from the same revision.
+    const stored:StoredGame=options.gameDir?JSON.parse(await readFile(path.join(options.gameDir,'game.json'),'utf8')):await this.gameMetadata(located);
     let coverSource:string,coverPath:string;
     if(stored.cover&&!/^(?:[a-z]+:|\/)/i.test(stored.cover)){
-      coverSource=await safeFile(located.dir,stored.cover);coverPath='assets/cover'+path.extname(stored.cover).toLowerCase();
+      coverSource=await safeFile(options.gameDir??located.dir,stored.cover);coverPath='assets/cover'+path.extname(stored.cover).toLowerCase();
     }else{
       coverSource=await safeFile(root,'trailer/poster.png',true);coverPath='assets/cover.png';
       const {ffmpeg}=verificationBinaries();const poster=await execute(ffmpeg,['-y','-ss','0.5','-i',await safeFile(root,clips[0]),'-frames:v','1',coverSource],root,30000);
@@ -6010,6 +6035,54 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
 /** Drops the cached service of a short-lived workspace, such as a temporary snapshot, once it is removed. */
 export function forgetGameProjects(workspace: string) {
   services.delete(path.resolve(workspace));
+}
+/** The Shelf binding fields a copy of a game must drop, so the copy reads only its own files. */
+export const SHELF_BINDING_FIELDS = ['shelfRemixReceiptKey', 'shelfProjectId', 'shelfRevision', 'shelfFiles', 'createRequest'] as const;
+/** A game revision copied into a temporary workspace: `<workspace>/games/<id>/` holds the game. */
+export type GameRevisionCopy = { workspace: string; dir: string; service: GameProjects; dispose(): Promise<void> };
+const GAME_COPY_READ_CONCURRENCY = 8;
+/**
+ * Copies a game revision's files and its metadata into a temporary workspace that a plain GameProjects reads like a
+ * game on disk. Callers check the revision's size; `read` returns one file of the revision. `dispose()` removes it.
+ */
+export async function copyGameRevision(options: {
+  gameId: string; metadata: Record<string, unknown>; files: readonly { path: string }[];
+  read: (relative: string) => Promise<Buffer>; runtimeRoot?: string; tmpDir?: string;
+}): Promise<GameRevisionCopy> {
+  const metadata = { ...options.metadata };
+  for (const field of SHELF_BINDING_FIELDS) delete metadata[field];
+  const workspace = await mkdtemp(path.join(options.tmpDir ?? tmpdir(), 'opengame-revision-'));
+  const dir = path.join(workspace, 'games', options.gameId);
+  const dispose = async () => {
+    forgetGameProjects(workspace);
+    await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+  };
+  try {
+    await mkdir(dir, { recursive: true });
+    const files = options.files.filter(file => file.path.toLowerCase() !== 'game.json');
+    // After a failed read every worker stops before the copy is removed, so none writes into it afterwards.
+    let next = 0, failure: { error: unknown } | undefined;
+    await Promise.all(Array.from({ length: Math.min(GAME_COPY_READ_CONCURRENCY, files.length) }, async () => {
+      while (!failure && next < files.length) {
+        const file = files[next++];
+        try {
+          const data = await options.read(file.path);
+          if (failure) return;
+          const target = path.join(dir, ...file.path.split('/'));
+          await mkdir(path.dirname(target), { recursive: true });
+          await writeFile(target, data);
+        } catch (error) {
+          failure ??= { error };
+        }
+      }
+    }));
+    if (failure) throw failure.error;
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify(metadata, null, 2));
+    return { workspace, dir, service: gameProjectsFor(workspace, options.runtimeRoot), dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }
 function normalizeGameArtifactPath(relative: string) {
   return path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '');
