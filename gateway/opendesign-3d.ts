@@ -1199,26 +1199,36 @@ function prepareMeshParameters(
   const faceField = getAmrSpatialMeshFaceParam(modelId);
 
   if (faceField) {
-    const min = Math.max(1, Math.round(faceField.min));
-    const max = Math.round(faceField.max);
-    const browserCap = Math.max(min, Math.min(max, MAX_BROWSER_3D_FACE_LIMIT));
+    const isBaseOp = !effectiveOp || GENERIC_3D_FACE_DEFAULT_OPERATIONS.has(effectiveOp);
     const rawVal = params[faceField.key];
-    // Always clamp an explicit face-count value (even on non-base ops) so callers can never bypass
-    // the browser-safe 30k polygon cap. Only auto-inject a default on base generation operations
-    // because AMR post-processing sub-models (e.g. hy-3d-retopology, uv, texture, component, format)
-    // do not accept `face_count` (hy-3d-retopology uses `face_level` / `polygon_type` instead).
-    if (rawVal !== undefined && rawVal !== null) {
-      const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
-        ? Number(rawVal)
-        : NaN;
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`3d-asset parameters.${faceField.key} must be a positive integer (${min}..${browserCap})`);
+    // AMR post-processing sub-models (hy-3d-retopology, uv, texture, component, format) do not accept
+    // `face_count` (hy-3d-retopology uses `face_level` / `polygon_type`). Reject explicit `face_count`
+    // locally on non-base ops instead of forwarding an unsupported field upstream, and only inject/clamp
+    // browser-safe defaults on base generation operations.
+    if (!isBaseOp) {
+      if (rawVal !== undefined && rawVal !== null) {
+        const hint = effectiveOp === 'retopology'
+          ? 'use parameters.face_level ("low" | "medium" | "high") for operation=retopology'
+          : `not supported on operation=${effectiveOp}`;
+        throw new Error(
+          `3d-asset parameters.${faceField.key} is only supported for base generation operations (text_to_model, image_to_model, multiview_to_model) on ${modelId}; ${hint}`,
+        );
       }
-      const clamped = Math.max(min, Math.min(browserCap, Math.round(parsed)));
-      params[faceField.key] = clamped;
-      return { params, faceLimit: clamped };
-    }
-    if (!effectiveOp || GENERIC_3D_FACE_DEFAULT_OPERATIONS.has(effectiveOp)) {
+    } else {
+      const min = Math.max(1, Math.round(faceField.min));
+      const max = Math.round(faceField.max);
+      const browserCap = Math.max(min, Math.min(max, MAX_BROWSER_3D_FACE_LIMIT));
+      if (rawVal !== undefined && rawVal !== null) {
+        const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
+          ? Number(rawVal)
+          : NaN;
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new Error(`3d-asset parameters.${faceField.key} must be a positive integer (${min}..${browserCap})`);
+        }
+        const clamped = Math.max(min, Math.min(browserCap, Math.round(parsed)));
+        params[faceField.key] = clamped;
+        return { params, faceLimit: clamped };
+      }
       if (faceField.defaultValue === undefined || faceField.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
         const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
         params[faceField.key] = injected;

@@ -5137,21 +5137,38 @@ test('hy-3d-3.6 discovery advertises only GLB formats accepted by preflight and 
       assert.equal('face_count' in submitted[1].parameters, false, 'omitted face_count must not be injected into hy-3d-retopology');
       assert.equal(submitted[1].parameters.face_level, 'low');
 
-      //    - Chained retopology with explicit oversized face_count -> still clamped to browser-safe 30,000
-      await api.call('openmotion_capability_run', {
-        action: 'run',
-        requestId: 'hy3d-chain-retopo-clamped',
-        capabilityId: '3d-asset',
-        model: 'opendesign:hy-3d-3.6',
-        parameters: {
-          operation: 'retopology',
-          original_model_task_id: baseRes.result.taskId,
-          face_count: 500000,
-          slim: false,
-        },
-      });
-      assert.equal(submitted[2].operation, 'retopology');
-      assert.equal(submitted[2].parameters.face_count, 30000, 'explicit oversized face_count must still clamp to <=30,000 on non-base ops');
+      //    - Chained non-base ops (retopology / uv) with explicit face_count -> rejected locally before submitting upstream
+      const submittedBeforeReject = submitted.length;
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'hy3d-chain-retopo-reject-face-count',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          parameters: {
+            operation: 'retopology',
+            original_model_task_id: baseRes.result.taskId,
+            face_count: 500000,
+            slim: false,
+          },
+        }),
+        /parameters\.face_count is only supported for base generation operations.*face_level/i,
+      );
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          parameters: {
+            operation: 'uv',
+            original_model_task_id: baseRes.result.taskId,
+            face_count: 10000,
+          },
+        }),
+        /parameters\.face_count is only supported for base generation operations.*operation=uv/i,
+      );
+      assert.equal(submitted.length, submittedBeforeReject, 'non-base ops with face_count must fail locally with zero upstream calls');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

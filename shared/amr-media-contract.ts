@@ -216,7 +216,7 @@ export const AMR_SPATIAL_FALLBACKS: Readonly<Record<string, AmrSpatialFallback>>
         min: 1000,
         max: 2_000_000,
         default: 2_000_000,
-        description: 'Target polygon count for base generation (3d-asset clamps to browser-safe <=30,000 and defaults to preset)',
+        description: 'Target polygon count (base generation ops text_to_model / image_to_model / multiview_to_model only; 3d-asset clamps to browser-safe <=30,000)',
       }),
       Object.freeze({
         key: 'face_level',
