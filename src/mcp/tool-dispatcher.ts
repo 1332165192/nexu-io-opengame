@@ -391,13 +391,18 @@ export class McpToolDispatcher {
         validateInput(definition.inputSchema, rawArgs);
         if (!call) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { applied: false });
         accepted = true;
+        let expectedPublication: string | undefined;
         if (definition.name === 'opendesign_present' && argsObj.action !== 'status') {
+          const project = String(argsObj.projectId);
+          const publication = this.ports.gamePublication;
           const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, ctx.auth,
-            'game', String(argsObj.projectId), argsObj.action as 'publish' | 'resume' | 'stop', argsObj.versionId as string | undefined, argsObj.approvalId);
-          const pending = publishApprovalMcpResult(approval, undefined);
+            'game', project, argsObj.action as 'publish' | 'resume' | 'stop', argsObj.versionId as string | undefined, argsObj.approvalId,
+            publication ? () => publication.approvalSelection(ctx.auth, project) : undefined);
+          const pending = publishApprovalMcpResult(approval.required, undefined);
           if (pending && 'content' in pending) return pending as McpToolCallResponse;
+          expectedPublication = approval.expectedPublication;
         }
-        const result = await call(ctx.auth, definition.name, argsObj);
+        const result = await call(ctx.auth, definition.name, argsObj, expectedPublication);
         emitToolFinished('success', { replayed: result.replayed === true });
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       }
@@ -932,16 +937,19 @@ export class McpToolDispatcher {
       const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string; approvalId?: string };
       const mode = input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish';
       if (input.command === 'publish' || input.command === 'unpublish') {
+        const publication = input.targetKind === 'motion' ? this.ports.motionPublication : this.ports.gamePublication;
+        if (!publication) throw new CloudError('SERVICE_UNAVAILABLE', 'Publication is unavailable.');
+        const revision = input.command === 'publish' ? input.revision : undefined;
         const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, auth,
-          input.targetKind, input.targetId, mode, input.command === 'publish' ? input.revision : undefined, input.approvalId);
-        if (approval) return approval;
+          input.targetKind, input.targetId, mode, revision, input.approvalId,
+          () => publication.approvalSelection(auth, input.targetId));
+        if (approval.required) return approval.required;
+        return publication.change(auth, input.targetId, mode, revision, approval.expectedPublication);
       }
       if (input.targetKind === 'motion') {
         const motion = this.ports.motionPublication;
         if (!motion) throw new CloudError('SERVICE_UNAVAILABLE', 'Motion publication is unavailable.');
         if (input.command === 'status') return motion.status(auth, input.targetId);
-        if (input.command === 'unpublish') return motion.change(auth, input.targetId, 'stop');
-        if (input.command === 'publish') return motion.change(auth, input.targetId, input.deployMode ?? 'publish', input.revision);
         throw new CloudError('INVALID_ARGUMENT', 'Unsupported Motion publication command.');
       }
       const service = this.ports.gamePublication;
@@ -969,7 +977,7 @@ export class McpToolDispatcher {
         if (input.revision) url.searchParams.set('revision', input.revision);
         return { files: await service.files.list(game, input.revision), downloadUrl: url.href };
       }
-      return service.change(auth, input.targetId, mode, input.command === 'publish' ? input.revision : undefined);
+      throw new CloudError('INVALID_ARGUMENT', 'Unsupported game publication command.');
     }
 
     if (action === 'search_game_props') {

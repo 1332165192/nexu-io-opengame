@@ -106,20 +106,27 @@ export function webPublicationRoutes(
     if (body.revision !== undefined && (typeof body.revision !== 'string' || !body.revision)) {
       throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty revision.');
     }
+    const id = c.req.param('id');
+    let expectedPublication: string | undefined;
     if (gate && actor.authMethod !== 'session_cookie') {
-      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, c.req.param('id'), mode, body.revision, body.approvalId);
-      if (approval) return c.json(approval, 409, { 'Cache-Control': 'no-store' });
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, mode, body.revision, body.approvalId,
+        () => service.approvalSelection(actor, id));
+      if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
+      expectedPublication = approval.expectedPublication;
     }
-    return c.json(await service.change(actor, c.req.param('id'), mode, body.revision));
+    return c.json(await service.change(actor, id, mode, body.revision, expectedPublication));
   });
   router.delete('/:id', async c => {
     const actor = getAuthContext(c);
     const id = c.req.param('id');
+    let expectedPublication: string | undefined;
     if (gate && actor.authMethod !== 'session_cookie') {
-      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'));
-      if (approval) return c.json(approval, 409, { 'Cache-Control': 'no-store' });
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'),
+        () => service.approvalSelection(actor, id));
+      if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
+      expectedPublication = approval.expectedPublication;
     }
-    return c.json(await service.change(actor, id, 'stop'));
+    return c.json(await service.change(actor, id, 'stop', undefined, expectedPublication));
   });
   return router;
 }

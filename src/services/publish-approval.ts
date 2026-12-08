@@ -1,3 +1,5 @@
+import { sha256Canonical } from '../../shared/idempotency-key.ts';
+import type { GamePublication } from './game-publication-store.ts';
 import type { Redis } from 'ioredis';
 import { PublishApprovals, type PublishApproval, type PublishApprovalStore } from '../../shared/publish-approval.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
@@ -44,9 +46,14 @@ export function cloudPublishIdentity(auth: AuthContext) {
   return { user: auth.userId, workspace: auth.workspaceId };
 }
 
-export function requireCloudPublishApproval(
+export function cloudPublicationDigest(row: GamePublication | null) {
+  return sha256Canonical(row ? [row.id, row.slug, row.workspaceId, row.status, row.version, row.frozenRevision] : null);
+}
+
+export async function requireCloudPublishApproval(
   approvals: PublishApprovals | undefined, origin: string, auth: AuthContext, kind: 'game' | 'motion',
   project: string, mode: 'publish' | 'resume' | 'new_link' | 'stop', revision?: string, approvalId?: unknown,
+  selectPublication?: () => Promise<{ digest: string; publication?: string }>,
 ) {
   if (!hasScope(auth, 'projects:write') || !hasMinRole(auth, 'editor')
     || (auth.effectiveWriteAccess && auth.effectiveWriteAccess !== 'writable')
@@ -54,8 +61,10 @@ export function requireCloudPublishApproval(
     throw new CloudError('FORBIDDEN', 'This account cannot publish this project.', { applied: false });
   }
   if (!approvals) throw new CloudError('SERVICE_UNAVAILABLE', 'Publication approval is unavailable.', { applied: false });
-  return approvals.require(origin, {
+  const selection = (mode === 'stop' || mode === 'resume') ? await selectPublication?.() : undefined;
+  const required = await approvals.require(origin, {
     ...cloudPublishIdentity(auth), project, kind, action: mode === 'stop' ? 'unpublish' : 'deploy',
-    parameters: { mode, revision },
+    parameters: { mode, revision, publication: selection?.publication, publicationDigest: selection?.digest },
   }, approvalId);
+  return { required, expectedPublication: selection?.digest };
 }

@@ -6618,6 +6618,57 @@ describe('Cloud game publication', () => {
     return { ...fixture, request, actor, root, headers, publish, publication, session, origin };
   }
 
+  it('requires owner approval for agent publication and binds stopping to the selected public link', async t => {
+    const f = await setup(t);
+    await writeFile(path.join(f.root, 'index.html'), '<html><body>Approval fixture</body></html>');
+    const actor = { ...f.actor, role: 'owner' as const, authMode: 'oidc' as const, authMethod: 'session_cookie' as const, scopes: DEFAULT_PAT_SCOPES };
+    const pat = await createPat(f.authStore, actor, { name: 'Publication approval test', scopes: ['mcp:tools', 'projects:read', 'projects:write'] });
+    const agentHeaders = { Authorization: 'Bearer ' + pat.token, 'Content-Type': 'application/json' };
+    const call = (command: string, approvalId?: string) => f.request('/motion-api/phase1/call', {
+      method: 'POST', headers: agentHeaders, body: JSON.stringify({
+        name: 'openmotion_assets_use', arguments: { action: 'web_publish', webPublish: {
+          targetKind: 'game', targetId: 'arcade', command, approvalId,
+        } },
+      }),
+    });
+    const status = async () => (await f.request(f.publication, { headers: f.headers })).json();
+    const confirm = (url: string, headers = f.headers) => f.request(url, {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded',
+        'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1' },
+      body: new URLSearchParams({ decision: 'approve' }),
+    });
+    const initial = await call('publish');
+    assert.equal(initial.status, 409);
+    const pending = await initial.json();
+    assert.equal(pending.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await status()).active, null);
+    assert.equal((await f.request(pending.approvalUrl, { headers: f.headers })).status, 200);
+    const peer = await f.session({ ...f.actor, userId: randomUUID() });
+    assert.equal((await confirm(pending.approvalUrl, peer)).status, 404);
+    assert.equal((await f.request(pending.approvalUrl, { headers: agentHeaders })).status, 401);
+    assert.equal((await confirm(pending.approvalUrl)).status, 200);
+    assert.equal((await call('publish', pending.approvalId)).status, 200);
+    assert.equal((await status()).active.status, 'published');
+    assert.equal((await call('publish', pending.approvalId)).status, 409);
+
+    const stop = await call('unpublish');
+    assert.equal(stop.status, 409);
+    const selected = await stop.json();
+    assert.equal((await confirm(selected.approvalUrl)).status, 200);
+    const rotated = await f.publish('new_link');
+    assert.equal(rotated.status, 200);
+    const current = (await rotated.json()).url;
+    const stale = await call('unpublish', selected.approvalId);
+    assert.equal(stale.status, 409);
+    const replacement = await stale.json();
+    assert.equal(replacement.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.notEqual(replacement.approvalId, selected.approvalId);
+    assert.equal((await status()).active.url, current);
+    assert.equal((await confirm(replacement.approvalUrl)).status, 200);
+    assert.equal((await call('unpublish', replacement.approvalId)).status, 200);
+    assert.equal((await status()).active.status, 'stopped');
+  });
+
   it('shares authenticated WeChat state between HTTP and MCP, isolates keys, and reconciles uncertain uploads', async t => {
     const appid = 'wx1234567890abcdef';
     const privateKey = generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();

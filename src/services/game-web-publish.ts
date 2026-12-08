@@ -1,3 +1,4 @@
+import { cloudPublicationDigest } from './publish-approval.ts';
 import { randomUUID } from 'node:crypto';
 import { injectWebFallbackSdkHtml } from '../../shared/game-sdk/web-fallback-script.ts';
 import type { WebPublicationRecord, WebPublishStatusResponse } from '../../shared/web-publish.ts';
@@ -96,11 +97,21 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     }
   }
 
-  async change(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop', expectedRevision?: string) {
+  async approvalSelection(auth: AuthContext, id: string) {
+    await this.project(auth, id, true);
+    const row = await this.store.byGame(id);
+    if (row && (row.ownerId !== auth.userId || row.workspaceId !== auth.workspaceId)) throw forbidden();
+    return { digest: cloudPublicationDigest(row), publication: row ? publicationRecord(row, 'game', this.origin).url ?? undefined : undefined };
+  }
+
+  async change(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop', expectedRevision?: string, expectedPublication?: string) {
     const game = await this.project(auth, id, true);
     let updated = false;
     const next = await this.store.mutate(id, async previous => {
       if (previous && (previous.ownerId !== auth.userId || previous.workspaceId !== auth.workspaceId)) throw forbidden();
+      if (expectedPublication && expectedPublication !== cloudPublicationDigest(previous)) {
+        throw new CloudError('REVISION_CONFLICT', 'The public link changed. Request another approval.', { applied: false });
+      }
       updated = Boolean(previous);
       const now = new Date();
       if (mode === 'stop' || mode === 'resume') {
