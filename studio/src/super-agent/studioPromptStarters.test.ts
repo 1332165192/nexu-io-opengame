@@ -60,6 +60,7 @@ describe('studioPromptStarters', () => {
     expect(resolvePromptStarterStudio('media')).toBe('video');
     expect(resolvePromptStarterStudio('audio')).toBe('music');
     expect(resolvePromptStarterStudio('audio', 'sfx')).toBe('sfx');
+    expect(resolvePromptStarterStudio('audio', 'voiceover')).toBe('speech');
     expect(resolvePromptStarterStudio('audio', 'speech')).toBe('speech');
     expect(resolvePromptStarterStudio('coding')).toBeNull();
     expect(resolvePromptStarterStudio('research')).toBeNull();

@@ -793,7 +793,7 @@ export function resolvePromptStarterStudio(
       return 'video';
     case 'audio':
       if (audioSubMode === 'sfx') return 'sfx';
-      if (audioSubMode === 'speech') return 'speech';
+      if (audioSubMode === 'voiceover' || audioSubMode === 'speech') return 'speech';
       return 'music';
     case 'music':
       return 'music';
