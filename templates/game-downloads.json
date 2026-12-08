@@ -23,10 +23,6 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/3425bd109736dcd752dbceba7dff1c62ebfc18de0fbd5e8b994883cb377fad9e"
     },
-    "ace-archer-3d": {
-      "sha256": "82fa65214ae87533338aa4b4da34ef7ced36ea2a071e9b91319768dc0e16bf6b",
-      "bytes": 8212264
-    },
     "air-hockey-2pg": {
       "sha256": "807071e4b8b2b311a9236e268bae2e405d497872616f58f647bd79f5a8c04f07",
       "bytes": 2794845,
@@ -44,10 +40,6 @@
     "apex-drift-3d": {
       "sha256": "4f208d480b2b5e88ab1cda6ed1fc12f905471164cd896b5e44b2ce0075899ff3",
       "bytes": 14504332
-    },
-    "apex-food-chain": {
-      "sha256": "9849bc3f3f8ae9c9185074f538a00dc64e0a02a71b02d8e5d67427fc9c18eb01",
-      "bytes": 2306489
     },
     "archero-bow-legend": {
       "sha256": "551cda3dfb6403abc1c8834f0b4d337a2095c708a4b1cd87a64b649446ae2fac",
@@ -87,17 +79,9 @@
       "sha256": "5f8fa2da9aca3c7e03b99cc63bb70e76822297cd8f2dca1580c1d96c92be8589",
       "bytes": 5885686
     },
-    "ball-laser-bounce": {
-      "sha256": "572f10fa9f1ece65bf4d726cc8044735c7fdbbbcf9f119269ba282567efe2f73",
-      "bytes": 2076273
-    },
     "ball-match": {
       "sha256": "14532d82cde870978469be57eb07c548d9a7a5543f3717ab23a4683f9e01cc1d",
       "bytes": 3516206
-    },
-    "barehand-fish-catch": {
-      "sha256": "01b16db76cf99404ad9dc87b9ba83da91bb0736b13264a3c38a79bbd84f00416",
-      "bytes": 4179388
     },
     "base-defense-battle": {
       "sha256": "c453846bd6d840f398cacd29ba08db0926e5b17a294afcb04b1af3639d33fc0b",
@@ -183,10 +167,6 @@
       "sha256": "d3326efee9771c71bdb33b7cd98898b2c5d3096ca9f75a141f2218b039f20977",
       "bytes": 11455778
     },
-    "breakout-siege-3d": {
-      "sha256": "e83bf1b6f8a2f286932c73939d529a8f413b5df48bdecdba525ef4b9388ae0a6",
-      "bytes": 15611704
-    },
     "bubble-bath-pop": {
       "sha256": "dca773d4bbb91e2d6076356822284a2a29769071a3a36023c4f5bee201894d4b",
       "bytes": 4819493
@@ -194,10 +174,6 @@
     "bubble-hex-dragon": {
       "sha256": "1bf9f2c87eafef2d3a11f875ed6bfb8650a7ec3692a7194026cefac8e6be11b1",
       "bytes": 18409054
-    },
-    "bug-catcher-3d": {
-      "sha256": "21ce1844fce7b7ab35a20325733078613828fa7a2c25e069ebb1f20b77f6e3db",
-      "bytes": 9094934
     },
     "bug-sprint-2d": {
       "sha256": "4985f66c5dc6720a43ecfb10b71f4ceb7ac93b8ddb60bd450148a691b49b8dd7",
@@ -227,10 +203,6 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/32e7963a627fb4983962a476f2744325b9c4b6bdabc9e6e37ae024aa13b8e13d"
     },
-    "candy-match": {
-      "sha256": "dad9c2a1c7ebc417df46c4094e4e4f4c19ec8ac604a348222286feea73d9f84c",
-      "bytes": 12223999
-    },
     "cant-catch-me-run": {
       "sha256": "90b81890a1a928dcf107087f637062bc6a8ac9a40637ed8faed9c2361b6742de",
       "bytes": 12319381
@@ -256,10 +228,6 @@
     "catch-fish": {
       "sha256": "4bc53def8c048e34b9772fee4919e63b9dbfa1eb2de010f53ba54f89b15f86b6",
       "bytes": 10704792
-    },
-    "catch-goose-3d": {
-      "sha256": "70f18b9bd3a1809ce5fc9f50b7cace5b17fdb13a2fbc76f5b91a775c36fa634f",
-      "bytes": 14948260
     },
     "catch-kitty-3d": {
       "sha256": "3de4c59ad3eb2332f2ad753ae60f72f74c0b5d1bcb465fb9af553b2b2a891146",
@@ -731,10 +699,6 @@
       "sha256": "8bd10121a8fa20364d3e9d56006a7732d49f47b27c52725a71f026f09de6f831",
       "bytes": 2778236
     },
-    "haunted-dorm-clash": {
-      "sha256": "dd23a6f4befcb68fb1d0c537b6ce6c54cebad9ae763ce644d59e4a5c3b4e91a8",
-      "bytes": 7895066
-    },
     "head-soccer": {
       "sha256": "8948a093c5b377fd9f106eef98f88e277373d4f3d142321cba4390ba05d73efc",
       "bytes": 7120349,
@@ -1189,10 +1153,6 @@
       "sha256": "03ebc3e056255169b0d8ebbe324cf1b805bbae57dfb1df83b2bf473e8e187787",
       "bytes": 4372947
     },
-    "plants-vs-zombies": {
-      "sha256": "2c25799fc2b4997a1e1b953c0d49c5b6167edb72f2bcd764679fbc52d5f39d96",
-      "bytes": 31331998
-    },
     "plinko-idle-aku": {
       "sha256": "b14d0029f73e1feac1f48353b1d76d1575ebd19e0c893d60834f1cf8d27c2dc2",
       "bytes": 4833771,
@@ -1290,10 +1250,6 @@
     "school-tycoon-3d": {
       "sha256": "115057f5a88fb95022aa6f5232575923a5d4f53c812894c295e18ff4549e3ce3",
       "bytes": 76813701
-    },
-    "screw-puzzle": {
-      "sha256": "e958ab51ef728d419692564edbdda4f86442b709f2b99847e2a08c3f5e0db1c9",
-      "bytes": 3816145
     },
     "shaman-block-pop": {
       "sha256": "0e91235b12ca419afe26d4e1c6498379d3799db009cbdb8178cfb0d9dc27af51",
@@ -1428,10 +1384,6 @@
     "thumb-pinball-pop": {
       "sha256": "a2416b2a93c240ffbc331e5dfc947be52582f324b8cd87c4a920ae0956a6b30f",
       "bytes": 3561756
-    },
-    "tile-stack": {
-      "sha256": "f9ea4bd5fbaa53d7565e0522af1a857c69b9f21b31a983ca6e2b7353000eb8f0",
-      "bytes": 6251314
     },
     "tiny-hero-quest": {
       "sha256": "de862111cdb927c59ab77a6aabb5f074329537c9f2a89fa8a44e628d5f8d13a4",
