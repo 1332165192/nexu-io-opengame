@@ -6,13 +6,10 @@ import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { withGameRequestHeaders } from '../../../gateway/cloud/shelf/request-context.ts';
 import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
-import { gameMimeForPath, normalizeGamePlayAssetPath, resolveSafeDiskFile } from '../../services/game-play-service.ts';
+import { gameMimeForPath, normalizeGamePlayAssetPath } from '../../services/game-play-service.ts';
 import { getMimeType } from '../../studio/etag.ts';
 import type { MotionWebPublishService } from '../../services/motion-web-publish.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { cloudDataDir } from '../../../shared/cloud-data-dir.ts';
 import { auditGameRevision, channelExportOptions, exportGameChannel, resolveReleaseRevision } from '../../services/game-release-tools.ts';
 import { GAME_CDN_ORIGINS } from '../../../shared/game-preview-policy.ts';
 
@@ -45,10 +42,9 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
     const game = await service.project(getAuthContext(c), c.req.param('id'));
     const filename = c.req.param('file');
     if (!/^[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/i.test(filename)) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
-    const owner = cloudDataDir(service.files.dataDir, { workspaceId: game.workspaceId, userId: game.ownerUserId });
-    const file = await resolveSafeDiskFile(path.join(owner, '.diagnostics', 'playtests', game.id), filename);
-    if (!file) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
-    return new Response(await readFile(file), { headers: { 'Content-Type': gameMimeForPath(filename), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    const image = await service.files.playtestImage(game, filename);
+    if (!image) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
+    return new Response(new Uint8Array(image), { headers: { 'Content-Type': gameMimeForPath(filename), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   });
   router.get('/:id/compliance-audit', async c => {
     const game = await service.project(getAuthContext(c), c.req.param('id'));

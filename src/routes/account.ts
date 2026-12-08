@@ -8,7 +8,7 @@ import { buildOAuth21Config } from '../auth/oauth21.ts';
 import { sessionCacheKey } from '../auth/session.ts';
 import type { AuthKeyValueCache, AuthStore } from '../auth/store.ts';
 import { isCloudError } from '../contracts/errors.ts';
-import type { AppConfig } from '../infra/config.ts';
+import { isCloudBridgeEnabled, type AppConfig } from '../infra/config.ts';
 import { gatewayCallContextFromAuth, type PlatformModelGateway } from '../services/model-gateway.ts';
 
 export interface AccountRoutesDeps {
@@ -160,7 +160,7 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
       patEnabled: deps.config.PAT_AUTH_ENABLED,
       authorizationServerUrl: oauthCfg.issuer,
       resourceMetadataUrl: oauthCfg.resourceMetadataUrl,
-      tools: cloudPhase1Tools(deps.config.APP_PUBLIC_ORIGIN, Boolean(deps.config.APP_DATA_DIR)).map(tool => ({ name: tool.name, description: tool.description })),
+      tools: cloudPhase1Tools(deps.config.APP_PUBLIC_ORIGIN, isCloudBridgeEnabled(deps.config)).map(tool => ({ name: tool.name, description: tool.description })),
     });
     return c.json(info);
   });

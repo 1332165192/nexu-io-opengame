@@ -157,6 +157,7 @@ import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
+import { createPgGameTrailerStores } from '../services/game-trailer-store.ts';
 import type { GameReadersByOwner } from '../contracts/game-store.ts';
 import { diskGameRecords } from '../services/disk-game-records.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
@@ -193,7 +194,7 @@ import { createDbHandle, type Database, type DbHandle } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import { projects } from '../db/schema/projects.ts';
-import { getConfig, type AppConfig } from '../infra/config.ts';
+import { cloudDataRoot, getConfig, isCloudBridgeEnabled, type AppConfig } from '../infra/config.ts';
 import { createLogger, type Logger } from '../infra/logger.ts';
 import { WindowedRateLimiter, resolveTrustedClientIp } from '../infra/request-rate-limit.ts';
 import { QueueService } from '../infra/queues.ts';
@@ -605,10 +606,6 @@ let cloudLibraryIndexer: AssetLibraryService | undefined;
 /** The catalog and runtime root the MCP Skill and template tools read; the cloud bridge checks attachments against them. */
 let cloudMotionCatalog: MotionAttachmentCatalogSource | undefined;
 
-/** The bridge is enabled only when a persistent data disk is configured. */
-export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
-  return Boolean(config.APP_DATA_DIR);
-}
 
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
@@ -628,7 +625,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
     const pilotTurnTokens = authStore && createPilotTurnTokenIssuer(authStore, config);
     const amrPilotAuth = amrPilotAuthFromConfig(config);
     return bridgeModule.createCloudBridge({
-      dataDir: config.APP_DATA_DIR ?? '',
+      dataDir: cloudDataRoot(config),
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth,
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
@@ -659,6 +656,8 @@ export function loadCloudBridge(config: Pick<AppConfig,
             conversations: createPgConversationStores(db, { holder: PROCESS_TURN_HOLDER }),
             // Used with Shelf only; `cloudGameRecords` reads the same games for play, publish and search.
             games: createPgGameStores(db),
+            // Used with Shelf only, where the trailer video is kept.
+            trailers: createPgGameTrailerStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -2593,10 +2592,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
   const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   // With Shelf, game metadata is in PostgreSQL, where the cloud bridge keeps it (OPEND-6399).
-  const cloudGameRecords = config.APP_DATA_DIR
-    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(config.APP_DATA_DIR))
+  const cloudGameRecords = isCloudBridgeEnabled(config)
+    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(cloudDataRoot(config)))
     : null;
-  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
+  const bundleFiles = isCloudBridgeEnabled(config)
+    ? new GameBundleFiles(cloudDataRoot(config), shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && cloudGameRecords
     ? new ShelfGameSource({ games: cloudGameRecords, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
@@ -4265,10 +4265,10 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const authCache = createRedisAuthCache(redisCmd);
   const mcpSessionStore = new RedisMcpSessionStore(redisCmd);
 
-  // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
+  // Load the cloud bridge before serving so a wrong deployment mode or working directory stops startup.
   if (isCloudBridgeEnabled(config)) {
     await loadCloudBridge(config, authStore, authCache, dbHandle.db);
-    logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
+    logger.info('Cloud bridge enabled', { dataDir: cloudDataRoot(config) });
   }
 
   const { app, services, cloudTracking } = createApiApp({
