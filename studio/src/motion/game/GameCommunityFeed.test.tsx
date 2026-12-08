@@ -265,6 +265,21 @@ it('counts one detail view per open, even when the kept-alive page is shown agai
   expect(detailViews().map(entry => entry.properties.placement)).toEqual(['catalog', 'catalog']);
 });
 
+it('counts an entry from elsewhere that asks for the post already open as a new detail view', async () => {
+  const detailViews = () => packets().filter(entry => entry.event === 'surface_view' && entry.properties.element === 'detail');
+  const bundled = (feedData as CommunityFeedItem[]).find(entry => entry.verified && /^https:/.test(entry.sourceUrl))!;
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  try {
+    await act(async () => { requestCommunityPost(bundled.id); });
+    await act(async () => { requestCommunityPost(bundled.id); });
+    expect(document.querySelector(`[data-community-detail="${bundled.id}"]`)).toBeTruthy();
+    expect(detailViews().map(entry => [entry.properties.news_item_id, entry.properties.placement]))
+      .toEqual([[bundled.id, 'navigation'], [bundled.id, 'navigation']]);
+  } finally {
+    await act(async () => { requestCommunityFeed(); });
+  }
+});
+
 it('shows the topic as a hashtag on the card and narrows the feed from it', () => {
   const hashtag = document.querySelector('[data-community-item="newest"] [data-hashtag="steam-rules"]')!;
   expect(hashtag.textContent).toBe('#Steam review queue and new rules');

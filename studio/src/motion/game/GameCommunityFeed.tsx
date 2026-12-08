@@ -141,11 +141,15 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   const missingBackRef = useRef<HTMLButtonElement>(null);
   const restoreFocusIdRef = useRef<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(() => (entryTarget && 'postId' in entryTarget ? entryTarget.postId : null));
+  // Bumped on every explicit open (a click here or an entry from elsewhere), so each one is one detail view
+  // while a keep-alive <Activity> showing the page again keeps the same number.
+  const [openSeq, setOpenSeq] = useState(0);
   // A feed kept mounted while the reader is elsewhere follows each new entry: a post, a topic, or the plain list.
   useEffect(() => {
     const follow = () => {
       const target = consumeCommunityEntryTarget();
       setOpenId(target && 'postId' in target ? target.postId : null);
+      if (target && 'postId' in target) setOpenSeq(seq => seq + 1);
       setTopicId(target && 'topicId' in target ? target.topicId : 'all');
       setVisibleCount(PAGE_SIZE);
     };
@@ -203,24 +207,23 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   const openPost = (item: CommunityFeedItem, position: number, placement: Exclude<CommunityOpenPlacement, 'navigation'> = 'catalog') => {
     reportCommunityPostOpen(item, position, placement);
     openPlacementRef.current = placement;
+    setOpenSeq(seq => seq + 1);
     setOpenId(item.id);
     rootRef.current?.scrollIntoView?.({ block: 'start' });
   };
   const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source, server.version]);
-  // The post whose detail view was already reported. Kept in a ref so a feed refresh or the keep-alive
-  // <Activity> showing this page again does not count the same open twice; closing the detail clears it.
+  // The open whose detail view was already reported (open number and post id). Kept in a ref so a feed refresh
+  // or the keep-alive <Activity> showing this page again does not count the same open twice.
   const reportedDetailRef = useRef<string | null>(null);
   const shownDetailId = openItem?.id ?? null;
   useEffect(() => {
-    if (!openItem) {
-      if (!openId) reportedDetailRef.current = null;
-      return;
-    }
-    if (reportedDetailRef.current === openItem.id) return;
-    reportedDetailRef.current = openItem.id;
+    if (!openItem) return;
+    const key = `${openSeq}:${openItem.id}`;
+    if (reportedDetailRef.current === key) return;
+    reportedDetailRef.current = key;
     reportCommunityDetailShown(openItem, openPlacementRef.current);
     openPlacementRef.current = 'navigation';
-  }, [shownDetailId, openId]);
+  }, [shownDetailId, openSeq]);
   const returnToFeed = () => {
     restoreFocusIdRef.current = openId;
     clearCommunityEntryTarget();
