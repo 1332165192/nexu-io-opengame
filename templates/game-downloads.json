@@ -37,14 +37,6 @@
       "sha256": "cf611ed9f86b21334984ac63ffbd70c50c0163c5f7157ead2dada16a477c4d8b",
       "bytes": 24592442
     },
-    "animal-tower-stack": {
-      "sha256": "b067c3a217bb7171242547c424a7904ece335f6a7e25dcc96fb9645e9dce540d",
-      "bytes": 4648830
-    },
-    "apex-drift-3d": {
-      "sha256": "4f208d480b2b5e88ab1cda6ed1fc12f905471164cd896b5e44b2ce0075899ff3",
-      "bytes": 14504332
-    },
     "apex-food-chain": {
       "sha256": "9849bc3f3f8ae9c9185074f538a00dc64e0a02a71b02d8e5d67427fc9c18eb01",
       "bytes": 2306489
@@ -52,16 +44,6 @@
     "archero-bow-legend": {
       "sha256": "551cda3dfb6403abc1c8834f0b4d337a2095c708a4b1cd87a64b649446ae2fac",
       "bytes": 3812035
-    },
-    "arkanoid-blocks": {
-      "sha256": "09f3ca603fa4aebd2f9054ef8bbe4e76dadc2c3c4c2b453551c6612e4971fbd7",
-      "bytes": 4144835,
-      "format": "html",
-      "url": "https://r.open-design.ai/files/09f3ca603fa4aebd2f9054ef8bbe4e76dadc2c3c4c2b453551c6612e4971fbd7"
-    },
-    "arrow-out-3d": {
-      "sha256": "abc00b7977d726c39c3859fbc56286fb7d7246b3376b15d0c9b80ca16f554247",
-      "bytes": 3761885
     },
     "arrow-pop-clear": {
       "sha256": "624f1090e5bd24556525f87fce7846f0af5b3bcde096905dca608079b7c5bab8",
@@ -82,10 +64,6 @@
       "bytes": 3158033,
       "format": "html",
       "url": "https://r.open-design.ai/files/2839911a1982edc5382dc630a5d39c777c904089893d772bc8b9a6336a63d53e"
-    },
-    "backpack-hero": {
-      "sha256": "5f8fa2da9aca3c7e03b99cc63bb70e76822297cd8f2dca1580c1d96c92be8589",
-      "bytes": 5885686
     },
     "ball-laser-bounce": {
       "sha256": "572f10fa9f1ece65bf4d726cc8044735c7fdbbbcf9f119269ba282567efe2f73",
