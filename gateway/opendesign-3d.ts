@@ -1583,7 +1583,10 @@ function modelSupportsGlbRetarget(model: Cloud3dModelEntry): boolean {
 function modelSupportsGlbRigRetarget(model: Cloud3dModelEntry): boolean {
   if (isTripoModel(model.modelId)) return true;
   const ops = collectAdvertised3dOperations(model);
-  return (ops.has('rig_retarget') || (ops.has('rig') && ops.has('retarget'))) && modelAdvertisesGlbRig(model);
+  // Multi-step base -> rig -> retarget orchestration only exists in the Tripo branch;
+  // non-Tripo models must explicitly advertise single-step `rig_retarget` (plus GLB rig output)
+  // so selection never diverges from `validateGeneric3dSchemaPreflight`.
+  return ops.has('rig_retarget') && modelAdvertisesGlbRig(model);
 }
 
 function modelSupportsExplicitGlbOperation(model: Cloud3dModelEntry, operation: string): boolean {
@@ -1654,6 +1657,11 @@ export function selectCompatible3dModel(
     rawOp === 'rig'
     || (isUpgradeableBaseOp && (rigOnlyPreset || (rawOp === 'auto' && hasOriginalTaskId)))
   );
+  // `resolve3dOperationPlan` only supports `options.rigPreset`, implicit `auto` + `original_model_task_id`,
+  // and implicit base/rig -> `rig_retarget` animation upgrades on verified Tripo models.
+  const requiresTripoOnly = hasNonNoneRigPreset
+    || (rawOp === 'auto' && hasOriginalTaskId)
+    || (wantsRigRetarget && rawOp !== 'rig_retarget');
 
   let compatible: Cloud3dModelEntry[];
   if (wantsRigRetarget) {
@@ -1677,14 +1685,11 @@ export function selectCompatible3dModel(
     compatible = enabled.filter(model => modelSupportsExplicitGlbOperation(model, rawOp));
   }
 
-  if (compatible.length === 0) return undefined;
-
-  if (hasNonNoneRigPreset) {
-    const presetCapable = compatible.filter(model => isTripoModel(model.modelId) || model.capabilities?.rig_presets === true);
-    if (presetCapable.length > 0) {
-      compatible = presetCapable;
-    }
+  if (requiresTripoOnly) {
+    compatible = compatible.filter(model => isTripoModel(model.modelId));
   }
+
+  if (compatible.length === 0) return undefined;
 
   const ranked = compatible
     .map((model, index) => ({

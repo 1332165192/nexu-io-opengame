@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { WorkspaceStore } from '../workspace.ts';
 import { Phase1Service } from '../phase1.ts';
 import { dispatchKernelTool } from '../kernel-dispatcher.ts';
 import { rpc } from '../mcp.ts';
+import { handler as serverHandler } from '../server.ts';
 import { gatewayFor } from '../gateway/service.ts';
 import { cloudSpatialCatalog, productionApi, type Cloud3dModelEntry } from '../gateway/opendesign.ts';
 import type { Fetcher } from '../gateway/network.ts';
@@ -140,6 +142,22 @@ test('selectCompatible3dModel filters by GLB capability first, then honors serve
       },
     },
   };
+  const separateRigRetargetNonTripo: Cloud3dModelEntry = {
+    modelId: 'split-rig-3d',
+    label: 'Split Rig 3D',
+    operations: ['text_to_model', 'image_to_model', 'rig', 'retarget'],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parameters: {
+          type: 'object',
+          properties: {
+            out_format: { type: 'string', enum: ['glb', 'fbx'] },
+          },
+        },
+      },
+    },
+  };
   const nonGlbOnly: Cloud3dModelEntry = {
     modelId: 'fbx-only-3d',
     label: 'FBX Only 3D',
@@ -182,11 +200,36 @@ test('selectCompatible3dModel filters by GLB capability first, then honors serve
     'tripo-3.0',
   );
 
-  // 3) Future non-Tripo model advertising GLB rig/retarget wins over Tripo when listed first for raw rig_retarget/retarget
+  // 3) Future non-Tripo model explicitly advertising single-step GLB `rig_retarget` wins over Tripo for raw rig_retarget/retarget/rig,
+  //    whereas a non-Tripo model advertising only separate `rig` + `retarget` (without `rig_retarget`) does NOT qualify for `rig_retarget`.
   assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { operation: 'rig_retarget' })?.modelId, 'nextgen-rig-3d');
   assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { operation: 'retarget' })?.modelId, 'nextgen-rig-3d');
-  // Without Tripo in catalog, rigPreset still finds the GLB-rigging model
-  assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig], { rigPreset: 'mixamo-combat' })?.modelId, 'nextgen-rig-3d');
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, separateRigRetargetNonTripo, tripo], { operation: 'rig_retarget' })?.modelId, 'tripo-3.0');
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, separateRigRetargetNonTripo], { operation: 'rig_retarget' }), undefined);
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, separateRigRetargetNonTripo, tripo], { operation: 'rig' })?.modelId, 'split-rig-3d');
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, separateRigRetargetNonTripo, tripo], { operation: 'retarget' })?.modelId, 'split-rig-3d');
+  // Tripo-only intents (`rigPreset`, implicit `auto` + `original_model_task_id`, and implicit base/rig -> `rig_retarget` animation upgrades)
+  // strictly filter to Tripo so selection never diverges from `resolve3dOperationPlan`.
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { rigPreset: 'mixamo-combat' })?.modelId, 'tripo-3.0');
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { rigPreset: 'mixamo-only' })?.modelId, 'tripo-3.0');
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig], { rigPreset: 'mixamo-combat' }), undefined);
+  assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig], { rigPreset: 'mixamo-only' }), undefined);
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { operation: 'auto', parameters: { original_model_task_id: 'base_1' } })?.modelId,
+    'tripo-3.0',
+  );
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, futureGlbRig], { operation: 'auto', parameters: { original_model_task_id: 'base_1' } }),
+    undefined,
+  );
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { parameters: { operation: 'text_to_model', animation: 'preset:idle' } })?.modelId,
+    'tripo-3.0',
+  );
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, futureGlbRig], { parameters: { operation: 'text_to_model', animation: 'preset:idle' } }),
+    undefined,
+  );
 
   // 4) Explicit defaultRank overrides server order ONLY among capability-qualified models
   const rankedStatic: Cloud3dModelEntry = { ...hyNonRigGlb, defaultRank: 0 };
@@ -392,6 +435,173 @@ test('live AMR routing honors capability-first selection, default_rank, generic 
   assert.equal(resumedHy.result?.model, 'hy-3d-3.6');
   assert.equal(resumedHy.result?.taskId, 'task_1');
   assert.equal(submitted.length, 1, 'resuming fresh hy-3d-3.6 checkpoint must not re-submit');
+});
+
+test('multi-model preflightOpenDesign3dRequest stays 100% aligned with selectCompatible3dModel without selection/execution mismatch', async t => {
+  const { store } = await createFixture(t);
+  const gateway = gatewayFor(store);
+  gateway.options.detect = async () => [];
+
+  let catalogModels: Record<string, unknown>[] = [];
+  gateway.options.fetcher = (async (input: string | URL) => {
+    const target = String(input);
+    if (target.includes('/api/v1/media/models')) {
+      return Response.json({ models: catalogModels });
+    }
+    return new Response('Not Found', { status: 404 });
+  }) as Fetcher;
+  await gateway.configureProvider('opendesign', { apiKey: 'od_preflight_parity_key', baseUrl: productionApi });
+
+  const hyRow = {
+    model: 'hy-3d-3.6',
+    display_name: 'Hunyuan 3D 3.6',
+    kind: '3d_generations',
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'retopology'] },
+    input_schema: {
+      type: 'object',
+      properties: {
+        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'retopology'] },
+        parameters: { type: 'object', properties: { result_format: { type: 'string', enum: ['GLB', 'FBX'] } } },
+      },
+    },
+  };
+  const splitRigRow = {
+    model: 'split-rig-3d',
+    display_name: 'Split Rig 3D',
+    kind: '3d_generations',
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget'] },
+    input_schema: {
+      type: 'object',
+      properties: {
+        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'rig', 'retarget'] },
+        parameters: { type: 'object', properties: { out_format: { type: 'string', enum: ['glb', 'fbx'] } } },
+      },
+    },
+  };
+  const nativeRigRetargetRow = {
+    model: 'nextgen-rig-3d',
+    display_name: 'NextGen Rig 3D',
+    kind: '3d_generations',
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'] },
+    input_schema: {
+      type: 'object',
+      properties: {
+        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'] },
+        parameters: { type: 'object', properties: { out_format: { type: 'string', enum: ['glb', 'fbx'] } } },
+      },
+    },
+  };
+  const tripoRow = {
+    model: 'tripo-3.0',
+    display_name: 'Tripo 3D v3',
+    kind: '3d_generations',
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'retarget'] },
+  };
+
+  // A) Catalog with [hy-3d-3.6, split-rig-3d (rig+retarget only, no rig_retarget), tripo-3.0]:
+  //    raw rig_retarget MUST skip split-rig-3d and route to tripo-3.0 instead of crashing in validateGeneric3dSchemaPreflight.
+  catalogModels = [hyRow, splitRigRow, tripoRow];
+  clearOpenDesign3dDiscoveryCache();
+  const splitRigRetarget = await preflightOpenDesign3dRequest({
+    store,
+    prompt: 'Hero knight',
+    referencesCount: 0,
+    options: { operation: 'rig_retarget', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: { animation: 'preset:idle' },
+  });
+  assert.equal(splitRigRetarget.modelId, 'tripo-3.0');
+  assert.equal(splitRigRetarget.operation, 'rig_retarget');
+
+  // Explicit single-step `rig` and `retarget` without rigPreset pick split-rig-3d and pass generic preflight cleanly.
+  const splitRigOnly = await preflightOpenDesign3dRequest({
+    store,
+    prompt: 'Hero knight',
+    referencesCount: 0,
+    options: { operation: 'rig', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: {},
+  });
+  assert.equal(splitRigOnly.modelId, 'split-rig-3d');
+  assert.equal(splitRigOnly.operation, 'rig');
+
+  const splitRetargetOnly = await preflightOpenDesign3dRequest({
+    store,
+    prompt: '',
+    referencesCount: 0,
+    options: { operation: 'retarget', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: { original_model_task_id: 'rig_task_1', animation: 'walk' },
+  });
+  assert.equal(splitRetargetOnly.modelId, 'split-rig-3d');
+  assert.equal(splitRetargetOnly.operation, 'retarget');
+
+  // B) Catalog with [hy-3d-3.6, nextgen-rig-3d (explicit rig_retarget), tripo-3.0]:
+  catalogModels = [hyRow, nativeRigRetargetRow, tripoRow];
+  clearOpenDesign3dDiscoveryCache();
+  // Raw rig_retarget (no rigPreset) selects nextgen-rig-3d and passes generic preflight.
+  const nativeRigRetarget = await preflightOpenDesign3dRequest({
+    store,
+    prompt: 'Armored hero',
+    referencesCount: 0,
+    options: { operation: 'rig_retarget', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: { animation: 'walk' },
+  });
+  assert.equal(nativeRigRetarget.modelId, 'nextgen-rig-3d');
+  assert.equal(nativeRigRetarget.operation, 'rig_retarget');
+
+  // Tripo-only intents (`rigPreset`, `auto` + `original_model_task_id`, `text_to_model` + `animation`) route to tripo-3.0 and pass preflight.
+  const presetPreflight = await preflightOpenDesign3dRequest({
+    store,
+    prompt: 'Armored hero',
+    referencesCount: 0,
+    options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'mixamo-combat' },
+    parameters: {},
+  });
+  assert.equal(presetPreflight.modelId, 'tripo-3.0');
+  assert.equal(presetPreflight.operation, 'rig_retarget');
+
+  const autoOriginalTaskPreflight = await preflightOpenDesign3dRequest({
+    store,
+    prompt: '',
+    referencesCount: 0,
+    options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: { original_model_task_id: 'base_task_42' },
+  });
+  assert.equal(autoOriginalTaskPreflight.modelId, 'tripo-3.0');
+  assert.equal(autoOriginalTaskPreflight.operation, 'rig');
+
+  const implicitUpgradePreflight = await preflightOpenDesign3dRequest({
+    store,
+    prompt: 'Armored hero',
+    referencesCount: 0,
+    options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+    parameters: { operation: 'text_to_model', animation: 'preset:idle' },
+  });
+  assert.equal(implicitUpgradePreflight.modelId, 'tripo-3.0');
+  assert.equal(implicitUpgradePreflight.operation, 'rig_retarget');
+
+  // C) Catalog WITHOUT Tripo ([hy-3d-3.6, nextgen-rig-3d]): Tripo-only intents fail cleanly with CAPABILITY_MODEL_INCOMPATIBLE
+  //    instead of selecting nextgen-rig-3d and throwing inside resolve3dOperationPlan.
+  catalogModels = [hyRow, nativeRigRetargetRow];
+  clearOpenDesign3dDiscoveryCache();
+  await assert.rejects(
+    preflightOpenDesign3dRequest({
+      store,
+      prompt: 'Armored hero',
+      referencesCount: 0,
+      options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'mixamo-combat' },
+      parameters: {},
+    }),
+    /CAPABILITY_MODEL_INCOMPATIBLE/,
+  );
+  await assert.rejects(
+    preflightOpenDesign3dRequest({
+      store,
+      prompt: '',
+      referencesCount: 0,
+      options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+      parameters: { original_model_task_id: 'base_task_42' },
+    }),
+    /CAPABILITY_MODEL_INCOMPATIBLE/,
+  );
 });
 
 test('atomic weighted 3D spend slot guard prevents concurrent races, weights rig_retarget=3, dedupes requestId, skips dryRun, and rolls back preflight failures', async t => {
@@ -819,6 +1029,154 @@ test('non-interactive failFastOnApproval / eval and external MCP sessions never 
   assert.equal(mcpOverCap.result.structuredContent.recoverable, true);
   assert.deepEqual(mcpOverCap.result.structuredContent.fallback.recommended, ['opengame-kits', 'procedural-pbr']);
   assert.equal(mcpExecs, 1, 'external MCP over-cap call must not invoke executor');
+
+  // 3) Legacy external MCP `openmotion_capability_run` (no conversationId/projectId, no env cap) hits the 3-unit cap
+  //    through BOTH `rpc` (`kernelMode: 'legacy'` -> `phase1.call`) AND `/motion-api/phase1/call` HTTP bridge,
+  //    and isolates distinct `trackingContext` scopes.
+  reset3dSpendLedger(dir);
+  const prevScriptRuns = scriptRuns;
+  const legacyRpcCall = (id: number, requestId: string, trackingContext?: string, extra: Record<string, unknown> = {}) =>
+    rpc(
+      {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name: 'openmotion_capability_run',
+          arguments: { action: 'run', requestId, capabilityId: '3d-asset', prompt: `Legacy ${requestId}`, ...extra },
+        },
+      },
+      store,
+      undefined,
+      undefined,
+      undefined,
+      {
+        kernelMode: 'legacy',
+        callPhase1: async payload =>
+          phase1.call(payload.name, payload.arguments, payload.trackingHost, {
+            mcpChannel: payload.channel,
+            callerSurface: payload.callerSurface,
+            ...(trackingContext ? { trackingContext } : payload.trackingContext ? { trackingContext: payload.trackingContext } : {}),
+          }),
+      },
+    ) as Promise<any>;
+
+  // Omitting trackingContext/conversationId/projectId still enforces default 3-unit cap via session:default
+  for (const [idx, reqId] of ['leg-def-1', 'leg-def-2', 'leg-def-3'].entries()) {
+    const res = await legacyRpcCall(20 + idx, reqId);
+    assert.equal(res.result.isError ?? false, false);
+    assert.ok(res.result.structuredContent.asset?.id);
+  }
+  assert.equal(scriptRuns, prevScriptRuns + 3);
+
+  const legacyOverCap = await legacyRpcCall(24, 'leg-def-4');
+  assert.equal(legacyOverCap.result.isError ?? false, false);
+  assert.equal(legacyOverCap.result.structuredContent.status, 'budget_cap_reached');
+  assert.equal(legacyOverCap.result.structuredContent.code, 'BUDGET_3D_CAP_REACHED');
+  assert.equal(legacyOverCap.result.structuredContent.recoverable, true);
+  assert.deepEqual(legacyOverCap.result.structuredContent.fallback.recommended, ['opengame-kits', 'procedural-pbr']);
+  assert.equal(scriptRuns, prevScriptRuns + 3, 'legacy MCP over-cap call must not invoke underlying 3D script');
+
+  // Real HTTP `/motion-api/phase1/call` bridge forwards `trackingContext` into `phase1.call` and enforces the 3-unit cap per scope
+  const serverContext = { runtimeRoot: process.cwd(), studio: { alive: () => true } as any };
+  const httpServer = createServer((req, res) => {
+    void serverHandler(req, res, store, serverContext);
+  });
+  await new Promise<void>(resolve => httpServer.listen(0, '127.0.0.1', resolve));
+  const httpAddr = httpServer.address() as { port: number };
+  const httpOrigin = `http://127.0.0.1:${httpAddr.port}`;
+  t.after(() => new Promise<void>(resolve => httpServer.close(() => resolve())));
+
+  const callLegacyHttpBridge = async (requestId: string, trackingContext: string, extra: Record<string, unknown> = {}) => {
+    const res = await fetch(`${httpOrigin}/motion-api/phase1/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: httpOrigin },
+      body: JSON.stringify({
+        name: 'openmotion_capability_run',
+        arguments: { action: 'run', requestId, capabilityId: '3d-asset', prompt: `Bridge ${requestId}`, ...extra },
+        trackingContext,
+      }),
+    });
+    assert.equal(res.status, 200);
+    return res.json() as Promise<any>;
+  };
+
+  const runsBeforeBridge = scriptRuns;
+  // Separate trackingContext scope starts fresh at 0/3 even though session:default is full at 3/3
+  const bridgeRig = await callLegacyHttpBridge('bridge-rig-1', 'ext-ctx-alpha', {
+    options: { operation: 'rig_retarget', rigPreset: 'mixamo-combat' },
+  });
+  assert.ok(bridgeRig.asset?.id);
+  assert.equal(scriptRuns, runsBeforeBridge + 1);
+
+  const bridgeOverCap = await callLegacyHttpBridge('bridge-static-2', 'ext-ctx-alpha');
+  assert.equal(bridgeOverCap.status, 'budget_cap_reached');
+  assert.equal(bridgeOverCap.code, 'BUDGET_3D_CAP_REACHED');
+  assert.equal(bridgeOverCap.budget.scopeId, 'session:ext-ctx-alpha');
+  assert.equal(bridgeOverCap.budget.usedUnits, 3);
+  assert.equal(scriptRuns, runsBeforeBridge + 1, 'HTTP bridge over-cap call must not invoke 3D script');
+
+  // 4) Legacy Studio (`SuperAgentConversations` calling `openmotion_capability_run`) cross-restart disk replay
+  //    passes `preReserved` and does NOT double-commit a 3D budget slot.
+  const runsBeforeReplayTest = scriptRuns;
+  let replayChatId = '';
+  const replayService = new SuperAgentConversations(store, {
+    resolveAgent: async () => '/usr/local/bin/claude',
+    failFastOnApproval: true,
+    budget3dCapUnits: 3,
+    runClaude: async ({ mcpConfigPath, onEvent }) => {
+      const cfg = JSON.parse(await readFile(mcpConfigPath, 'utf8'));
+      const server = cfg.mcpServers.openmotion;
+      const callLegacy = (id: number, requestId: string) =>
+        fetch(server.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...server.headers },
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id,
+            method: 'tools/call',
+            params: {
+              name: 'openmotion_capability_run',
+              arguments: { action: 'run', requestId, capabilityId: '3d-asset', prompt: 'Replayable lantern' },
+            },
+          }),
+        }).then(r => r.json()) as Promise<any>;
+
+      const first = await callLegacy(1, 'studio-legacy-replay-1');
+      assert.equal(first.result.isError ?? false, false);
+      assert.equal(scriptRuns, runsBeforeReplayTest + 1);
+      assert.equal(get3dSpendUsage(dir, `conv:${replayChatId}`).usedUnits, 1);
+
+      // Simulate process restart clearing the in-memory spend ledger while disk receipt remains intact
+      reset3dSpendLedger(dir, `conv:${replayChatId}`);
+      assert.equal(get3dSpendUsage(dir, `conv:${replayChatId}`).usedUnits, 0);
+
+      const replayed = await callLegacy(2, 'studio-legacy-replay-1');
+      assert.equal(replayed.result.isError ?? false, false);
+      const replayedPayload = JSON.parse(replayed.result.content[0].text);
+      assert.equal(replayedPayload.replayed, true);
+      assert.equal(scriptRuns, runsBeforeReplayTest + 1, 'disk replay must not re-run 3D script');
+      assert.equal(
+        get3dSpendUsage(dir, `conv:${replayChatId}`).usedUnits,
+        0,
+        'legacy Studio disk replay must roll back fresh pre-reserved slot and not double-commit',
+      );
+
+      await onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: 'Replayed cleanly.' }] } });
+    },
+  });
+  t.after(() => replayService.close());
+  await replayService.updatePreferences({ autoMultimodalGeneration: true });
+  const replayChat = await replayService.create({ engine: 'claude', permissionMode: 'auto' });
+  replayChatId = replayChat.id;
+  await replayService.start(
+    replayChat.id,
+    { requestId: 'turn-legacy-replay', text: 'Reuse lantern' },
+    { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+  );
+  const doneReplay = await replayService.waitForChat(replayChat.id, AbortSignal.timeout(15_000));
+  assert.equal(doneReplay.state, 'idle');
 });
 
 test('3D guidance removes static tripo-3.0 default bias and documents style-compatible 42 white-box kits without altering Free/Go policy', async () => {

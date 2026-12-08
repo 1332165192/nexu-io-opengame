@@ -476,6 +476,8 @@ export type Spend3dBudgetCapResponse = {
 
 export type CapabilityRunOptions = {
   budgetScopeId?: string;
+  sessionId?: string;
+  trackingContext?: string;
   budget3dCapUnits?: number;
   enforce3dBudget?: boolean;
   allowOverCap?: boolean;

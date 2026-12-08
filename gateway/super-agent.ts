@@ -7319,7 +7319,17 @@ export class SuperAgentConversations {
               normalizedTool,
               args,
               host,
-              { requireGameSelfTests: true, ...(combinedWaitSignal ? { signal: combinedWaitSignal } : {}) },
+              {
+                requireGameSelfTests: true,
+                ...(combinedWaitSignal ? { signal: combinedWaitSignal } : {}),
+                ...(reserved3dBudget
+                  ? {
+                      budgetScopeId: reserved3dBudget.scopeId,
+                      budget3dCapUnits: reserved3dBudget.capUnits,
+                      preReserved3dSlot: reserved3dBudget.owned,
+                    }
+                  : {}),
+              },
             );
           }
           if (reserved3dBudget) {
