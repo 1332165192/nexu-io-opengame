@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { BOARD, PALETTE, PETS } from './config.js';
 import { laneX, pinY } from './game.js';
 

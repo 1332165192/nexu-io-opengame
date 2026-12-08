@@ -1725,6 +1725,7 @@ export function SuperAgentWorkspace({
     setOpenTabIds(ids => ids.includes(artifact.id) ? ids : [...ids, artifact.id]);
     setActiveTabId(artifact.id);
     setViewerOpen(true);
+    return artifact;
   };
 
   const previewNavigationSeqRef = useRef(0);
@@ -3594,9 +3595,9 @@ export function SuperAgentWorkspace({
               onOpenFilePath={handleOpenFilePath}
               onOpenArtifact={id => void handleOpenArtifactId(id)}
               onModelCatalogAction={openModelCatalogItem}
-              onAskAgentToDownload={loadingChat || activeChat?.approvals?.length || activeChat?.id !== chatId ? undefined : (id, prompt) => {
+              onAskAgent={loadingChat || activeChat?.approvals?.length || activeChat?.id !== chatId ? undefined : (id, prompt) => {
                 if (id !== routedChatIdRef.current) return;
-                if (viewerExpanded) flushSync(() => setViewerExpanded(false));
+                flushSync(() => setViewerExpanded(false));
                 catalogComposerRef.current?.(id, prompt);
               }}
               onOpenResource={item => void handleOpenResource(item)}

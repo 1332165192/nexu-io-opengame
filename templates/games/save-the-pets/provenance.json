@@ -59,7 +59,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "b79d4428bdf80793e32f02ba4816528951de54dcd4d7d1b0442fa1d9aaf6af37"
+      "sha256": "bbeb703169dd716b298676887ad3ae9d4a3a917074305b357fec4e6b90017c72"
     },
     {
       "path": "src/vendor/three.module.min.js",
