@@ -154,6 +154,7 @@ import { MotionWebPublishService } from '../services/motion-web-publish.ts';
 import { MotionShareStorage } from '../services/motion-share-storage.ts';
 import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
+import { createPgPilotTurnStores } from '../services/agent-turns.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
 import { WechatPublishStore } from '../services/wechat-publish-store.ts';
@@ -182,6 +183,7 @@ import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
 import { hasMinRole, hasScope, requireProgrammaticEdit, type AuthContext } from '../contracts/auth.ts';
 import { CloudError, featureDeferredP2, isCloudError } from '../contracts/errors.ts';
+import type { PilotTurnStores } from '../contracts/pilot-turns.ts';
 import type { StoragePort } from '../contracts/storage.ts';
 import { createDbHandle, type Database, type DbHandle } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
@@ -490,6 +492,7 @@ interface CloudBridgeModule {
     pilotTurnTokens?: PilotTurnTokenIssuer;
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
+    turns?: PilotTurnStores;
     motionCatalog?: {
       skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
       template(id: string): Promise<{ title: string } | null>;
@@ -607,12 +610,13 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
  * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
- * picked up without waiting for a request (OPEND-6259). The first call decides.
+ * picked up without waiting for a request (OPEND-6259). With the database, turn holds and Pilot grants are kept in
+ * PostgreSQL so every replica sees them (OPEND-6399). The first call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
   | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
-> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>): Promise<CloudBridge> {
+> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED' | 'PILOT_GRANT_ENCRYPTION_KEY' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>, db?: Database): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
@@ -638,6 +642,16 @@ export function loadCloudBridge(config: Pick<AppConfig,
           }
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
+      ...(db
+        ? {
+            turns: createPgPilotTurnStores(db, {
+              PILOT_GRANT_ENCRYPTION_KEY: config.PILOT_GRANT_ENCRYPTION_KEY,
+              AUTH_MODE: config.AUTH_MODE,
+              ALLOW_INSECURE_DEV_AUTH: config.ALLOW_INSECURE_DEV_AUTH ?? false,
+              NODE_ENV: config.NODE_ENV ?? 'production',
+            }),
+          }
+        : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
@@ -4235,7 +4249,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
   if (isCloudBridgeEnabled(config)) {
-    await loadCloudBridge(config, authStore, authCache);
+    await loadCloudBridge(config, authStore, authCache, dbHandle.db);
     logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
   }
 

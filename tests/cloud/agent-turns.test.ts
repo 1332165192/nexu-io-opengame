@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { StoredPilotGrant } from '../../src/contracts/pilot-turns.ts';
+import { createPgPilotTurnStores } from '../../src/services/agent-turns.ts';
+
+const devConfig = { PILOT_GRANT_ENCRYPTION_KEY: undefined, AUTH_MODE: 'dev', ALLOW_INSECURE_DEV_AUTH: false, NODE_ENV: 'test' } as const;
+const keyConfig = { ...devConfig, AUTH_MODE: 'oidc', NODE_ENV: 'production', PILOT_GRANT_ENCRYPTION_KEY: 'k'.repeat(32) } as const;
+
+const storedGrant = (id: string): StoredPilotGrant => ({
+  requestId: `request-${id}`,
+  sessionKey: 'session-1',
+  savedAt: 1,
+  grant: { id, token: `amr-grant-${id.padEnd(43, 'x')}`, actor: 'actor-1', workspace: 'workspace-1', expires: '9999-01-01T00:00:00Z' },
+});
+
+test('production refuses to keep cloud turns in PostgreSQL without a grant encryption key', () => {
+  assert.throws(
+    () => createPgPilotTurnStores({} as never, { ...keyConfig, PILOT_GRANT_ENCRYPTION_KEY: undefined }),
+    /PILOT_GRANT_ENCRYPTION_KEY is required/,
+  );
+  assert.doesNotThrow(() => createPgPilotTurnStores({} as never, devConfig), 'development authentication falls back to a local key');
+});
+
+test('PostgreSQL turn store: one replica holds a turn, another takes it over only after its heartbeat goes stale, and grants stay sealed',
+  { skip: !process.env.OPENMOTION_TEST_DATABASE_URL }, async () => {
+    const { createDbHandle } = await import('../../src/db/client.ts');
+    const { runMigrations } = await import('../../src/db/migrate.ts');
+    const connectionString = process.env.OPENMOTION_TEST_DATABASE_URL!;
+    await runMigrations({ connectionString });
+    const handle = createDbHandle({ connectionString });
+    const owner = { workspaceId: randomUUID(), userId: randomUUID() };
+    const other = { workspaceId: owner.workspaceId, userId: randomUUID() };
+    const { pool } = handle;
+    try {
+      for (const user of [owner.userId, other.userId]) {
+        await pool.query('INSERT INTO users(id,oidc_sub,display_name) VALUES($1,$2,$2)', [user, user]);
+      }
+      await pool.query('INSERT INTO workspaces(id,slug,name,owner_user_id) VALUES($1,$2,$2,$3)', [owner.workspaceId, owner.workspaceId, owner.userId]);
+      const replicaA = createPgPilotTurnStores(handle.db, keyConfig, { holder: 'replica-a' });
+      const replicaB = createPgPilotTurnStores(handle.db, keyConfig, { holder: 'replica-b' });
+      const a = replicaA.forOwner(owner);
+      const b = replicaB.forOwner(owner);
+      const detached = async () => (await replicaB.listDetached()).filter(item => item.workspaceId === owner.workspaceId);
+      const row = async (chatId: string) =>
+        (await pool.query('SELECT holder, grant_id, grant_sealed FROM agent_turns WHERE workspace_id = $1 AND user_id = $2 AND chat_id = $3',
+          [owner.workspaceId, owner.userId, chatId])).rows[0] as { holder: string | null; grant_id: string | null; grant_sealed: string | null } | undefined;
+
+      // Holding.
+      assert.equal(await a.hold('chat-1'), true);
+      assert.equal(await a.hold('chat-1'), true, 'the holder renews its own hold');
+      assert.equal(await b.hold('chat-1'), false, 'a live hold is not taken over');
+      assert.equal(await b.heldElsewhere('chat-1'), true);
+      assert.equal(await a.heldElsewhere('chat-1'), false);
+      await b.release('chat-1');
+      assert.equal((await row('chat-1'))?.holder, 'replica-a', 'releasing leaves a hold another replica has');
+
+      // Grants: sealed at rest, bound to the person and conversation, removed only when they still match.
+      assert.equal(await b.saveGrant('chat-1', storedGrant('grant-x')), false, 'only the holder keeps a grant');
+      assert.equal(await a.saveGrant('chat-1', storedGrant('grant-1')), true);
+      const sealed = (await row('chat-1'))?.grant_sealed ?? '';
+      assert.ok(sealed && !sealed.includes('amr-grant-'), 'the bearer token is not stored in the clear');
+      assert.deepEqual(await b.readGrant('chat-1'), storedGrant('grant-1'), 'every replica reads the grant');
+      assert.equal(await replicaB.forOwner(other).readGrant('chat-1'), null, 'another person cannot read it');
+      await pool.query('UPDATE agent_turns SET user_id = $1 WHERE workspace_id = $2 AND user_id = $3', [other.userId, owner.workspaceId, owner.userId]);
+      await assert.rejects(replicaB.forOwner(other).readGrant('chat-1'), /PILOT_GRANT_UNREADABLE/, 'a sealed grant moved to another person does not open');
+      await pool.query('UPDATE agent_turns SET user_id = $1 WHERE workspace_id = $2 AND user_id = $3', [owner.userId, owner.workspaceId, other.userId]);
+      const otherKey = createPgPilotTurnStores(handle.db, { ...keyConfig, PILOT_GRANT_ENCRYPTION_KEY: 'z'.repeat(32) }).forOwner(owner);
+      await assert.rejects(otherKey.readGrant('chat-1'), /PILOT_GRANT_UNREADABLE/, 'a grant sealed with another key is reported, not read as missing');
+      assert.deepEqual(await a.listGrants(), ['chat-1']);
+      assert.deepEqual(await detached(), [], 'a held turn is not detached');
+
+      // A replica that stops heartbeating loses the turn.
+      await pool.query(`UPDATE agent_turns SET heartbeat_at = now() - interval '1 minute' WHERE chat_id = 'chat-1' AND workspace_id = $1`, [owner.workspaceId]);
+      assert.equal(await b.heldElsewhere('chat-1'), false);
+      assert.deepEqual(await detached(), [owner], 'a turn with a grant and a stale heartbeat is detached');
+      assert.equal(await b.hold('chat-1'), true, 'a stale hold is taken over');
+      assert.equal(await a.hold('chat-1'), false, 'the replica that lost it cannot renew it');
+      assert.equal(await a.heldElsewhere('chat-1'), true);
+
+      // Ending the turn removes the row.
+      await b.removeGrant('chat-1', 'grant-0');
+      assert.equal((await row('chat-1'))?.grant_id, 'grant-1', 'a grant that is not the one named is kept');
+      await b.removeGrant('chat-1', 'grant-1');
+      assert.equal(await b.readGrant('chat-1'), null);
+      await b.release('chat-1');
+      assert.equal(await row('chat-1'), undefined, 'nothing is left once no replica holds the turn and no grant is kept');
+
+      // A process that stopped between taking a hold and saving a grant leaves a row the scan removes.
+      assert.equal(await a.hold('chat-3'), true);
+      await pool.query(`UPDATE agent_turns SET heartbeat_at = now() - interval '1 minute' WHERE chat_id = 'chat-3' AND workspace_id = $1`, [owner.workspaceId]);
+      await replicaB.listDetached();
+      assert.equal(await row('chat-3'), undefined);
+
+      // A grant saved by a turn no replica holds any more is detached.
+      assert.equal(await a.hold('chat-2'), true);
+      assert.equal(await a.saveGrant('chat-2', storedGrant('grant-2')), true);
+      await a.release('chat-2');
+      assert.deepEqual(await detached(), [owner]);
+      assert.equal(await a.hold('chat-2'), true);
+      assert.deepEqual(await detached(), []);
+    } finally {
+      try {
+        await pool.query('DELETE FROM workspaces WHERE id = $1', [owner.workspaceId]);
+        await pool.query('DELETE FROM users WHERE id = ANY($1)', [[owner.userId, other.userId]]);
+      } finally {
+        await handle.close();
+      }
+    }
+  });

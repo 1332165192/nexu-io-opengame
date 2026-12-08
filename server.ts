@@ -1491,7 +1491,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         if (!action) {
           if (req.method === 'GET') return json(res, 200, { conversation: await superAgent.get(id) });
           if (req.method === 'PATCH') return json(res, 200, { conversation: await superAgent.update(id, await input(req, 64 * 1024)) });
-          if (req.method === 'DELETE') { await superAgent.remove(id); return json(res, 200, { deleted: true }); }
+          if (req.method === 'DELETE') { await superAgent.remove(id, pilotAccess); return json(res, 200, { deleted: true }); }
         }
         if (action === 'events' && req.method === 'GET') { await superAgent.subscribe(id, res); return; }
         if (action === 'export' && req.method === 'GET') {
