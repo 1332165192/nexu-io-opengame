@@ -23,6 +23,18 @@ test('a turn without projects renders only the entry mode', () => {
     '<opendesign_turn_context><entry_mode>super-agent</entry_mode></opendesign_turn_context>');
 });
 
+test('the options sent with the turn follow the entry mode, escaped, trimmed and capped', () => {
+  assert.equal(renderTurnContext({ entryMode: 'game', options: ['Platformer', ' Pixel <art> ', ''] }),
+    '<opendesign_turn_context><entry_mode>game</entry_mode><requested_options><option>Platformer</option>'
+    + '<option>Pixel &lt;art&gt;</option></requested_options></opendesign_turn_context>');
+  const many = renderTurnContext({ entryMode: 'game', options: Array.from({ length: 20 }, (_, index) => `o${index}`) });
+  assert.equal(many.match(/<option>/g)?.length, 16);
+  const long = renderTurnContext({ entryMode: 'game', options: ['界'.repeat(100)] });
+  assert.equal(long.match(/界/g)?.length, 26);
+  const withProject = renderTurnContext({ entryMode: 'game', options: ['9:16'], active: game('game_1') });
+  assert.match(withProject, /^<opendesign_turn_context>\n  <entry_mode>game<\/entry_mode>\n  <requested_options><option>9:16<\/option><\/requested_options>\n  <active_project /);
+});
+
 test('the active project and references render in the agreed shape', () => {
   const block = renderTurnContext({
     entryMode: 'super-agent',

@@ -356,6 +356,19 @@ test('pilot turn: a fresh session carries the summary; a chat without a game nam
   assert.match(send.text, /<openmotion-compacted-history>[^]*space runner/);
 });
 
+test('pilot turn: a new game conversation without a game names its mode and the options sent with the turn', async () => {
+  const { pilot, turn, deps } = setup({ session: { game: undefined } });
+  turn.chat.intent = 'game';
+  turn.chat.messages.push({ id: 'u-1', role: 'user', text: 'Make a runner', createdAt: 1, contextTags: [
+    { kind: 'mode', label: 'Game' }, { kind: 'param', label: 'Platformer' }, { kind: 'param', label: '9:16' },
+  ] });
+  (turn as { turnUserMessageId?: string }).turnUserMessageId = 'u-1';
+  await runPilotTurn(turn, turnInput, deps);
+  const [send] = pilot.sends;
+  assert.match(send.text, /<opendesign_turn_context><entry_mode>game<\/entry_mode><requested_options><option>Platformer<\/option><option>9:16<\/option><\/requested_options><\/opendesign_turn_context>/);
+  assert.equal(conversationEntryMode({ intent: 'video' }), 'motion');
+});
+
 test('pilot turn: the turn context lists the conversation\'s other projects, newest first', async () => {
   const projects = [
     { studio: 'game' as const, projectId: 'old', shelfProjectId: 'shelf-old', access: 'ro' as const, addedAt: 1 },

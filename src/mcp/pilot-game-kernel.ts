@@ -47,10 +47,10 @@ const toolsByName = new Map(pilotTurnGameTools.map(tool => [tool.name, tool]));
  * with earlier instructions may still ask for them, so the error says where the work moved.
  */
 const retiredTools: Record<string, string> = {
-  opendesign_file_read: 'Read the game files directly under /workspace.',
+  opendesign_file_read: 'Read the game files directly in the game\'s mounted directory under /workspace/projects/.',
 };
 const retiredVerifiers: Record<string, string> = {
-  playtest: 'Open /workspace/index.html in your sandbox browser and play it there.',
+  playtest: 'Open index.html in the game\'s mounted directory in your sandbox browser and play it there.',
   simulate: 'Run logic.js in your sandbox with Node, or load it in the sandbox browser.',
 };
 const propOperations = ['search_game_props', 'import_game_prop'].map(action => {

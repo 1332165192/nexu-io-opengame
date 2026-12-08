@@ -1,10 +1,11 @@
 /**
  * The per-turn state block (L4) appended to each cloud Agent turn (OPEND-6489).
  *
- * `<opendesign_turn_context>` tells the Agent how the conversation started and which projects are mounted where.
+ * `<opendesign_turn_context>` tells the Agent how the conversation started, which options the user picked for this
+ * turn (genre, style and the like) and which projects are mounted where.
  * Every turn appends a fresh block and older blocks stay untouched in history, so the latest block is authoritative.
  * The block is shallow semantic XML within TURN_CONTEXT_MAX_BYTES. When it would not fit, descriptions are cut
- * first, then controls; the entry mode, projects, titles, mounts, statuses and screenshots are always kept.
+ * first, then controls; the entry mode, options, projects, titles, mounts, statuses and screenshots are always kept.
  */
 import type { EntryMode, ProjectCategory, ReferenceOwnership, StudioId } from './agent-projects.ts';
 import type { GameSelfTestOutcome } from './game-contract.ts';
@@ -33,8 +34,14 @@ export type TurnContextProject = {
   description?: string;
 };
 
+/** At most this many options are listed. */
+export const TURN_CONTEXT_MAX_OPTIONS = 16;
+const OPTION_MAX_BYTES = 80;
+
 export type TurnContext = {
   entryMode: EntryMode;
+  /** The composer options sent with this turn, as the user saw them (e.g. "Platformer", "Pixel art", "9:16"). */
+  options?: readonly string[];
   active?: TurnContextProject;
   /** In order of relevance; the first TURN_CONTEXT_MAX_REFERENCES are listed, sorted by ID. */
   references?: readonly TurnContextProject[];
@@ -90,10 +97,13 @@ function renderProject(tag: 'active_project' | 'project', project: TurnContextPr
 
 /** Renders the L4 block for one turn. */
 export function renderTurnContext(context: TurnContext): string {
-  const entry = `<entry_mode>${escape(context.entryMode)}</entry_mode>`;
+  const options = (context.options ?? []).map(item => clip(item.replaceAll('\0', '').trim(), OPTION_MAX_BYTES)).filter(Boolean)
+    .slice(0, TURN_CONTEXT_MAX_OPTIONS);
+  const head = [`<entry_mode>${escape(context.entryMode)}</entry_mode>`,
+    ...(options.length ? [`<requested_options>${options.map(item => `<option>${escape(item)}</option>`).join('')}</requested_options>`] : [])];
   const references = (context.references ?? []).slice(0, TURN_CONTEXT_MAX_REFERENCES)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (!context.active && !references.length) return `<opendesign_turn_context>${entry}</opendesign_turn_context>`;
+  if (!context.active && !references.length) return `<opendesign_turn_context>${head.join('')}</opendesign_turn_context>`;
 
   const projects = [...(context.active ? [context.active] : []), ...references];
   const optional: Optional[] = projects.map(project => ({
@@ -101,7 +111,7 @@ export function renderTurnContext(context: TurnContext): string {
     description: project.description?.replaceAll('\0', '') || undefined,
   }));
   const render = () => {
-    const lines = ['<opendesign_turn_context>', `  ${entry}`];
+    const lines = ['<opendesign_turn_context>', ...head.map(line => `  ${line}`)];
     let index = 0;
     if (context.active) lines.push(renderProject('active_project', context.active, optional[index++], '  '));
     if (references.length) {

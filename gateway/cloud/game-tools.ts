@@ -27,6 +27,7 @@ import type { PilotShelfRevisions, PilotTurnClaims } from '../../src/auth/pilot-
 import type { ChatProjectRecord, ChatProjectStores } from '../../src/contracts/agent-chat-projects.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
 import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
+import { projectMountPath } from '../../shared/agent-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import type { WorkspaceStore } from '../../workspace.ts';
 import { superAgentConversations } from '../super-agent.ts';
@@ -218,7 +219,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       throw shelfFailure(error, revision);
     }
     if (!saved) {
-      throw fail(`No ${COVER_PATH} in this revision. Screenshot the running game in your sandbox browser and save it to /workspace/${COVER_PATH} first.`, 404, 'GAME_COVER_NOT_FOUND');
+      throw fail(`No ${COVER_PATH} in this revision. Screenshot the running game in your sandbox browser and save it to ${projectMountPath(location.id, 'rw')}${COVER_PATH} first.`, 404, 'GAME_COVER_NOT_FOUND');
     }
     let bytes: Buffer;
     try {

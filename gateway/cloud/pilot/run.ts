@@ -43,6 +43,7 @@ import {
   pilotPublishInstructions,
   publishTurnAttachment,
   stripNul,
+  turnOptions,
   type PilotContextProject,
   type PilotGame,
 } from './input.ts';
@@ -771,6 +772,7 @@ export async function runPilotTurn(
         conversationEntryMode(chat),
         activeRecord ? { record: activeRecord, ...(game ? { game } : {}) } : undefined,
         listed,
+        turnOptions(turn),
       );
     };
 

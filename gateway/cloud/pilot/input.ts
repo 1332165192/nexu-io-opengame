@@ -32,10 +32,17 @@ function wrap(tag: string, body: string): string {
   return `<${tag}>\n${body}\n</${tag}>`;
 }
 
-/** How the user started the conversation, from the studio it belongs to. */
-export function conversationEntryMode(chat: Pick<SuperAgentChat, 'projectKind'>): EntryMode {
+/** How the user started the conversation: the studio of its project, else the mode it was created in. */
+export function conversationEntryMode(chat: Pick<SuperAgentChat, 'projectKind' | 'intent'>): EntryMode {
   const kind = chat.projectKind;
-  return kind === 'game' || kind === 'motion' || kind === 'design' ? kind : 'super-agent';
+  if (kind === 'game' || kind === 'motion' || kind === 'design') return kind;
+  return chat.intent === 'game' ? 'game' : chat.intent === 'video' ? 'motion' : chat.intent === 'design' ? 'design' : 'super-agent';
+}
+
+/** The composer options the user sent with this turn's message (genre, style, layout and the like). */
+export function turnOptions(turn: PilotTurn): string[] {
+  const message = turn.chat.messages.find(item => item.role === 'user' && item.id === turn.turnUserMessageId);
+  return (message?.contextTags ?? []).filter(tag => tag.kind === 'param').map(tag => tag.label);
 }
 
 /** One conversation project as the turn context lists it; `game` is its card, when it could be read. */
@@ -60,9 +67,15 @@ function contextProject({ record, game }: PilotContextProject): TurnContextProje
  * The `<opendesign_turn_context>` block of one turn: the active project, then the other projects of the
  * conversation, most recently added first.
  */
-export function formatTurnContext(entryMode: EntryMode, active: PilotContextProject | undefined, others: readonly PilotContextProject[]): string {
+export function formatTurnContext(
+  entryMode: EntryMode,
+  active: PilotContextProject | undefined,
+  others: readonly PilotContextProject[],
+  options: readonly string[] = [],
+): string {
   return renderTurnContext({
     entryMode,
+    ...(options.length ? { options } : {}),
     ...(active ? { active: contextProject(active) } : {}),
     references: others.slice(0, TURN_CONTEXT_MAX_REFERENCES).map(contextProject),
   });
