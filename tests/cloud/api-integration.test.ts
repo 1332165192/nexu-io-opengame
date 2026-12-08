@@ -208,6 +208,22 @@ class ApiTestPgClient {
       order = ordM[1].trim();
       rem = rem.slice(0, ordM.index).trim();
     }
+    if (table === 'community_marks') {
+      const groupBy = findKw(rem, 'group by');
+      assert.ok(groupBy >= 0);
+      const filter = rem.slice('where'.length, groupBy).trim();
+      const viewer = /bool_or\([^=]+ = (\$\d+)::uuid\)/i.exec(selectList);
+      const viewerId = viewer ? evalSc(viewer[1], params) : null;
+      const groups = new Map<string, { itemId: unknown; mark: unknown; count: number; mine: boolean }>();
+      for (const row of this.rows(table).filter(row => evalW(row, filter, params))) {
+        const key = JSON.stringify([row.item_id, row.mark]);
+        const result = groups.get(key) ?? { itemId: row.item_id, mark: row.mark, count: 0, mine: false };
+        result.count++;
+        result.mine ||= row.user_id === viewerId;
+        groups.set(key, result);
+      }
+      return { rows: [...groups.values()].map(({ itemId, mark, count, mine }) => [itemId, mark, count, mine]) };
+    }
     const whereIdx = findKw(rem, 'where');
     const joinsClause = whereIdx >= 0 ? rem.slice(0, whereIdx).trim() : /^left\s+/i.test(rem) ? rem : '';
     if (whereIdx >= 0) where = rem.slice(whereIdx + 5).trim();
@@ -910,11 +926,16 @@ describe('Cloud read ownership', () => {
         scopes: DEFAULT_PAT_SCOPES,
       };
       const pat = await createPat(authStore, auth, { name: 'Read ownership', scopes: ['projects:read', 'assets:read', 'mcp:tools'] });
-      const source = `<!doctype html><title>Project ${label}</title>`;
       const videoPath = `clips/${label}.mp4`;
       const video = Buffer.from(`Video fixture ${label}`);
       const videoSha = createHash('sha256').update(video).digest('hex');
       const width = label === 'a' ? 320 : 640;
+      const duration = label === 'a' ? 2 : 4;
+      const missingImage = `missing-${label}.png`;
+      const source = `<!doctype html><title>Project ${label}</title>
+<div data-composition-id="ownership-${label}" data-root="true" data-width="${width}" data-height="180" data-duration="${duration}">
+  <img src="${missingImage}" alt="Fixture">
+</div>`;
       const frame = sharp({ create: { width: 160, height: 90, channels: 3, background: label === 'a' ? '#234' : '#456' } });
       const jpeg = await frame.clone().jpeg().toBuffer();
       const png = await frame.clone().png().toBuffer();
@@ -992,7 +1013,7 @@ describe('Cloud read ownership', () => {
       const call = await connectMcp(app, headers);
       return {
         auth, tokenId: pat.id, project, message, review, source, jobId, mediaJobId,
-        assetId, versionId, assetName, image, videoPath, imagePath, width, peaks, jpeg, png, webp, renderName, renderKey, get, call,
+        assetId, versionId, assetName, image, videoPath, imagePath, width, duration, missingImage, peaks, jpeg, png, webp, renderName, renderKey, get, call,
       };
     }
 
@@ -1006,21 +1027,23 @@ describe('Cloud read ownership', () => {
         if (previous === undefined) delete process.env.APP_FEEDS_OFFLINE;
         else process.env.APP_FEEDS_OFFLINE = previous;
       });
+      const [first, second] = JSON.parse(readFileSync(new URL('../../shared/game-community-feed.json', import.meta.url), 'utf8')) as Array<{ id: string }>;
       const viewers = [
-        { owner: a, follows: { communities: ['steam'], topics: ['strategy'] } },
-        { owner: b, follows: { communities: ['itch'], topics: ['puzzle'] } },
+        { owner: a, post: first.id, reaction: 'fire', follows: { communities: ['steam'], topics: ['strategy'] } },
+        { owner: b, post: second.id, reaction: 'love', follows: { communities: ['itch'], topics: ['puzzle'] } },
       ];
-      for (const { owner, follows } of viewers) {
+      for (const { owner, follows, post, reaction } of viewers) {
         pgClient.seed('community_follows', { user_id: owner.auth.userId, follows });
+        for (const mark of ['like', reaction]) pgClient.seed('community_marks', { user_id: owner.auth.userId, item_id: post, mark });
       }
       for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
-        for (const { owner, follows } of viewers) {
+        for (const { owner, follows, post, reaction } of viewers) {
           const own = await owner.get(`${prefix}/community-follows`);
           assert.equal(own.status, 200, prefix);
           assert.deepEqual(await own.json(), follows);
           const feed = await owner.get(`${prefix}/community-feed`);
           assert.equal(feed.status, 200, prefix);
-          assert.deepEqual((await feed.json()).viewer.follows, follows);
+          assert.deepEqual((await feed.json()).viewer, { follows, liked: [post], reactions: { [post]: [reaction] } });
         }
         const guest = await app.request(`${prefix}/community-follows`);
         assert.equal(guest.status, 200, prefix);
@@ -1226,12 +1249,16 @@ describe('Cloud read ownership', () => {
 
     await t.test('Studio inspection and filmstrip reads are scoped to the project', async (t) => {
       const studio = `/api/projects/${b.project.projectId}`;
-      for (const suffix of ['/lint', '/lint?view=findings', '/info', '/timeline', '/gsap-animations', '/gsap-animations/index.html']) {
+      const sourceHash = createHash('sha256').update(b.source).digest('hex');
+      for (const [suffix, marker] of [
+        ['/lint', sourceHash], ['/lint?view=findings', b.missingImage], ['/info', `"width":${b.width}`],
+        ['/timeline', `"duration":${b.duration}`], ['/gsap-animations', sourceHash], ['/gsap-animations/index.html', sourceHash],
+      ]) {
         await t.test(suffix, async () => {
           const own = await b.get(studio + suffix);
           assert.equal(own.status, 200);
           assert.match(own.headers.get('content-type') ?? '', /^application\/json/);
-          await own.json();
+          assert.ok((await own.text()).includes(marker), suffix);
           assert.equal((await a.get(studio + suffix)).status, 404);
         });
       }
@@ -1245,7 +1272,7 @@ describe('Cloud read ownership', () => {
       for (const suffix of ['/composition-filmstrip', '/composition-filmstrip/index.html']) {
         const own = await b.get(studio + suffix);
         assert.equal(own.status, 200, suffix);
-        assert.equal(own.headers.get(FILMSTRIP_HEADER_SHA256), createHash('sha256').update(b.source).digest('hex'));
+        assert.equal(own.headers.get(FILMSTRIP_HEADER_SHA256), sourceHash);
         assert.deepEqual(Buffer.from(await own.arrayBuffer()), filmstrip);
         const foreign = await a.get(studio + suffix);
         assert.equal(foreign.status, 404, suffix);
@@ -6633,6 +6660,9 @@ describe('Cloud game publication', () => {
     assert.equal(qr.headers.get('Content-Type'), 'image/png');
     assert.equal(qr.headers.get('Cache-Control'), 'no-store');
     assert.deepEqual(Buffer.from(await qr.arrayBuffer()), png);
+    for (const headers of [other, peer]) {
+      assert.equal((await f.request(preview.preview.qrcodeUrl, { headers })).status, 404);
+    }
     for (const apiPrefix of ['/motion-api', '/cloud-api']) {
       const pathname = `${apiPrefix}/publish/wechat/preview-image/arcade`;
       const positive = await f.request(pathname, { headers: f.headers });
@@ -6715,7 +6745,8 @@ describe('Cloud game publication', () => {
     const audit = await f.request(base + '/compliance-audit?revision=' + report.revision, { headers: f.headers });
     assert.equal(audit.status, 200);
     assert.equal((await audit.json()).revision, report.revision);
-    const foreign = await f.session({ workspaceId: f.actor.workspaceId, userId: randomUUID() });
+    const foreign = await f.session({ workspaceId: randomUUID(), userId: randomUUID() });
+    const peer = await f.session({ workspaceId: f.actor.workspaceId, userId: randomUUID() });
     const diagnostics = ['/motion-api', '/cloud-api'].map(prefix => `${prefix}/games/arcade/playtests/run-1.png`);
     for (const diagnostic of diagnostics) {
       const owned = await f.request(diagnostic, { headers: f.headers });
@@ -6724,6 +6755,7 @@ describe('Cloud game publication', () => {
     }
     for (const url of [...diagnostics, report.downloadUrl, base + '/compliance-audit']) {
       assert.equal((await f.request(url, { headers: foreign })).status, 404);
+      assert.equal((await f.request(url, { headers: peer })).status, 404);
       assert.equal((await f.request(url)).status, 401);
     }
   });
