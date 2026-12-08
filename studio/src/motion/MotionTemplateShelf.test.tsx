@@ -48,7 +48,35 @@ test('Motion templates offer a TOP 100 brands series grid that opens BrandStorie
   expect(seriesCards.map(card => card.textContent).join(' ')).not.toContain('plain');
 
   await act(async () => seriesCards[0]!.querySelector('button')!.click());
-  expect(document.querySelector('dialog')).not.toBeNull();
+  const dialog = document.querySelector('dialog');
+  expect(dialog).not.toBeNull();
+  const compareBtn = [...dialog!.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('Compare'));
+  expect(compareBtn).toBeDefined();
+  await act(async () => compareBtn!.click());
+  const comparedIds = [...host.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'));
+  expect(comparedIds).not.toContain('a1');
+  expect(comparedIds).not.toContain('a2');
+  expect(comparedIds).toContain('b1');
+});
+
+test('Motion templates expand filtered results in place on View all when maxItems is set', async () => {
+  const original = [...catalog];
+  try {
+    catalog.splice(0, catalog.length, ...Array.from({ length: 12 }, (_, index) => template(`match-${index}`, 'Acme')));
+    await act(async () => root.render(<I18nProvider initialLocale="en"><MotionTemplateShelf root={createRef()} active maxItems={4} /></I18nProvider>));
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Acme');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelectorAll('[data-template-id]')).toHaveLength(4);
+    const viewAll = [...host.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('View all'));
+    expect(viewAll).toBeDefined();
+    await act(async () => viewAll!.click());
+    expect(host.querySelectorAll('[data-template-id]')).toHaveLength(12);
+  } finally {
+    catalog.splice(0, catalog.length, ...original);
+  }
 });
 
 test('Motion templates support live search, sort, and zero-result recovery', async () => {

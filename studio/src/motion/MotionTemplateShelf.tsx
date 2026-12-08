@@ -54,6 +54,8 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
   const [facetQuery, setFacetQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recommended');
   const [limit, setLimit] = useState(batchSize);
+  const [expanded, setExpanded] = useState(false);
+  const [compareWithout, setCompareWithout] = useState('');
   const [priority, setPriority] = useState<string | null>(null);
   const [story, setStory] = useState<{ series: BrandSeries; trigger: HTMLButtonElement } | null>(null);
   const integration = useRef<IntegrationInfo | null>(null);
@@ -78,7 +80,9 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
   const searchIndex = useMemo(() => prepareTemplateSearchIndex(items, t), [items, t]);
   const scores = useMemo(() => deferredKeyword ? scoreTemplateSearchMap(searchIndex, deferredKeyword) : null, [searchIndex, deferredKeyword]);
   const searchable = useMemo(() => templatesInCollection(items, collection).filter(item =>
-    (!topBrands || Boolean(item.brand?.trim())) && (!scores || scores.has(item.id))), [items, collection, topBrands, scores]);
+    (!topBrands || Boolean(item.brand?.trim()))
+    && (!compareWithout || item.brand?.trim() !== compareWithout)
+    && (!scores || scores.has(item.id))), [items, collection, topBrands, compareWithout, scores]);
   const matches = useMemo(() => {
     const filtered = searchable.filter(item => matchesFacets(item, filters));
     if (sort === 'recommended' && !scores && !topBrands && filters.industries?.length === 1) {
@@ -98,11 +102,12 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
   const conditions = groups.flatMap(group => (filters[group.key] ?? []).map(value => ({ key: group.key, value })));
   const filterCount = conditions.length + Number(Boolean(collection));
   const resultSize = topBrands ? series.length : matches.length;
-  const visibleLimit = maxItems ?? limit;
+  const hasInlineQueryState = Boolean(keyword || conditions.length > 0 || sort !== 'recommended');
+  const visibleLimit = maxItems != null && !expanded ? maxItems : limit;
   const visible = topBrands ? [] : matches.slice(0, visibleLimit);
   const playing = useTemplatePlayback(root, visible.map(item => item.id).join('|'), active && !story, true, priority, true);
-  const hasMore = maxItems == null && limit < resultSize;
-  const capped = maxItems != null && maxItems < resultSize;
+  const hasMore = (maxItems == null || expanded) && limit < resultSize;
+  const capped = maxItems != null && !expanded && maxItems < resultSize;
   const resultsKey = JSON.stringify([collection, deferredKeyword, filters, sort]);
   const context = useTemplateSearchContext(active, catalog != null && keyword === deferredKeyword, resultsKey, Boolean(keyword || filterCount));
   const listContext = () => ({ sort, filterCount, ...context.read() });
@@ -114,18 +119,21 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
 
   function resetBatch() {
     setLimit(batchSize);
+    setExpanded(false);
     setPriority(null);
   }
   function changeQuery(value: string) {
     setQuery(value);
+    setCompareWithout('');
     resetBatch();
   }
   function applyFilters(next: GalleryFilters) {
     setFilters(next);
+    setCompareWithout('');
     resetBatch();
   }
   function selectCollection(next: TemplateCollection | null, group: 'uses' | 'editable' | 'brand') {
-    if (next === collection && !conditions.length) return;
+    if (next === collection && !conditions.length && !compareWithout) return;
     setCollection(next);
     applyFilters({});
     send('ui_click', { page_name: tracking.page, area: tracking.area, element: 'category_select', studio_id: 'motion',
@@ -228,7 +236,14 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
       })}
     </div>}
     {hasMore && <div ref={sentinel} className="om-shelf-sentinel" aria-hidden="true" />}
-    {capped && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={event => openFullLibrary(event.currentTarget)}>
+    {capped && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={event => {
+      if (hasInlineQueryState) {
+        reportCreativeClick(tracking.page, tracking.area, 'load_more', { studio: 'motion' });
+        setExpanded(true);
+        return;
+      }
+      openFullLibrary(event.currentTarget);
+    }}>
       {t('View all')}<RemixIcon name="arrow-right-line" size={16} />
     </Button>}
     {emptySearch ? <div data-search-recovery="">
@@ -248,9 +263,15 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
     {active && story && <BrandStoriesDialog series={story.series} covered={false} onClose={closeStory}
       onTemplate={item => { setStory(null); openTemplate(item, story.trigger); }}
       onCompare={purpose => {
+        const excludedBrand = story.series.name;
         closeStory();
-        changeQuery('');
-        selectCollection(`purpose:${purpose}`, 'uses');
+        setQuery('');
+        setCollection(`purpose:${purpose}`);
+        setFilters({});
+        setCompareWithout(excludedBrand);
+        resetBatch();
+        send('ui_click', { page_name: tracking.page, area: tracking.area, element: 'category_select', studio_id: 'motion',
+          filter_group: 'uses', ...optionId(purpose) });
       }}
       onCopy={(item, submit = false) => copyBrandInstruction(item, submit, locale, t, notify, async () =>
         (integration.current ??= await motionApi<IntegrationInfo>('/integration')))}
