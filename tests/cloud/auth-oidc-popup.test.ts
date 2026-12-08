@@ -117,7 +117,7 @@ function extractCookieValue(setCookieHeaders: string[], name: string): string | 
 describe('Popup OIDC Login & Callback Flow', () => {
   it('preserves the same-origin subscription handoff after fresh full-page sign-in', async () => {
     const { app, startLogin } = await createOidcHarness();
-    const returnTo = '/auth/upgrade-handoff?targetPath=%2Fdashboard&requireAuth=1&od_entry_source=header_pricing';
+    const returnTo = '/auth/upgrade-handoff?targetPath=%2Fdashboard&requireAuth=1&od_entry_source=header_pricing&prompt=login';
     const { state, txCookie, authorize } = await startLogin(
       `/auth/login?prompt=login&returnTo=${encodeURIComponent(returnTo)}`,
     );
@@ -128,6 +128,17 @@ describe('Popup OIDC Login & Callback Flow', () => {
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('location'), returnTo);
     assert.ok(extractCookieValue(response.headers.getSetCookie(), SESSION_COOKIE_NAME));
+
+    const cancelledAttempt = await startLogin(
+      `/auth/login?prompt=login&returnTo=${encodeURIComponent(returnTo)}`,
+    );
+    const cancelled = await app.request(
+      `/auth/callback?error=access_denied&state=${encodeURIComponent(cancelledAttempt.state)}`,
+      { headers: { Cookie: `om_oidc_tx=${encodeURIComponent(cancelledAttempt.txCookie)}` } },
+    );
+    assert.equal(cancelled.status, 302);
+    assert.equal(cancelled.headers.get('location'), `${returnTo}&auth_cancelled=1`);
+    assert.equal(extractCookieValue(cancelled.headers.getSetCookie(), SESSION_COOKIE_NAME), null);
   });
 
   it('returns hardened CSP-nonce popup completion HTML with HttpOnly session cookie, attemptId correlation, unsafe-none COOP, and zero token leaks', async () => {

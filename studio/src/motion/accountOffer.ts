@@ -135,7 +135,10 @@ export function buildCloudSubscriptionUrl(
       handoff.searchParams.set(key, value);
     }
     // A guest who explicitly signed out must authenticate before the subscription handoff.
-    if (freshSignIn) return new URL(buildLoginUrl(handoff.pathname + handoff.search), baseOrigin).href;
+    if (freshSignIn) {
+      handoff.searchParams.set('prompt', 'login');
+      return new URL(buildLoginUrl(handoff.pathname + handoff.search), baseOrigin).href;
+    }
     return handoff.href;
   }
   const consoleBase = (account?.consoleUrl || DEFAULT_CONSOLE_URL).replace(/\/+$/, '');

@@ -59,6 +59,7 @@ it('requests fresh sign-in for an authenticated upgrade landing after Studio sig
     expect(handoff.origin).toBe(window.location.origin);
     expect(handoff.pathname).toBe('/auth/upgrade-handoff');
     expect(handoff.searchParams.get('requireAuth')).toBe('1');
+    expect(handoff.searchParams.get('prompt')).toBe('login');
     expect(handoff.searchParams.get('targetPath')).toBe('/dashboard');
     expect(handoff.searchParams.get('od_entry_source')).toBe(attribution.hookId);
     expect(handoff.searchParams.get('od_entry_id')).toBe(attributedEntryId(attribution.entryId));
