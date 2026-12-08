@@ -17,6 +17,9 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
+import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
+import type { GameStoresByOwner } from '../src/contracts/game-store.ts';
+import type { GameTrailerStoresByOwner } from '../src/contracts/game-media.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import type {
   CloudTrackingBridgeActor,
@@ -31,6 +34,7 @@ import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setPilotCatalog, type PilotCatalog } from './cloud/pilot/catalog.ts';
 import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
 import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
+import { shelfGameMediaStore } from './cloud/shelf/game-media.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
 import { cloudDataDir, cloudDataKey, isCloudDataOwner, listCloudDataOwners, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
@@ -44,7 +48,10 @@ type SuperAgentModule = typeof import('./super-agent.ts');
 export const PILOT_TURN_SCAN_MS = 60_000;
 
 export type CloudBridgeOptions = {
-  /** Root of the persistent data disk; each person gets the directory `shared/cloud-data-dir.ts` names. */
+  /**
+   * Root of the pod-local working directory; each person gets the directory `shared/cloud-data-dir.ts` names.
+   * With Shelf and PostgreSQL nothing in it has to outlive the pod (OPEND-6399).
+   */
   dataDir: string;
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
@@ -63,6 +70,22 @@ export type CloudBridgeOptions = {
    * PostgreSQL. Without it they stay in each person's data directory.
    */
   turns?: PilotTurnStores;
+  /**
+   * Where conversations, Agent preferences and upload records are kept, so every replica serves them (OPEND-6399);
+   * the api binds it to PostgreSQL. Without it they stay in each person's data directory.
+   */
+  conversations?: ConversationStoresByOwner;
+  /**
+   * Where game metadata and create and remix receipts are kept, so every replica serves the same games (OPEND-6399);
+   * the api binds it to PostgreSQL. It applies only with Shelf, where the game files are; without it games stay in
+   * each person's data directory.
+   */
+  games?: GameStoresByOwner;
+  /**
+   * Where trailer jobs are recorded, so every replica sees a running or finished trailer (OPEND-6399); the api binds
+   * it to PostgreSQL. It applies only with Shelf, where the trailer video and playtest screenshots are kept.
+   */
+  trailers?: GameTrailerStoresByOwner;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -189,8 +212,13 @@ export async function createCloudBridge(
     if (!store) {
       store = new workspace.WorkspaceStore(cloudDataDir(dataDir, owner));
       if (options.turns) superAgent.setPilotTurnStore(store.directory, options.turns.forOwner(owner));
+      if (options.conversations) superAgent.setConversationStores(store.directory, options.conversations.forOwner(owner));
       if (shelf) {
-        games.gameProjectsFor(store.directory).setShelfClient(shelf, dataDir);
+        const projects = games.gameProjectsFor(store.directory);
+        projects.setShelfClient(shelf, dataDir);
+        projects.setMediaStore(shelfGameMediaStore({ client: shelf, ownerKey: key }));
+        if (options.games) projects.setGameStore(options.games.forOwner(owner));
+        if (options.trailers) projects.setTrailerStore(options.trailers.forOwner(owner));
       } else if (runtimeEnv.with(env).get('prismEnv')) {
         games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
           throw new games.GameError('Shelf storage for template remixes is not configured', 503);

@@ -568,3 +568,88 @@ it('does not fall back on 404 status when editing an active project route', asyn
   expect(workspace.status).toBeNull();
   expect(workspace.connectionError).toContain('not found');
 });
+
+it('sends expectedTitle on project rename and refreshes the catalog on 409 conflict (OPEND-6425)', async () => {
+  let serverTitle = 'Initial Title';
+  const patchBodies: Record<string, unknown>[] = [];
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    const parsed = new URL(url, location.origin);
+    if (parsed.pathname.endsWith('/projects') && !init?.method) {
+      return Response.json({ activeId: first, projects: [{ id: first, title: serverTitle }] });
+    }
+    if (parsed.pathname.endsWith(`/projects/${first}`) && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as { title: string; expectedTitle?: string };
+      patchBodies.push(body);
+      if (body.expectedTitle !== undefined && body.expectedTitle !== serverTitle) {
+        return Response.json(
+          { code: 'PROJECT_NAME_CONFLICT', error: `Project title changed from "${body.expectedTitle}" to "${serverTitle}".` },
+          { status: 409 },
+        );
+      }
+      serverTitle = body.title;
+      return Response.json({ activeId: first, projects: [{ id: first, title: serverTitle }] });
+    }
+    return Response.json(status);
+  });
+
+  await mount(async () => {}, first);
+  expect(workspace.projects[0]?.title).toBe('Initial Title');
+
+  // Another window renames the project on the server while this window still holds "Initial Title".
+  serverTitle = 'Cloud Title B';
+  const onConflict = vi.fn();
+  let ok = true;
+  await act(async () => {
+    ok = await workspace.rename(first, 'Local Title A', { onConflict });
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+
+  expect(ok).toBe(false);
+  expect(patchBodies[0]).toEqual({ title: 'Local Title A', expectedTitle: 'Initial Title' });
+  expect(onConflict).toHaveBeenCalledTimes(1);
+  expect(workspace.error).toBe('The project name changed. Reload it before renaming.');
+  expect(workspace.projects[0]?.title).toBe('Cloud Title B');
+
+  // A subsequent rename against the refreshed title succeeds.
+  const secondConflict = vi.fn();
+  await act(async () => {
+    ok = await workspace.rename(first, 'Agreed Title C', { expectedTitle: 'Cloud Title B', onConflict: secondConflict });
+  });
+  expect(ok).toBe(true);
+  expect(secondConflict).not.toHaveBeenCalled();
+  expect(patchBodies[1]).toEqual({ title: 'Agreed Title C', expectedTitle: 'Cloud Title B' });
+  expect(workspace.projects[0]?.title).toBe('Agreed Title C');
+});
+
+it('sends raw persisted expectedTitle when renaming a localized sample project', async () => {
+  const patchBodies: Record<string, unknown>[] = [];
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    const parsed = new URL(url, location.origin);
+    if (parsed.pathname.endsWith('/projects') && !init?.method) {
+      return Response.json({
+        activeId: 'project',
+        projects: [{ id: 'project', title: 'OpenMotion Sample Video', titleKey: 'OpenMotion Sample Video' }],
+      });
+    }
+    if (parsed.pathname.endsWith('/projects/project') && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      patchBodies.push(body);
+      return Response.json({ activeId: 'project', projects: [{ id: 'project', title: String(body.title), titleKey: null }] });
+    }
+    return Response.json({ ...status, projectId: 'project' });
+  });
+
+  function LocalizedHarness() {
+    workspace = useWorkspace(async () => {}, 'project');
+    return null;
+  }
+  await act(async () => {
+    root.render(<I18nProvider initialLocale="zh-CN"><LocalizedHarness /></I18nProvider>);
+  });
+
+  expect(workspace.projects[0]?.title).not.toBe('OpenMotion Sample Video');
+  await act(async () => {
+    await workspace.rename('project', 'My Film');
+  });
+  expect(patchBodies[0]).toEqual({ title: 'My Film', expectedTitle: 'OpenMotion Sample Video' });
+});

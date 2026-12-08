@@ -9,6 +9,7 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
+import { diskGameRecords } from '../../src/services/disk-game-records.ts';
 import { createGameShelfClient, setGameShelfForTesting } from '../../gateway/cloud/shelf/client.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -2478,6 +2479,52 @@ describe('Cloud API Entrypoint — Health Probes', () => {
     s3Ok = false;
     const allDown = await app.request('/api/health/ready');
     assert.equal(allDown.status, 503);
+  });
+
+  it('flips /api/health/ready to 503 shuttingDown and sets Connection: close during graceful drain while /api/health/live stays 200', async () => {
+    let draining = false;
+    let dbChecks = 0;
+    const { app } = createApiFixture({
+      config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' },
+      deps: {
+        isShuttingDown: () => draining,
+        checkDbHealth: async () => {
+          dbChecks += 1;
+          return true;
+        },
+        checkRedisHealth: async () => true,
+        checkStorageHealth: async () => true,
+      },
+    });
+
+    const healthyReady = await app.request('/api/health/ready');
+    assert.equal(healthyReady.status, 200);
+    assert.equal(healthyReady.headers.get('connection'), null);
+    assert.equal(dbChecks, 1);
+
+    draining = true;
+
+    for (const readinessPath of ['/api/health/ready', '/api/health', '/motion-api/health']) {
+      const res = await app.request(readinessPath);
+      assert.equal(res.status, 503, readinessPath);
+      assert.equal(res.headers.get('connection'), 'close', readinessPath);
+      const body = (await res.json()) as {
+        ok: boolean;
+        status: string;
+        shuttingDown?: boolean;
+        errors?: string[];
+      };
+      assert.equal(body.ok, false);
+      assert.equal(body.status, 'not_ready');
+      assert.equal(body.shuttingDown, true);
+      assert.deepEqual(body.errors, ['server: shutting down']);
+    }
+    // Readiness short-circuits without probing downstream dependencies once shutdown begins.
+    assert.equal(dbChecks, 1);
+
+    const liveDuringDrain = await app.request('/api/health/live');
+    assert.equal(liveDuringDrain.status, 200);
+    assert.equal(liveDuringDrain.headers.get('connection'), 'close');
   });
 });
 
@@ -6627,7 +6674,8 @@ describe('Cloud game publication', () => {
     if (!shelf) setGameShelfForTesting(null);
     t.after(() => setGameShelfForTesting(undefined));
     const origin = 'http://127.0.0.1:4173';
-    const fixture = createApiFixture({ deps: { wechatCiRunner }, config: {
+    // The cloud bridge in these tests is loaded without the database, so it keeps games in the data directory.
+    const fixture = createApiFixture({ deps: { wechatCiRunner, gameRecords: diskGameRecords(dataDir) }, config: {
       WECHAT_CREDENTIAL_ENCRYPTION_KEY: 'test-wechat-credentials'.repeat(2), WECHAT_EGRESS_IP: '192.0.2.20',
       APP_DATA_DIR: dataDir, AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: origin, APP_GAME_PREVIEW_ORIGIN: preview,
     } });

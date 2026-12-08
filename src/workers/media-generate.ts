@@ -409,8 +409,8 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
   let terminalHandled = false;
   let savePending = retrySave;
   let parsedModality: AssetModality | null = null;
-  let actorUserId: string | undefined;
   let parsedSpec: ParsedGenerationInput | null = null;
+  let actorUserId: string | undefined;
   let resolvedExternalWorkspaceId: string | null = null;
   let resolvedWorkspaceType: 'personal' | 'team' | 'none' = 'personal';
   let terminalResultTracked = false;

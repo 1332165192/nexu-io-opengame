@@ -30,6 +30,7 @@ export const actionSets = {
   opendesign_asset_read: ['list', 'get', 'read', 'brand_kit_list', 'brand_kit_get'],
   opendesign_verify: ['validate', 'playtest', 'simulate', 'compliance', 'lint', 'info', 'check', 'verify'],
   opendesign_project_write: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'],
+  opendesign_file_read: ['list', 'read'],
   opendesign_file_write: ['write', 'import_asset'],
   opendesign_asset_write: ['import', 'update', 'acquire_catalog', 'brand_kit_write'],
   opendesign_studio_action: ['customize', 'capture_cover', 'trailer', 'tune', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'],
@@ -37,12 +38,13 @@ export const actionSets = {
   opendesign_job_read: ['list', 'status', 'wait_all'],
   opendesign_job_write: ['cancel', 'retry_save', 'resume'],
   opendesign_publish: ['publish', 'deploy', 'deploy_status', 'unpublish', 'list', 'status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'],
+  opendesign_present: ['publish', 'status', 'stop', 'resume'],
 } as const;
 export const targets = [
   'project', 'templates', 'providers',
   'studios', 'capabilities', 'models', 'automation', 'workspace',
   'cloud_web', 'local_market', 'wechat_minigame',
-  'artifact', 'workspace_surface',
+  'artifact', 'workspace_surface', 'share',
 ] as const;
 
 export const mcpKernelVersions = ['v1', 'v2'] as const;

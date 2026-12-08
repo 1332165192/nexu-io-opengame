@@ -18,6 +18,9 @@ import { openSecret, sealSecret, secretBoxKey } from '../infra/secret-box.ts';
 /** Heartbeats older than this belong to a process that is gone. Compared with the database clock. */
 const staleBefore = sql`now() - make_interval(secs => ${Math.ceil(PILOT_TURN_HOLD_TTL_MS / 1000)}::int)`;
 
+/** This process's name as a turn holder; the conversation store checks it before a turn's save. */
+export const PROCESS_TURN_HOLDER = `${hostname()}:${process.pid}:${randomUUID()}`;
+
 type GrantKeyConfig = Pick<AppConfig, 'PILOT_GRANT_ENCRYPTION_KEY' | 'AUTH_MODE' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV'>;
 
 /**
@@ -31,7 +34,7 @@ export function createPgPilotTurnStores(
 ): PilotTurnStores {
   const key = secretBoxKey(config.PILOT_GRANT_ENCRYPTION_KEY, config, 'opengame-dev-only-pilot-grant-key');
   if (!key) throw new Error('PILOT_GRANT_ENCRYPTION_KEY is required to keep cloud turns in PostgreSQL');
-  const holder = options.holder ?? `${hostname()}:${process.pid}:${randomUUID()}`;
+  const holder = options.holder ?? PROCESS_TURN_HOLDER;
 
   return {
     forOwner(owner: PilotTurnOwner): PilotTurnStore {

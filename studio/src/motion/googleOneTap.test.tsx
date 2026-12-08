@@ -269,7 +269,7 @@ it('prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  expect(syncedIdentities).toEqual([{ signedIn: true, userId: 'usr_app_999' }]);
+  expect(syncedIdentities).toEqual([{ signedIn: true, userId: 'usr_app_999', workspaceId: 'ws_1' }]);
   expect(refreshAccount).toHaveBeenCalledTimes(1);
   expect(accountChanged).toHaveBeenCalledTimes(1);
   expect(document.getElementById(ONETAP_ANCHOR_ID)).toBeNull();
@@ -974,7 +974,7 @@ it('supports cross-tab logout cancellation and in-place retry with a fresh chall
     await Promise.resolve();
   });
   expect(refreshAccount).toHaveBeenCalledTimes(1);
-  expect(syncedIdentities.at(-1)).toEqual({ signedIn: true, userId: 'usr_app_retry' });
+  expect(syncedIdentities.at(-1)).toEqual({ signedIn: true, userId: 'usr_app_retry', workspaceId: 'ws_2' });
   // Paid accounts stay signed in on the current page.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);

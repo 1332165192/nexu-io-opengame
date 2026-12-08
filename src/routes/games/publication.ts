@@ -15,13 +15,10 @@ import {
 import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
 import { WindowedRateLimiter, resolveTrustedClientIp } from '../../infra/request-rate-limit.ts';
-import { gameMimeForPath, normalizeGamePlayAssetPath, resolveSafeDiskFile } from '../../services/game-play-service.ts';
+import { gameMimeForPath, normalizeGamePlayAssetPath } from '../../services/game-play-service.ts';
 import { getMimeType } from '../../studio/etag.ts';
 import type { MotionWebPublishService } from '../../services/motion-web-publish.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { cloudDataDir } from '../../../shared/cloud-data-dir.ts';
 import { auditGameRevision, channelExportOptions, exportGameChannel, resolveReleaseRevision } from '../../services/game-release-tools.ts';
 import { GAME_CDN_ORIGINS } from '../../../shared/game-preview-policy.ts';
 
@@ -58,10 +55,9 @@ export function gameFileRoutes(
     const game = await service.project(getAuthContext(c), c.req.param('id'));
     const filename = c.req.param('file');
     if (!/^[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/i.test(filename)) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
-    const owner = cloudDataDir(service.files.dataDir, { workspaceId: game.workspaceId, userId: game.ownerUserId });
-    const file = await resolveSafeDiskFile(path.join(owner, '.diagnostics', 'playtests', game.id), filename);
-    if (!file) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
-    return new Response(await readFile(file), { headers: { 'Content-Type': gameMimeForPath(filename), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    const image = await service.files.playtestImage(game, filename);
+    if (!image) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
+    return new Response(new Uint8Array(image), { headers: { 'Content-Type': gameMimeForPath(filename), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   });
   router.get('/:id/compliance-audit', async c => {
     const game = await service.project(getAuthContext(c), c.req.param('id'));
@@ -407,10 +403,25 @@ export function publicPreviewRoutes(
     const name = kind === 'motion' ? relative || 'index.html' : normalizeGamePlayAssetPath(relative);
     let data = await service.readShare(slug, name);
     const assets = service.origin + prefix;
-    if (name === 'index.html' && options?.cloudTracking?.isEnabled()) {
+    if (name === 'index.html' && options?.cloudTracking?.isEnabled() && service.getShareTrackingMeta) {
       let meta: { workId: string; ownerId: string } | null = null;
+      const getMeta = service.getShareTrackingMeta;
       try {
-        meta = (await service.getShareTrackingMeta?.(slug)) ?? null;
+        meta = await new Promise<{ workId: string; ownerId: string } | null>((resolve) => {
+          let settled = false;
+          const finish = (value: { workId: string; ownerId: string } | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+          };
+          const timer = setTimeout(() => finish(null), 150);
+          timer.unref?.();
+          Promise.resolve()
+            .then(() => getMeta(slug))
+            .then((resolved) => finish(resolved ?? null))
+            .catch(() => finish(null));
+        });
       } catch {
         meta = null;
       }

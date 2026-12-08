@@ -21,9 +21,10 @@ import { loadLibrarySkills, loadSkillCards } from '../shared/library-skill-catal
 import { ATTACHMENT_MESSAGES, attachmentProjectRequestId, shelfAttachmentStore } from '../gateway/cloud/shelf/attachments.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { collectWorkspaceResources } from '../gateway/super-agent-resources.ts';
-import { SuperAgentConversations, uploadRelativePath } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, setConversationStores, uploadRelativePath } from '../gateway/super-agent.ts';
 import type { SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { fixture } from './fixtures.ts';
+import { sharedConversations } from './shared-conversations.ts';
 
 /** A Shelf stand-in: projects deduplicated by create request ID, files by project and path. */
 function fakeShelf(options: { full?: boolean } = {}) {
@@ -75,14 +76,17 @@ test('an upload keeps its folder path; .. and empty segments are not kept', () =
 
 test('the Shelf store writes each file under its own ID in one workspace project and reads it back', () => fixture(async store => {
   const shelf = fakeShelf();
-  const attachments = shelfAttachmentStore({ client: shelf.client, store, root: `${store.directory}/super-agent`, workspaceKey: 'ws-1' });
+  const attachments = shelfAttachmentStore({ client: shelf.client, workspaceKey: 'ws-1' });
   const one = await attachments.write({ kind: 'upload', id: 'u-1', name: 'x.txt', relativePath: 'a/x.txt' }, Buffer.from('first'), 'text/plain');
   const two = await attachments.write({ kind: 'upload', id: 'u-2', name: 'x.txt', relativePath: 'b/x.txt' }, Buffer.from('second'), 'text/plain');
   assert.deepEqual(one.shelf, { projectId: 'p-1', path: 'u-1/a/x.txt' });
   assert.deepEqual(two.shelf, { projectId: 'p-1', path: 'u-2/b/x.txt' });
-  assert.deepEqual(shelf.creates, [attachmentProjectRequestId('ws-1')], 'the project is created once and then recorded');
-  const recorded = JSON.parse(await readFile(`${store.directory}/super-agent/attachments-project.json`, 'utf8'));
-  assert.equal(recorded.projectId, 'p-1');
+  assert.deepEqual(shelf.creates, [attachmentProjectRequestId('ws-1')], 'the project is created once and then kept in memory');
+  // Another replica finds the same project again through the create request ID; nothing is written to its disk.
+  const replica = shelfAttachmentStore({ client: shelf.client, workspaceKey: 'ws-1' });
+  assert.deepEqual((await replica.write({ kind: 'upload', id: 'u-5', name: 'r.txt', relativePath: 'r.txt' }, Buffer.from('r'), 'text/plain')).shelf,
+    { projectId: 'p-1', path: 'u-5/r.txt' });
+  await assert.rejects(readFile(`${store.directory}/super-agent/attachments-project.json`), { code: 'ENOENT' });
   assert.equal((await attachments.read({ kind: 'upload', id: 'u-2', name: 'x.txt', relativePath: 'b/x.txt' }, two)).toString(), 'second');
   assert.equal(await attachments.find({ kind: 'upload', id: 'u-3', name: 'y.txt', relativePath: 'y.txt' }), null);
 
@@ -94,7 +98,7 @@ test('the Shelf store writes each file under its own ID in one workspace project
   await attachments.copyToGame('game-p', [{ from: one.shelf!, contentType: 'text/plain' }]);
   assert.equal(shelf.commits.length, commits, 'nothing new to copy');
 
-  const full = shelfAttachmentStore({ client: fakeShelf({ full: true }).client, store, root: `${store.directory}/super-agent`, workspaceKey: 'ws-1' });
+  const full = shelfAttachmentStore({ client: fakeShelf({ full: true }).client, workspaceKey: 'ws-1' });
   await assert.rejects(full.write({ kind: 'upload', id: 'u-4', name: 'z.txt', relativePath: 'z.txt' }, Buffer.from('z'), 'text/plain'),
     (error: unknown) => error instanceof CloudTurnError && error.status === 413 && error.message === ATTACHMENT_MESSAGES.full);
 }));
@@ -373,6 +377,32 @@ test('a cloud turn hands Pilot its uploads from Shelf, and an unknown upload fai
   }
 }));
 
+test('cloud uploads: the record is kept where every replica reads it, and without Shelf the file is refused instead of kept on the disk', () => fixture(async store => {
+  const saved = { ...process.env };
+  const shelf = fakeShelf();
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  setGameShelfForTesting(shelf.client);
+  try {
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
+    const upload = await new SuperAgentConversations(store).saveUploadedFile('map.json', Buffer.from('{"level":1}'), 'application/json');
+    assert.deepEqual(conversations.uploads.get(upload.id)?.shelf, { projectId: 'p-1', path: `${upload.id}/map.json` });
+    await assert.rejects(readFile(`${store.directory}/super-agent/uploads/${upload.id}/meta.json`), { code: 'ENOENT' });
+
+    setConversationStores(store.directory, conversations.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store);
+    assert.equal((await replicaB.readUploadedFile(upload.id)).buffer.toString(), '{"level":1}', 'another replica reads it');
+
+    setGameShelfForTesting(null);
+    await assert.rejects(replicaB.saveUploadedFile('next.json', Buffer.from('{}'), 'application/json'),
+      (error: unknown) => error instanceof CloudTurnError && error.status === 503 && error.message === ATTACHMENT_MESSAGES.unavailable);
+    assert.equal(conversations.uploads.size, 1, 'a refused file leaves no record');
+  } finally {
+    process.env = saved;
+    setGameShelfForTesting(undefined);
+  }
+}));
+
 test('the cloud resource list offers only the workspace\'s own games', () => fixture(async store => {
   const saved = { ...process.env };
   setGameShelfForTesting(null);
@@ -419,7 +449,7 @@ test('an upload written to Shelf is handed to the library; screenshots are not, 
   const indexed: unknown[] = [];
   let failIndex = false;
   const attachments = shelfAttachmentStore({
-    client: shelf.client, store, root: `${store.directory}/super-agent`, workspaceKey: 'ws-1',
+    client: shelf.client, workspaceKey: 'ws-1',
     indexLibrary: () => async input => {
       if (failIndex) throw new Error('library unavailable');
       indexed.push(input);

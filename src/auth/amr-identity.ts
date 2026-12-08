@@ -49,6 +49,7 @@ export interface AmrOneTapAttribution {
   readonly odEntry?: Record<string, unknown>;
   readonly surface?: string;
   readonly deviceId?: string;
+  readonly odDeviceIdConsent?: boolean;
   readonly hookId?: string;
   readonly entryId?: string;
   readonly refShareId?: string;

@@ -4,7 +4,8 @@ import { pipeline } from 'node:stream/promises';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { listShelfFiles, verifyShelfRevision, type ShelfClient } from '../../gateway/cloud/shelf/client.ts';
-import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
+import { cloudDataDir, cloudDataKey } from '../../shared/cloud-data-dir.ts';
+import { shelfGameMediaStores } from '../../gateway/cloud/shelf/game-media.ts';
 import type { GamePublishBundleMode } from '../../gateway/game-publish-bundler.ts';
 import { allocatePublishAssetPath, publishAssetExtension, REWRITABLE_TEXT_FILE, rewritePublishAssetRefs, runtimeUrlBase } from '../../gateway/publish-asset-refs.ts';
 import { OPENPAAS_IGNORED_ENTRY_RE, OPENPAAS_PORT_PREFIX_RE } from '../../shared/game-sdk/openpaas-port.ts';
@@ -70,10 +71,12 @@ export class GameBundleFiles {
   readonly dataDir: string;
   readonly shelf: ShelfClient | null;
   private readonly media?: GameExportMedia;
+  private readonly gameMedia?: ReturnType<typeof shelfGameMediaStores>;
   constructor(dataDir: string, shelf: ShelfClient | null, media?: GameExportMedia) {
     this.dataDir = dataDir;
     this.shelf = shelf;
     this.media = media;
+    if (shelf) this.gameMedia = shelfGameMediaStores(shelf);
   }
 
   private root(game: GameFileLocation, revision?: string) {
@@ -113,6 +116,17 @@ export class GameBundleFiles {
       chunks.push(chunk);
     }
     return Buffer.concat(chunks, size);
+  }
+
+  /**
+   * One playtest screenshot of a game, or null. With Shelf the cloud bridge copies every game's screenshots to the
+   * game's media project as they are made (OPEND-6399); without it they are beside the working directory.
+   */
+  async playtestImage(game: GameFileLocation, filename: string): Promise<Buffer | null> {
+    const owner = { workspaceId: game.workspaceId, userId: game.ownerUserId };
+    if (this.gameMedia) return this.gameMedia(cloudDataKey(owner)).read(game.id, `playtests/${filename}`);
+    const file = await resolveSafeDiskFile(path.join(cloudDataDir(this.dataDir, owner), '.diagnostics', 'playtests', game.id), filename);
+    return file ? readFile(file) : null;
   }
 
   private async releaseFiles(game: GameFileLocation, revision: string | undefined, scope: GameReleaseFiles) {

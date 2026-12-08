@@ -109,9 +109,26 @@ export function peekCachedSuperAgentChat(id: string): SuperAgentChat | undefined
   return chatCache.get(id)?.value;
 }
 
+/**
+ * Returns true when an incoming snapshot for the same conversation is older than the
+ * currently held snapshot (e.g. a delayed Stop HTTP receipt resolving after a newer turn
+ * has already started).
+ */
+export function isStaleSuperAgentSnapshot(
+  current: SuperAgentChat | null | undefined,
+  incoming: SuperAgentChat,
+): boolean {
+  if (!current || current.id !== incoming.id) return false;
+  if (incoming.updatedAt < current.updatedAt) return true;
+  if (incoming.updatedAt === current.updatedAt && incoming.messages.length < current.messages.length) return true;
+  return false;
+}
+
 export function seedCachedSuperAgentChat(chat: SuperAgentChat): void {
   synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return;
+  const existing = chatCache.get(chat.id)?.value;
+  if (isStaleSuperAgentSnapshot(existing, chat)) return;
   chatCache.delete(chat.id);
   chatCache.set(chat.id, { value: chat, expiresAt: Date.now() + CHAT_CACHE_TTL_MS });
   while (chatCache.size > MAX_CACHED_CHATS) {

@@ -1103,7 +1103,11 @@ export function useMotionGoogleOneTap({
             // attribution comes from the session cookie this exchange just set.
             const appUserId = data.user?.appUserId ?? null;
             if (appUserId) {
-              syncMotionTrackingIdentity({ signedIn: true, userId: appUserId });
+              syncMotionTrackingIdentity({
+                signedIn: true,
+                userId: appUserId,
+                ...(data.activeWorkspaceId ? { workspaceId: data.activeWorkspaceId } : {}),
+              });
             }
 
             const safeRef = sanitizeTelemetryCode(referralCode);

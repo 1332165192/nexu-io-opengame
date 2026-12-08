@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import { V2_COOKIE_NAMES, V2_HEADER_NAMES } from '../../tracking/v2/enums.ts';
-import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId, sanitizeV2Uuid } from '../../tracking/v2/contract.ts';
+import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId, sanitizeV2ShortText, sanitizeV2Uuid } from '../../tracking/v2/contract.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { isUuid } from '../../shared/project-validation.ts';
@@ -141,20 +141,23 @@ function parseJsonCookieRecord(rawCookieValue: string | undefined): Record<strin
 
 /**
  * Allowlists the landing attribution a browser may forward with a One Tap exchange.
- * Legacy unvalidated `odEntry.odDeviceId` / `odDeviceIdConsent` fields are stripped;
- * validated v2 UUID `deviceId`, `hookId`, `entryId`, `refShareId`, `refWorkId`,
- * `firstTouch`, and `lastTouch` are forwarded under the v2 handoff contract.
+ * Legacy unvalidated `odEntry.odDeviceId` / `odEntry.odDeviceIdConsent` fields are stripped;
+ * validated v2 UUID `deviceId`, explicit boolean `odDeviceIdConsent`, `hookId`, `entryId`,
+ * `refShareId`, `refWorkId`, `firstTouch`, and `lastTouch` are forwarded under the v2 handoff contract.
  */
 function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of ['utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'landingPath'] as const) {
-    const val = sanitizeOptionalShortString(obj[key], 256);
+    const val = sanitizeV2ShortText(typeof obj[key] === 'string' ? obj[key] : undefined, 256);
     if (val) out[key] = val;
   }
   const v2DeviceId = sanitizeV2Uuid(typeof obj.deviceId === 'string' ? obj.deviceId : undefined);
   if (v2DeviceId) out.deviceId = v2DeviceId;
+  if (typeof obj.odDeviceIdConsent === 'boolean') {
+    out.odDeviceIdConsent = obj.odDeviceIdConsent;
+  }
   const v2HookId = sanitizeHookId(typeof obj.hookId === 'string' ? obj.hookId : undefined);
   if (v2HookId) out.hookId = v2HookId;
   const v2EntryId = sanitizeEntryId(typeof obj.entryId === 'string' ? obj.entryId : undefined);
@@ -839,18 +842,15 @@ function renderAuthPopupCallbackResponse(options: {
     if (rawStudio) v2Handoff.studio = normalizeStudio(rawStudio);
     const rawWorkType = c.req.query('work_type') ?? c.req.header(V2_HEADER_NAMES.workType);
     if (rawWorkType) v2Handoff.work_type = normalizeWorkType(rawWorkType);
-    for (const key of [
-      'od_ref_share',
-      'od_ref_work',
-      'ref',
-      'utm_source',
-      'utm_medium',
-      'utm_campaign',
-      'utm_content',
-      'utm_term',
-    ] as const) {
-      const val = sanitizeOptionalShortString(c.req.query(key), 256);
-      if (val) v2Handoff[key] = val;
+    if (!dntSuppressed) {
+      for (const key of ['od_ref_share', 'od_ref_work', 'ref'] as const) {
+        const val = sanitizeV2EntityId(c.req.query(key));
+        if (val) v2Handoff[key] = val;
+      }
+      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const) {
+        const val = sanitizeV2ShortText(c.req.query(key), 256);
+        if (val) v2Handoff[key] = val;
+      }
     }
     const testRunId =
       sanitizeV2Uuid(c.req.query('test_run_id')) ??
@@ -1470,11 +1470,43 @@ function renderAuthPopupCallbackResponse(options: {
 
       const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
       const baseAttribution = sanitizeOneTapAttribution(rawBody.attribution);
-      if (dntSuppressed && baseAttribution) {
-        delete (baseAttribution as { deviceId?: string }).deviceId;
+      const explicitDeviceIdConsent =
+        typeof baseAttribution?.odDeviceIdConsent === 'boolean'
+          ? baseAttribution.odDeviceIdConsent
+          : typeof rawBody.odDeviceIdConsent === 'boolean'
+            ? rawBody.odDeviceIdConsent
+            : undefined;
+      const effectiveDeviceIdConsent =
+        explicitDeviceIdConsent === false
+          ? false
+          : dntSuppressed
+            ? (explicitDeviceIdConsent !== undefined ? false : undefined)
+            : explicitDeviceIdConsent;
+      const deviceIdSuppressed = dntSuppressed || explicitDeviceIdConsent === false;
+      if (baseAttribution) {
+        const mutableBase = baseAttribution as Record<string, unknown>;
+        if (deviceIdSuppressed) {
+          delete mutableBase.deviceId;
+        }
+        if (dntSuppressed) {
+          delete mutableBase.utmSource;
+          delete mutableBase.utmMedium;
+          delete mutableBase.utmCampaign;
+          delete mutableBase.utmContent;
+          delete mutableBase.utmTerm;
+          delete mutableBase.refShareId;
+          delete mutableBase.refWorkId;
+          delete mutableBase.firstTouch;
+          delete mutableBase.lastTouch;
+        }
+        if (effectiveDeviceIdConsent !== undefined) {
+          mutableBase.odDeviceIdConsent = effectiveDeviceIdConsent;
+        }
       }
-      const referralCode = sanitizeOptionalShortString(rawBody.referralCode, 128);
-      const v2DeviceId = dntSuppressed
+      const referralCode = dntSuppressed
+        ? undefined
+        : sanitizeV2EntityId(typeof rawBody.referralCode === 'string' ? rawBody.referralCode : undefined);
+      const v2DeviceId = deviceIdSuppressed
         ? undefined
         : (baseAttribution?.deviceId ??
           sanitizeBrowserDeviceId(rawBody.deviceId) ??
@@ -1507,25 +1539,28 @@ function renderAuthPopupCallbackResponse(options: {
         sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.traceId)) ??
         sanitizeV2EntityId(c.req.header('x-request-id'));
       const rawFirstTouch =
-        rawBody.firstTouch && typeof rawBody.firstTouch === 'object' && !Array.isArray(rawBody.firstTouch)
+        !dntSuppressed && rawBody.firstTouch && typeof rawBody.firstTouch === 'object' && !Array.isArray(rawBody.firstTouch)
           ? (rawBody.firstTouch as Record<string, unknown>)
           : undefined;
       const rawLastTouch =
-        rawBody.lastTouch && typeof rawBody.lastTouch === 'object' && !Array.isArray(rawBody.lastTouch)
+        !dntSuppressed && rawBody.lastTouch && typeof rawBody.lastTouch === 'object' && !Array.isArray(rawBody.lastTouch)
           ? (rawBody.lastTouch as Record<string, unknown>)
           : undefined;
-      const firstTouch =
-        baseAttribution?.firstTouch ??
-        rawFirstTouch ??
-        parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.firstTouch]);
-      const lastTouch =
-        baseAttribution?.lastTouch ??
-        rawLastTouch ??
-        parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.lastTouch]);
+      const firstTouch = dntSuppressed
+        ? undefined
+        : (baseAttribution?.firstTouch ??
+          rawFirstTouch ??
+          parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.firstTouch]));
+      const lastTouch = dntSuppressed
+        ? undefined
+        : (baseAttribution?.lastTouch ??
+          rawLastTouch ??
+          parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.lastTouch]));
 
       const enrichedAttribution: AmrOneTapAttribution = {
         ...(baseAttribution ?? {}),
         ...(v2DeviceId ? { deviceId: v2DeviceId } : {}),
+        ...(effectiveDeviceIdConsent !== undefined ? { odDeviceIdConsent: effectiveDeviceIdConsent } : {}),
         ...(explicitV2HookId ? { hookId: explicitV2HookId } : {}),
         ...(explicitV2EntryId ? { entryId: explicitV2EntryId } : {}),
         ...(firstTouch ? { firstTouch } : {}),

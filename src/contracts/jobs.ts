@@ -15,6 +15,7 @@ export const JOB_KINDS = [
   'media_thumbnail',
   'archive_export',
   'archive_import',
+  'game_trailer',
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 

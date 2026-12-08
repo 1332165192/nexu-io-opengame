@@ -17,6 +17,7 @@ import {
   InMemoryGameProjectReadPort,
 } from '../../src/services/game-search-service.ts';
 import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
+import { diskGameRecords } from '../../src/services/disk-game-records.ts';
 import type { GameCard } from '../../shared/game-contract.ts';
 
 const WS_A = '11111111-1111-4111-8111-111111111111';
@@ -229,7 +230,7 @@ describe('GameSearchService + CatalogGameTemplateSearchPort + CloudUserGameProje
       });
 
       const projectPort = new CloudUserGameProjectReadPort({
-        dataDir: tmpRoot,
+        games: diskGameRecords(tmpRoot),
         getShelfBinding: async (owner, gameId) => {
           if (owner.workspaceId === WS_A && owner.userId === USER_A && gameId === 'star-runner') {
             return 'shelf-valid-1';

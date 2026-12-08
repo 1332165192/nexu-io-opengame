@@ -3,11 +3,12 @@
  *
  * In the cloud, a game's files (code and assets) live in one Shelf project. The OpenGame Server creates the
  * project when the game is created and reads it after each Agent turn and for play; the Agent sandbox writes
- * it. Game metadata (`game.json`) stays on the server data disk.
+ * it. Game metadata is a row of PostgreSQL's `games` table, and playtest screenshots and trailer files are kept in
+ * the game's media project (`game-media.ts`), so the server needs no data disk (OPEND-6399).
  *
  * Configuration:
  * - `SHELF_BASE_URL`: the Shelf HTTP address, e.g. `http://amr-shelf.od-test.svc.cluster.local:18220`. Without it
- *   no client is created and games keep their files on the server data disk, as before.
+ *   no client is created and games keep their files in the server data directory (`APP_DATA_DIR`), as before.
  * - `SHELF_SERVICE_TOKEN_FILE` or `SHELF_SERVICE_TOKEN`: the service token. During a rotation the value lists several
  *   tokens separated by commas (new first); the first one is sent. Shelf does not know users, so the server checks
  *   workspace ownership itself before every Shelf call.

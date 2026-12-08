@@ -1,6 +1,9 @@
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { RuntimeEnv } from '../../shared/runtime-env.ts';
+import { shelfAddress } from '../../gateway/cloud/shelf/client.ts';
 import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import {
   DEFAULT_TRACES_SAMPLE_RATE,
@@ -143,7 +146,8 @@ const rawConfigSchema = z.object({
   AMR_IDENTITY_CACHE_TTL_SEC: z.coerce.number().int().min(1).max(60).default(60),
   OPENDESIGN_ASR_URL: optionalUrl,
   OPENDESIGN_BILLING_SYNC_ENABLED: booleanEnv.default(true),
-  // Persistent data disk for workspace conversations and games; unset keeps those routes disabled (503).
+  // Working directory of workspace conversations and games. With Shelf it is a pod-local cache and may be left unset
+  // (a directory under the system temporary directory is used); without Shelf it holds the games and enables the routes.
   APP_DATA_DIR: optionalNonEmptyString,
   PAT_AUTH_ENABLED: booleanEnv.default(false),
   APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE: booleanEnv.default(false),
@@ -180,7 +184,11 @@ const rawConfigSchema = z.object({
   APP_TRACKING_NONPROD_API_KEY: optionalNonEmptyString,
 });
 
-export type AppConfig = z.infer<typeof rawConfigSchema> & { readonly objectStorageConfigured?: boolean };
+export type AppConfig = z.infer<typeof rawConfigSchema> & {
+  readonly objectStorageConfigured?: boolean;
+  /** Shelf, where cloud games and their media are kept, is configured; it enables the cloud game routes. */
+  readonly gameShelfConfigured?: boolean;
+};
 
 /**
  * Settings that the cloud shares with the rest of the product are read through the runtime
@@ -302,7 +310,21 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     ...config,
     objectStorageConfigured: Boolean(env.S3_BUCKET || config.S3_ENDPOINT || config.S3_ACCESS_KEY_ID),
+    gameShelfConfigured: Boolean(shelfAddress(env)),
   });
+}
+
+/**
+ * The bridge serves cloud games when Shelf keeps them, or when a data directory holds them. With Shelf the data
+ * directory is only a pod-local cache and may be left unset (OPEND-6399).
+ */
+export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR' | 'gameShelfConfigured'>): boolean {
+  return Boolean(config.APP_DATA_DIR || config.gameShelfConfigured);
+}
+
+/** The bridge's working directory: `APP_DATA_DIR`, or a pod-local directory under the system temporary directory. */
+export function cloudDataRoot(config: Pick<AppConfig, 'APP_DATA_DIR'>): string {
+  return config.APP_DATA_DIR ?? path.join(os.tmpdir(), 'opengame-cloud');
 }
 
 let cachedConfig: AppConfig | null = null;

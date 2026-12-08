@@ -28,9 +28,11 @@ import { createDbHandle } from '../../src/db/client.ts';
 import { runMigrations } from '../../src/db/migrate.ts';
 import {
   trackingTurnRuns,
+  trackingWorks,
   workFeedback,
   workUsableMilestones,
 } from '../../src/db/schema/tracking-v2.ts';
+import { projects } from '../../src/db/schema/projects.ts';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import {
@@ -55,7 +57,12 @@ import { GameWebPublishService } from '../../src/services/game-web-publish.ts';
 import type { GameBundleFiles } from '../../src/services/game-bundle-files.ts';
 import type { GamePublication, GamePublicationStore } from '../../src/services/game-publication-store.ts';
 import type { GameProjectReadPort } from '../../src/services/game-ports.ts';
-import { createApiApp, type ApiEventBusPort, type ApiQueuesPort } from '../../src/entrypoints/api.ts';
+import {
+  createApiApp,
+  createMcpDomainPorts,
+  type ApiEventBusPort,
+  type ApiQueuesPort,
+} from '../../src/entrypoints/api.ts';
 import { parseConfig } from '../../src/infra/config.ts';
 import {
   AmrIdentityClient,
@@ -84,6 +91,7 @@ import {
   canonicalV2TurnId,
   didPlaytestClientsPass,
   normalizeToolName,
+  resolveCanonicalFeedbackTurnId,
   sanitizeV2EntityId,
   sanitizeV2ShortText,
   validateV2Event,
@@ -2980,7 +2988,13 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.match(mediaDeploy, /name: OPENDESIGN_INTERNAL_API_TOKEN/);
     assert.doesNotMatch(renderDeploy, /name: OPENDESIGN_/, 'worker-render must never receive OPENDESIGN_* secrets');
     assert.match(envExample, /^APP_TRACKING_ENV=development$/m);
-    assert.match(compose, /APP_TRACKING_ENV:\s*\$\{APP_TRACKING_ENV:-development\}/);
+    assert.doesNotMatch(
+      compose,
+      /APP_TRACKING_ENV:\s*\$\{APP_TRACKING_ENV:-development\}/,
+      'docker-compose.services.yml must not silently default APP_TRACKING_ENV to development',
+    );
+    const composeEnvMatches = compose.match(/APP_TRACKING_ENV:\s*\$\{APP_TRACKING_ENV:-\}/g) ?? [];
+    assert.equal(composeEnvMatches.length, 3, 'api, worker-media, and worker-render must pass APP_TRACKING_ENV with empty fallback');
 
     // Base configmap values with tracking disabled must pass parseConfig() without crashing.
     const baseProdEnv: NodeJS.ProcessEnv = {
@@ -3552,7 +3566,7 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(res.sinceCreatedMs, sixtyDaysMs);
 
     // Verify SQL migration and Drizzle schema use bigint for since_created_ms.
-    const migrationSql = await readFile(path.resolve('src/db/migrations/0015_tracking_v2.sql'), 'utf8');
+    const migrationSql = await readFile(path.resolve('src/db/migrations/0018_tracking_v2.sql'), 'utf8');
     assert.match(migrationSql, /"since_created_ms"\s+bigint\s+DEFAULT\s+0\s+NOT\s+NULL/i);
     assert.equal(workUsableMilestones.sinceCreatedMs.getSQLType(), 'bigint');
 
@@ -4201,5 +4215,821 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(cancelledExports[0]!.properties.export_id, queuedExportId);
     assert.equal(cancelledExports[0]!.properties.outcome, 'cancelled');
     assert.equal(cancelledExports[0]!.properties.has_manual_edit, true);
+  });
+
+  it('Round 2 Fix 2: public share page bounds hanging getShareTrackingMeta to 150ms and returns 200 OK raw HTML', async () => {
+    const capture = createPosthogCapture();
+    const cloudTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const slug = randomUUID();
+    const rawHtml = Buffer.from('<!doctype html><html><body><h1>Hanging Meta Resilience</h1></body></html>');
+
+    const routes = publicPreviewRoutes(
+      'game',
+      {
+        origin: 'https://share.open-design.ai',
+        async readShare() {
+          return rawHtml;
+        },
+        async getShareTrackingMeta() {
+          return new Promise(() => {
+            // Intentionally never resolves to simulate a hung DB query.
+          });
+        },
+      },
+      'https://app.open-design.ai',
+      { cloudTracking },
+    );
+
+    const app = new Hono();
+    app.route('/share/game', routes);
+    const t0 = Date.now();
+    const res = await app.request(`/share/game/${slug}/index.html`);
+    const elapsedMs = Date.now() - t0;
+
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), rawHtml.toString('utf8'));
+    assert.ok(elapsedMs < 600, `Public share page must return promptly on hung metadata lookup (took ${elapsedMs}ms)`);
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+  });
+
+  it('Round 2 Fix 3: POST /motion-api/feedback enforces object-level authorization for workId, exportId, and turnId', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const capture = createPosthogCapture();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+
+    const userA = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_obj_a',
+      appUserId: 'acct_obj_a',
+      email: 'obja@example.test',
+      displayName: 'Obj A',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_obj_a',
+      workspaceName: 'Obj A WS',
+      role: 'owner',
+    });
+    const userB = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_obj_b',
+      appUserId: 'acct_obj_b',
+      email: 'objb@example.test',
+      displayName: 'Obj B',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_obj_b',
+      workspaceName: 'Obj B WS',
+      role: 'owner',
+    });
+    const sessionA = await createBrowserSession(store, {
+      userId: userA.user.id,
+      workspaceId: userA.workspace.id,
+    });
+    const sessionB = await createBrowserSession(store, {
+      userId: userB.user.id,
+      workspaceId: userB.workspace.id,
+    });
+
+    const workInTrackingWorks = 'work_owned_by_a';
+    const projectUuidOwnedByA = randomUUID();
+    const exportUuidOwnedByA = randomUUID();
+    const turnOwnedByA = 'turn_owned_by_a';
+    const chatOwnedByA = 'chat_owned_by_a';
+
+    const pgDialect = new PgDialect();
+    const insertedRows: Array<Record<string, unknown>> = [];
+    const fakeDb = {
+      select() {
+        return {
+          from(table: unknown) {
+            return {
+              where(whereSql: SQL) {
+                const { params } = pgDialect.sqlToQuery(whereSql);
+                const lookupKey = String(params[0] ?? '');
+                return {
+                  async limit() {
+                    if (table === trackingWorks) {
+                      if (lookupKey === workInTrackingWorks) {
+                        return [{ workspaceId: 'ws_ext_obj_a', authorAccountId: 'acct_obj_a' }];
+                      }
+                      return [];
+                    }
+                    if (table === projects) {
+                      if (lookupKey === projectUuidOwnedByA) {
+                        return [{ workspaceId: userA.workspace.id }];
+                      }
+                      return [];
+                    }
+                    if (table === jobs) {
+                      if (lookupKey === exportUuidOwnedByA) {
+                        return [{ workspaceId: userA.workspace.id }];
+                      }
+                      return [];
+                    }
+                    if (table === trackingTurnRuns) {
+                      if (lookupKey === turnOwnedByA) {
+                        return [{ chatId: chatOwnedByA, accountId: 'acct_obj_a', workspaceId: 'ws_ext_obj_a' }];
+                      }
+                      return [];
+                    }
+                    return [];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+      insert() {
+        return {
+          values(row: Record<string, unknown>) {
+            return {
+              onConflictDoUpdate() {
+                return {
+                  async returning() {
+                    insertedRows.push(row);
+                    return [{ feedbackId: String(row.feedbackId ?? '') }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const { app, cloudTracking } = createApiApp({
+      config,
+      db: fakeDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: store,
+      authCache: cache,
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+
+    const postFeedback = (token: string, body: Record<string, unknown>) =>
+      app.request('/motion-api/feedback', {
+        method: 'POST',
+        headers: {
+          Origin: PUBLIC_ORIGIN,
+          'content-type': 'application/json',
+          Cookie: `${SESSION_COOKIE_NAME}=${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+    // 1. User B submitting feedback for User A's work in tracking_works -> 403.
+    const r1 = await postFeedback(sessionB.token, {
+      feedbackScene: 'work',
+      action: 'rate',
+      rating: 'negative',
+      workId: workInTrackingWorks,
+    });
+    assert.equal(r1.status, 403);
+
+    // 2. User B submitting feedback for User A's UUID project (not yet in tracking_works) -> 403.
+    const r2 = await postFeedback(sessionB.token, {
+      feedbackScene: 'work',
+      action: 'rate',
+      rating: 'negative',
+      workId: projectUuidOwnedByA,
+    });
+    assert.equal(r2.status, 403);
+
+    // 3. User B submitting feedback for User A's export job -> 403.
+    const r3 = await postFeedback(sessionB.token, {
+      feedbackScene: 'export',
+      action: 'rate',
+      score: 2,
+      exportId: exportUuidOwnedByA,
+    });
+    assert.equal(r3.status, 403);
+
+    // 4. User B submitting feedback for User A's turn -> 403.
+    const r4 = await postFeedback(sessionB.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: turnOwnedByA,
+    });
+    assert.equal(r4.status, 403);
+
+    // 5. User A submitting turn feedback with mismatched chatId/turnId -> 400.
+    const r5 = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: 'chat_wrong_id',
+      turnId: turnOwnedByA,
+    });
+    assert.equal(r5.status, 400);
+
+    // 6. User A submitting valid feedback for own turn + work -> 201.
+    const r6 = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: turnOwnedByA,
+      workId: workInTrackingWorks,
+    });
+    assert.equal(r6.status, 201);
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(insertedRows.length, 1);
+    assert.equal(capture.events.length, 1);
+    assert.equal(capture.events[0]!.properties.account_id, 'acct_obj_a');
+  });
+
+  it('Round 2 Fix 5a: Pilot turn negative feedback resolves user message UUID to canonical Pilot turn_id for feedback_forced labeling', async () => {
+    const chatId = 'chat_pilot_fb_1';
+    const userMessageId = randomUUID();
+    const pilotReqId = `og-turn:${chatId}:req-pilot-fb-1`;
+    const canonicalPilotTurnId = canonicalV2TurnId(pilotReqId)!;
+    assert.equal(canonicalPilotTurnId, pilotReqId);
+
+    // 1. Completed Pilot turn stored trackingTurnId on user message -> UI passes userMessageId.
+    const resolvedFromMessage = resolveCanonicalFeedbackTurnId({
+      rawTurnId: userMessageId,
+      messages: [
+        { id: userMessageId, role: 'user', trackingTurnId: canonicalPilotTurnId },
+        { id: randomUUID(), role: 'assistant' },
+      ],
+    });
+    assert.equal(resolvedFromMessage, canonicalPilotTurnId);
+
+    // 2. Legacy in-flight Pilot turn without trackingTurnId falls back to activePilotRequestId.
+    const longPilotReqId = `og-turn:${chatId}:${'x'.repeat(140)}`;
+    const expectedHashedPilotTurnId = canonicalV2TurnId(longPilotReqId)!;
+    const resolvedFromActivePilot = resolveCanonicalFeedbackTurnId({
+      rawTurnId: userMessageId,
+      messages: [{ id: userMessageId, role: 'user' }],
+      activePilotRequestId: longPilotReqId,
+    });
+    assert.equal(resolvedFromActivePilot, expectedHashedPilotTurnId);
+
+    // 3. End-to-end join: work_feedback.turn_id matches TurnColdArchiveRecord.turn_id -> feedback_forced!
+    const archiveRecord: TurnColdArchiveRecord = {
+      turn_id: canonicalPilotTurnId,
+      chat_id: chatId,
+      anon_session_key: 'anon_pilot_session_1',
+      work_id: 'game_pilot_fb_1',
+      work_type: 'game',
+      studio: 'game',
+      turn_index: 2,
+      occurred_at: '2026-12-08T10:00:00.000Z',
+      expires_at: '2027-01-07T10:00:00.000Z',
+      workspace_type: 'personal',
+      outcome: 'success',
+      is_work_modified: true,
+      is_usable_after_turn: true,
+      is_work_usable_before_turn: true,
+      tool_sequence: ['file_write', 'opendesign_verify'],
+      attachment_kinds: [],
+      redacted_user_intent: 'Fix collision bug in level 2',
+      redacted_assistant_summary: 'Updated collision boxes.',
+    };
+    const fakeFeedbackDb = {
+      select() {
+        return {
+          from(table: unknown) {
+            return {
+              where() {
+                if (table === workFeedback) {
+                  return {
+                    orderBy: async () => [
+                      {
+                        turnId: resolvedFromMessage,
+                        feedbackScene: 'turn',
+                        action: 'rate',
+                        rating: 'negative',
+                        updatedAt: new Date('2026-12-08T10:05:00.000Z'),
+                        createdAt: new Date('2026-12-08T10:05:00.000Z'),
+                      },
+                    ],
+                  };
+                }
+                return Object.assign(Promise.resolve([]), {
+                  orderBy: async () => [],
+                });
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const enriched = await enrichTurnArchiveRecordsForLabeling({
+      db: fakeFeedbackDb,
+      records: [archiveRecord],
+    });
+    assert.equal(enriched.length, 1);
+    assert.equal(enriched[0]!.has_negative_feedback, true);
+    const sampling = selectTurnForLabeling(enriched[0]!, { successSampleRate: 0.01 });
+    assert.equal(sampling.selected, true);
+    assert.equal(sampling.sampleReason, 'feedback_forced');
+  });
+
+  it('Round 2 Fix 5b: MCP manageProject duplicate emits work_created for own_agent and external_client and suppresses replays', async () => {
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const recordedMilestones: Array<Record<string, unknown>> = [];
+    let dupCounter = 0;
+    const ports = createMcpDomainPorts({
+      db: {} as Database,
+      storage: {} as StoragePort,
+      config,
+      runtimeRoot: process.cwd(),
+      authStore: new InMemoryAuthStore(),
+      workspace: {} as never,
+      files: {} as never,
+      history: {} as never,
+      catalog: {} as never,
+      assets: {} as never,
+      exports: {} as never,
+      workRounds: {} as never,
+      assetNames: {} as never,
+      archives: {
+        async duplicateProject(_auth: AuthContext, _projectId: string, input: { requestId?: string }) {
+          dupCounter += 1;
+          return {
+            projectId: `proj_mcp_dup_${dupCounter}`,
+            sessionId: 'sess_1',
+            artifactId: 'art_1',
+            title: 'Duplicated',
+            revision: 'rev_1',
+            versionId: 'ver_1',
+            versionNumber: 1,
+            historySeq: 1,
+            activeProjectId: `proj_mcp_dup_${dupCounter}`,
+            replayed: input.requestId === 'req-replay',
+          };
+        },
+      } as never,
+      importAssets: {} as never,
+      gateway: new MockModelGateway(),
+      cloudTracking: tracking,
+      workUsableMilestones: {
+        async recordWorkCreated(input: Record<string, unknown>) {
+          recordedMilestones.push(input);
+        },
+      } as never,
+      mediaJobs: {} as never,
+    });
+
+    const pilotAuth: AuthContext = {
+      userId: randomUUID(),
+      appUserId: 'acct_mcp_dup_1',
+      email: 'pilot@example.test',
+      workspaceId: randomUUID(),
+      externalWorkspaceId: 'ws_ext_mcp_dup_1',
+      workspaceType: 'personal',
+      role: 'editor',
+      authMode: 'oidc',
+      authMethod: 'pilot_turn',
+      scopes: ['projects:read', 'projects:write', 'mcp:tools'],
+    };
+    const extAuth: AuthContext = {
+      ...pilotAuth,
+      authMethod: 'oauth_bearer',
+      clientId: 'claude-code',
+    };
+
+    await ports.projects!.manageProject(pilotAuth, {
+      action: 'duplicate',
+      projectId: 'proj_src_pilot',
+      requestId: 'req-dup-pilot',
+    });
+    await ports.projects!.manageProject(extAuth, {
+      action: 'duplicate',
+      projectId: 'proj_src_ext',
+      requestId: 'req-dup-ext',
+    });
+    await ports.projects!.manageProject(extAuth, {
+      action: 'duplicate',
+      projectId: 'proj_src_ext',
+      requestId: 'req-replay',
+    });
+
+    await tracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(recordedMilestones.length, 2);
+    assert.equal(capture.events.length, 2);
+
+    const [pilotEvt, extEvt] = capture.events;
+    assert.equal(pilotEvt!.event, 'work_created');
+    assert.equal(pilotEvt!.properties.work_id, 'proj_mcp_dup_1');
+    assert.equal(pilotEvt!.properties.create_mode, 'remix');
+    assert.equal(pilotEvt!.properties.source_work_id, 'proj_src_pilot');
+    assert.equal(pilotEvt!.properties.caller, 'own_agent');
+    assert.equal(pilotEvt!.properties.surface, 'cloud_web');
+
+    assert.equal(extEvt!.event, 'work_created');
+    assert.equal(extEvt!.properties.work_id, 'proj_mcp_dup_2');
+    assert.equal(extEvt!.properties.create_mode, 'remix');
+    assert.equal(extEvt!.properties.source_work_id, 'proj_src_ext');
+    assert.equal(extEvt!.properties.caller, 'external_client');
+    assert.equal(extEvt!.properties.client_app, 'claude');
+    assert.equal(extEvt!.properties.surface, 'external_mcp');
+  });
+
+  it('Round 2 Fix 5c: One Tap preserves odDeviceIdConsent=false, DNT suppresses touch cookies/UTMs, and login/One Tap sanitize credentials/URLs/cards', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const AMR_ONE_TAP_URL = 'http://amr-api.internal:18080';
+    const ONE_TAP_TOKEN = 'onetap-secret-r2-token';
+    const deviceUuid = '66666666-6666-4666-8666-666666666666';
+    const syntheticKey = ['sk', 'live', 'abc1234567890xyz'].join('_');
+    const syntheticCard = ['4111', '1111', '1111', '1111'].join('-');
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: 'https://amr-api.open-design.ai/oauth',
+      OIDC_CLIENT_ID: 'openmotion-web',
+      OIDC_CLIENT_SECRET: 'test-oidc-secret',
+      OIDC_CALLBACK_URL: `${PUBLIC_ORIGIN}/auth/callback`,
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+      AMR_INTERNAL_ONE_TAP_URL: AMR_ONE_TAP_URL,
+      AMR_INTERNAL_ONE_TAP_TOKEN: ONE_TAP_TOKEN,
+    });
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const oidc = new OidcService(
+      {
+        issuer: 'https://amr-api.open-design.ai/oauth',
+        clientId: 'openmotion-web',
+        clientSecret: 'test-oidc-secret',
+        callbackUrl: `${PUBLIC_ORIGIN}/auth/callback`,
+        scopes: 'openid profile email',
+        claimSub: 'sub',
+        claimEmail: 'email',
+        claimName: 'name',
+        discovery: {
+          issuer: 'https://amr-api.open-design.ai/oauth',
+          authorization_endpoint: 'https://amr-api.open-design.ai/oauth/authorize',
+          token_endpoint: 'https://amr-api.open-design.ai/oauth/token',
+          id_token_signing_alg_values_supported: ['HS256'],
+        },
+      },
+      cache,
+    );
+
+    const exchangeRequests: Array<{ body: Record<string, unknown>; headers: Record<string, string> }> = [];
+    let challengeSeq = 0;
+    const amrIdentity = new AmrIdentityClient({
+      apiUrl: 'https://amr-api.open-design.ai',
+      internalToken: 'amr-internal-r2-token',
+      oneTapApiUrl: AMR_ONE_TAP_URL,
+      oneTapInternalToken: ONE_TAP_TOKEN,
+      cache,
+      fetcher: async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/one-tap/challenge')) {
+          challengeSeq += 1;
+          return Response.json({
+            challengeId: `otc_r2_5c_${challengeSeq}`,
+            nonce: `nonce_r2_5c_${challengeSeq}`,
+            clientId: 'gid-r2-5c',
+            expiresAt: '2026-12-08T23:59:59.000Z',
+          });
+        }
+        if (url.endsWith('/one-tap/exchange')) {
+          const hdrs: Record<string, string> = {};
+          new Headers(init?.headers).forEach((v, k) => {
+            hdrs[k.toLowerCase()] = v;
+          });
+          exchangeRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+            headers: hdrs,
+          });
+          return Response.json({
+            ok: true,
+            authUserId: 'auth_r2_5c',
+            appUserId: 'acct_r2_5c',
+            email: 'r25c@example.test',
+            name: 'R2 5C',
+            image: null,
+            isNewUser: false,
+            planTier: 'free',
+          });
+        }
+        if (url.includes('/api/internal/identity/auth_r2_5c')) {
+          return Response.json({
+            active: true,
+            status: 'active',
+            authUserId: 'auth_r2_5c',
+            appUserId: 'acct_r2_5c',
+            email: 'r25c@example.test',
+            name: 'R2 5C',
+            workspace: {
+              workspaceId: 'ws_amr_r2_5c',
+              workspaceName: 'R2 5C Personal',
+              workspaceType: 'personal',
+              workspaceMemberId: 'wm_r2_5c',
+              role: 'owner',
+              lifecycleState: 'active',
+              effectiveWriteAccess: 'writable',
+            },
+          });
+        }
+        throw new Error(`Unexpected AMR URL: ${url}`);
+      },
+    });
+
+    const app = new Hono();
+    app.route('/', createAuthRoutes({ config, store, cache, oidc, amrIdentity }));
+
+    // 1. /auth/login blocks credentials, URLs, and Luhn cards in utm_* and od_ref_* while keeping clean params.
+    const loginSanitizeRes = await app.request(
+      `/auth/login?utm_source=${encodeURIComponent(syntheticKey)}&utm_medium=https%3A%2F%2Fevil.example%2Fp&utm_campaign=${encodeURIComponent(syntheticCard)}&utm_content=clean_banner&od_ref_share=${encodeURIComponent(syntheticKey)}&od_ref_work=work_clean_1`,
+    );
+    assert.equal(loginSanitizeRes.status, 302);
+    const loginCleanLoc = new URL(loginSanitizeRes.headers.get('location')!);
+    assert.equal(loginCleanLoc.searchParams.get('utm_source'), null);
+    assert.equal(loginCleanLoc.searchParams.get('utm_medium'), null);
+    assert.equal(loginCleanLoc.searchParams.get('utm_campaign'), null);
+    assert.equal(loginCleanLoc.searchParams.get('od_ref_share'), null);
+    assert.equal(loginCleanLoc.searchParams.get('utm_content'), 'clean_banner');
+    assert.equal(loginCleanLoc.searchParams.get('od_ref_work'), 'work_clean_1');
+
+    // 2. /auth/login with DNT=1 suppresses utm_* and od_ref_* completely.
+    const loginDntRes = await app.request(
+      '/auth/login?utm_source=twitter&od_ref_share=share_1&od_ref_work=work_1&ref=REF1',
+      { headers: { dnt: '1', Cookie: `od_device_id=${deviceUuid}` } },
+    );
+    assert.equal(loginDntRes.status, 302);
+    const loginDntLoc = new URL(loginDntRes.headers.get('location')!);
+    assert.equal(loginDntLoc.searchParams.get('device_id'), null);
+    assert.equal(loginDntLoc.searchParams.get('utm_source'), null);
+    assert.equal(loginDntLoc.searchParams.get('od_ref_share'), null);
+    assert.equal(loginDntLoc.searchParams.get('od_ref_work'), null);
+    assert.equal(loginDntLoc.searchParams.get('ref'), null);
+
+    // 3. One Tap with explicit odDeviceIdConsent=false preserves false and suppresses deviceId even with cookie.
+    const ch1 = await app.request('/auth/one-tap/challenge', {
+      method: 'POST',
+      headers: { Origin: PUBLIC_ORIGIN },
+    });
+    const ch1Body = (await ch1.json()) as { challengeId: string };
+    const ch1CookieName = oneTapChallengeCookieName(ch1Body.challengeId);
+    const ch1Cookie = ch1.headers
+      .getSetCookie()
+      .find((h) => h.startsWith(`${ch1CookieName}=`))!
+      .split(';')[0]!;
+    const ex1 = await app.request('/auth/one-tap', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${ch1Cookie}; od_device_id=${deviceUuid}`,
+      },
+      body: JSON.stringify({
+        challengeId: ch1Body.challengeId,
+        idToken: 'id_tok_consent_false',
+        attribution: {
+          odDeviceIdConsent: false,
+          deviceId: deviceUuid,
+          utmSource: syntheticKey,
+          utmCampaign: 'launch_clean',
+        },
+      }),
+    });
+    assert.equal(ex1.status, 200);
+    const ex1Req = exchangeRequests[0]!;
+    const ex1Attr = ex1Req.body.attribution as Record<string, unknown>;
+    assert.equal(ex1Attr.odDeviceIdConsent, false, 'Explicit odDeviceIdConsent=false must be preserved');
+    assert.equal(ex1Attr.deviceId, undefined, 'odDeviceIdConsent=false must suppress deviceId');
+    assert.equal(ex1Req.headers['x-od-device-id'], undefined);
+    assert.equal(ex1Attr.utmSource, undefined, 'Credential-like utmSource must be blocked');
+    assert.equal(ex1Attr.utmCampaign, 'launch_clean');
+
+    // 4. One Tap with Sec-GPC: 1 suppresses historical od_first_touch, od_last_touch cookies, UTMs, and referralCode.
+    const ch2 = await app.request('/auth/one-tap/challenge', {
+      method: 'POST',
+      headers: { Origin: PUBLIC_ORIGIN },
+    });
+    const ch2Body = (await ch2.json()) as { challengeId: string };
+    const ch2CookieName = oneTapChallengeCookieName(ch2Body.challengeId);
+    const ch2Cookie = ch2.headers
+      .getSetCookie()
+      .find((h) => h.startsWith(`${ch2CookieName}=`))!
+      .split(';')[0]!;
+    const touchJson = encodeURIComponent(JSON.stringify({ utm_source: 'ads', capturedAt: '2026-12-01T00:00:00Z' }));
+    const ex2 = await app.request('/auth/one-tap', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        'sec-gpc': '1',
+        Cookie: `${ch2Cookie}; od_device_id=${deviceUuid}; od_first_touch=${touchJson}; od_last_touch=${touchJson}`,
+      },
+      body: JSON.stringify({
+        challengeId: ch2Body.challengeId,
+        idToken: 'id_tok_gpc',
+        referralCode: 'REF99',
+        attribution: {
+          utmSource: 'twitter',
+          utmCampaign: 'spring',
+          refShareId: 'share_abc',
+          firstTouch: { utm_source: 'body_ads' },
+          lastTouch: { utm_source: 'body_ads_2' },
+        },
+      }),
+    });
+    assert.equal(ex2.status, 200);
+    const ex2Req = exchangeRequests[1]!;
+    const ex2Attr = (ex2Req.body.attribution ?? {}) as Record<string, unknown>;
+    assert.equal(ex2Attr.deviceId, undefined);
+    assert.equal(ex2Attr.firstTouch, undefined, 'Sec-GPC must suppress od_first_touch');
+    assert.equal(ex2Attr.lastTouch, undefined, 'Sec-GPC must suppress od_last_touch');
+    assert.equal(ex2Attr.utmSource, undefined, 'Sec-GPC must suppress utmSource');
+    assert.equal(ex2Attr.utmCampaign, undefined, 'Sec-GPC must suppress utmCampaign');
+    assert.equal(ex2Attr.refShareId, undefined, 'Sec-GPC must suppress refShareId');
+    assert.equal(ex2Req.body.referralCode, undefined, 'Sec-GPC must suppress referralCode');
+  });
+
+  it('Round 2 Fix 5d: concurrent resumeJob calls guard on state=failed so only one succeeds and attemptNo never collides', async () => {
+    const workspaceId = randomUUID();
+    const jobId = randomUUID();
+    const pgDialect = new PgDialect();
+
+    let jobRow = {
+      id: jobId,
+      workspaceId,
+      projectId: null,
+      kind: 'media_generate',
+      state: 'failed',
+      stage: 'failed',
+      progress: 0,
+      versionId: null,
+      revision: null,
+      workId: null,
+      requestId: 'req-orig',
+      idempotencyKey: 'req-orig',
+      requestHash: null,
+      inputPayload: { attemptNo: 1, model: 'test/model' },
+      resultJson: null,
+      remoteId: 'remote-upstream-1',
+      remoteTerminal: false,
+      savePending: false,
+      failureStage: 'polling',
+      errorCode: 'UPSTREAM_TIMEOUT',
+      errorMessage: 'Upstream timeout',
+      createdAt: new Date(),
+      startedAt: new Date(),
+      terminalAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const updateWhereSqls: string[] = [];
+    const fakeDb = {
+      select() {
+        return {
+          from() {
+            return {
+              where() {
+                return {
+                  async limit() {
+                    // Yield so both concurrent callers read the initial failed row before either updates.
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                    return [{ ...jobRow }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+      update() {
+        return {
+          set(patch: Record<string, unknown>) {
+            return {
+              where(whereSql: SQL) {
+                const compiled = pgDialect.sqlToQuery(whereSql);
+                updateWhereSqls.push(compiled.sql);
+                return {
+                  async returning() {
+                    // Enforce atomic compare-and-swap on state === 'failed'.
+                    if (
+                      jobRow.state !== 'failed' ||
+                      !jobRow.remoteId ||
+                      jobRow.remoteTerminal ||
+                      jobRow.savePending
+                    ) {
+                      return [];
+                    }
+                    jobRow = {
+                      ...jobRow,
+                      state: String(patch.state ?? jobRow.state),
+                      stage: String(patch.stage ?? jobRow.stage),
+                      inputPayload: (patch.inputPayload as typeof jobRow.inputPayload) ?? jobRow.inputPayload,
+                      updatedAt: new Date(),
+                    };
+                    return [{ ...jobRow }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const enqueued: Array<Record<string, unknown>> = [];
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const { services, cloudTracking } = createApiApp({
+      config,
+      db: fakeDb,
+      storage: {} as StoragePort,
+      queues: {
+        enqueueMediaGenerate: async (_name: string, payload: Record<string, unknown>) => {
+          enqueued.push(payload);
+          return { id: jobId };
+        },
+        enqueueRenderExport: async () => ({ id: randomUUID() }),
+        renderExport: { getJob: async () => null },
+      } as unknown as ApiQueuesPort,
+      eventBus: {
+        publish: async () => 1,
+        subscribe: async () => async () => {},
+        getRenderWorkersHealth: async () => [],
+      },
+      authStore: new InMemoryAuthStore(),
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: { NODE_ENV: 'test', APP_TRACKING_ENABLED: '0' },
+    });
+
+    const auth: AuthContext = {
+      userId: randomUUID(),
+      appUserId: 'acct_resume_1',
+      email: 'resume@example.test',
+      workspaceId,
+      externalWorkspaceId: 'ws_ext_resume_1',
+      workspaceType: 'personal',
+      role: 'owner',
+      authMode: 'dev',
+      authMethod: 'session_cookie',
+      scopes: ['projects:read', 'projects:write'],
+    };
+
+    const settled = await Promise.allSettled([
+      services.mediaJobs.resumeJob(auth, jobId, 'resume-req-1'),
+      services.mediaJobs.resumeJob(auth, jobId, 'resume-req-2'),
+    ]);
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+
+    const fulfilled = settled.filter((r) => r.status === 'fulfilled');
+    const rejected = settled.filter((r) => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1, 'Exactly one concurrent resumeJob call must succeed');
+    assert.equal(rejected.length, 1, 'Second concurrent resumeJob call must reject with 409');
+    const err = (rejected[0] as PromiseRejectedResult).reason as CloudError;
+    assert.equal(err.status, 409);
+    assert.equal(enqueued.length, 1, 'Only winning resumeJob call may enqueue media worker job');
+    assert.equal((jobRow.inputPayload as { attemptNo?: number }).attemptNo, 2);
+    assert.ok(
+      updateWhereSqls.every((sqlText) => sqlText.includes('"state"') && sqlText.includes('"remote_id"')),
+      'UPDATE jobs WHERE clause must guard on state=failed and active remote_id',
+    );
   });
 });

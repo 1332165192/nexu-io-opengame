@@ -529,17 +529,19 @@ it('saves empty project names as Untitled while Escape cancels edits', async () 
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  // The header sends the persisted title captured on focus so a stale rename is rejected.
+  const renameOptions = { expectedTitle: 'Demo', onConflict: expect.any(Function) };
   let input = edit();
   expect(container.querySelector('[aria-label="保存项目名称"]')).toBeNull();
   change(input, ' Updated project ');
   await act(async () => input.blur());
-  expect(state.rename).toHaveBeenCalledExactlyOnceWith('demo', 'Updated project');
+  expect(state.rename).toHaveBeenCalledExactlyOnceWith('demo', 'Updated project', expect.objectContaining(renameOptions));
   expect(container.querySelector('[aria-label="项目名称"]')).toBe(input);
   expect(input.value).toBe('Demo');
   input = edit();
   change(input, '   ');
   await act(async () => input.blur());
-  expect(state.rename).toHaveBeenLastCalledWith('demo', '未命名');
+  expect(state.rename).toHaveBeenLastCalledWith('demo', '未命名', expect.objectContaining(renameOptions));
   expect(state.rename).toHaveBeenCalledTimes(2);
   input = edit();
   change(input, 'Discard this');
@@ -550,13 +552,13 @@ it('saves empty project names as Untitled while Escape cancels edits', async () 
   input = edit();
   change(input, 'Enter saves');
   await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  expect(state.rename).toHaveBeenLastCalledWith('demo', 'Enter saves');
+  expect(state.rename).toHaveBeenLastCalledWith('demo', 'Enter saves', expect.objectContaining(renameOptions));
   expect(state.rename).toHaveBeenCalledTimes(3);
   input = edit();
   change(input, '');
   expect(input.placeholder).toBe('未命名');
   await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  expect(state.rename).toHaveBeenLastCalledWith('demo', '未命名');
+  expect(state.rename).toHaveBeenLastCalledWith('demo', '未命名', expect.objectContaining(renameOptions));
   expect(state.rename).toHaveBeenCalledTimes(4);
   expect(document.activeElement).not.toBe(input);
   expect(container.querySelector('[aria-label="项目名称"]')).toBe(input);

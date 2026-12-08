@@ -1106,6 +1106,42 @@ export function canonicalV2TurnId(raw: string | null | undefined): string | unde
 }
 
 /**
+ * Resolves a UI turn identifier (typically a user message UUID) to the canonical Tracking v2
+ * `turn_id` recorded in `tracking_turn_runs` and `TurnColdArchiveRecord` (for example
+ * `og-turn:<chatId>:<requestId>` on Pilot turns).
+ */
+export function resolveCanonicalFeedbackTurnId(input: {
+  readonly rawTurnId: string;
+  readonly messages?: ReadonlyArray<{
+    readonly id: string;
+    readonly role: string;
+    readonly trackingTurnId?: string;
+  }>;
+  readonly activeTurnUserMessageId?: string;
+  readonly activeV2TurnId?: string;
+  readonly activePilotRequestId?: string;
+}): string {
+  const trimmed = input.rawTurnId.trim();
+  const matchedUserMessage = input.messages?.find(
+    (message) => message.role === 'user' && message.id === trimmed,
+  );
+  const fromMessage = canonicalV2TurnId(matchedUserMessage?.trackingTurnId);
+  if (fromMessage) return fromMessage;
+  if (input.activeTurnUserMessageId === trimmed) {
+    const fromActive = canonicalV2TurnId(input.activeV2TurnId);
+    if (fromActive) return fromActive;
+  }
+  if (input.activePilotRequestId && input.messages) {
+    const latestUserMessage = [...input.messages].reverse().find((message) => message.role === 'user');
+    if (latestUserMessage?.id === trimmed) {
+      const fromPilot = canonicalV2TurnId(input.activePilotRequestId);
+      if (fromPilot) return fromPilot;
+    }
+  }
+  return canonicalV2TurnId(trimmed) ?? trimmed;
+}
+
+/**
  * Evaluates whether all playtest client reports passed assertions and had zero console errors.
  * `assertions` is an array of per-check objects (`{ name, passed, ... }`), so every element must pass.
  */

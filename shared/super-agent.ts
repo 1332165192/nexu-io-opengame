@@ -644,6 +644,8 @@ export type SuperAgentMessage = {
   hiddenInstructions?: string;
   /** User turns only: the creation mode the turn was sent with (e.g. coding), so a retry runs the same path. */
   mode?: SuperAgentModeId;
+  /** User turns only: canonical Tracking v2 turn_id when it differs from message.id (e.g. Pilot turns). */
+  trackingTurnId?: string;
   toolEvent?: SuperAgentToolEvent;
   artifactIds?: string[];
 };

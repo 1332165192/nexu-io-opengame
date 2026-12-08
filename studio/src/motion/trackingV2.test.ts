@@ -875,4 +875,48 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
     await flushTrackingV2();
     expect(sentBatches).toHaveLength(1);
   });
+
+  it('Round 2 Fix 4: switching workspace within the same account clears queued v2 events without rotating od_device_id', async () => {
+    const sentBatches: Array<Array<{ event_name: string }>> = [];
+    const fetchSpy = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { events?: Array<{ event_name: string }> };
+      if (body.events) sentBatches.push(body.events);
+      return Response.json({ ok: true, acceptedCount: body.events?.length ?? 0 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const script = document.createElement('script');
+    script.id = TRACKING_RUNTIME_CONFIG_ELEMENT_ID;
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(v2RuntimeConfig());
+    document.head.appendChild(script);
+
+    await initializeTracking();
+    const initialDeviceId = getOrCreateV2DeviceId();
+
+    // Sync initial user + workspace A.
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_A', workspaceId: 'ws_1' });
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'create' }),
+    ).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+
+    // Re-syncing the same user + workspace A must NOT drop queued events.
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_A', workspaceId: 'ws_1' });
+    expect(trackingV2PendingCount()).toBe(1);
+
+    // Switching workspace (ws_1 -> ws_2) under the same account clears queued events without rotating od_device_id.
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_A', workspaceId: 'ws_2' });
+    expect(trackingV2PendingCount()).toBe(0);
+    expect(getOrCreateV2DeviceId()).toBe(initialDeviceId);
+    expect(getBrowserTrackingDeviceId()).toBe(initialDeviceId);
+
+    // Subsequent events under ws_2 flush cleanly.
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'export' }),
+    ).toBe('queued');
+    await flushTrackingV2();
+    expect(sentBatches).toHaveLength(1);
+    expect(sentBatches[0]![0]!.event_name).toBe('element_clicked');
+  });
 });

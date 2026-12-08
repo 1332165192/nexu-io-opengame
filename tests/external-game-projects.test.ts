@@ -18,6 +18,7 @@ import type { GamePublication } from '../src/services/game-publication-store.ts'
 import { CloudUserGameProjectReadPort } from '../src/services/game-search-service.ts';
 import { GameWebPublishService } from '../src/services/game-web-publish.ts';
 import { ShelfGameSource } from '../src/services/shelf-game-source.ts';
+import { diskGameRecords } from '../src/services/disk-game-records.ts';
 import { publicPreviewRoutes, webPublicationRoutes } from '../src/routes/games/publication.ts';
 
 const auth: AuthContext = {
@@ -88,7 +89,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
     return Response.json({ projectId: binding, revision: 'r1' }, { status: 201 });
   });
 
-  const projects = new CloudUserGameProjectReadPort({ dataDir, getShelfBinding: bridge.getShelfBinding });
+  const projects = new CloudUserGameProjectReadPort({ games: diskGameRecords(dataDir), getShelfBinding: bridge.getShelfBinding });
   let head = 'r1';
   const receipts = new Map<string, { revision: string; fingerprint: string }>();
   const snapshot = (projectId: string, revision = head) => {
@@ -129,7 +130,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   const files = new GameBundleFiles(dataDir, Object.assign(createGameShelfClient(env)!, shelf, {
     async getLockState() { return { locked: false }; },
   }));
-  const source = new ShelfGameSource({ dataDir, shelf, getShelfBinding: bridge.getShelfBinding, files });
+  const source = new ShelfGameSource({ games: diskGameRecords(dataDir), shelf, getShelfBinding: bridge.getShelfBinding, files });
   const play = new GamePlayService({ sources: [source], projects, draftPolicy: 'owner-only', tokenSecret: 'test-secret', appOrigin, previewOrigin: 'https://preview.example.test' });
   let shared: GamePublication | null = null;
   const publication = new GameWebPublishService({ files, projects, origin: 'https://share.example.test', store: {
