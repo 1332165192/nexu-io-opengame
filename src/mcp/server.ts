@@ -11,14 +11,14 @@ import { wechatGameTool, gameCustomizeTool } from '../../shared/game-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { finalVideoTool, validateInput } from '../../shared/phase1-tools.ts';
 import { VERSION } from '../../shared/version.ts';
-import type { AuthContext } from '../contracts/auth.ts';
+import { hasScope, type AuthContext } from '../contracts/auth.ts';
 import {
   listCloudMcpResources,
   readCloudMcpResource,
   type McpTemplatePresentation,
 } from './resources.ts';
 import { CloudError } from '../contracts/errors.ts';
-import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
+import { canDiscoverExternalGameTool, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { formatErrorResult, type McpToolDispatcher } from './tool-dispatcher.ts';
 import { pilotTurnGameTools } from './pilot-game-kernel.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
@@ -117,7 +117,15 @@ const mediaToolDefinitions = externalMediaTools.map(({ name, description, action
   return { ...tool, description, inputSchema };
 });
 
-const externalTools = [...mediaToolDefinitions, ...externalGameTools];
+function discoverExternalTools(auth: AuthContext) {
+  if (!hasScope(auth, 'mcp:tools')) return [];
+  const assetsRead = hasScope(auth, 'assets:read');
+  return [
+    ...mediaToolDefinitions.filter(tool => assetsRead
+      || (tool.name === assetUseTool.name && hasScope(auth, 'media:generate'))),
+    ...externalGameTools.filter(tool => canDiscoverExternalGameTool(auth, tool.name)),
+  ];
+}
 
 /**
  * Constructs a lightweight per-request `@modelcontextprotocol/server@2.4.0` `Server`
@@ -142,14 +150,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
   // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
   // assets itself and writes them into the game project, so media and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
-  const tools = options.hostedOpenGame ? externalTools : pilotTurn ? pilotTurnGameTools : registry.tools;
+  const tools = options.hostedOpenGame ? discoverExternalTools(options.auth) : pilotTurn ? pilotTurnGameTools : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = (pilotTurn
     ? [
         envLine,
         `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`,
       ]
-    : options.hostedOpenGame ? [envLine, ...externalTools.map(tool => tool.description)] : [
+    : options.hostedOpenGame ? [envLine, ...tools.map(tool => tool.description)] : [
         registry.instructions,
         envLine,
         cloudMcpLocalMigrationInstructions(options.publicOrigin),

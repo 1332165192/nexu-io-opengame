@@ -97,15 +97,35 @@ function studioUrl(origin: string, projectId: string) {
   return url.href;
 }
 
+function hasExternalGameOwner(auth: AuthContext): boolean {
+  return isCloudDataOwner(auth) && auth.authMethod !== 'pilot_turn' && auth.authMethod !== 'preview_token';
+}
+
+function canWriteExternalGame(auth: AuthContext): boolean {
+  return hasMinRole(auth, 'editor') && (auth.effectiveWriteAccess === undefined || auth.effectiveWriteAccess === 'writable');
+}
+
+function isExternalGameWrite(name: ExternalGameToolName, action: unknown): boolean {
+  return name === 'opendesign_project_write' || name === 'opendesign_file_write' || (name === 'opendesign_present' && action !== 'status');
+}
+
+export function canDiscoverExternalGameTool(auth: AuthContext, name: ExternalGameToolName): boolean {
+  if (!hasExternalGameOwner(auth)) return false;
+  const canWrite = hasScope(auth, 'projects:write') && canWriteExternalGame(auth);
+  const canRead = hasScope(auth, 'projects:read');
+  if (name === 'opendesign_present') return canRead || canWrite;
+  return isExternalGameWrite(name, undefined) ? canWrite : canRead;
+}
+
 export function requireExternalGameAccess(auth: AuthContext, name: ExternalGameToolName, args: Args) {
-  if (!isCloudDataOwner(auth) || auth.authMethod === 'pilot_turn' || auth.authMethod === 'preview_token') throw new CloudError('FORBIDDEN', 'An authenticated workspace owner identity is required.');
+  if (!hasExternalGameOwner(auth)) throw new CloudError('FORBIDDEN', 'An authenticated workspace owner identity is required.');
   if (name === 'opendesign_present' && args.target === 'artifact') {
     throw new CloudError('INVALID_ARGUMENT', 'For a preview, call opendesign_project_read with studio="game", action="get", and projectId, then open studioUrl. Use target="share" and action="publish" with the current versionId only for an explicitly requested public link.', { applied: false });
   }
-  const write = name === 'opendesign_project_write' || name === 'opendesign_file_write' || (name === 'opendesign_present' && args.action !== 'status');
+  const write = isExternalGameWrite(name, args.action);
   const scope = write ? 'projects:write' : 'projects:read';
   if (!hasScope(auth, scope)) throw new CloudError('INSUFFICIENT_SCOPE', `Missing required scope '${scope}'`, { applied: false, details: { requiredScope: scope } });
-  if (write && (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable'))) throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
+  if (write && !canWriteExternalGame(auth)) throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
 }
 
 async function shareGame(publication: Options['publication'], auth: AuthContext, projectId: string, args: Args) {

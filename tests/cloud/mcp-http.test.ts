@@ -272,7 +272,7 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
   it('offers hosted game tools to external callers and validates calls before forwarding the authenticated owner', async () => {
     const config = makeMcpConfig({ APP_PRODUCT: 'opengame' });
     const auth: AuthContext = { workspaceId: randomUUID(), userId: randomUUID(), role: 'editor',
-      authMode: 'oidc', authMethod: 'oauth_bearer', scopes: ['mcp:tools', 'projects:read', 'projects:write'] };
+      authMode: 'oidc', authMethod: 'oauth_bearer', scopes: ['mcp:tools', 'projects:read', 'projects:write', 'assets:read'] };
     const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
     const handler = new McpStreamableHttpHandler({ config, sessionStore: new InMemoryMcpSessionStore(),
       dispatcher: new McpToolDispatcher(config, {}), async externalGameTool(owner, name, args) {
@@ -294,6 +294,15 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     assert.deepEqual(listed.map((tool: { name: string }) => tool.name), [
       'openmotion_media_use', 'openmotion_assets_use', projects, create, files, write, present,
     ]);
+    for (const name of [write, present]) {
+      assert.equal(listed.find((tool: { name: string }) => tool.name === name)?.annotations.destructiveHint, true);
+    }
+    const namesFor = async (actor: AuthContext) => (await rpc('tools/list', {}, actor)).tools.map((tool: { name: string }) => tool.name);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'projects:read'] }), [projects, files, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'projects:write'] }), [create, write, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'media:generate'] }), ['openmotion_assets_use']);
+    assert.deepEqual(await namesFor({ ...auth, role: 'viewer' }), ['openmotion_media_use', 'openmotion_assets_use', projects, files, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['projects:read'] }), []);
 
     const list = { studio: 'game', action: 'list' };
     const get = { studio: 'game', action: 'get', projectId: 'game-1' };

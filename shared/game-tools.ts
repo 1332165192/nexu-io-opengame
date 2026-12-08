@@ -265,7 +265,7 @@ export function normalizePlaytestScripts(rawScripts: unknown, singleClient: bool
 
 /** MCP discovery describes the most permissive action; authorization uses the actual action. */
 export function gameToolAnnotations(name: string, args: unknown) {
-  if (name === 'openmotion_game_customize') return (args as { subAction?: unknown } | null)?.subAction === 'get' ? reads : writes;
+  if (name === 'openmotion_game_customize') return (args as { subAction?: unknown } | null)?.subAction === 'get' ? reads : destructiveActionAnnotations;
   if (name === 'openmotion_game_tune') {
     const action = (args as { action?: unknown } | null)?.action;
     return action === 'get' ? reads : destructiveActionAnnotations;

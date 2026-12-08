@@ -161,6 +161,7 @@ const toolsWithReadActions = new Set([
   'opendesign_publish',
   'opendesign_studio_action',
   'openmotion_asset_manage',
+  'openmotion_game_customize',
   'openmotion_game_tune',
   'openmotion_game_wechat',
 ]);
