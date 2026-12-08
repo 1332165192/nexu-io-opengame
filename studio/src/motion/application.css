@@ -1094,4 +1094,4 @@
   }
 }
 /* The account menu's Upgrade row, for plans below the top tier. */
-.om-account-upgrade .om-menu-label { color: var(--motion-black-friday-amber, var(--motion-accent)); font-weight: var(--motion-weight-medium); }
+.om-account-upgrade .om-menu-label { color: var(--motion-accent); font-weight: var(--motion-weight-medium); }
