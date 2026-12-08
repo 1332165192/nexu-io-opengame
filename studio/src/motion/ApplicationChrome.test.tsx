@@ -454,6 +454,9 @@ it.each([
   ['free', 'Free plan', true],
   ['plus', 'Plus plan', true],
   ['max', 'Max plan', false],
+  ['go_max', 'Go_max plan', false],
+  ['go max', 'Go max plan', false],
+  ['go_plus', 'Go_plus plan', true],
 ])('keeps the header avatar bare on the %s plan and offers an upgrade in the menu only below the top plan', async (plan, label, upgrade) => {
   accountMock.account = { state: 'signed-in', plan, user: { name: 'hui' } };
   const openSettings = vi.fn();

@@ -21,7 +21,7 @@ import { preloadWorkspacePage } from '../router/lazyPages';
 
 const avatarSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const themeLabels = { light: 'Light', dark: 'Dark', system: 'System' } as const;
-/** Plans with nothing above them: the account menu shows no upgrade for these. */
+/** Plans with nothing above them: the account menu shows no upgrade for these. Legacy `go max` / `go_max` count as Max. */
 const TOP_PLANS = new Set(['max', 'ultra', 'team', 'enterprise']);
 
 export function WorkspaceUtilityActions({ openSettings }: { openSettings: (section: SettingsSection) => void }) {
@@ -77,7 +77,7 @@ export function ApplicationAccountMenu({
   const quota = signedIn ? account.quota : undefined, share = quotaShare(quota);
   const planText = signedIn && account.plan && !account.billingUnavailable ? planLabel(account.plan, t) : null;
   // A known plan below the top tier gets an Upgrade row in the account menu; unknown billing offers nothing.
-  const canUpgrade = planText !== null && !TOP_PLANS.has(account!.plan!.trim().toLowerCase());
+  const canUpgrade = planText !== null && !TOP_PLANS.has(account!.plan!.trim().toLowerCase().replace(/^go[ _]/, ''));
 
   const menuBody = (
     <>
