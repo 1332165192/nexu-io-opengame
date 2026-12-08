@@ -26,8 +26,8 @@ export const CATS = [
   { id: 'miso', name: 'Miso', cost: 0, fur: '#ffab61', shade: '#e46b60', perk: 'Well-rounded starter', hp: 100, speed: 1, weapon: 'claw' },
   { id: 'banana', name: 'Banana', cost: 24, fur: '#ffde6c', shade: '#e7a950', perk: 'Extra health', hp: 130, speed: .98, weapon: 'claw' },
   { id: 'crying', name: 'Crying', cost: 48, fur: '#c6e7ff', shade: '#779fda', perk: 'Starts with an orbiting bell', hp: 100, speed: 1, weapon: 'orbit' },
-  { id: 'popcat', name: 'Popcat', cost: 72, fur: '#ffd3ab', shade: '#b8796e', perk: 'Starts with a shockwave', hp: 105, speed: 1, weapon: 'pulse' },
-  { id: 'nyan', name: 'Nyan', cost: 105, fur: '#e1b6ff', shade: '#ad75d4', perk: 'Moves 13% faster', hp: 95, speed: 1.13, weapon: 'claw' },
+  { id: 'boba', name: 'Boba', cost: 72, fur: '#ffd3ab', shade: '#b8796e', perk: 'Starts with a shockwave', hp: 105, speed: 1, weapon: 'pulse' },
+  { id: 'comet', name: 'Comet', cost: 105, fur: '#e1b6ff', shade: '#ad75d4', perk: 'Moves 13% faster', hp: 95, speed: 1.13, weapon: 'claw' },
 ];
 
 export const UPGRADES = [

@@ -328,7 +328,7 @@ function runSelfTests() {
     }),
     run('rosterSave', 'An unlock charges once and survives save normalization.', () => {
       const test = fresh({ fish: 50 });
-      return test.selectCat('banana') && test.selectCat('banana') && !test.selectCat('nyan')
+      return test.selectCat('banana') && test.selectCat('banana') && !test.selectCat('comet')
         && normalizeProgress(test.progress).cat === 'banana' && test.progress.fish === 26;
     }),
   ]);

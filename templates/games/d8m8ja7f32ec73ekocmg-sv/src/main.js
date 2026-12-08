@@ -38,19 +38,15 @@ const portraits = HEROES.map((hero, index) => {
   button.type = 'button';
   button.setAttribute('aria-label', hero.name);
   button.style.setProperty('--portrait', hero.backdrop);
-  const img = document.createElement('img');
-  img.alt = '';
   const initial = document.createElement('b');
   initial.textContent = hero.name[0];
   initial.setAttribute('aria-hidden', 'true');
-  img.addEventListener('error', () => { img.hidden = true; });
-  img.src = hero.image;
-  button.append(img, initial);
+  button.append(initial);
   button.addEventListener('click', () => {
     if (game.selectHero(index)) syncSetup();
   });
   runnerCards.append(button);
-  return img;
+  return null;
 });
 
 for (const [index, stage] of [...STAGES, ENDLESS].entries()) {

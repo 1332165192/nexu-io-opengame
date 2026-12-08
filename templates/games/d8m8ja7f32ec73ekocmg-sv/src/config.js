@@ -4,11 +4,11 @@ export const WORLD = {
 };
 
 export const HEROES = [
-  { name: 'Brian', color: '#a9dcff', backdrop: '#85b3cd', image: './assets/runner-1.jpg' },
-  { name: 'Stewie', color: '#ffd477', backdrop: '#247998', image: './assets/runner-2.jpg' },
-  { name: 'Peter', color: '#ff9b86', backdrop: '#da8780', image: './assets/runner-3.jpg' },
-  { name: 'Lois', color: '#f1bde7', backdrop: '#be9cb6', image: './assets/runner-4.jpg' },
-  { name: 'Chris', color: '#e9f87a', backdrop: '#efd652', image: './assets/runner-5.jpg' }
+  { name: 'Skyline', color: '#a9dcff', backdrop: '#85b3cd' },
+  { name: 'Solar', color: '#ffd477', backdrop: '#247998' },
+  { name: 'Coral', color: '#ff9b86', backdrop: '#da8780' },
+  { name: 'Rose', color: '#f1bde7', backdrop: '#be9cb6' },
+  { name: 'Mint', color: '#e9f87a', backdrop: '#efd652' }
 ];
 
 export const PALETTES = [

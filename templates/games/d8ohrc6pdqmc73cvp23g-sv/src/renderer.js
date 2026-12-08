@@ -54,7 +54,7 @@ export function sparkle(ctx, x, y, size, color) {
 export function paintCat(ctx, cat) {
   const fur = gradient(ctx, -35, 38, cat.fur, cat.shade);
   const light = gradient(ctx, -10, 29, '#fff7e5', '#ffd5ac');
-  if (cat.id === 'nyan') {
+  if (cat.id === 'comet') {
     ['#ff7896', '#ffcb6f', '#76efd0', '#91a8ff'].forEach((color, i) => {
       line(ctx, [[-63, 8 + i * 4], [-40, 3 + i * 4], [-24, 8 + i * 4]], color, 5);
     });
@@ -92,7 +92,7 @@ export function paintCat(ctx, cat) {
   }
   ellipse(ctx, -6, 11, 10, 7, light);
   ellipse(ctx, 6, 11, 10, 7, light);
-  if (cat.id === 'popcat') {
+  if (cat.id === 'boba') {
     ellipse(ctx, 0, 13, 9, 10, ink);
     ellipse(ctx, 1, 18, 5, 3, pink);
   } else {
@@ -116,7 +116,7 @@ export function paintCat(ctx, cat) {
       ['quadraticCurveTo', -1, -20, -17, -27]], '#fff08a', '#ad633e', 2);
     line(ctx, [[8, -44], [15, -47]], '#6f624a', 3);
   }
-  if (cat.id === 'nyan') sparkle(ctx, 27, -26, 7, '#ffe98c');
+  if (cat.id === 'comet') sparkle(ctx, 27, -26, 7, '#ffe98c');
   const collar = cat.id === 'miso' ? '#ec6886' : cat.shade;
   shape(ctx, [['moveTo', -19, 24], ['quadraticCurveTo', 0, 31, 19, 24], ['quadraticCurveTo', 8, 38, -15, 32]], collar, ink, 1.6);
   ellipse(ctx, 1, 33, 5.5, 5.5, ink);
@@ -190,8 +190,8 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.background = load('./assets/bg.jpg');
-    this.cats = Object.fromEntries(CATS.map(cat => [cat.id, load('./assets/cat-' + cat.id + '.png')]));
-    this.spark = load('./assets/spark.png');
+    this.cats = {};
+    this.spark = null;
     this.effects = [];
     this.shake = 0;
     this.clock = 0;
