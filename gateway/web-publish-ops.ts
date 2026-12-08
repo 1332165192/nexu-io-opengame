@@ -12,6 +12,7 @@ import {
 } from '../shared/web-publish.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { buildMediaSettingsHandoff } from './media-use.ts';
+import { requireLocalPublishApproval, requireLocalPublishIdentity } from './publish-approval.ts';
 import {
   DEFAULT_SOCIAL_IMAGE_URL,
   defaultGameShareDescription,
@@ -329,6 +330,9 @@ export async function resolveWebPublishTarget(
 }
 
 export function mapWebPublishError(error: unknown): { status: number; code: string; message: string } {
+  if ((error as { code?: string } | null)?.code === 'PUBLISH_ACCOUNT_CHANGED') {
+    return { status: 409, code: 'PUBLISH_ACCOUNT_CHANGED', message: (error as Error).message };
+  }
   if (error instanceof DesignError) {
     const status =
       error.code === 'NOT_FOUND'
@@ -354,6 +358,9 @@ export function mapWebPublishError(error: unknown): { status: number; code: stri
       code: 'AUTH_REQUIRED',
       message: raw.replace(/^OPENDESIGN_SIGN_IN_REQUIRED:\s*/, ''),
     };
+  }
+  if (raw.startsWith('DEPLOY_CONFLICT:')) {
+    return { status: 409, code: 'DEPLOY_CONFLICT', message: raw.replace(/^DEPLOY_CONFLICT:\s*/, '') };
   }
   if (raw.startsWith('SHARE_STOPPED_RESUME_REQUIRED')) {
     return {
@@ -429,18 +436,39 @@ export async function webPublishOperation(
     }
   }
 
+  if (command === 'publish' || command === 'unpublish') {
+    for (const key of ['targetId', 'sourcePath', 'filePath', 'title', 'embedUrl', 'workspaceId', 'deployMode']) {
+      if (input[key] !== undefined && typeof input[key] !== 'string') throw new Error('INVALID_ARGUMENT: ' + key + ' must be a string');
+    }
+    if (input.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(input.deployMode as string)) {
+      throw new Error('INVALID_ARGUMENT: Unknown publish mode');
+    }
+  }
+
   if (command === 'publish') {
     const resolved = await resolveWebPublishTarget(
       store,
       { targetKind, targetId, sourcePath, filePath, title, embedUrl },
       origin,
     );
+    await requireLocalPublishIdentity(service, targetKind);
+    const selection = await service.publishSelection(resolved, filePath);
+    const approval = await requireLocalPublishApproval(service, origin, {
+      kind: targetKind, project: resolved.id, action: 'deploy',
+      parameters: { sourcePath, filePath: selection.filePath, title, embedUrl,
+        projectTitle: resolved.title, revision: selection.contentFingerprint,
+        publication: selection.publication, publicationDigest: selection.digest,
+        workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
+        mode: typeof input.deployMode === 'string' ? input.deployMode : 'publish' },
+    }, input.approvalId);
+    if (approval.required) return approval.required;
     try {
       return await service.publish(resolved, {
         filePath,
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
         mode: typeof input.deployMode === 'string' ? (input.deployMode as WebPublishMode) : undefined,
         name: title,
+        authorization: { identity: approval.identity, publicationDigest: selection.digest, contentFingerprint: selection.contentFingerprint },
       });
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
@@ -461,27 +489,22 @@ export async function webPublishOperation(
   }
 
   if (command === 'unpublish') {
-    if (targetKind === 'html' && targetId && !sourcePath) {
-      return await service.unpublish(
-        { kind: 'html', id: targetId, entryPath: filePath || 'index.html' },
-        { filePath },
-      );
-    }
-    if (targetId) {
-      const storedEntry = await service.findStoredEntryPath(targetKind, targetId, filePath);
-      if (storedEntry) {
-        return await service.unpublish(
-          { kind: targetKind, id: targetId, entryPath: storedEntry },
-          { filePath: filePath ?? storedEntry },
-        );
-      }
-    }
-    const resolved = await resolveWebPublishTarget(
-      store,
-      { targetKind, targetId, sourcePath, filePath, title, embedUrl, readOnly: true },
-      origin,
-    );
-    return await service.unpublish(resolved, { filePath });
+    const storedEntry = targetId && targetKind !== 'html'
+      ? await service.findStoredEntryPath(targetKind, targetId, filePath)
+      : undefined;
+    const resolved = targetId && (storedEntry || (targetKind === 'html' && !sourcePath))
+      ? { kind: targetKind, id: targetId, entryPath: storedEntry || filePath || 'index.html' }
+      : await resolveWebPublishTarget(store, { targetKind, targetId, sourcePath, filePath, title, embedUrl, readOnly: true }, origin);
+    const selection = await service.publicationSelection(resolved, filePath ?? storedEntry);
+    const approval = await requireLocalPublishApproval(service, origin, {
+      kind: targetKind, project: resolved.id, action: 'unpublish',
+      parameters: { filePath: selection.filePath, publication: selection.publication, publicationDigest: selection.digest },
+    }, input.approvalId);
+    if (approval.required) return approval.required;
+    return service.unpublish(resolved, {
+      filePath: selection.filePath,
+      authorization: { identity: approval.identity, publicationDigest: selection.digest },
+    });
   }
 
   throw new Error('INVALID_ARGUMENT: webPublish.command must be publish, status, unpublish, or list');
