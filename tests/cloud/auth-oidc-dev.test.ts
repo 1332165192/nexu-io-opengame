@@ -1203,6 +1203,16 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       const interactive = await startInteractive('/create');
       assert.ok(!interactive.state.startsWith('s.'));
     }
+    // A hosted sign-in after logout requests fresh authentication without switching
+    // or revoking an unrelated session. Both browser presentations forward the prompt.
+    for (const popup of ['', '&popup=1']) {
+      const interactive = await app.request(`/auth/login?returnTo=%2Fcreate&prompt=login${popup}`);
+      assert.equal(interactive.status, 302);
+      const authorizeUrl = new URL(interactive.headers.get('location')!);
+      assert.equal(authorizeUrl.searchParams.get('prompt'), 'login');
+      assert.ok(!authorizeUrl.searchParams.get('state')!.startsWith('s.'));
+      assert.equal(interactive.headers.getSetCookie().some(isSilentCookie), false);
+    }
     // switch=1 always forces an interactive login, even when prompt=none is supplied.
     {
       const switching = await app.request('/auth/login?returnTo=%2Fcreate&switch=1&prompt=none');

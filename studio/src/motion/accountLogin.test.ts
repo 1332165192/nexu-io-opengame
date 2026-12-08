@@ -1,0 +1,57 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildLoginUrl } from './accountLogin';
+import { optOutOfOdSilentSignIn, resetOdSilentSignInAfterSignIn } from './odSilentSignIn';
+
+const environment = vi.hoisted(() => ({ desktop: false }));
+vi.mock('../utils/platformHost', () => ({
+  isDesktopApp: () => environment.desktop,
+}));
+
+beforeEach(() => {
+  environment.desktop = false;
+  resetOdSilentSignInAfterSignIn();
+});
+afterEach(resetOdSilentSignInAfterSignIn);
+
+it('requires fresh authentication for full-page and popup sign-in after confirmed logout', () => {
+  const returnTo = '/game?from=gallery#play';
+  const attribution = { hookId: 'header_signin', entryId: 'entry', deviceId: 'device' };
+  const params = (popup: boolean) => new URL(buildLoginUrl(returnTo, {
+    ...attribution,
+    popup,
+    ...(popup ? { popupAttemptId: 'attempt' } : {}),
+  }), window.location.origin).searchParams;
+
+  expect(params(false).has('prompt')).toBe(false);
+
+  optOutOfOdSilentSignIn();
+  expect(Object.fromEntries(params(false))).toEqual({
+    returnTo,
+    prompt: 'login',
+    hook_id: 'header_signin',
+    entry_id: 'entry',
+    device_id: 'device',
+  });
+  expect(Object.fromEntries(params(true))).toEqual({
+    returnTo,
+    prompt: 'login',
+    popup: '1',
+    popup_id: 'attempt',
+    hook_id: 'header_signin',
+    entry_id: 'entry',
+    device_id: 'device',
+  });
+
+  // Merely starting (or cancelling) sign-in does not reset the logout choice.
+  expect(params(false).get('prompt')).toBe('login');
+  resetOdSilentSignInAfterSignIn();
+  expect(params(false).has('prompt')).toBe(false);
+});
+
+it('does not change the separate desktop login flow', () => {
+  environment.desktop = true;
+  optOutOfOdSilentSignIn();
+  const login = new URL(buildLoginUrl('/', { deviceId: 'device' }), window.location.origin);
+  expect(login.searchParams.has('prompt')).toBe(false);
+});
