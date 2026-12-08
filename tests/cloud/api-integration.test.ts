@@ -6351,7 +6351,7 @@ describe('Cloud API Entrypoint — OAuth Agent Project Visibility', () => {
 
 it('serves the hosted signup offer anonymously and refreshes the same AMR gift after an image job', async (t) => {
   const upstream = new Hono();
-  const internalToken = 'ephemeral-test-signup-s2s';
+  const internalToken = randomUUID();
   const appUserId = 'signup-app-user';
   const authUserId = 'signup-auth-user';
   const externalWorkspaceId = 'signup-personal-workspace';
