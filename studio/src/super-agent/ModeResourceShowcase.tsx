@@ -1370,7 +1370,7 @@ export function ModeResourceShowcase({
         const portraitCount = pagedGames ? galleryCounts.portrait : publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: pagedGames ? galleryCounts.all : publishedGameTemplates.length },
-          { id: 'community', label: 'Community' },
+          ...(!gameDiscoveryAvailable ? [{ id: 'community', label: 'Community' }] : []),
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
           ...galleryGenres.map(({ id, tag }) => ({
@@ -1408,7 +1408,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, gameDiscoveryAvailable, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -2084,8 +2084,9 @@ export function ModeResourceShowcase({
             </Tab>
             {gameDiscoveryAvailable && <>
               <Tab value="news" className="om-sa-game-showcase-tab">
-                <RemixIcon name="file-text-fill" size={15} />
-                {t('News')}
+                <RemixIcon name="group-line" size={15} />
+                {t('Community', undefined, 'game community')}
+                {communityUnseen && !showGameNews && <span className="om-game-community-tab-dot" aria-hidden="true" />}
               </Tab>
               <Tab value="assets" className="om-sa-game-showcase-tab">
                 <RemixIcon name="box-3-line" size={15} />
