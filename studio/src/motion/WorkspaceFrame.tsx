@@ -160,6 +160,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   routeCapabilitiesRef.current = routeCapabilities;
   const [page, setPage] = useState(() => readWorkspacePage(routerLocation.search, routerLocation.hash, routerLocation.pathname, routeCapabilities));
   const [navPage, setNavPage] = useState(page);
+  // Whether the page state shows the Community page; set with `page` in the same transition so the v2 arrival never mixes a new URL with an old page.
+  const [communityPage, setCommunityPage] = useState(() => routerLocation.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH);
   const [source, setSource] = useState(() => readLocationWorkspaceSource(routerLocation.state));
   const [isRoutePending, startRouteTransition] = useTransition();
   const sourceUrl = source ? new URL(source.href) : null;
@@ -201,6 +203,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       setNavPage(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
       startRouteTransition(() => {
         setPage(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        setCommunityPage(pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH);
         setSource(previous => previous?.index === nextSource?.index && previous?.href === nextSource?.href ? previous : nextSource);
       });
     };
@@ -913,7 +916,6 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // - Single route-level emitter for the entire Studio SPA (Section 7.1 Rule 2).
   // - Embedded hostChrome sub-views NEVER emit `page_viewed`.
   // - In-page tab/filter changes keep `v2RouteArrival.arrivalKey` stable and never duplicate.
-  const communityPage = routerLocation.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH;
   const v2RouteArrival = resolveV2PageArrival(page, { templatesPage, standaloneMcp, communityPage }, projectId);
   const v2InitialLoadReportedRef = useRef(false);
   const v2RouteArrivalRef = useRef(v2RouteArrival);
