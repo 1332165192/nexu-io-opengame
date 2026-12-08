@@ -381,6 +381,10 @@ jobs:
       - name: Built-in template playback and export regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --experimental-strip-types --test tests/decision-tree.test.ts
+      - name: Verify sandboxed Chromium in Docker Compose
+        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        timeout-minutes: 12
+        run: bash tests/compose-chromium-sandbox.sh
       - name: Validate Design Studio projects and comment previews
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'rendering'
         # Keep Chrome startup separate from the parallel installation and packaging tests.
