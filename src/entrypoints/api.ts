@@ -157,7 +157,11 @@ import { MotionWebPublishService } from '../services/motion-web-publish.ts';
 import { MotionShareStorage } from '../services/motion-share-storage.ts';
 import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
-import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
+import {
+  createPgPilotTurnStores,
+  findActiveMotionAgentTurn,
+  PROCESS_TURN_HOLDER,
+} from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
 import { createPgGameTrailerStores } from '../services/game-trailer-store.ts';
@@ -3516,6 +3520,45 @@ export function createApiApp(deps: CreateApiAppDeps): {
       throw new CloudError('INVALID_ARGUMENT', 'Tool name is required', { status: 400, applied: false });
     }
 
+    if (auth.authMethod !== 'pilot_turn') {
+      const argsObj =
+        body.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
+          ? (body.arguments as Record<string, unknown>)
+          : {};
+      const manageAction = typeof argsObj.action === 'string' ? argsObj.action : '';
+      const isMotionWriteTool =
+        body.name === 'openmotion_edit_project' ||
+        body.name === 'openmotion_restore_version' ||
+        body.name === 'openmotion_import_assets' ||
+        (body.name === 'openmotion_manage_project' &&
+          (manageAction === 'rename' ||
+            manageAction === 'trash' ||
+            manageAction === 'restore' ||
+            manageAction === 'delete'));
+      if (isMotionWriteTool) {
+        let targetProjectId =
+          typeof argsObj.projectId === 'string' && argsObj.projectId.trim()
+            ? argsObj.projectId.trim()
+            : '';
+        if (!targetProjectId) {
+          const catalog = await workspace.getCatalog(auth).catch(() => null);
+          targetProjectId = catalog?.activeId ?? '';
+        }
+        if (targetProjectId) {
+          const activeAgentTurn = await resolveActiveAgentTurn(auth, targetProjectId).catch(() => null);
+          if (activeAgentTurn) {
+            throw new CloudError(
+              'PROJECT_AGENT_ACTIVE',
+              manageAction === 'rename'
+                ? 'Super Agent is updating this project. Wait for the run to finish before renaming.'
+                : 'Super Agent is updating this project. Wait for the run to finish before editing.',
+              { status: 409, applied: false, details: { activeAgentTurn } },
+            );
+          }
+        }
+      }
+    }
+
     const result = await mcpDispatcher.dispatch(body.name, body.arguments ?? {}, {
       auth,
       supportsMcpAppsUi: false,
@@ -3658,6 +3701,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   app.use('/motion-api/account/*', authWithWelcome);
 
+  const resolveActiveAgentTurn = (auth: AuthContext, projectId: string) =>
+    findActiveMotionAgentTurn(db, auth.workspaceId, projectId);
+
   app.route(
     '/',
     createProjectsRouter({
@@ -3669,6 +3715,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       archives,
       catalog,
       exports: exportsService,
+      resolveActiveAgentTurn,
       authStore,
     }),
   );
@@ -4126,6 +4173,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     history,
     assetNames,
     workRounds,
+    resolveActiveAgentTurn,
     cloudTracking,
     fontsDir: detectedFontsDir,
     runtimeRoot,

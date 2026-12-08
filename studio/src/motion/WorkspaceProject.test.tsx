@@ -117,3 +117,68 @@ describe('WorkspaceProject header rename conflict protection (OPEND-6425)', () =
     expect(input.value).toBe('Offline Draft');
   });
 });
+
+describe('WorkspaceProject active-turn soft lock (OPEND-6424)', () => {
+  it('locks header title editing while activeAgentTurn is active and unlocks cleanly when it clears', async () => {
+    const rename = vi.fn(async () => true);
+    let setTurn!: (turn: { chatId: string; state: 'running' | 'waiting' } | null) => void;
+    let setTitleOnWorkspace!: (title: string) => void;
+
+    function Harness() {
+      const [project, setProject] = useState<SavedProject>({ id: 'proj-1', title: 'V7 Motion' });
+      const [activeAgentTurn, setActiveAgentTurn] = useState<{ chatId: string; state: 'running' | 'waiting' } | null>(null);
+      setTurn = setActiveAgentTurn;
+      setTitleOnWorkspace = (title: string) => setProject({ id: 'proj-1', title });
+      const chrome = {
+        workspace: {
+          projects: [project],
+          status: { projectId: 'proj-1', projectTitle: project.title, revision: 'r7', exportJob: null, activeAgentTurn },
+          busy: false,
+          rename,
+        },
+        switchingDisabled: false,
+      } as unknown as WorkspaceChrome;
+      return (
+        <I18nProvider initialLocale="en">
+          <WorkspaceChromeContext.Provider value={chrome}>
+            <WorkspaceProject />
+          </WorkspaceChromeContext.Provider>
+        </I18nProvider>
+      );
+    }
+
+    act(() => { root!.render(<Harness />); });
+    const input = container!.querySelector<HTMLInputElement>('input.motion-project-name-input')!;
+    expect(input.disabled).toBe(false);
+
+    // Start editing, then another window launches a Super Agent turn on the same project.
+    act(() => { input.focus(); });
+    act(() => { changeInput(input, 'Unsaved Local Title'); });
+    expect(input.value).toBe('Unsaved Local Title');
+
+    act(() => { setTurn({ chatId: 'chat-1', state: 'running' }); });
+    expect(input.disabled).toBe(true);
+    expect(container!.querySelector('.motion-project-control')?.getAttribute('data-agent-locked')).toBe('true');
+    // Inline edit exited cleanly and reverted to the server title instead of committing on blur.
+    expect(input.value).toBe('V7 Motion');
+    await act(async () => { input.blur(); });
+    expect(rename).not.toHaveBeenCalled();
+
+    // Turn finishes (idle/failed/cancelled) and project refreshes to V8 -> input unlocks and saves cleanly.
+    act(() => {
+      setTitleOnWorkspace('V8 Motion');
+      setTurn(null);
+    });
+    expect(input.disabled).toBe(false);
+    expect(container!.querySelector('.motion-project-control')?.getAttribute('data-agent-locked')).toBeNull();
+    expect(input.value).toBe('V8 Motion');
+
+    act(() => { input.focus(); });
+    act(() => { changeInput(input, 'V8 Renamed'); });
+    await act(async () => { input.blur(); });
+    expect(rename).toHaveBeenCalledWith('proj-1', 'V8 Renamed', expect.objectContaining({
+      expectedTitle: 'V8 Motion',
+      onConflict: expect.any(Function),
+    }));
+  });
+});

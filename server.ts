@@ -2121,6 +2121,15 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     const renameProject = motionRequest ? url.pathname.match(/^\/api\/projects\/([a-z0-9-]+)$/) : null;
     if (renameProject && req.method === 'PATCH') {
+      const activeAgentTurn = superAgentConversations(store, context.tracking).findActiveMotionProjectTurn(renameProject[1]);
+      if (activeAgentTurn) {
+        return json(res, 409, {
+          code: 'PROJECT_AGENT_ACTIVE',
+          error: 'Super Agent is updating this project. Wait for the run to finish before renaming.',
+          applied: false,
+          activeAgentTurn,
+        });
+      }
       const data = await input(req);
       const expectedTitle = typeof data.expectedTitle === 'string' ? data.expectedTitle : undefined;
       const requestId = typeof data.requestId === 'string' && data.requestId.trim()
@@ -2148,11 +2157,25 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const data = await input(req); revision(data.expectedRevision);
       return json(res, 200, openTemplate ? await legacyCreation(store, context, new URL(editorUrl).origin, { ...data, templateId: openTemplate[1] }) : await openProject(store, context, new URL(editorUrl).origin, data.expectedRevision, { projectId: openSaved![1] }, data.expectedProjectId));
     }
-    if (url.pathname === '/api/project/status' && req.method === 'GET') return json(res, 200, {
-      ...await store.status(), historyRestoreError: context.phase1?.restoreErrors.get(store.projectId) ?? null,
-    });
+    if (url.pathname === '/api/project/status' && req.method === 'GET') {
+      const status = await store.status();
+      return json(res, 200, {
+        ...status,
+        activeAgentTurn: superAgentConversations(store, context.tracking).findActiveMotionProjectTurn(status.projectId),
+        historyRestoreError: context.phase1?.restoreErrors.get(store.projectId) ?? null,
+      });
+    }
     if (url.pathname === '/api/project' && req.method === 'GET') return json(res, 200, await store.get());
     if (url.pathname === '/api/project' && req.method === 'PUT') {
+      const activeAgentTurn = superAgentConversations(store, context.tracking).findActiveMotionProjectTurn(store.projectId);
+      if (activeAgentTurn) {
+        return json(res, 409, {
+          code: 'PROJECT_AGENT_ACTIVE',
+          error: 'Super Agent is updating this project. Wait for the run to finish before editing.',
+          applied: false,
+          activeAgentTurn,
+        });
+      }
       const data = await input(req); revision(data.expectedRevision);
       return json(res, 200, await store.writeFiles(data.expectedRevision, data.files));
     }

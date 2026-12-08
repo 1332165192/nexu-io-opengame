@@ -653,3 +653,62 @@ it('sends raw persisted expectedTitle when renaming a localized sample project',
   });
   expect(patchBodies[0]).toEqual({ title: 'My Film', expectedTitle: 'OpenMotion Sample Video' });
 });
+
+it('polls status while activeAgentTurn is active, refreshes catalog on unlock, and handles PROJECT_AGENT_ACTIVE 409 (OPEND-6424)', async () => {
+  vi.useFakeTimers();
+  try {
+    let activeAgentTurn: { chatId: string; state: 'running' | 'waiting' } | null = { chatId: 'chat-1', state: 'running' };
+    let serverTitle = 'V7 Motion';
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url, location.origin);
+      if (parsed.pathname.endsWith('/project/status')) {
+        return Response.json({ ...status, projectTitle: serverTitle, activeAgentTurn });
+      }
+      if (parsed.pathname.endsWith('/projects') && !init?.method) {
+        return Response.json({ activeId: first, projects: [{ id: first, title: serverTitle }] });
+      }
+      if (parsed.pathname.endsWith(`/projects/${first}`) && init?.method === 'PATCH') {
+        if (activeAgentTurn) {
+          return Response.json(
+            { code: 'PROJECT_AGENT_ACTIVE', error: 'Super Agent is updating this project. Wait for the run to finish before renaming.', applied: false, activeAgentTurn },
+            { status: 409 },
+          );
+        }
+        const body = JSON.parse(String(init.body)) as { title: string };
+        serverTitle = body.title;
+        return Response.json({ activeId: first, projects: [{ id: first, title: serverTitle }] });
+      }
+      return Response.json(status);
+    });
+
+    await mount(async () => {}, first);
+    expect(workspace.status?.activeAgentTurn).toEqual({ chatId: 'chat-1', state: 'running' });
+
+    // Rename attempted while agent is active gets 409 PROJECT_AGENT_ACTIVE and triggers onConflict.
+    const onConflict = vi.fn();
+    let ok = true;
+    await act(async () => {
+      ok = await workspace.rename(first, 'Blocked Rename', { expectedTitle: 'V7 Motion', onConflict });
+    });
+    expect(ok).toBe(false);
+    expect(onConflict).toHaveBeenCalledTimes(1);
+    expect(workspace.error).toBe('Super Agent is updating this project. Wait for the run to finish before renaming.');
+
+    // Agent finishes (activeAgentTurn clears -> null) and updates title to V8 Motion; active polling detects unlock and refreshes catalog.
+    activeAgentTurn = null;
+    serverTitle = 'V8 Motion';
+    await advance(1800);
+    expect(workspace.status?.activeAgentTurn).toBeNull();
+    await advance(0);
+    expect(workspace.projects[0]?.title).toBe('V8 Motion');
+
+    // Rename succeeds immediately after unlock.
+    await act(async () => {
+      ok = await workspace.rename(first, 'Unlocked Rename', { expectedTitle: 'V8 Motion' });
+    });
+    expect(ok).toBe(true);
+    expect(workspace.projects[0]?.title).toBe('Unlocked Rename');
+  } finally {
+    vi.useRealTimers();
+  }
+});

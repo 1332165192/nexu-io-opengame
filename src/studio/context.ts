@@ -18,6 +18,7 @@ import type {
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import type { StoragePort } from '../contracts/storage.ts';
 import type { Database } from '../db/client.ts';
+import type { ActiveProjectAgentTurn } from '../services/agent-turns.ts';
 import type { AssetNamesService } from '../services/asset-names-service.ts';
 import type { EventBusPort, HotTextCachePort, ProjectFilesService } from '../services/project-files-service.ts';
 import type { VersionHistoryService } from '../services/version-history-service.ts';
@@ -62,6 +63,7 @@ export interface DisklessStudioDeps {
   readonly history: VersionHistoryService;
   readonly assetNames: AssetNamesService;
   readonly workRounds?: WorkRoundsService;
+  readonly resolveActiveAgentTurn?: (auth: AuthContext, projectId: string) => Promise<ActiveProjectAgentTurn | null>;
   readonly cloudTracking?: CloudTrackingHandle;
   readonly fontCatalog?: ContainerFontCatalog;
   readonly fontsDir?: string;
@@ -113,6 +115,32 @@ export function assertAuthAccess(
       applied: false,
       details: { requiredScope: requirements.scope },
     });
+  }
+}
+
+/** Reject browser Studio writes while Super Agent holds an active turn on the project. */
+export async function assertNoActiveAgentTurn(
+  deps: DisklessStudioDeps,
+  auth: AuthContext,
+  projectId: string,
+): Promise<void> {
+  if (auth.authMethod === 'pilot_turn' || !deps.resolveActiveAgentTurn) return;
+  let activeAgentTurn: ActiveProjectAgentTurn | null = null;
+  try {
+    activeAgentTurn = await deps.resolveActiveAgentTurn(auth, projectId);
+  } catch {
+    return;
+  }
+  if (activeAgentTurn) {
+    throw new CloudError(
+      'PROJECT_AGENT_ACTIVE',
+      'Super Agent is updating this project. Wait for the run to finish before editing.',
+      {
+        status: 409,
+        applied: false,
+        details: { activeAgentTurn },
+      },
+    );
   }
 }
 

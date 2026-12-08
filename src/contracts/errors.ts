@@ -16,6 +16,7 @@ export const CLOUD_ERROR_CODES = [
   'ASSET_NOT_FOUND',
   'ASSET_VERSION_UNAVAILABLE',
   'EXPORT_BUSY',
+  'PROJECT_AGENT_ACTIVE',
   'GAME_LOCKED',
   'EXPORT_NOT_FOUND',
   'REQUEST_ID_CONFLICT',
@@ -90,6 +91,7 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
     case 'REVISION_CONFLICT':
     case 'VERSION_CONFLICT':
     case 'EXPORT_BUSY':
+    case 'PROJECT_AGENT_ACTIVE':
     case 'REQUEST_ID_CONFLICT':
     case 'BLOB_GC_IN_PROGRESS':
       return 409;
