@@ -1199,6 +1199,63 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     assert.equal(trSignIn.properties.source_detail, 'opengame_editor_login');
   });
 
+  it('preserves real browser utm_source and maps referring_domain to PostHog $referring_domain/$referrer without overwriting external UTM', async () => {
+    const sinks = createMockSinks();
+    const tracker = createCloudTracking(
+      '1.6.0',
+      { ...BASE_ENV },
+      { posthogFetch: sinks.posthogFetch, tracertFetch: sinks.tracertFetch },
+    );
+
+    const accepted = tracker.acceptBrowserBatch(
+      {
+        device_id: crypto.randomUUID(),
+        events: [
+          makePacket('page_view', {
+            page_name: 'explore',
+            view_id: crypto.randomUUID(),
+            embedded: false,
+            has_project: false,
+            utm_source: 'github',
+            utm_medium: 'readme',
+            utm_campaign: 'launch_2026',
+            referring_domain: 'github.com',
+            referrer_kind: 'other',
+          }),
+          makePacket('page_view', {
+            page_name: 'home',
+            view_id: crypto.randomUUID(),
+            embedded: false,
+            has_project: false,
+            referrer_kind: 'direct',
+          }),
+        ],
+      },
+      { deviceId: crypto.randomUUID() },
+    );
+    assert.equal(accepted, 2);
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+
+    const pageViews = sinks.posthogEvents.filter((ev) => ev.event === 'page_view');
+    assert.equal(pageViews.length, 2);
+    const externalPv = pageViews.find((ev) => ev.properties.page_name === 'explore')!;
+    assert.equal(externalPv.properties.utm_source, 'github');
+    assert.equal(externalPv.properties.od_utm_source, 'github');
+    assert.equal(externalPv.properties.utm_medium, 'readme');
+    assert.equal(externalPv.properties.utm_campaign, 'launch_2026');
+    assert.equal(externalPv.properties.referring_domain, 'github.com');
+    assert.equal(externalPv.properties.$referring_domain, 'github.com');
+    assert.equal(externalPv.properties.$referrer, 'https://github.com/');
+    assert.equal(externalPv.properties.referrer_kind, 'other');
+
+    const directPv = pageViews.find((ev) => ev.properties.page_name === 'home')!;
+    assert.equal(directPv.properties.utm_source, 'opengame_web');
+    assert.equal(directPv.properties.$referring_domain, undefined);
+    assert.equal(directPv.properties.$referrer, undefined);
+    assert.equal(directPv.properties.referrer_kind, 'direct');
+  });
+
   it('emits PostHog entrypoint=api with closed web_failed_stage, error_code, cancel_source, is_new_user, and rejects api packets via browser batch', async () => {
     const sinks = createMockSinks();
     const tracker = createCloudTracking(

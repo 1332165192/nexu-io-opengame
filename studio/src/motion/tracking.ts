@@ -32,6 +32,10 @@ import {
   resetMotionTrackingIdentityStateForTests,
   syncMotionTrackingIdentity,
 } from './trackingIdentity.ts';
+import {
+  captureLandingAttribution,
+  resetLandingAttributionForTests,
+} from './landingAttribution.ts';
 
 export type { TrackingUserIdentity };
 export { resetMotionTrackingIdentity, syncMotionTrackingIdentity };
@@ -148,9 +152,19 @@ export async function trackMotion<E extends StudioEvent>(event: E, fields: Event
   if (!usePosthog && !useTracert) return 'disabled' as const;
 
   const signedIn = getMotionSignedIn();
-  const properties = signedIn !== undefined && !('signed_in' in fields) && 'signed_in' in studioEvents[event].fields
-    ? { signed_in: signedIn, ...fields } as EventFields<typeof studioEvents[E]>
-    : fields;
+  const eventSpec = Object.hasOwn(studioEvents, event) ? studioEvents[event] : undefined;
+  const baseFields: Record<string, unknown> = signedIn !== undefined && eventSpec && !('signed_in' in fields) && 'signed_in' in eventSpec.fields
+    ? { signed_in: signedIn, ...fields }
+    : { ...fields };
+  if (eventSpec) {
+    const landing = captureLandingAttribution();
+    for (const [key, value] of Object.entries(landing)) {
+      if (value !== undefined && !(key in baseFields) && key in eventSpec.fields) {
+        baseFields[key] = value;
+      }
+    }
+  }
+  const properties = baseFields as EventFields<typeof studioEvents[E]>;
   if (!validProperties(studioEvents, event, properties)) return 'invalid' as const;
   if (allowlistEnabled && !isCloudBrowserEventAllowed({ event, properties })) return 'disabled' as const;
 
@@ -239,6 +253,7 @@ export function resetMotionTrackingForTests() {
   tracking.setEnabled(false);
   resetTracertForTests();
   resetBrowserTrackingDeviceIdForTests();
+  resetLandingAttributionForTests();
 }
 
 if (typeof window !== 'undefined') {
