@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import qrcode from 'qrcode-generator';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { currentProductId } from '../../../shared/product-identity';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type {
@@ -74,6 +75,43 @@ export function buildShareOnXUrl(
   intent.searchParams.set('text', text);
   intent.searchParams.set('url', url);
   return intent.toString();
+}
+
+export function buildSharePitchText(
+  url: string,
+  options: { title?: string; targetKind: WebPublishTargetKind; locale?: string },
+): string {
+  const cleanTitle = options.title?.trim();
+  const isZh = (options.locale ?? '').toLowerCase().startsWith('zh');
+  if (isZh) {
+    if (options.targetKind === 'game') {
+      return cleanTitle
+        ? `我刚用 OpenDesign 做了一个可玩小游戏《${cleanTitle}》，点开就能直接玩：${url}`
+        : `我刚用 OpenDesign 做了一个可玩小游戏，点开就能直接玩：${url}`;
+    }
+    return cleanTitle
+      ? `我刚用 OpenDesign 做了《${cleanTitle}》，点开看看：${url}`
+      : `我刚用 OpenDesign 做了一个新作品，点开看看：${url}`;
+  }
+  if (options.targetKind === 'game') {
+    return cleanTitle
+      ? `Play "${cleanTitle}" — I made this playable game with OpenDesign: ${url}`
+      : `Play my new game made with OpenDesign: ${url}`;
+  }
+  return cleanTitle
+    ? `Check out "${cleanTitle}" made with OpenDesign: ${url}`
+    : `Check out what I made with OpenDesign: ${url}`;
+}
+
+function buildShareQrDataUrl(url: string): string | null {
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    return qr.createDataURL(4, 2);
+  } catch {
+    return null;
+  }
 }
 
 function formatPublishError(err: unknown, fallback: string, t: (key: string) => string): string {
@@ -284,7 +322,12 @@ export function WebPublishPopover({
         if (!navigator.clipboard?.writeText) {
           throw new Error('Clipboard API unavailable');
         }
-        await navigator.clipboard.writeText(url);
+        const shareText = buildSharePitchText(url, {
+          title: title || status?.title || status?.publication?.name,
+          targetKind,
+          locale,
+        });
+        await navigator.clipboard.writeText(shareText);
         copiedLink = true;
         if (notifyUser) onNotify?.(t('Share link copied'), 'info');
       }
@@ -308,7 +351,7 @@ export function WebPublishPopover({
       onNotify?.(t('Could not copy share link'), 'error');
     }
     return false;
-  }, [onCopyUrl, onNotify, reportPublish, t]);
+  }, [locale, onCopyUrl, onNotify, reportPublish, status?.publication?.name, status?.title, t, targetKind, title]);
 
   const runMutation = useCallback(async (op: Exclude<ActiveOp, null>, copyOnSuccess = false) => {
     if (activeOp) return;
@@ -488,6 +531,7 @@ export function WebPublishPopover({
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
   const shareLabel = triggerLabel ?? t('Share');
+  const shareQrUrl = useMemo(() => (isPublished && pub?.url ? buildShareQrDataUrl(pub.url) : null), [isPublished, pub?.url]);
 
   return (
     <Popover
@@ -634,6 +678,22 @@ export function WebPublishPopover({
 
           {showPlayStats && isPublished && pub?.url && (
             <WebPublishStatsStrip stats={pub.stats} isLive />
+          )}
+
+          {shareQrUrl && (
+            <div className="om-web-publish-qr-card">
+              <img
+                className="om-web-publish-qr-img"
+                src={shareQrUrl}
+                alt={t('Scan to play on phone')}
+                width={76}
+                height={76}
+              />
+              <div className="om-web-publish-qr-copy">
+                <strong>{t('Scan to play on phone')}</strong>
+                <span>{t('Scan with your phone camera to open directly')}</span>
+              </div>
+            </div>
           )}
 
           {error && (
