@@ -7,6 +7,7 @@ const layout = `
   dt { color: var(--motion-muted); }
   dd { margin: 0 0 var(--motion-space-8); }
   form { display: flex; flex-wrap: wrap; gap: var(--motion-space-8); }
+  form label { flex-basis: 100%; }
 `;
 const layoutHash = createHash('sha256').update(layout).digest('base64');
 
@@ -43,12 +44,14 @@ const parameterLabels: Record<string, string> = {
   title: 'Public title',
   embedUrl: 'Embedded game',
   revision: 'Revision',
+  projectTitle: 'Project title',
   publication: 'Current public URL',
 };
 
 export function publishApprovalPage(
   state: 'pending' | 'approved' | 'declined' | 'unavailable' | 'signed_out',
   record?: PublishApproval,
+  operatorCredential = false,
 ): string {
   const action = record?.action === 'unpublish' ? 'Unpublish' : 'Publish';
   const heading = {
@@ -70,9 +73,10 @@ export function publishApprovalPage(
       <dt>Project type</dt><dd>${escape(record.kind)}</dd>
       <dt>Project</dt><dd><bdi>${escape(record.project)}</bdi></dd>
       ${Object.entries(record.parameters).filter(([key, value]) => value && Object.hasOwn(parameterLabels, key)).map(([key, value]) =>
-        `<dt>${parameterLabels[key]}</dt><dd><bdi>${escape(value!)}</bdi></dd>`).join('')}
+        `<dt>${parameterLabels[key]}</dt><dd><bdi>${escape(String(value))}</bdi></dd>`).join('')}
     </dl>
     <form method="post">
+      ${operatorCredential ? '<label class="ui-field">Studio operator credential <input class="ui-input" name="operatorCredential" type="password" autocomplete="off"></label>' : ''}
       <button class="ui-button ui-button--primary" name="decision" value="approve">Approve ${action.toLowerCase()}</button>
       <button class="ui-button ui-button--ghost" name="decision" value="decline">Decline</button>
     </form>` : '';

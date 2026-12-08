@@ -404,6 +404,19 @@ function withPlayableUrl(value: any, origin: string | undefined) {
   return normalizePlayableUrls(value, origin);
 }
 
+function requirePublishApprovalSupport(service: Awaited<ReturnType<typeof ensureService>>, name: string, args: Record<string, any>) {
+  const cloudWeb = name === 'opendesign_publish' && args.target === 'cloud_web';
+  const action = cloudWeb ? args.action ?? args.params?.subAction ?? args.params?.action ?? args.params?.command ?? 'publish'
+    : name === 'openmotion_design_project' ? args.action
+    : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && args.action === 'web_publish'
+      ? args.webPublish?.command : undefined;
+  if (['deploy', 'publish', 'unpublish'].includes(action) && service.mcp?.webPublishApproval !== 1) {
+    throw Object.assign(new Error('EDITOR_RUNTIME_INCOMPATIBLE: Restart Studio on a backend that supports web publish approvals.'), {
+      code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false,
+    });
+  }
+}
+
 async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnType<typeof mcpRegistry>, connection?: { selection: Selection }, host: HostContext = unknownHost, trackingContext?: string, clientState?: McpClientState, options?: McpRpcOptions) {
   if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid request' } };
   if (message.id === undefined) return null;
@@ -534,6 +547,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
           const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const negotiatedName = phase1TransportTool(service, transportName);
@@ -660,7 +674,9 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         if (options?.callPhase1) {
           raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
-          const service = await ensureService(store, undefined, transportName), origin = new URL(service.previewUrl).origin;
+          const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
+          const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
             body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,

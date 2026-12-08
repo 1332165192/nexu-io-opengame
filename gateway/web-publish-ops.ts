@@ -430,33 +430,27 @@ export async function webPublishOperation(
     }
   }
 
-  if (command === 'publish' || command === 'unpublish') {
-    if (!targetId && !(targetKind === 'html' && sourcePath)) {
-      throw new Error('INVALID_ARGUMENT: targetId is required unless publishing a local HTML source');
-    }
-    const approval = await requireLocalPublishApproval(service, origin, {
-      kind: targetKind,
-      project: targetId ?? path.resolve(sourcePath!),
-      action: command === 'publish' ? 'deploy' : 'unpublish',
-      parameters: { sourcePath, filePath, title, embedUrl,
-        workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
-        mode: command === 'publish' && typeof input.deployMode === 'string' ? input.deployMode : undefined },
-    }, input.approvalId);
-    if (approval) return approval;
-  }
-
   if (command === 'publish') {
     const resolved = await resolveWebPublishTarget(
       store,
       { targetKind, targetId, sourcePath, filePath, title, embedUrl },
       origin,
     );
+    const approval = await requireLocalPublishApproval(service, origin, {
+      kind: targetKind, project: resolved.id, action: 'deploy',
+      parameters: { sourcePath, filePath: filePath ?? resolved.entryPath, title, embedUrl,
+        projectTitle: resolved.title, revision: resolved.sourceRevision,
+        workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
+        mode: typeof input.deployMode === 'string' ? input.deployMode : 'publish' },
+    }, input.approvalId);
+    if (approval.required) return approval.required;
     try {
       return await service.publish(resolved, {
         filePath,
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
         mode: typeof input.deployMode === 'string' ? (input.deployMode as WebPublishMode) : undefined,
         name: title,
+        authorization: { identity: approval.identity },
       });
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
@@ -477,27 +471,22 @@ export async function webPublishOperation(
   }
 
   if (command === 'unpublish') {
-    if (targetKind === 'html' && targetId && !sourcePath) {
-      return await service.unpublish(
-        { kind: 'html', id: targetId, entryPath: filePath || 'index.html' },
-        { filePath },
-      );
-    }
-    if (targetId) {
-      const storedEntry = await service.findStoredEntryPath(targetKind, targetId, filePath);
-      if (storedEntry) {
-        return await service.unpublish(
-          { kind: targetKind, id: targetId, entryPath: storedEntry },
-          { filePath: filePath ?? storedEntry },
-        );
-      }
-    }
-    const resolved = await resolveWebPublishTarget(
-      store,
-      { targetKind, targetId, sourcePath, filePath, title, embedUrl, readOnly: true },
-      origin,
-    );
-    return await service.unpublish(resolved, { filePath });
+    const storedEntry = targetId && targetKind !== 'html'
+      ? await service.findStoredEntryPath(targetKind, targetId, filePath)
+      : undefined;
+    const resolved = targetId && (storedEntry || (targetKind === 'html' && !sourcePath))
+      ? { kind: targetKind, id: targetId, entryPath: storedEntry || filePath || 'index.html' }
+      : await resolveWebPublishTarget(store, { targetKind, targetId, sourcePath, filePath, title, embedUrl, readOnly: true }, origin);
+    const selection = await service.publicationSelection(resolved, filePath ?? storedEntry);
+    const approval = await requireLocalPublishApproval(service, origin, {
+      kind: targetKind, project: resolved.id, action: 'unpublish',
+      parameters: { filePath: selection.filePath, publication: selection.publication, publicationDigest: selection.digest },
+    }, input.approvalId);
+    if (approval.required) return approval.required;
+    return service.unpublish(resolved, {
+      filePath: selection.filePath,
+      authorization: { identity: approval.identity, publicationDigest: selection.digest },
+    });
   }
 
   throw new Error('INVALID_ARGUMENT: webPublish.command must be publish, status, unpublish, or list');

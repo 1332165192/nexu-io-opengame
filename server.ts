@@ -109,11 +109,12 @@ import { AssetLibrary } from './gateway/asset-library.ts';
 import { scenarioHttp } from './gateway/scenario-http.ts';
 import { designHttp } from './design-projects.ts';
 import { localPublishApprovals, localPublishIdentity } from './gateway/publish-approval.ts';
+import { confirmPublishInDesktop, matchesPublishOperator } from './gateway/publish-approval-host.ts';
 import { publishApprovalId, publishApprovalPath } from './shared/publish-approval.ts';
 import { isPublishApprovalSubmission, publishApprovalPage, publishApprovalPageHeaders } from './shared/publish-approval-page.ts';
 
 const sharedStore = new WorkspaceStore();
-export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; startupCommit?: string; lastActivityAt?: number; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; mcpManagementToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
+export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; startupCommit?: string; lastActivityAt?: number; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; mcpManagementToken?: string; publishApprovalCredential?: string; confirmPublish?: typeof confirmPublishInDesktop; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
 const service: Service = {};
 const working = new Set<string>();
 const runningExports = new Map<string, AbortController>();
@@ -671,9 +672,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const id = rawPath.slice(publishApprovalPath.length + 1);
       const respond = (status: number, state: Parameters<typeof publishApprovalPage>[0], record?: Parameters<typeof publishApprovalPage>[1]) => {
         res.writeHead(status, publishApprovalPageHeaders);
-        res.end(publishApprovalPage(state, record));
+        res.end(publishApprovalPage(state, record, Boolean(context.publishApprovalCredential)));
       };
-      if (!publishApprovalId.test(id) || !isDirectLoopback(req) || req.headers.authorization || !['GET', 'POST'].includes(req.method ?? '')) {
+      if ((!isDirectLoopback(req) && !context.publishApprovalCredential) || !publishApprovalId.test(id) || req.headers.authorization || !['GET', 'POST'].includes(req.method ?? '')) {
         return respond(404, 'unavailable');
       }
       const identity = await localPublishIdentity(webPublishFor((store.workspaceStore ?? store).directory));
@@ -688,8 +689,17 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         destination: String(req.headers['sec-fetch-dest'] ?? ''),
         activation: String(req.headers['sec-fetch-user'] ?? ''),
       }, originUrl)) return respond(403, 'unavailable');
-      const decision = new URLSearchParams(await readRawBody(req, 1024)).get('decision');
+      const form = new URLSearchParams(await readRawBody(req, 1024));
+      const decision = form.get('decision');
       if (decision !== 'approve' && decision !== 'decline') return respond(400, 'unavailable');
+      if (decision === 'approve') {
+        const operator = matchesPublishOperator(form.get('operatorCredential'), context.publishApprovalCredential);
+        const native = !form.get('operatorCredential') && isDirectLoopback(req)
+          && await (context.confirmPublish ?? confirmPublishInDesktop)(record);
+        if (!operator && !native) return respond(403, 'unavailable');
+      }
+      const currentIdentity = await localPublishIdentity(webPublishFor((store.workspaceStore ?? store).directory));
+      if (currentIdentity?.user !== identity.user || currentIdentity.workspace !== identity.workspace) return respond(409, 'unavailable');
       if (!await localPublishApprovals.decide(id, identity, decision === 'approve')) return respond(409, 'unavailable');
       return respond(200, decision === 'approve' ? 'approved' : 'declined');
     }
@@ -2231,7 +2241,7 @@ export function bindHost(environment: NodeJS.ProcessEnv = process.env) {
   return value;
 }
 
-export async function startServer(store = sharedStore, port = runtimeEnv.number('port', 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: runtimeEnv.get('headless') !== '1' }) {
+export async function startServer(store = sharedStore, port = runtimeEnv.number('port', 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; confirmPublish?: typeof confirmPublishInDesktop; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: runtimeEnv.get('headless') !== '1' }) {
   // Resolve the address before any child process starts, so an invalid value leaves no editor running.
   const host = bindHost();
   const managementTokenFile = runtimeEnv.get('mcpManagementTokenFile');
@@ -2242,6 +2252,15 @@ export async function startServer(store = sharedStore, port = runtimeEnv.number(
     : undefined;
   if (mcpManagementToken !== undefined && !/^[a-f0-9]{64}$/.test(mcpManagementToken)) {
     throw new Error('The MCP management credential file must contain 64 lowercase hexadecimal characters');
+  }
+  const approvalCredentialFile = process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE?.trim();
+  const publishApprovalCredential = approvalCredentialFile
+    ? (await readFile(approvalCredentialFile, 'utf8').catch(() => {
+      throw new Error('Cannot read the publication approval credential file');
+    })).trim()
+    : undefined;
+  if (publishApprovalCredential !== undefined && !/^[a-f0-9]{64}$/.test(publishApprovalCredential)) {
+    throw new Error('The publication approval credential file must contain 64 lowercase hexadecimal characters');
   }
   await access(path.join(pluginRoot, 'studio/build/index.html')).catch(() => { throw new Error('编辑器尚未构建，请先运行 npm run build:studio。'); });
   const runtimeRoot = await ensureRuntime(store.directory, false);
@@ -2257,7 +2276,9 @@ export async function startServer(store = sharedStore, port = runtimeEnv.number(
     startupCommit: resolveFullAppCommit({ rootDir: pluginRoot }),
     studioPort: !port || port === 65535 ? 4174 : port + 1,
     editorToken: options.editorToken,
+    confirmPublish: options.confirmPublish,
     mcpManagementToken,
+    publishApprovalCredential,
     tracking,
   };
   const ffmpegPromise = resolveEffectiveMediaBinaries(pluginRoot)
