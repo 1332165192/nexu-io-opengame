@@ -453,6 +453,10 @@ export function createPosthogSender(options: {
       const identity = options.resolveEventIdentity?.(event);
       const utmSource = typeof event.properties.utm_source === 'string' && event.properties.utm_source
         ? event.properties.utm_source : source;
+      const referringDomain =
+        typeof event.properties.referring_domain === 'string' && event.properties.referring_domain
+          ? event.properties.referring_domain
+          : undefined;
       return {
         event: event.event,
         uuid: event.event_id,
@@ -474,6 +478,9 @@ export function createPosthogSender(options: {
             utcOffsetMinutes: event.utc_offset_minutes,
             channel: options.channel ?? (typeof event.properties.channel === 'string' ? event.properties.channel : undefined),
           }),
+          ...(referringDomain
+            ? { $referring_domain: referringDomain, $referrer: `https://${referringDomain}/` }
+            : {}),
           ...(identity?.distinct_id ? { distinct_id: identity.distinct_id } : {}),
           ...(identity?.device_id ? { device_id: identity.device_id, device_id_source: identity.device_id_source ?? 'browser' } : {}),
           ...(identity?.user_id ? { user_id: identity.user_id, amr_user_id: event.properties.amr_user_id || identity.user_id } : {}),
