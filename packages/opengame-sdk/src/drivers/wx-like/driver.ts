@@ -6,6 +6,7 @@
  */
 import type {
   DriverAdAdapterOptions,
+  DriverAnalyticsCapability,
   DriverDeviceCapability,
   DriverEngagementCapability,
   DriverHostLifecycleHandlers,
@@ -553,6 +554,44 @@ function adaptHostApiForAds(profile: WxLikeProfile, raw: Record<string, unknown>
   };
 }
 
+function buildAnalyticsCapability(
+  profile: WxLikeProfile,
+  raw: Record<string, unknown>,
+): DriverAnalyticsCapability | undefined {
+  const provider = profile.id;
+  if (typeof raw.reportAnalytics === 'function') {
+    return {
+      provider,
+      reportEvent(eventName, properties) {
+        try {
+          (raw.reportAnalytics as (name: string, data?: Record<string, string | number | boolean>) => void)(
+            eventName,
+            properties ?? {},
+          );
+        } catch {
+          // Never let host analytics errors break game flow.
+        }
+      },
+    };
+  }
+  if (typeof raw.reportEvent === 'function') {
+    return {
+      provider,
+      reportEvent(eventName, properties) {
+        try {
+          (raw.reportEvent as (name: string, data?: Record<string, string | number | boolean>) => void)(
+            eventName,
+            properties ?? {},
+          );
+        } catch {
+          // Never let host analytics errors break game flow.
+        }
+      },
+    };
+  }
+  return undefined;
+}
+
 export function createWxLikeDriver(
   profile: WxLikeProfile,
   rawHost: Record<string, unknown>,
@@ -562,12 +601,15 @@ export function createWxLikeDriver(
     id: profile.id,
     family: 'wx-like',
     rawHost,
+    isExternalCallsSupported: false,
+    isExternalLinksAllowed: false,
     lifecycle: buildLifecycleCapability(rawHost),
     storage: buildStorageCapability(profile, rawHost),
     device: buildDeviceCapability(profile, rawHost, scope),
     share: buildShareCapability(profile, rawHost),
     ui: buildUiCapability(profile, rawHost),
     engagement: buildEngagementCapability(profile, rawHost),
+    analytics: buildAnalyticsCapability(profile, rawHost),
     createAdAdapter(options: DriverAdAdapterOptions = {}) {
       const platform: 'wechat' | 'douyin' | 'auto' =
         profile.id === 'douyin' ? 'douyin' : profile.id === 'wechat' ? 'wechat' : 'auto';
