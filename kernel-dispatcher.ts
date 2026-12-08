@@ -40,6 +40,7 @@ export type KernelDispatchOptions = {
   callerSurface?: McpCallerSurface;
   attributeEntry?: boolean;
   requireGameSelfTests?: boolean;
+  readOnly?: boolean;
   emitUpgradeLinkResult?: boolean;
   /** Optional injectable capability executor override for isolated dryRun/billing tests. */
   capabilityRunExecutor?: typeof capabilityRun;
@@ -625,7 +626,13 @@ export async function dispatchKernelTool(
           params.scripts = normalizePlaytestScripts(params.scripts, singleParticipant);
         }
         try {
-          return await dispatchGameTool('motion_game_playtest', { id: args.projectId, ...params }, store.directory, phase1.runtimeRoot);
+          return await dispatchGameTool(
+            'motion_game_playtest',
+            { id: args.projectId, ...params },
+            store.directory,
+            phase1.runtimeRoot,
+            options.readOnly ? { persistVerification: false } : undefined,
+          );
         } catch (error) {
           if (error && typeof error === 'object' && !('expectedSchema' in error)) {
             Object.assign(error, { expectedSchema: op.inputSchema, retrySafe: true });
@@ -649,6 +656,9 @@ export async function dispatchKernelTool(
           { projectId: args.projectId, ...params },
           store.directory,
           origin,
+          undefined,
+          undefined,
+          options.readOnly ? { persistVerification: false } : undefined,
         );
         return {
           ...(result as Record<string, unknown>),

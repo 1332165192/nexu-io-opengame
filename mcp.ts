@@ -155,7 +155,8 @@ export type McpRpcOptions = {
   kernelMode?: 'legacy' | 'v2';
   canListTool?: (tool: McpScopedTool) => boolean;
   authorizeToolCall?: (tool: McpScopedTool, args: unknown) => void;
-  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface }) => Promise<any>;
+  readOnly?: boolean;
+  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface; readOnly?: boolean }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
 
@@ -553,7 +554,15 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
+          raw = await options.callPhase1({
+            name: transportName,
+            arguments: transportArgs,
+            trackingHost: host,
+            trackingContext,
+            channel: mcpChannel,
+            callerSurface,
+            ...(options.readOnly ? { readOnly: true } : {}),
+          });
         } else {
           const service = await ensureService(store, undefined, transportName);
           requirePublishApprovalSupport(service, transportName, transportArgs);
@@ -699,7 +708,15 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
+          raw = await options.callPhase1({
+            name: transportName,
+            arguments: transportArgs,
+            trackingHost: host,
+            trackingContext,
+            channel: mcpChannel,
+            callerSurface,
+            ...(options.readOnly ? { readOnly: true } : {}),
+          });
         } else {
           const service = await ensureService(store, undefined, transportName);
           requirePublishApprovalSupport(service, transportName, transportArgs);

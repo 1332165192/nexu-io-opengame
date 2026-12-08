@@ -2752,8 +2752,10 @@ export class DesignProjects {
       steps?: DesignVerifyStep[];
       checkExportedPptx?: boolean;
       exportId?: string;
+      persistVerification?: boolean;
     } = {},
   ): Promise<DesignVerifyResult> {
+    const persistVerification = input.persistVerification !== false;
     const pid = validateId(id);
     const { stored, files, entry: snapshotEntry } = await this.snapshotMap(pid);
     const fileManifest = [...files.entries()].map(([p, b]) => ({ path: p, size: b.length, sha256: sha256(b) }));
@@ -2903,13 +2905,15 @@ export class DesignProjects {
           const rawMessage = error instanceof Error ? error.message : String(error);
           const cleanMessage = rawMessage.replace(/^UNSUPPORTED:\s*/, '');
           const reason = cleanMessage.slice(0, 400);
-          await this.recordVisualVerification(pid, {
-            revision,
-            verifiedAt: Date.now(),
-            status: 'degraded',
-            ok: false,
-            reason,
-          }).catch(() => {});
+          if (persistVerification) {
+            await this.recordVisualVerification(pid, {
+              revision,
+              verifiedAt: Date.now(),
+              status: 'degraded',
+              ok: false,
+              reason,
+            }).catch(() => {});
+          }
           const degraded = new DesignError(
             'UNSUPPORTED',
             `${cleanMessage} [visualVerification=degraded] ${DEGRADED_VISUAL_VERIFICATION_INSTRUCTION}`,
@@ -3493,13 +3497,15 @@ export class DesignProjects {
     }).join(', ');
 
     const ok = issues.length === 0;
-    await this.recordVisualVerification(pid, {
-      revision,
-      verifiedAt: Date.now(),
-      status: 'verified',
-      ok,
-      contactSheetPath,
-    }).catch(() => {});
+    if (persistVerification) {
+      await this.recordVisualVerification(pid, {
+        revision,
+        verifiedAt: Date.now(),
+        status: 'verified',
+        ok,
+        contactSheetPath,
+      }).catch(() => {});
+    }
     return {
       ok,
       passed: ok,
@@ -4155,6 +4161,7 @@ export async function dispatchDesignTool(
   origin: string,
   resolveAsset?: DesignAssetResolver,
   deployServiceOverride?: DesignDeployService,
+  options?: { persistVerification?: boolean },
 ): Promise<unknown> {
   const service = designProjectsFor(dataDirectory);
   const catalog = designCatalog();
@@ -4453,6 +4460,7 @@ export async function dispatchDesignTool(
       steps: args.steps,
       checkExportedPptx: args.checkExportedPptx,
       exportId: args.exportId,
+      ...(options?.persistVerification !== undefined ? { persistVerification: options.persistVerification } : {}),
     });
   }
 

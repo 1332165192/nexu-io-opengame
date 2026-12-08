@@ -413,7 +413,7 @@ async function invokePhase1WithTracking(
   store: WorkspaceStore,
   context: Service,
   originUrl: string,
-  data: { name: string; arguments?: any; trackingHost?: unknown; trackingContext?: string; channel?: unknown; callerSurface?: unknown },
+  data: { name: string; arguments?: any; trackingHost?: unknown; trackingContext?: string; channel?: unknown; callerSurface?: unknown; readOnly?: boolean },
   emitUpgradeLinkResult = true,
 ) {
   if (!context.runtimeRoot) throw new Error('RUNTIME_NOT_READY');
@@ -433,6 +433,7 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(data.readOnly === true ? { readOnly: true } : {}),
         })
       : await phase1.call(data.name, data.arguments ?? {}, host, {
           attributeEntry: Object.hasOwn(data, 'trackingHost'),
@@ -440,6 +441,7 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(data.readOnly === true ? { readOnly: true } : {}),
         });
   } finally {
     touchServerActivity(context);

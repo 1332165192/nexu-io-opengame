@@ -4597,7 +4597,7 @@ server.listen(port, '127.0.0.1', () => {
     const game=await this.updateMeta(id,{cover:'assets/cover.png'});
     return {game,cover:'assets/cover.png',screenshotPath:result.clients[0].screenshotPath,width:viewport.width,height:viewport.height,diagnostics:result.clients[0]};
   }
-  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;requireSelfTests?:boolean;waitForReadyMs?:number;viewport?:Partial<GameViewport>;query?:string|Record<string,string|number|boolean>;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}) {
+  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;requireSelfTests?:boolean;persistVerification?:boolean;waitForReadyMs?:number;viewport?:Partial<GameViewport>;query?:string|Record<string,string|number|boolean>;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}) {
     const clients=options.clients??1,duration=options.durationMs??3000;
     if(!Number.isInteger(clients)||clients<1||clients>4)throw new GameError('clients must be 1–4', 400, 'GAME_SCRIPT_INVALID', false);
     if(!Number.isInteger(duration)||duration<0||duration>60000)throw new GameError('durationMs must be 0–60000', 400, 'GAME_SCRIPT_INVALID', false);
@@ -4617,7 +4617,8 @@ server.listen(port, '127.0.0.1', () => {
     const explicitScriptInputs = Array.from({ length: clients }, (_, i) =>
       Boolean(normalizedScripts?.[i]?.some(a => a.type === 'key' || a.type === 'mouse' || a.type === 'action')),
     );
-    const started = options.requireSelfTests && current.source === 'mine' ? await this.mutate(async () => {
+    const persistVerification = options.persistVerification !== false;
+    const started = options.requireSelfTests && current.source === 'mine' && persistVerification ? await this.mutate(async () => {
       const { dir } = await this.locate(id, true);
       const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
       if (!game.selfTestVerification) return null;
@@ -4637,7 +4638,7 @@ server.listen(port, '127.0.0.1', () => {
           ? 'GAME_BROWSER_UNAVAILABLE'
           : 'GAME_BROWSER_LAUNCH_FAILED';
         const status = error instanceof GameError ? error.status : 500;
-        if (current.source === 'mine') {
+        if (current.source === 'mine' && persistVerification) {
           await this.mutate(async () => {
             const { dir } = await this.locate(id, true);
             const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
@@ -4678,7 +4679,7 @@ server.listen(port, '127.0.0.1', () => {
         };
         await this.save(id, game);
       });
-    } else if (current.source === 'mine') {
+    } else if (current.source === 'mine' && persistVerification) {
       await this.mutate(async () => {
         const { dir } = await this.locate(id, true);
         const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
@@ -5676,7 +5677,7 @@ export async function queryGameCommunityFeed(query: CommunityFeedQuery) {
   }
 }
 
-export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string, options?: { requireSelfTests?: boolean }) {
+export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string, options?: { requireSelfTests?: boolean; persistVerification?: boolean }) {
   // The community feed is workspace-independent: answer before any game service is created.
   if (/^(?:openmotion|motion)_game_community$/.test(name)) return queryGameCommunityFeed(args ?? {});
   const service = gameProjectsFor(workspace, runtimeRoot);
@@ -5697,7 +5698,13 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
     case 'capture_cover': return service.captureCover(args.id,args);
     case 'trailer': if(args.action==='start')return service.startTrailer(args.id,{mode:args.mode});if(args.action==='status')return service.trailer(args.id);throw new GameError('Trailer action must be start or status');
     case 'simulate': return service.simulate(args.id,args);
-    case 'playtest': return service.playtest(args.id,args);
+    case 'playtest': {
+      const { persistVerification: _ignored, ...playtestArgs } = args ?? {};
+      return service.playtest(args.id, {
+        ...playtestArgs,
+        ...(options?.persistVerification !== undefined ? { persistVerification: options.persistVerification } : {}),
+      });
+    }
     case 'update_meta': { const { id, ...patch } = args; return service.updateMeta(id,patch); }
     case 'validate': return service.validate(args.id);
     case 'compliance_audit': return service.complianceAuditReport(args.id, args);
