@@ -76,10 +76,34 @@ const fallbackFooterImageModels = [
 ];
 const fallbackFooterVideoModels = openDesignVideoModels
   .map(model => ({ key: `video:${model.modelId}`, label: model.label, modelId: `opendesign:${model.modelId}` }));
-const footerAgentModels = [
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', hubId: 'fable-5-2' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
-] as const;
+type FooterModelItem =
+  | { key: string; kind: 'agent'; id: string; label: string; hubId?: string }
+  | { key: string; kind: 'image' | 'video'; label: string; modelId: string };
+
+const footerAgentModels: readonly FooterModelItem[] = [
+  { key: 'agent:claude-fable-5-2', kind: 'agent', id: 'claude-fable-5-2', label: 'Claude Fable 5.2', hubId: 'fable-5-2' },
+  { key: 'agent:claude-opus-5-5', kind: 'agent', id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+];
+
+const FOOTER_MODEL_PRIORITY: readonly RegExp[] = [
+  /^claude fable 5\.2$/i,
+  /^claude opus 5\.5$/i,
+  /^seedance 2\.5$/i,
+  /^gpt image 2\.6 flare$/i,
+  /^gpt image 2\.6 sunburst$/i,
+  /^gpt image 2\.6/i,
+  /^nano banana 3$/i,
+  /^seedream 5\.5$/i,
+  /^seedream 5\.0 flash$/i,
+  /^magi-2$/i,
+  /^seedance 2\.5 flash$/i,
+  /^wan 2\.7$/i,
+];
+
+function footerModelPriorityRank(label: string): number {
+  const index = FOOTER_MODEL_PRIORITY.findIndex(pattern => pattern.test(label.trim()));
+  return index === -1 ? FOOTER_MODEL_PRIORITY.length : index;
+}
 
 function openCommunityPage() {
   const explore = new URL(workspacePageHref(window.location.href, { explore: true, community: null, medium: null }), window.location.origin);
@@ -177,6 +201,11 @@ export const SiteFooter = memo(function SiteFooter({
   const videoModels = liveVideoModels.length > 0
     ? liveVideoModels.map(family => ({ key: family.key, label: family.label, modelId: family.representative.id }))
     : fallbackFooterVideoModels;
+  const unifiedModels: FooterModelItem[] = [
+    ...footerAgentModels,
+    ...imageModels.map(model => ({ key: model.key, kind: 'image' as const, label: model.label, modelId: model.modelId })),
+    ...videoModels.map(model => ({ key: model.key, kind: 'video' as const, label: model.label, modelId: model.modelId })),
+  ].sort((a, b) => footerModelPriorityRank(a.label) - footerModelPriorityRank(b.label));
   const featuredStudios = footerStudioOrder
     .map(entry => ({ ...entry, studio: creativeStudios.find(studio => studio.id === entry.id) }))
     .filter((entry): entry is { id: CreativeStudio['id']; label: string; studio: CreativeStudio } => Boolean(entry.studio));
@@ -241,40 +270,22 @@ export const SiteFooter = memo(function SiteFooter({
           </div>}
         </div>
 
-        {/* Column 2: Image models + Video models + Agent models */}
+        {/* Column 2: Models (unified list) */}
         <div className="om-capability-column-stack">
           <div className="om-capability-section">
-            <h3>{t('Image models')}</h3>
+            <h3>{t('Models')}</h3>
             <div className="om-capability-list">
-              {imageModels.map(model => (
+              {unifiedModels.map(model => (
                 <Button variant="plain" className="om-nav-item" key={model.key} onClick={() => {
-                  const target = sceneDestination(imageScene, null, model.modelId);
-                  track('select_model', { medium: 'image', model: model.modelId, ...destinationTarget(target) });
+                  if (model.kind === 'agent') {
+                    track('select_model', { model: model.id });
+                    if (model.hubId && onModelHub) onModelHub(model.hubId);
+                    else onOpenAgent?.();
+                    return;
+                  }
+                  const target = sceneDestination(model.kind === 'image' ? imageScene : footerVideoScene, null, model.modelId);
+                  track('select_model', { medium: model.kind, model: model.modelId, ...destinationTarget(target) });
                   onNavigate?.(target);
-                }}>{model.label}</Button>
-              ))}
-            </div>
-          </div>
-          <div className="om-capability-section">
-            <h3>{t('Video models')}</h3>
-            <div className="om-capability-list">
-              {videoModels.map(model => (
-                <Button variant="plain" className="om-nav-item" key={model.key} onClick={() => {
-                  const target = sceneDestination(footerVideoScene, null, model.modelId);
-                  track('select_model', { medium: 'video', model: model.modelId, ...destinationTarget(target) });
-                  onNavigate?.(target);
-                }}>{model.label}</Button>
-              ))}
-            </div>
-          </div>
-          <div className="om-capability-section">
-            <h3>{t('Agent models')}</h3>
-            <div className="om-capability-list">
-              {footerAgentModels.map(model => (
-                <Button variant="plain" className="om-nav-item" key={model.id} onClick={() => {
-                  track('select_model', { model: model.id });
-                  if ('hubId' in model && onModelHub) onModelHub(model.hubId);
-                  else onOpenAgent?.();
                 }}>{model.label}</Button>
               ))}
             </div>

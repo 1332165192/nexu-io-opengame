@@ -1903,20 +1903,24 @@ it('opens image editing from its scene shortcut and returns to the same Explore 
   expect(feed.scrollTop).toBe(320);
 });
 
-it('opens a technique from the full Explore skill index in its dedicated studio', async () => {
+it('opens a technique from the Explore footer Skills link and returns through history', async () => {
   await mount(); await click('Explore');
-  const index = container.querySelector('.om-index-skills')!;
-  const category = [...index.querySelectorAll('button')].find(node => node.textContent === 'Motion techniques')!;
+  const skillsLink = container.querySelector<HTMLButtonElement>('.om-index-skills .om-subtitle button')!;
+  await act(async () => skillsLink.click());
+  expect(page()).toMatchObject({ skills: true, skillCategory: null, skill: null });
+  await waitForMount(() => container.querySelector('.om-skills-page'), 'skills page');
+  const category = [...container.querySelectorAll<HTMLButtonElement>('.om-skills-toolbar button')].find(node => node.textContent === 'Motion techniques')!;
   await act(async () => category.click());
   const { motionSkills } = await import('./skillCatalog');
   const techniques = motionSkills.filter(skill => skill.category === 'Motion techniques');
-  const links = [...index.querySelectorAll<HTMLButtonElement>('.om-index-skill-links button')];
-  expect(links).toHaveLength(techniques.length);
-  await act(async () => links[techniques.findIndex(skill => skill.id === 'three-js')].click());
-  expect(page()).toMatchObject({ specialty: { id: '3d' }, skill: 'three-js' });
+  const cards = [...container.querySelectorAll<HTMLButtonElement>('.om-skills-page [data-skill-id]')];
+  expect(cards).toHaveLength(techniques.length);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-skills-page [data-skill-id="three-js"]')!.click());
+  expect(page()).toMatchObject({ skills: true, skill: 'three-js' });
+  await traverse(-1);
+  expect(page()).toMatchObject({ skills: true, skill: null });
   await traverse(-1);
   expect(page().explore).toBe(true);
-  expect(index.querySelector('.om-index-skill-links')).not.toBeNull();
 });
 
 it.each([
