@@ -524,7 +524,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action'],
     ),
-    annotations: writeOpen,
+    annotations: { ...writeOpen, destructiveHint: true },
   },
 ];
 
@@ -754,7 +754,6 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
   const normalizedInput = normalizeGameKernelArgs(name, args);
   const input = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
   if (name === 'opendesign_job_read') return readOpen;
-  if (name === 'opendesign_job_write') return writeOpen;
   if (name === 'opendesign_publish') {
     const target = typeof input.target === 'string' ? input.target : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;

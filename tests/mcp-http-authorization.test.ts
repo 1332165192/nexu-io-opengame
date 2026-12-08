@@ -333,7 +333,10 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
     kernelToolAnnotations('opendesign_studio_action', { studio: 'design', action: 'comments', params: { action: 'delete' } }),
     annotations('openmotion_design_comments'),
   );
-  for (const name of ['openmotion_edit_project', 'openmotion_restore_version']) {
+  for (const name of [
+    'openmotion_edit_project', 'openmotion_restore_version', 'openmotion_export_cancel',
+    'opendesign_job_write', 'openmotion_job_manage', 'openmotion_assets', 'openmotion_media_use',
+  ]) {
     assert.equal(annotations(name)?.destructiveHint, true, name);
   }
 });

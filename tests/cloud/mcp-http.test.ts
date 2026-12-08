@@ -295,6 +295,7 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
       'openmotion_media_use', 'openmotion_assets_use', projects, create, files, write, present,
     ]);
     assert.equal(listed.find((tool: { name: string }) => tool.name === 'openmotion_media_use')?.annotations.readOnlyHint, true);
+    assert.equal(listed.find((tool: { name: string }) => tool.name === 'openmotion_assets_use')?.annotations.destructiveHint, true);
     for (const name of [write, present]) {
       assert.equal(listed.find((tool: { name: string }) => tool.name === name)?.annotations.destructiveHint, true);
     }
