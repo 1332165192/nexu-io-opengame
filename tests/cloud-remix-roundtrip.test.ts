@@ -22,6 +22,7 @@ import { prismCatalogUrl } from '../shared/prism-publication.ts';
 import { JSDOM } from 'jsdom';
 import { applyRemixSelection } from '../gateway/game-remix-selection.ts';
 import { mediaDigest } from '../shared/repository-media.ts';
+import { diskGameRecords } from '../src/services/disk-game-records.ts';
 
 /** Execute only the package's startup defaults in an opaque-frame-like launch. */
 function remixQuery(entry: string) {
@@ -214,6 +215,8 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
         return next;
       },
     },
+    // The cloud bridge here is loaded without the database, so it keeps games in the data directory.
+    gameRecords: diskGameRecords(root),
     config: apiConfig, authStore, disableWelcomeBootstrap: true,
     db: {} as CreateApiAppDeps['db'], storage: {} as CreateApiAppDeps['storage'],
     queues: {} as CreateApiAppDeps['queues'], eventBus: {} as CreateApiAppDeps['eventBus'],

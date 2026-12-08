@@ -1,24 +1,22 @@
 /**
  * Conversation attachments in Shelf (OPEND-6095).
  *
- * In the cloud the Agent runs in a Pilot sandbox that cannot read the server data disk, so the files a user
+ * In the cloud the Agent runs in a Pilot sandbox that cannot read the server's disk, so the files a user
  * uploads in a conversation and the screenshots of preview annotations are written to Shelf, which both the
- * server and the sandbox reach. Their names, types and sizes stay recorded on the data disk, like a game's
- * metadata; only the bytes go to Shelf.
+ * server and the sandbox reach. Their names, types and sizes are recorded with the conversations; only the bytes
+ * go to Shelf.
  *
  * Where an attachment goes in Shelf is decided only here (`attachmentProjectRequestId` and
  * `attachmentPath`). Until the Shelf owners settle it, each workspace has one attachments project and a
- * file lives at `<attachment ID>/<relative path>`. The project ID is recorded per workspace, so files
- * written earlier stay readable if the rule changes.
+ * file lives at `<attachment ID>/<relative path>`. The project is created, or found again, by its create request
+ * ID, which Shelf keeps idempotent (OPEND-6399). Each upload records where its file is, so files written earlier
+ * stay readable if the rule changes.
  *
  * Pilot reads attachments only from the project its session is bound to (`shelf://` references, Pilot SDK 0.3.0),
  * so before a turn the attachments it uses are copied into the game's project under `SHELF_ATTACHMENTS_DIR`.
  */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { atomicAssetJson } from '../../asset-library.ts';
 import type { AttachmentFile, AttachmentLocation, AttachmentStore } from '../../super-agent-attachments.ts';
-import type { WorkspaceStore } from '../../../workspace.ts';
 import { CloudTurnError } from '../pilot/models.ts';
 import { loadShelfSdk, SHELF_ATTACHMENTS_DIR, type ShelfClient } from './client.ts';
 import type { LibraryIndexer } from './library-index.ts';
@@ -69,32 +67,20 @@ export type ShelfAttachmentStore = AttachmentStore & {
   copyToGame(projectId: string, files: readonly GameAttachmentCopy[]): Promise<void>;
 };
 
-/**
- * Keeps attachment bytes in the workspace's Shelf attachments project. `root` is the conversation service's
- * directory on the data disk, where the project ID is recorded.
- */
+/** Keeps attachment bytes in the workspace's Shelf attachments project. */
 export function shelfAttachmentStore(input: {
   client: ShelfClient;
-  store: WorkspaceStore;
-  root: string;
   workspaceKey: string;
   /** Puts uploaded images, audio and video into the workspace's library (OPEND-6234); none in the local app. */
   indexLibrary?: () => LibraryIndexer | undefined;
 }): ShelfAttachmentStore {
-  const { client, store, root, workspaceKey } = input;
+  const { client, workspaceKey } = input;
   let projectId: string | undefined;
 
-  const recordFile = () => store.safePath('attachments-project.json', root);
-
-  /** The workspace's attachments project, created on first use. */
+  /** The workspace's attachments project: created on first use, and the same one on every replica after. */
   const project = async (): Promise<string> => {
     if (projectId) return projectId;
-    const recorded = await readFile(await recordFile(), 'utf8')
-      .then(raw => (JSON.parse(raw) as { projectId?: unknown }).projectId)
-      .catch(() => undefined);
-    if (typeof recorded === 'string' && recorded) return (projectId = recorded);
     const created = await client.createProject({ requestId: attachmentProjectRequestId(workspaceKey), title: 'OpenGame attachments' });
-    await atomicAssetJson(await recordFile(), { projectId: created.projectId });
     return (projectId = created.projectId);
   };
 

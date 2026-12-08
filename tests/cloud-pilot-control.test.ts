@@ -22,12 +22,14 @@ import {
   type PilotSessions,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
-import { SuperAgentConversations, setPilotTurnStore } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, setConversationStores, setPilotTurnStore } from '../gateway/super-agent.ts';
+import { readWorkspacePaidGenerationPolicy } from '../gateway/settings-storage.ts';
 import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import type { SuperAgentChat, SuperAgentPilotInput, SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
 import { fixture } from './fixtures.ts';
+import { sharedConversations } from './shared-conversations.ts';
 
 const sdkError = (code: string) => Object.assign(new Error(code), { code });
 const usage = { input: 1, output: 1, total: 2, cost: 0 };
@@ -835,6 +837,268 @@ test('cloud turn: a turn another replica runs is neither started nor picked up h
       await replicaB.close();
     }
   });
+}));
+
+test('cloud turn: a rename another replica saves during the turn is kept, and a replica that lost the turn cannot overwrite the conversation', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations(chatId => turns.holds.get(chatId)?.holder);
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await assert.rejects(access(path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`)), 'the conversation is not kept on the disk');
+
+    setPilotTurnStore(store.directory, turns.replica('replica-b'));
+    setConversationStores(store.directory, conversations.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+    try {
+      const listed = await replicaB.list();
+      assert.deepEqual(listed.map(item => [item.id, item.state]), [[chat.id, 'running']], 'another replica sees the running turn');
+      assert.equal((await replicaB.update(chat.id, { title: 'Runner game', pinned: true })).title, 'Runner game');
+
+      pilot.emit(reply('1', 'Building the runner.'));
+      await until(() => conversations.stored(chat.id).messages.some(message => message.text === 'Building the runner.'), 'the reply is saved');
+      const saved = conversations.stored(chat.id);
+      assert.equal(saved.title, 'Runner game', 'the turn keeps the rename saved meanwhile');
+      assert.equal(saved.pinned, true);
+      assert.equal(replicaA.active.get(chat.id)?.chat.title, 'Runner game');
+
+      // Replica B has taken the turn over while replica A still runs it: A saves nothing more and lets the turn go.
+      turns.holds.set(chat.id, { holder: 'replica-b', heartbeatAt: Date.now() });
+      pilot.emit(reply('2', 'Words from a lost turn.'));
+      await until(() => !replicaA.active.has(chat.id), 'replica A lets the turn go');
+      assert.ok(!conversations.stored(chat.id).messages.some(message => message.text?.includes('lost turn')), 'replica A saved nothing after losing the turn');
+      assert.equal(pilot.cancels, 0, 'the input keeps running on Pilot for replica B');
+    } finally {
+      await replicaB.close();
+    }
+  });
+}));
+
+test('cloud preferences: what one replica saves is what every replica reads next', () => fixture(async store => {
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  const replicaA = new SuperAgentConversations(store);
+  setConversationStores(store.directory, conversations.replica('replica-b'));
+  const replicaB = new SuperAgentConversations(store);
+  try {
+    assert.equal((await replicaA.getPreferences()).paidGenerationPolicy, undefined);
+    await replicaB.updatePreferences({ paidGenerationPolicy: 'forbid' });
+    assert.equal((await replicaA.getPreferences()).paidGenerationPolicy, 'forbid', 'no replica keeps an older copy');
+    assert.equal(await readWorkspacePaidGenerationPolicy(store.directory, {}), 'forbid', 'media generation reads the same preferences');
+    await replicaA.updatePreferences({ paidGenerationPolicy: 'auto' });
+    assert.equal((await replicaB.getPreferences()).autoMultimodalGeneration, true);
+    await assert.rejects(access(path.join(store.directory, 'super-agent', 'preferences.json')), 'nothing is kept on the disk');
+  } finally {
+    await replicaA.close();
+    await replicaB.close();
+  }
+}));
+
+test('cloud turn: what other replicas save during the turn stays, and the turn\'s own changes stay too', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations(chatId => turns.holds.get(chatId)?.holder);
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    const artifact = (id: string, title: string) =>
+      ({ id, kind: 'web', title, url: `https://example.com/${id}`, createdAt: 1, updatedAt: 1 }) as SuperAgentChat['artifacts'][number];
+    conversations.saveElsewhere(chat.id, stored => { stored.artifacts = [artifact('art-old', 'Old page')]; });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const input = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(input), 'Pilot holds the input');
+
+    setPilotTurnStore(store.directory, turns.replica('replica-b'));
+    setConversationStores(store.directory, conversations.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+    try {
+      // Requests handled by replica B: a pin, a rating, and an artifact presented in place of another.
+      await replicaB.update(chat.id, { pinned: true });
+      await replicaB.recordFeedback({ chatId: chat.id, turnId: 'turn-earlier', rating: 'positive' });
+      conversations.saveElsewhere(chat.id, stored => {
+        stored.artifacts = [artifact('art-new', 'New page')];
+        stored.messages.push({ id: 'presentation:art-new', role: 'assistant', text: '', status: 'completed', createdAt: 2, artifactIds: ['art-new'] });
+      });
+
+      pilot.emit(reply('1', 'Building the runner.'));
+      await until(() => conversations.stored(chat.id).messages.some(message => message.text === 'Building the runner.'), 'the reply is saved');
+      const saved = conversations.stored(chat.id);
+      assert.equal(saved.pinned, true, 'the pin stays');
+      assert.equal(saved.turnFeedback?.['turn-earlier']?.rating, 'positive', 'the rating stays');
+      assert.deepEqual(saved.artifacts.map(item => item.id), ['art-new'], 'the removed artifact stays removed and the new one stays');
+      assert.ok(saved.messages.some(message => message.id === 'presentation:art-new'), 'the presentation message stays');
+      assert.ok(replicaA.active.get(chat.id)!.chat.messages.some(message => message.id === 'presentation:art-new'), 'the turn sees it too');
+
+      // Replica B keeps saving while the turn ends: the turn's final save still lands, with its title and B's unpin.
+      conversations.beforeSave.push(
+        () => conversations.saveElsewhere(chat.id, stored => { stored.pinned = false; }),
+        () => conversations.saveElsewhere(chat.id, stored => { stored.updatedAt += 1; }),
+      );
+      pilot.finish(input, 'completed');
+      assert.equal((await replicaA.waitForChat(chat.id)).state, 'idle');
+      const ended = conversations.stored(chat.id);
+      assert.equal(ended.state, 'idle', 'the final state is saved');
+      assert.equal(ended.pinned, false);
+      assert.notEqual(ended.title, 'New conversation', 'the title the turn generated is kept');
+      assert.ok(ended.messages.some(message => message.text === 'Building the runner.'));
+    } finally {
+      await replicaB.close();
+    }
+  });
+}));
+
+test('cloud turn: saves queued while one merges keep what other replicas saved, in order, and the turn keeps its state', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations(chatId => turns.holds.get(chatId)?.holder);
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    const artifact = (id: string) =>
+      ({ id, kind: 'web', title: id, url: `https://example.com/${id}`, createdAt: 1, updatedAt: 1 }) as SuperAgentChat['artifacts'][number];
+    conversations.saveElsewhere(chat.id, stored => { stored.artifacts = [artifact('a1'), artifact('a2')]; });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const input = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(input), 'Pilot holds the input');
+    const active = replicaA.active.get(chat.id)!;
+    await active.writes;
+
+    // Another replica adds artifacts between and after the turn's, pins the conversation, and, reading the turn
+    // as interrupted, records it as failed; meanwhile the turn queues two saves.
+    conversations.beforeSave.push(() => conversations.saveElsewhere(chat.id, stored => {
+      stored.artifacts = [artifact('a1'), artifact('x'), artifact('a2'), artifact('y')];
+      stored.pinned = true;
+      stored.state = 'failed';
+      stored.error = 'Agent session was interrupted. Send a message to continue.';
+    }));
+    await Promise.all([
+      replicaA.update(chat.id, { addArtifact: artifact('a3') }),
+      replicaA.update(chat.id, { activeArtifactId: 'a1' }),
+    ]);
+    await active.writes;
+    const saved = conversations.stored(chat.id);
+    assert.deepEqual(saved.artifacts.map(item => item.id), ['a1', 'x', 'a2', 'y', 'a3'], 'artifacts added elsewhere keep their places');
+    assert.equal(saved.pinned, true, 'the later save keeps the pin');
+    assert.equal(saved.state, 'running', 'the turn keeps its state');
+    assert.equal(saved.error, undefined);
+    assert.equal(active.chat.state, 'running');
+
+    // A change made while the turn's final save runs is saved before the turn is let go.
+    let renamed: Promise<SuperAgentChat> | undefined;
+    conversations.beforeSave.push(() => { renamed = replicaA.update(chat.id, { title: 'Runner game' }); });
+    pilot.finish(input, 'completed');
+    assert.equal((await replicaA.waitForChat(chat.id)).state, 'idle');
+    assert.ok(renamed, 'the change was made during the final save');
+    assert.equal((await renamed).title, 'Runner game');
+    assert.equal(conversations.stored(chat.id).title, 'Runner game');
+    assert.equal(conversations.stored(chat.id).state, 'idle');
+  });
+}));
+
+test('cloud turn: a change sent to a replica whose turn another replica took over is saved', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations(chatId => turns.holds.get(chatId)?.holder);
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await replicaA.active.get(chat.id)!.writes;
+
+    turns.holds.set(chat.id, { holder: 'replica-b', heartbeatAt: Date.now() });
+    const pinned = await replicaA.update(chat.id, { pinned: true });
+    assert.equal(pinned.pinned, true);
+    assert.equal(conversations.stored(chat.id).pinned, true, 'the pin is saved although replica A no longer runs the turn');
+    await until(() => !replicaA.active.has(chat.id), 'replica A lets the turn go');
+    assert.equal(conversations.stored(chat.id).state, 'running', 'the turn keeps running for replica B');
+  });
+}));
+
+test('cloud turn: a turn whose conversation another replica deleted ends instead of running on', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const conversations = sharedConversations(chatId => turns.holds.get(chatId)?.holder);
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+
+    setPilotTurnStore(store.directory, turns.replica('replica-b'));
+    setConversationStores(store.directory, conversations.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+    try {
+      await replicaB.remove(chat.id);
+      pilot.emit(reply('1', 'Building the runner.'));
+      await until(() => !replicaA.active.has(chat.id), 'replica A ends the turn');
+      assert.equal(pilot.cancels, 1, 'Pilot is asked to stop the input');
+      assert.equal(conversations.chats.has(chat.id), false, 'the conversation is not saved back');
+    } finally {
+      await replicaB.close();
+    }
+  });
+}));
+
+test('cloud conversations: a change is applied again when another replica saves first, and one request ID creates one conversation', () => fixture(async store => {
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  const replicaA = new SuperAgentConversations(store);
+  setConversationStores(store.directory, conversations.replica('replica-b'));
+  const replicaB = new SuperAgentConversations(store);
+  try {
+    const [one, two] = await Promise.all([
+      replicaA.create({ engine: 'codex', requestId: 'req-create-1' }),
+      replicaB.create({ engine: 'codex', requestId: 'req-create-1' }),
+    ]);
+    assert.equal(one.id, two.id);
+    assert.equal(conversations.chats.size, 1);
+
+    for (const save of [
+      () => replicaA.update(one.id, { title: 'Runner game' }),
+      () => replicaA.recordFeedback({ chatId: one.id, turnId: 'turn-1', rating: 'negative', note: 'Too slow' }),
+      () => replicaA.enqueueMessage(one.id, { requestId: 'req-queued-1', text: 'Then add a boss' }),
+    ]) {
+      conversations.beforeSave.push(() => conversations.saveElsewhere(one.id, stored => { stored.pinned = !stored.pinned; }));
+      await save();
+    }
+    const saved = conversations.stored(one.id);
+    assert.equal(saved.title, 'Runner game');
+    assert.equal(saved.turnFeedback?.['turn-1']?.rating, 'negative');
+    assert.deepEqual(saved.queuedMessages?.map(item => item.text), ['Then add a boss']);
+    assert.equal(saved.pinned, true, 'each change another replica saved in between stays');
+  } finally {
+    await replicaA.close();
+    await replicaB.close();
+  }
+}));
+
+test('cloud preferences: when they cannot be read, an update fails instead of replacing them', () => fixture(async store => {
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  const service = new SuperAgentConversations(store);
+  try {
+    await service.updatePreferences({ paidGenerationPolicy: 'forbid', approvalTimeoutMs: 120_000 });
+    conversations.state.failPreferenceReads = true;
+    assert.equal((await service.getPreferences()).autoMultimodalGeneration, false, 'reading fails closed');
+    await assert.rejects(service.updatePreferences({ cloudModel: 'p/m' }), /connection terminated/);
+    assert.deepEqual(conversations.preferences(), { autoMultimodalGeneration: false, paidGenerationPolicy: 'forbid', approvalTimeoutMs: 120_000 });
+  } finally {
+    await service.close();
+  }
 }));
 
 test('cloud turn: a conversation that cannot be read right now keeps its grant until it can be', () => fixture(async store => {

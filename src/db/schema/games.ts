@@ -4,7 +4,9 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
+  primaryKey,
   smallint,
   timestamp,
   uniqueIndex,
@@ -79,5 +81,32 @@ export const gameInteractionStats = pgTable(
       'chk_game_interaction_stats_source',
       sql`${t.gameSource} IN ('template', 'community', 'mine', 'share')`,
     ),
+  ],
+);
+
+/**
+ * A person's game metadata (OPEND-6399), what the desktop keeps in each game's `game.json`. The game files are in
+ * Shelf; this row is the game's record, so every API replica serves the same games. Game IDs are unique per person
+ * only: a request ID gives the same game ID to everyone who sends it.
+ */
+export const workspaceGames = pgTable(
+  'games',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    gameId: varchar('game_id', { length: 160 }).notNull(),
+    /** Grows with every save, so two replicas changing the same game do not overwrite each other. */
+    version: integer('version').notNull().default(1),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_games', columns: [t.workspaceId, t.userId, t.gameId] }),
+    index('idx_games_game_id').on(t.gameId),
   ],
 );

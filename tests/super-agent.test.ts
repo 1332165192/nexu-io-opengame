@@ -4381,7 +4381,7 @@ test('Super Agent carries Codex history when reconnecting after a replacement th
   // A thread started before an upgrade: it does not have the tools this version offers.
   const saved = await service.get(chat.id);
   assert.equal(saved.threadId, 'thr-1');
-  await (service as any).persistChatState({ ...saved, threadTools: 'openmotion_game_get' });
+  await (service as any).changeChat(chat.id, (stored: any) => { stored.threadTools = 'openmotion_game_get'; });
   closeNextReplacement = true;
   requests.length = 0;
   await turn('req-2', 'Publish it to WeChat');
