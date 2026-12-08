@@ -234,6 +234,20 @@ for (const { kernel, modern } of [
           if (permitted) assert.ok(reply.result?.structuredContent, JSON.stringify(reply));
           else assert.equal(reply.error?.code, -32003, JSON.stringify(reply));
         }
+        if (isV2) {
+          const name = 'opendesign_verify';
+          for (const [args, permitted] of [
+            [{ verifier: 'validate' }, true],
+            [{ verifier: 'playtest' }, true],
+            [{ verifier: 'playtest', requireSelfTests: true }, scope !== 'read'],
+            [{ verifier: 'playtest', params: { requireSelfTests: true } }, scope !== 'read'],
+            [{ verifier: 'playtest', requireSelfTests: false, params: { requireSelfTests: true } }, true],
+          ] as const) {
+            const reply = await rpc(token, 'tools/call', { name, arguments: { studio: 'game', projectId, ...args } });
+            if (permitted) assert.equal(reply.result?.structuredContent?.dispatched, name);
+            else assert.equal(reply.error?.code, -32003);
+          }
+        }
         const removal = {
           name: isV2 ? 'opendesign_studio_action' : 'openmotion_design_comments',
           arguments: isV2
