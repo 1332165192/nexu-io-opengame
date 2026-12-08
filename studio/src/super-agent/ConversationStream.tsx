@@ -362,6 +362,7 @@ export function ConversationStream({
   requestedMode = null,
   requestedDesignModule = null,
   browseGameTemplates = false,
+  browseGameNews = false,
   isGameStudioRoute = false,
   playingGameId = null,
   externalMirrorGame = null,
@@ -450,6 +451,7 @@ export function ConversationStream({
   homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   browseGameTemplates?: boolean;
+  browseGameNews?: boolean;
   isGameStudioRoute?: boolean;
   playingGameId?: string | null;
   externalMirrorGame?: GameCard | null;
@@ -2327,7 +2329,7 @@ export function ConversationStream({
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');
     }
   };
-  const sendAction = (!busy || Boolean(editingQueuedId) || (isRunning && hasDraft)) && (
+  const sendAction = !busy && (
     <IconButton
       variant="plain"
       className="om-sa-send-btn"
@@ -2674,6 +2676,7 @@ export function ConversationStream({
             <ModeResourceShowcase
               active={active}
               browseGameTemplates={browseGameTemplates}
+              browseGameNews={browseGameNews}
               mode={activeMode}
               attachments={attachments}
               modeOptions={modeOptions}
@@ -3371,7 +3374,7 @@ export function ConversationStream({
                 icon={<RemixIcon name={uploading ? 'loader-4-line' : 'add-line'} size={18} />}
               />
 
-              {active && activeMode && !isGameStudioRoute && !gameConversation && (
+              {active && activeMode && !gameConversation && activeMode.id !== 'design' && (
                 <span className="om-sa-active-mode-pill" data-mode={activeMode.id}>
                   <Select
                     appearance="boxed"
@@ -3515,19 +3518,18 @@ export function ConversationStream({
                 </div>
               </Popover>
 
-              {busy && (
+              {busy ? (
                 <IconButton
                   variant="plain"
                   className="om-sa-send-btn"
                   data-stop
                   aria-label={t('Stop')}
+                  aria-busy={stopping || undefined}
                   disabled={sending || stopping}
                   onClick={onStop}
                   icon={<RemixIcon name="checkbox-blank-fill" size={14} />}
                 />
-              )}
-
-              {sendAction}
+              ) : sendAction}
             </div>
           </div>
         </div>

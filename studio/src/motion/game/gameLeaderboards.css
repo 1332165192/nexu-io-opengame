@@ -210,10 +210,6 @@
 }
 
 .om-game-boards-scroll .om-game-board-action-wrap {
-  position: absolute;
-  inset-inline-end: var(--motion-space-10);
-  top: 50%;
-  transform: translateY(-50%);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
@@ -232,10 +228,6 @@
 
 @media (hover: none) {
   .om-game-boards-scroll .om-game-board-action-wrap {
-    position: relative;
-    inset-inline-end: auto;
-    top: auto;
-    transform: none;
     opacity: 1;
     pointer-events: auto;
   }
