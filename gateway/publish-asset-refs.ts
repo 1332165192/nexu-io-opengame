@@ -148,12 +148,22 @@ export function inferGameAssetKindFromPath(filePath: string): GameAssetKind | nu
   return null;
 }
 
+const VIDEO_EXT_RE = /\.(?:mp4|webm|mov|m4v|ogv)(?:\b|[?#]|$)/i;
+
+function isVideoAssetMeta(meta: WorkspaceAssetMetaLookup | undefined): boolean {
+  if (!meta) return false;
+  if (meta.modality === 'video') return true;
+  if (meta.mimeType?.toLowerCase().startsWith('video/')) return true;
+  if (meta.filename && VIDEO_EXT_RE.test(meta.filename)) return true;
+  return false;
+}
+
 function inferGameAssetKindFromMeta(meta: WorkspaceAssetMetaLookup | undefined): GameAssetKind | null {
   if (!meta) return null;
+  if (isVideoAssetMeta(meta)) return null;
   if (meta.modality === 'image') return 'image';
   if (meta.modality === '3d') return 'model3d';
   if (meta.modality === 'audio') return 'audio';
-  if (meta.modality === 'video') return null;
   if (meta.filename) {
     const byName = inferGameAssetKindFromPath(meta.filename);
     if (byName) return byName;
@@ -165,12 +175,75 @@ function inferGameAssetKindFromMeta(meta: WorkspaceAssetMetaLookup | undefined):
   return null;
 }
 
-function inferWorkspaceAssetKindFromContext(context: string): GameAssetKind {
-  const sample = context.toLowerCase();
-  if (/\b(?:gltfloader|dracoloader|loadglb|loadgltf|loadmodel|model3d|mesh|skeleton|rig)\b|\.(?:glb|gltf)\b/.test(sample)) {
+function inferWorkspaceAssetKindFromContext(context: string, url?: string): GameAssetKind | null {
+  const urlPos = url ? context.indexOf(url) : -1;
+  const before = urlPos >= 0 ? context.slice(0, urlPos) : context;
+  const after = urlPos >= 0 ? context.slice(urlPos + url!.length) : '';
+
+  // <video poster="..."> is always an image even when adjacent to a <video> tag.
+  if (/\bposter\s*=\s*['"`]?$/i.test(before)) {
+    return 'image';
+  }
+
+  // If the URL sits inside an HTML opening tag, classify from that tag without bleeding into sibling tags.
+  const lastLt = before.lastIndexOf('<');
+  const lastGt = before.lastIndexOf('>');
+  if (lastLt > lastGt) {
+    const tagPrefix = before.slice(lastLt);
+    const afterGt = after.indexOf('>');
+    const tagText = `${tagPrefix}${afterGt >= 0 ? after.slice(0, afterGt + 1) : after}`.toLowerCase();
+    const tagMatch = /^<([a-z][a-z0-9-]*)\b/.exec(tagText);
+    const tagName = tagMatch?.[1];
+    if (tagName === 'video') return null;
+    if (tagName === 'img') return 'image';
+    if (tagName === 'audio') return 'audio';
+    if (tagName === 'source') {
+      const beforeTagLower = before.slice(0, lastLt).toLowerCase();
+      const openVideoIdx = beforeTagLower.lastIndexOf('<video');
+      const closeVideoIdx = beforeTagLower.lastIndexOf('</video');
+      if (/\bvideo\/(?:mp4|webm|quicktime|ogg)\b/.test(tagText) || VIDEO_EXT_RE.test(tagText) || openVideoIdx > closeVideoIdx) {
+        return null;
+      }
+      const openAudioIdx = beforeTagLower.lastIndexOf('<audio');
+      const closeAudioIdx = beforeTagLower.lastIndexOf('</audio');
+      if (/\baudio\//.test(tagText) || openAudioIdx > closeAudioIdx) {
+        return 'audio';
+      }
+    }
+  }
+
+  // Outside an enclosing HTML tag, keep the trailing window on the current line so neighboring elements do not bleed.
+  const afterLine = after.split(/\r?\n/, 1)[0] ?? '';
+  const localBeforeLine = before.split(/\r?\n/).pop() ?? '';
+  const localLine = `${localBeforeLine} ${afterLine}`.toLowerCase();
+  const scopedSample = `${before} ${afterLine}`.toLowerCase();
+
+  if (/\b(?:gltfloader|dracoloader|loadglb|loadgltf|loadmodel|model3d|mesh|skeleton|rig)\b|\.(?:glb|gltf)\b/.test(scopedSample)) {
     return 'model3d';
   }
-  if (/\b(?:new\s+audio|audio|bgm|sfx|sound|music|decodeaudiodata|howl|audiocontext|soundeffect)\b|<audio\b|\.(?:mp3|wav|ogg|m4a|aac|flac|opus)\b/.test(sample)) {
+
+  // Detect unmatched workspace video refs (<video, createElement('video'), video/*, .mp4/.webm/.mov) and skip them.
+  const beforeLower = before.toLowerCase();
+  const videoCreateMatches = [...beforeLower.matchAll(/createelement\s*\(\s*['"`]video['"`]\s*\)/g)];
+  const lastVideoCreateIdx =
+    videoCreateMatches.length > 0 ? (videoCreateMatches[videoCreateMatches.length - 1]?.index ?? -1) : -1;
+  const hasOtherMediaCtorAfterVideo =
+    lastVideoCreateIdx >= 0
+    && /(?:createelement\s*\(\s*['"`](?!video['"`])[a-z0-9-]+['"`]\s*\)|new\s+(?:image|audio)\s*\()/.test(
+      beforeLower.slice(lastVideoCreateIdx + 1),
+    );
+  const openVideoIdx = beforeLower.lastIndexOf('<video');
+  const closeVideoIdx = beforeLower.lastIndexOf('</video');
+  if (
+    openVideoIdx > closeVideoIdx
+    || (lastVideoCreateIdx >= 0 && !hasOtherMediaCtorAfterVideo)
+    || /\bvideo\/(?:mp4|webm|quicktime|ogg)\b/.test(localLine)
+    || VIDEO_EXT_RE.test(localLine)
+  ) {
+    return null;
+  }
+
+  if (/\b(?:new\s+audio|audio|bgm|sfx|sound|music|decodeaudiodata|howl|audiocontext|soundeffect)\b|<audio\b|\.(?:mp3|wav|ogg|m4a|aac|flac|opus)\b/.test(scopedSample)) {
     return 'audio';
   }
   return 'image';
@@ -344,8 +417,9 @@ export function scanGameAssetManifest(input: ScanGameAssetManifestInput): GameAs
       return;
     }
     const meta = input.workspaceAssetMeta?.get(key);
-    if (meta?.modality === 'video') return;
-    const kind = inferGameAssetKindFromMeta(meta) ?? inferWorkspaceAssetKindFromContext(ref.context);
+    if (isVideoAssetMeta(meta)) return;
+    const kind = inferGameAssetKindFromMeta(meta) ?? inferWorkspaceAssetKindFromContext(ref.context, ref.url);
+    if (!kind) return;
     const format = formatFromMeta(meta);
     workspaceByKey.set(key, {
       id: `workspace:${ref.assetId}@${ref.versionId}`,

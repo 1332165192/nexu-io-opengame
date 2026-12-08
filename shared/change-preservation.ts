@@ -531,7 +531,7 @@ function extractCssCustomProperties(css: string, target: Set<string>): void {
 }
 
 function readHtmlAttr(attrs: string, name: string): string | null {
-  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
   const match = re.exec(attrs);
   return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null;
 }
@@ -582,7 +582,7 @@ function extractHtmlAnchors(
 
     const classAttr = readHtmlAttr(attrs, 'class') ?? '';
     const hasSlideClass = /(?:^|\s)(?:slide|deck-slide|ppt-slide|slide-frame)(?:\s|$)/i.test(classAttr);
-    const hasSlideDataAttr = /\b(?:data-screen-label|data-slide)\s*=/i.test(attrs);
+    const hasSlideDataAttr = /(?:^|\s)(?:data-screen-label|data-slide)\s*=/i.test(attrs);
     if (hasSlideClass || hasSlideDataAttr) {
       slideCount += 1;
     }

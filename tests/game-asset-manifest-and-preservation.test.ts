@@ -1037,6 +1037,105 @@ window.__omGame = {
   assert.equal(codes.has('GAME_HOOKS_DROPPED'), true);
 });
 
+test('HTML preservation parser requires real attribute boundaries and ignores data-id / data-class / data-type', () => {
+  const beforeHtml = `<!doctype html>
+<html>
+<body>
+  <section id="hero" data-id="row-0" data-class="slide">
+    <div data-id="row-1" data-class="slide">Item 1</div>
+    <div data-id="row-2" x-id="row-3">Item 2</div>
+    <div data-id="row-4" id="cta">CTA</div>
+  </section>
+  <script data-type="application/json">
+    function keepScript() { return 1; }
+  </script>
+</body>
+</html>`;
+
+  const anchors = extractProjectSemanticAnchors([{ path: 'index.html', content: beforeHtml }]);
+  assert.deepEqual([...anchors.htmlIds].sort(), ['cta', 'hero']);
+  assert.equal(anchors.slideCount, 0, 'data-class="slide" must not be counted as a slide');
+  assert.equal(anchors.jsFunctions.has('keepScript'), true, 'data-type="application/json" must not skip JS script extraction');
+
+  // Removing only data-id / x-id attributes must not emit HTML_IDS_DROPPED
+  const afterHtml = `<!doctype html>
+<html>
+<body>
+  <section id="hero">
+    <div>Item 1</div>
+    <div>Item 2</div>
+    <div id="cta">CTA</div>
+  </section>
+  <script>
+    function keepScript() { return 1; }
+  </script>
+</body>
+</html>`;
+
+  const analysis = analyzeChangePreservation({
+    studio: 'design',
+    beforeFiles: [{ path: 'index.html', content: beforeHtml }],
+    afterFiles: [{ path: 'index.html', content: afterHtml }],
+  });
+  assert.equal(analysis.warnings.length, 0, 'Dropping data-id attributes must not trigger false HTML_IDS_DROPPED warnings');
+});
+
+test('workspace asset manifest skips unmatched workspace video refs without misclassifying adjacent images or posters', () => {
+  const videoTagId = '11111111-0001-4111-8111-111111111111';
+  const videoSourceId = '11111111-0002-4111-8111-111111111111';
+  const videoCreateId = '11111111-0003-4111-8111-111111111111';
+  const videoMp4Id = '11111111-0004-4111-8111-111111111111';
+  const videoWebmId = '11111111-0005-4111-8111-111111111111';
+  const videoMovId = '11111111-0006-4111-8111-111111111111';
+  const posterImgId = '22222222-0001-4222-8222-222222222222';
+  const adjacentImgId = '22222222-0002-4222-8222-222222222222';
+  const postVideoImgId = '22222222-0003-4222-8222-222222222222';
+  const ver = '99999999-9999-4999-8999-999999999999';
+
+  const manifest = scanGameAssetManifest({
+    editableKind: 'source',
+    files: [
+      { path: 'index.html', bytes: 800 },
+      { path: 'client.js', bytes: 900 },
+    ],
+    textFiles: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html>
+<body>
+  <img src="/motion-api/assets/${adjacentImgId}/versions/${ver}/media" />
+  <video src="/motion-api/assets/${videoTagId}/versions/${ver}/media" poster="/motion-api/assets/${posterImgId}/versions/${ver}/media" autoplay muted></video>
+  <video controls>
+    <source src="/motion-api/assets/${videoSourceId}/versions/${ver}/media" type="video/mp4" />
+  </video>
+</body>
+</html>`,
+      },
+      {
+        path: 'client.js',
+        content: `
+const vid = document.createElement('video');
+vid.src = '/motion-api/assets/${videoCreateId}/versions/${ver}/media';
+const img = new Image();
+img.src = '/motion-api/assets/${postVideoImgId}/versions/${ver}/media';
+const trailerMp4 = '/motion-api/assets/${videoMp4Id}/versions/${ver}/media'; // trailer.mp4
+const introWebm = '/motion-api/assets/${videoWebmId}/versions/${ver}/media?name=intro.webm';
+const clipMov = '/motion-api/assets/${videoMovId}/versions/${ver}/media'; // cutscene.mov
+`,
+      },
+    ],
+  });
+
+  const ids = manifest.assets.map(a => a.assetId).sort();
+  assert.deepEqual(
+    ids,
+    [posterImgId, adjacentImgId, postVideoImgId].sort(),
+    'All unmatched workspace video refs must be skipped while preserving adjacent images and video posters',
+  );
+  assert.equal(manifest.assets.every(a => a.kind === 'image' && a.source === 'workspace'), true);
+});
+
 test('distribution ships gateway/publish-asset-refs.ts and shared/change-preservation.ts automatically via directory walk', async () => {
   const distSource = await readFile(path.join(repoRoot, 'scripts/distribution.ts'), 'utf8');
   assert.match(distSource, /for \(const directory of \['shared', 'gateway'/);
