@@ -385,9 +385,15 @@ function runSelfTests() {
   return results;
 }
 
+
+let __omTick = 0;
+function __omStateObj(raw) {
+  const phase = raw === 'title' ? 'ready' : raw === 'victory' ? 'win' : raw === 'gameover' ? 'loss' : (raw || 'ready');
+  return { selfId: 'player-1', players: { 'player-1': { connected: true, x: 0, z: 0 } }, phase, result: (phase === 'win' || phase === 'loss') ? phase : null };
+}
 window.__omGame = {
-  getState: () => game.state,
-  getStats: () => ({ ...game.stats(), cleared: clearedStages.size }),
+  getState: () => __omStateObj(game.state),
+  getStats: () => ({ ...(({ ...game.stats(), cleared: clearedStages.size })), tick: ++__omTick }),
   state: () => game.state,
   start: () => sendAction('start'),
   sendAction,

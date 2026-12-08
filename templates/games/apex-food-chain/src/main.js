@@ -233,9 +233,15 @@ function sendAction(action) {
 }
 
 loadProgress();
+
+let __omTick = 0;
+function __omStateObj(raw) {
+  const phase = raw === 'title' ? 'ready' : raw === 'victory' ? 'win' : raw === 'gameover' ? 'loss' : (raw || 'ready');
+  return { selfId: 'player-1', players: { 'player-1': { connected: true, x: 0, z: 0 } }, phase, result: (phase === 'win' || phase === 'loss') ? phase : null };
+}
 window.__omGame = {
-  getState: () => game.state,
-  getStats: () => ({ ...game.stats(), best: Math.max(best, game.score) }),
+  getState: () => __omStateObj(game.state),
+  getStats: () => ({ ...(({ ...game.stats(), best: Math.max(best, game.score) })), tick: ++__omTick }),
   sendAction,
   runSelfTests,
 };
