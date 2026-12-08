@@ -12,15 +12,15 @@ export async function approvePublishCall<T extends Record<string, unknown>>(
   return run({ ...args, approvalId: pending.approvalId });
 }
 
-export function submitPublishApproval(approvalUrl: string, decision = 'approve') {
-  const body = new URLSearchParams({ decision }).toString();
+export function submitPublishApproval(approvalUrl: string, decision = 'approve', options: { origin?: string; credential?: string } = {}) {
+  const body = new URLSearchParams({ decision, ...(options.credential ? { operatorCredential: options.credential } : {}) }).toString();
   return new Promise<{ status: number | undefined }>((resolve, reject) => {
     const req = request(approvalUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Content-Length': Buffer.byteLength(body),
-        Origin: new URL(approvalUrl).origin,
+        Origin: options.origin ?? new URL(approvalUrl).origin,
         'Sec-Fetch-Site': 'same-origin',
         'Sec-Fetch-Mode': 'navigate',
         'Sec-Fetch-Dest': 'document',

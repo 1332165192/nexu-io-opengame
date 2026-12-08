@@ -25,7 +25,7 @@ import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/pre
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
 import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
-import { requireLocalPublishApproval } from './gateway/publish-approval.ts';
+import { requireLocalPublishApproval, requireLocalPublishIdentity } from './gateway/publish-approval.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import {
   designEditorHref, designExportFormats, designRoutes, designScenarios, findDesignScenario, isDesignScenario,
@@ -584,6 +584,7 @@ export class DesignError extends Error {
 }
 
 function mapDeployError(error: unknown): never {
+  if ((error as { code?: string } | null)?.code === 'PUBLISH_ACCOUNT_CHANGED') throw error;
   if (error instanceof DesignError) throw error;
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.startsWith('OPENDESIGN_SIGN_IN_REQUIRED')) {
@@ -4134,10 +4135,17 @@ export async function dispatchDesignTool(
         for (const key of ['filePath', 'workspaceId', 'title', 'deployMode']) {
           if (args[key] !== undefined && typeof args[key] !== 'string') throw new DesignError('INVALID_ARGUMENT', key + ' must be a string');
         }
+        if (args.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(args.deployMode)) throw new DesignError('INVALID_ARGUMENT', 'Unknown publish mode');
+        await requireLocalPublishIdentity(deployService.webPublish, 'design');
+        const selection = await deployService.webPublish.publishSelection({
+          kind: 'design', id: project.id, entryPath: project.entry,
+          title: project.title, sourceRevision: project.revision, sourcePath: project.path,
+        }, args.filePath);
         const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
           kind: 'design', project: project.id, action: 'deploy',
-          parameters: { filePath: args.filePath ?? project.entry, workspaceId: args.workspaceId,
-            mode: args.deployMode ?? 'publish', title: args.title, projectTitle: project.title, revision: project.revision },
+          parameters: { filePath: selection.filePath, workspaceId: args.workspaceId,
+            mode: args.deployMode ?? 'publish', title: args.title, projectTitle: project.title, revision: selection.contentFingerprint,
+            publication: selection.publication, publicationDigest: selection.digest },
         }, args.approvalId);
         if (approval.required) return approval.required;
         try {
@@ -4146,7 +4154,7 @@ export async function dispatchDesignTool(
             workspaceId: args.workspaceId,
             mode: args.deployMode,
             name: args.title,
-            authorization: { identity: approval.identity },
+            authorization: { identity: approval.identity, publicationDigest: selection.digest, contentFingerprint: selection.contentFingerprint },
           });
         } catch (error) {
           const raw = error instanceof Error ? error.message : String(error);
@@ -4188,6 +4196,7 @@ export async function dispatchDesignTool(
         }
       }
       case 'unpublish': {
+        if (args.filePath !== undefined && typeof args.filePath !== 'string') throw new DesignError('INVALID_ARGUMENT', 'filePath must be a string');
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
         let project: { id: string; entry: string };
@@ -4205,7 +4214,6 @@ export async function dispatchDesignTool(
             throw error;
           }
         }
-        if (args.filePath !== undefined && typeof args.filePath !== 'string') throw new DesignError('INVALID_ARGUMENT', 'filePath must be a string');
         const selection = await deployService.webPublish.publicationSelection({ kind: 'design', id: project.id, entryPath: project.entry }, args.filePath);
         const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
           kind: 'design', project: project.id, action: 'unpublish',
