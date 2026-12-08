@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -90,6 +90,11 @@ test('tokensCssHrefForEntry and injectTokensStylesheetLink handle root, nested e
   const preloadOnly = '<head>\n  <link rel="preload" href="./tokens.css" as="style" />\n</head>';
   const injectedPreload = injectTokensStylesheetLink(preloadOnly, './tokens.css', 'index.html');
   assert.match(injectedPreload, /<link rel="stylesheet" href="\.\/tokens\.css" \/>/);
+
+  // Root-absolute /tokens.css breaks under /api/design/raw/<id>/ preview routes, so inject a relative link.
+  const rootAbsolute = '<head>\n  <link rel="stylesheet" href="/tokens.css" />\n</head>';
+  const injectedRootAbs = injectTokensStylesheetLink(rootAbsolute, './tokens.css', 'index.html');
+  assert.match(injectedRootAbs, /<link rel="stylesheet" href="\.\/tokens\.css" \/>/);
 
   // Nested entry injects ../tokens.css and is idempotent.
   const nested = '<html><head><title>Deck</title></head><body></body></html>';
@@ -253,6 +258,53 @@ test('auditDesignSystem enforces hard diagnostics for missing link, deleted toke
   });
   assert.equal(commentedLink.ok, false);
   assert.ok(commentedLink.hardDiagnostics.some(d => d.code === 'TOKENS_LINK_MISSING'));
+
+  // 3b. Root-absolute /tokens.css breaks under /api/design/raw/<id>/ preview routes and exported ZIPs -> hard fails.
+  const rootAbsHtml = validHtml.replace('href="./tokens.css"', 'href="/tokens.css"');
+  const rootAbsAudit = auditDesignSystem({
+    entry: 'index.html',
+    files: { 'index.html': rootAbsHtml, 'tokens.css': SAMPLE_TOKENS_CSS },
+    designSystemId: 'stripe',
+    expectedTokensCss: SAMPLE_TOKENS_CSS,
+  });
+  assert.equal(rootAbsAudit.ok, false);
+  assert.equal(rootAbsAudit.tokensLinked, false);
+  const rootAbsDiag = rootAbsAudit.hardDiagnostics.find(d => d.code === 'TOKENS_LINK_MISSING');
+  assert.ok(rootAbsDiag, 'root-absolute /tokens.css must fail with TOKENS_LINK_MISSING');
+  assert.match(rootAbsDiag.message, /href="\.\/tokens\.css"/);
+
+  const nestedRootAbsAudit = auditDesignSystem({
+    entry: 'assets/template.html',
+    files: {
+      'assets/template.html': '<!doctype html><html><head><link rel="stylesheet" href="/tokens.css" /></head><body></body></html>',
+      'tokens.css': SAMPLE_TOKENS_CSS,
+    },
+    designSystemId: 'stripe',
+    expectedTokensCss: SAMPLE_TOKENS_CSS,
+  });
+  assert.equal(nestedRootAbsAudit.ok, false);
+  const nestedRootAbsDiag = nestedRootAbsAudit.hardDiagnostics.find(d => d.code === 'TOKENS_LINK_MISSING');
+  assert.ok(nestedRootAbsDiag);
+  assert.match(nestedRootAbsDiag.message, /href="\.\.\/tokens\.css"/);
+
+  // 3c. Binary assets in the files map are never UTF-8 decoded during audit.
+  const binaryPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const binaryFont = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x00, 0x00]);
+  binaryPng.toString = () => { throw new Error('binary PNG must not be UTF-8 decoded'); };
+  binaryFont.toString = () => { throw new Error('binary WOFF2 must not be UTF-8 decoded'); };
+  const withBinaries = auditDesignSystem({
+    entry: 'index.html',
+    files: new Map<string, string | Buffer>([
+      ['index.html', validHtml],
+      ['tokens.css', SAMPLE_TOKENS_CSS],
+      ['assets/hero.png', binaryPng],
+      ['assets/font.woff2', binaryFont],
+    ]),
+    designSystemId: 'stripe',
+    expectedTokensCss: SAMPLE_TOKENS_CSS,
+  });
+  assert.equal(withBinaries.ok, true);
+  assert.equal(withBinaries.tokensLinked, true);
 
   // 4. Transitive @import through a linked stylesheet passes.
   const transitive = auditDesignSystem({
@@ -492,27 +544,47 @@ test('opendesign_verify verifier="check" enforces DS guard for both catalog DS a
     assert.ok(unlinkedCheck.errors.some((e: string) => e.includes('tokens.css')));
     assert.ok(unlinkedCheck.designSystemAudit.hardDiagnostics.some((d: any) => d.code === 'TOKENS_LINK_MISSING'));
 
-    // 3. Restoring link + adding extra custom tokens passes verifier="check".
+    // 2b. Root-absolute /tokens.css also fails verifier="check" with relative-path guidance.
+    const rootAbs = await service.write(created.id, {
+      requestId: 'kernel-ds-root-abs',
+      expectedRevision: unlinked.project.revision,
+      files: [{ path: created.entry, content: entryRead.content.replace('href="./tokens.css"', 'href="/tokens.css"') }],
+    });
+    const rootAbsCheck: any = await phase1.callKernel('opendesign_verify', {
+      studio: 'design',
+      projectId: created.id,
+      verifier: 'check',
+    });
+    assert.equal(rootAbsCheck.ok, false);
+    assert.ok(rootAbsCheck.designSystemAudit.hardDiagnostics.some((d: any) => d.code === 'TOKENS_LINK_MISSING'));
+
+    // 3. Restoring link + adding extra custom tokens + a binary PNG asset passes verifier="check" with exact fileCount/revision.
     const tokensRead = await service.readFile(created.id, 'tokens.css');
     const extended = await service.write(created.id, {
       requestId: 'kernel-ds-extend',
-      expectedRevision: unlinked.project.revision,
+      expectedRevision: rootAbs.project.revision,
       files: [
         { path: created.entry, content: entryRead.content },
         { path: 'tokens.css', content: `${tokensRead.content}\n:root { --custom-glow: 0 0 24px rgba(99,91,255,0.25); }\n` },
       ],
     });
+    const binaryAssetDir = path.join(service.projectDir(created.id), 'assets');
+    await mkdir(binaryAssetDir, { recursive: true });
+    await writeFile(path.join(binaryAssetDir, 'banner.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]));
+    const detailWithBinary = await service.get(created.id);
     const extendedCheck: any = await phase1.callKernel('opendesign_verify', {
       studio: 'design',
       projectId: created.id,
       verifier: 'check',
     });
     assert.equal(extendedCheck.ok, true);
+    assert.equal(extendedCheck.fileCount, detailWithBinary.files.length);
+    assert.equal(extendedCheck.revision, detailWithBinary.revision);
 
     // 4. Wiping core tokens fails verifier="check".
     const wiped = await service.write(created.id, {
       requestId: 'kernel-ds-wipe',
-      expectedRevision: extended.project.revision,
+      expectedRevision: detailWithBinary.revision,
       files: [{ path: 'tokens.css', content: ':root { --unrelated-only: 12px; }\n' }],
     });
     const wipedCheck: any = await phase1.callKernel('opendesign_verify', {

@@ -126,17 +126,28 @@ function normalizePosixPath(raw: string): string {
   return path.posix.normalize(raw.replace(/\\/g, '/').replace(/^\/+/, ''));
 }
 
+function isAuditedTextPath(filePath: string, entry: string): boolean {
+  if (filePath === entry) return true;
+  const ext = path.posix.extname(filePath).toLowerCase();
+  return ext === '.html' || ext === '.htm' || ext === '.css';
+}
+
 function toFileMap(
   input: ReadonlyMap<string, string | Buffer> | Readonly<Record<string, string | Buffer>>,
+  entry: string,
 ): Map<string, string> {
   const out = new Map<string, string>();
   if (input instanceof Map) {
     for (const [k, v] of input.entries()) {
-      out.set(normalizePosixPath(k), Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
+      const norm = normalizePosixPath(k);
+      if (!isAuditedTextPath(norm, entry)) continue;
+      out.set(norm, Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
     }
   } else {
     for (const [k, v] of Object.entries(input)) {
-      out.set(normalizePosixPath(k), Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
+      const norm = normalizePosixPath(k);
+      if (!isAuditedTextPath(norm, entry)) continue;
+      out.set(norm, Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
     }
   }
   return out;
@@ -359,8 +370,9 @@ function resolveLocalAssetRef(baseFile: string, rawRef: string): string | null {
   } catch {
     // Keep raw path if percent-encoding is malformed.
   }
+  // Root-absolute paths (e.g. "/tokens.css") break under /api/design/raw/<id>/ preview routes and exported ZIPs.
   if (decoded.startsWith('/')) {
-    return normalizePosixPath(decoded);
+    return null;
   }
   const baseDir = path.posix.dirname(normalizePosixPath(baseFile));
   const joined = path.posix.normalize(path.posix.join(baseDir === '.' ? '' : baseDir, decoded));
@@ -964,8 +976,8 @@ function findTokensFile(files: Map<string, string>): string | null {
  *   `tokens.css`, `<svg>`, and inline `<script>` / chart data blocks.
  */
 export function auditDesignSystem(input: DesignSystemAuditInput): DesignSystemAuditResult {
-  const files = toFileMap(input.files);
   const entry = normalizePosixPath(input.entry || 'index.html');
+  const files = toFileMap(input.files, entry);
   const designSystemId = input.designSystemId?.trim() || null;
   const tokensFile = findTokensFile(files);
 

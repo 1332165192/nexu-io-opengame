@@ -2694,7 +2694,7 @@ export class DesignProjects {
 
   private runDesignSystemAudit(
     stored: StoredProject,
-    files: Map<string, Buffer>,
+    files: ReadonlyMap<string, string | Buffer>,
     entry: string,
   ): DesignSystemAuditResult {
     const catalogSystem = stored.designSystemId ? designCatalog().system(stored.designSystemId) : null;
@@ -2711,12 +2711,26 @@ export class DesignProjects {
 
   async check(id: string, input: { entry?: string } = {}): Promise<DesignCheckResult> {
     const pid = validateId(id);
-    const { stored, files } = await this.snapshotMap(pid);
-    const fileManifest = [...files.entries()].map(([p, b]) => ({ path: p, size: b.length, sha256: sha256(b) }));
-    const revision = computeRevision(fileManifest);
+    const catalog = await this.readCatalog();
+    const stored = catalog.projects.find(p => p.id === pid);
+    if (!stored) throw new DesignError('NOT_FOUND', `Design project ${pid} not found`);
+    const dir = this.projectDir(pid);
+    const scanned = await this.scanFiles(dir);
+    const revision = computeRevision(scanned);
     const entry = input.entry ? cleanDesignPath(input.entry) : stored.entry;
-    const hasEntry = files.has(entry);
-    const designSystemAudit = this.runDesignSystemAudit(stored, files, entry);
+    const hasEntry = scanned.some(f => f.path === entry);
+    const hasTokensFile = scanned.some(f => /(?:^|\/)tokens\.css$/i.test(f.path));
+
+    // Only read HTML/CSS text files needed for the Design System audit; skip binary images/fonts/media.
+    const auditFiles = new Map<string, string>();
+    if (stored.designSystemId || hasTokensFile) {
+      for (const file of scanned) {
+        if (file.path === entry || file.kind === 'html' || file.kind === 'css') {
+          auditFiles.set(file.path, await readFile(path.join(dir, file.path), 'utf8'));
+        }
+      }
+    }
+    const designSystemAudit = this.runDesignSystemAudit(stored, auditFiles, entry);
 
     const errors: string[] = [];
     if (!hasEntry) errors.push(`Entry file "${entry}" is missing`);
@@ -2729,7 +2743,7 @@ export class DesignProjects {
       ok,
       passed: ok,
       entry,
-      fileCount: files.size,
+      fileCount: scanned.length,
       revision,
       ...(designSystemAudit.applicable ? { designSystemAudit } : {}),
       ...(designSystemAudit.applicable && designSystemAudit.warnings.length > 0 ? { warnings: designSystemAudit.warnings } : {}),
