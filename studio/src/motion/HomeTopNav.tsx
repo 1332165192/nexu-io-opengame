@@ -6,7 +6,8 @@ import { brand } from '../../../packages/design-system/index.js';
 import { useI18n } from '../i18n/I18n';
 import { Tooltip } from '../components/ui/Tooltip';
 import { RemixIcon } from '../icons/RemixIcons';
-import { DesktopWindowControls, type AppNavigationProps } from './AppSidebar';
+import { DesktopWindowControls, resolveActiveStudioContext, type AppNavigationProps } from './AppSidebar';
+import { useOptionalAgentTasks } from '../super-agent/AgentTasksContext';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { CommunityLink } from './CommunityLink';
 import { mediaEditorDestination, studioScenes, type StudioScene } from './creativeStudios';
@@ -40,6 +41,7 @@ const PRIMARY_STUDIOS = ['game', 'motion', 'design'] as const;
  */
 export function HomeTopNav({
   currentPage,
+  activeChatId,
   activeGameId,
   destination,
   soundTab,
@@ -78,6 +80,7 @@ export function HomeTopNav({
 }) {
   const { t } = useI18n();
   const { openAssets, assetsOpen } = useWorkspaceChrome();
+  const agentTasks = useOptionalAgentTasks();
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const isOnCommunity = pathname === HOME_COMMUNITY_PATH;
   const onMcp = currentPage === 'mcp' || pathname.startsWith('/mcp-setup');
@@ -87,21 +90,29 @@ export function HomeTopNav({
   const audioStudio = creativeStudios.find((studio): studio is MediaStudio => studio.surface === 'media' && studio.primaryModality === 'audio');
   const imageScene = studioScenes.find(scene => scene.id === 'text-to-image');
   const videoScene = studioScenes.find(scene => scene.id === 'text-to-video');
+  const activeChatIntent = currentPage === 'agent' && activeChatId
+    ? agentTasks?.conversations.find(item => item.id === activeChatId)?.intent ?? null
+    : null;
+  const activeStudioContext = resolveActiveStudioContext({
+    specialty,
+    motionActive,
+    designActive,
+    activeChatIntent,
+  });
 
   const isStudioActive = (studio: CreativeStudio) => {
-    if (studio.surface === 'editor') return Boolean(motionActive);
-    if (studio.id === 'design') return Boolean(designActive);
+    if (studio.id === 'game') return activeStudioContext === 'game' || Boolean(activeGameId && specialty?.id === 'game');
+    if (studio.id === 'motion') return activeStudioContext === 'motion';
+    if (studio.id === 'design') return activeStudioContext === 'design';
     if (studio.id === 'cinema') return Boolean(cinemaActive);
     if (studio.id === 'ads') return Boolean(scenarioActive);
-    if (studio.id === 'game' && activeGameId) return specialty?.id === 'game';
     return (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) || studio.id === specialty?.id;
   };
   const anyPrimaryStudioActive = primary.some(isStudioActive);
   const onAudio = Boolean(soundTab) || destination?.scene.modality === 'audio';
   const onImage = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && destination?.scene.modality === 'image';
   const onVideo = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && (destination?.scene.modality === 'video' || Boolean(cinemaActive));
-  const onAgent = currentPage === 'agent' && !anyPrimaryStudioActive && !assetsOpen && !settings;
-  const onExplore = currentPage === 'explore' && !isOnCommunity && !onMcp && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !onAgent && !assetsOpen && !settings;
+  const onExplore = currentPage === 'explore' && !isOnCommunity && !onMcp && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !assetsOpen && !settings;
 
   // Like the sidebar: re-entering the current modality keeps its scene and model; another modality starts on its first scene.
   const openMedia = (scene: StudioScene) => onNavigate(destination?.landing && destination.scene.modality === scene.modality
@@ -139,16 +150,6 @@ export function HomeTopNav({
           {t('Explore')}
         </Button>
         <span className="om-home-topnav-divider" aria-hidden="true" />
-        <Button
-          variant="plain"
-          type="button"
-          className="om-home-topnav-link"
-          data-studio="agent"
-          aria-current={onAgent ? 'page' : undefined}
-          onClick={() => { click('nav_studio', 'agent', false, 'agent'); onNewTask(); }}
-        >
-          Agent
-        </Button>
         {primary.map(studio => (
           <Button
             key={studio.id}

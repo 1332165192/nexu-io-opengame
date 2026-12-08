@@ -518,6 +518,33 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
   ) : controls;
 }
 
+export type ActiveStudioContext = 'game' | 'motion' | 'design' | null;
+
+/**
+ * Resolves which primary vertical studio owns the current view or active task,
+ * so both the persistent top bar highlight and the left rail's "New task" action
+ * stay anchored to the user's current studio context.
+ */
+export function resolveActiveStudioContext({
+  specialty,
+  motionActive,
+  designActive,
+  activeChatIntent,
+}: {
+  specialty?: { id: string } | null;
+  motionActive?: boolean;
+  designActive?: boolean;
+  activeChatIntent?: string | null;
+}): ActiveStudioContext {
+  if (specialty?.id === 'game') return 'game';
+  if (motionActive) return 'motion';
+  if (designActive) return 'design';
+  if (activeChatIntent === 'game') return 'game';
+  if (activeChatIntent === 'design' || activeChatIntent === 'website' || activeChatIntent === 'slides') return 'design';
+  if (activeChatIntent === 'video') return 'motion';
+  return null;
+}
+
 export function AppSidebar({
   currentPage,
   activeChatId,
@@ -698,6 +725,15 @@ export function AppSidebar({
   const activeExternalMirrorId = activeGameId && externalTasks.some(item => item.projectId === activeGameId)
     ? activeGameId
     : null;
+  const activeChatIntent = currentPage === 'agent' && activeChatId
+    ? conversations.find(item => item.id === activeChatId)?.intent ?? null
+    : null;
+  const activeStudioContext = resolveActiveStudioContext({
+    specialty,
+    motionActive,
+    designActive,
+    activeChatIntent,
+  });
 
   const syncScrollFade = useCallback(() => {
     const el = scrollRef.current;
@@ -824,9 +860,19 @@ export function AppSidebar({
   };
 
   const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive;
+  const openContextNewTask = () => {
+    if (workspaceOnly && activeStudioContext) {
+      const targetStudio = creativeStudios.find(entry => entry.id === activeStudioContext);
+      if (targetStudio) {
+        onChooseStudio(targetStudio);
+        return;
+      }
+    }
+    onNewTask();
+  };
 
-  const taskActionsRef = useRef({ onSelectChat, onOpenGame, onNewTask, onNotify, onAfterNavigate, closeFlyoutNow });
-  taskActionsRef.current = { onSelectChat, onOpenGame, onNewTask, onNotify, onAfterNavigate, closeFlyoutNow };
+  const taskActionsRef = useRef({ onSelectChat, onOpenGame, openContextNewTask, onNotify, onAfterNavigate, closeFlyoutNow });
+  taskActionsRef.current = { onSelectChat, onOpenGame, openContextNewTask, onNotify, onAfterNavigate, closeFlyoutNow };
   const handleSelectTask = useCallback((chatId: string) => {
     const actions = taskActionsRef.current;
     actions.closeFlyoutNow();
@@ -840,7 +886,7 @@ export function AppSidebar({
     actions.onAfterNavigate?.();
   }, []);
   const handleNewTaskFromList = useCallback(() => {
-    taskActionsRef.current.onNewTask();
+    taskActionsRef.current.openContextNewTask();
   }, []);
   const handleNotifyFromList = useCallback((message: string, tone?: 'info' | 'error') => {
     taskActionsRef.current.onNotify?.(message, tone);
@@ -1097,9 +1143,9 @@ export function AppSidebar({
             className="om-app-sidebar-item om-app-sidebar-new-task"
             data-active={isNewTaskActive || undefined}
             aria-current={isNewTaskActive ? 'page' : undefined}
-            onPointerEnter={() => prefetchStudioTarget('agent')}
-            onFocus={() => prefetchStudioTarget('agent')}
-            onClick={() => navigateAndClose(onNewTask)}
+            onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+            onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+            onClick={() => navigateAndClose(openContextNewTask)}
           >
             <span className="om-app-sidebar-item-icon" aria-hidden="true">
               <RemixIcon name="edit-line" size={16} />
