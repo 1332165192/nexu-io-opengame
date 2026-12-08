@@ -476,7 +476,7 @@ export function adaptWorkflowForOpendesignKernel(content: string): string {
   adapted = adapted.replace(/\{"action":"browse_models",/g, '{"kind":"models_3d","action":"list",');
   adapted = adapted.replace(
     /then call `\{"action":"acquire_model","conversationId":"<conversation UUID>","id":"<selected result ID>"\}`/g,
-    'then call `opendesign_asset_write(action="acquire_catalog", catalogId="<selected result ID>", dimension="2d"|"3d")`',
+    'then call `opendesign_asset_write(action="acquire_catalog", catalogId="<selected result ID>", params={conversationId:"<conversation UUID>"})` with the exact result ID, including any `cms:` prefix',
   );
 
   adapted = adapted.replace(/\b(?:openmotion|opengame):\/\//g, 'opendesign://');

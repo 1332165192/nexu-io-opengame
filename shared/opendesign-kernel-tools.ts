@@ -335,7 +335,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_asset_write',
     title: 'OpenDesign · Asset Write',
     description:
-      'Mutate workspace assets and Brand Kits without paid generation: import local files into Workspace Assets, update asset metadata, acquire_catalog for free public 2D/3D catalog assets, or brand_kit_write (with operation and optional kitId) to manage Brand Kits. Reuse stable requestId on retries.',
+      'Import local files, update asset metadata, or manage Brand Kits with brand_kit_write (operation and optional kitId). Use acquire_catalog with the returned catalogId for downloadable 2D/3D assets or verified CC0 textures. Outside Studio chat, pass the target Studio conversation UUID in params.conversationId. Use sourceUrl for audio packs and other source-only results. Reuse a stable requestId on retries.',
     inputSchema: obj(
       {
         action: { enum: ['import', 'update', 'acquire_catalog', 'brand_kit_write'] },
@@ -344,7 +344,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         kitId: idStr,
         operation: { enum: ['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove'] },
         catalogId: { type: 'string', minLength: 1, maxLength: 256 },
-        dimension: { enum: ['2d', '3d'] },
+        dimension: { enum: ['2d', '3d', 'texture', 'audio'] },
         sourcePath: { type: 'string', minLength: 1, maxLength: 4096 },
         name: { type: 'string', minLength: 1, maxLength: 200 },
         params: { type: 'object', additionalProperties: true },

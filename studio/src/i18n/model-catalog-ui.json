@@ -19,8 +19,6 @@
     "Casino": "棋牌筹码",
     "Jingles": "胜负过场",
     "Snow ground": "雪地",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "搜索免费 2D 精灵与 UI、3D 模型、无缝 CC0 贴图及精选 CC0 游戏音效包。支持的模型和 CC0 贴图可一键直下，套装类可跳转来源页交由 Agent 下载。使用前请核对来源与许可。",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "用 openmotion_asset_manage 的 browse_models（带上我的 conversationId，dimension=2d，query=tileset）展示地牢地图块；3D 模型用 dimension=3d，无缝 CC0 贴图用 dimension=texture，精选 CC0 游戏音效用 dimension=audio。支持的资源用 acquire_model 直接下载，套装类打开来源页由 Agent 协助下载。",
     "Listen": "试听",
     "Could not play audio preview": "音频试听加载失败"
   },
@@ -44,8 +42,6 @@
     "Casino": "カード・ダイス",
     "Jingles": "ジングル",
     "Snow ground": "雪原",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "無料の 2D スプライト/UI、3D モデル、シームレス CC0 テクスチャ、厳選 CC0 ゲーム効果音パックを検索できます。対応モデルと CC0 テクスチャは直接ダウンロードでき、パック素材はソースページ経由で Agent に取得を依頼できます。利用前に出典とライセンスを確認してください。",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "openmotion_asset_manage の browse_models（conversationId、dimension=2d、query=tileset）でダンジョンタイルを表示してください。3D モデルは dimension=3d、シームレス CC0 テクスチャは dimension=texture、厳選 CC0 効果音は dimension=audio を使います。対応素材は acquire_model で取得し、パック素材はソースページを開いてください。",
     "Listen": "試聴",
     "Could not play audio preview": "音声プレビューを再生できませんでした"
   },
@@ -69,8 +65,6 @@
     "Casino": "카드/카지노",
     "Jingles": "징글",
     "Snow ground": "눈",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "무료 2D 스프라이트/UI, 3D 모델, 심리스 CC0 텍스처, 엄선된 CC0 게임 효과음 팩을 검색합니다. 지원되는 모델과 CC0 텍스처는 바로 다운로드할 수 있으며, 팩 에셋은 출처 페이지를 통해 Agent 다운로드를 요청할 수 있습니다. 사용 전 출처와 라이선스를 확인하세요.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "openmotion_asset_manage의 browse_models(conversationId, dimension=2d, query=tileset)로 던전 타일을 보여 주세요. 3D 모델은 dimension=3d, 심리스 CC0 텍스처는 dimension=texture, 엄선된 CC0 효과음은 dimension=audio를 사용하세요. 지원 항목은 acquire_model로 받고, 팩 항목은 출처 페이지를 여세요.",
     "Listen": "미리듣기",
     "Could not play audio preview": "오디오 미리듣기를 재생할 수 없습니다"
   },
@@ -94,8 +88,6 @@
     "Casino": "Karten & Würfel",
     "Jingles": "Jingles",
     "Snow ground": "Schnee",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Durchsuche kostenlose 2D-Sprites/UI, 3D-Modelle, nahtlose CC0-Texturen und kuratierte CC0-Soundpakete. Unterstützte Modelle und CC0-Texturen lassen sich direkt herunterladen; Paket-Assets verlinken für die Agent-Übergabe auf ihre Quellseite. Prüfe vor der Nutzung Quelle und Lizenz.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Nutze openmotion_asset_manage mit browse_models, meiner conversationId, dimension=2d und query=tileset für Dungeon-Tiles. Nutze dimension=3d für Modelle, dimension=texture für nahtlose CC0-PBR-Texturen oder dimension=audio für kuratierte CC0-Soundpakete. Lade unterstützte Assets mit acquire_model herunter oder öffne bei Paketen die Quellseite.",
     "Listen": "Anhören",
     "Could not play audio preview": "Audiovorschau konnte nicht abgespielt werden"
   },
@@ -119,8 +111,6 @@
     "Casino": "Cartes & dés",
     "Jingles": "Jingles",
     "Snow ground": "Neige",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Recherchez des sprites/UI 2D gratuits, des modèles 3D, des textures PBR CC0 sans couture et des packs audio CC0 sélectionnés. Les modèles et textures CC0 pris en charge se téléchargent directement ; les packs renvoient vers leur page source pour prise en charge par l’Agent. Vérifiez la source et la licence avant usage.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Utilisez openmotion_asset_manage avec browse_models, mon conversationId, dimension=2d et query=tileset pour afficher des tuiles de donjon. Utilisez dimension=3d pour les modèles, dimension=texture pour les textures PBR CC0 ou dimension=audio pour les packs audio CC0. Téléchargez les éléments pris en charge via acquire_model ou ouvrez la page source pour les packs.",
     "Listen": "Écouter",
     "Could not play audio preview": "Impossible de lire l’aperçu audio"
   },
@@ -144,8 +134,6 @@
     "Casino": "Карты и фишки",
     "Jingles": "Джинглы",
     "Snow ground": "Снег",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Ищите бесплатные 2D-спрайты/UI, 3D-модели, бесшовные CC0-текстуры и подборки CC0-звуков для игр. Поддерживаемые модели и CC0-текстуры скачиваются напрямую, а для наборов открывается страница источника для передачи Агенту. Перед использованием проверяйте источник и лицензию.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Вызови openmotion_asset_manage с browse_models, моим conversationId, dimension=2d и query=tileset, чтобы показать тайлы подземелья. Используй dimension=3d для моделей, dimension=texture для бесшовных CC0-текстур или dimension=audio для CC0-звуков. Скачивай поддерживаемые ассеты через acquire_model или открывай источник для наборов.",
     "Listen": "Слушать",
     "Could not play audio preview": "Не удалось воспроизвести аудио"
   },
@@ -169,8 +157,6 @@
     "Casino": "Cartas y fichas",
     "Jingles": "Jingles",
     "Snow ground": "Nieve",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Busca sprites/UI 2D gratuitos, modelos 3D, texturas PBR CC0 sin costuras y paquetes de audio CC0 seleccionados. Los modelos y texturas CC0 compatibles se descargan directamente; los paquetes enlazan a su página de origen para entrega al Agente. Revisa la fuente y la licencia antes de usarlos.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Usa openmotion_asset_manage con browse_models, mi conversationId, dimension=2d y query=tileset para mostrar tiles de mazmorra. Usa dimension=3d para modelos, dimension=texture para texturas PBR CC0 o dimension=audio para paquetes de sonido CC0. Descarga los compatibles con acquire_model o abre la página de origen para los paquetes.",
     "Listen": "Escuchar",
     "Could not play audio preview": "No se pudo reproducir la vista previa de audio"
   },
@@ -194,8 +180,6 @@
     "Casino": "Cartas e fichas",
     "Jingles": "Vinhetas",
     "Snow ground": "Neve",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Pesquise sprites/UI 2D gratuitos, modelos 3D, texturas PBR CC0 sem emenda e pacotes de áudio CC0 selecionados. Modelos e texturas CC0 compatíveis baixam direto; pacotes levam à página de origem para o Agente baixar. Verifique fonte e licença antes de usar.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Use openmotion_asset_manage com browse_models, meu conversationId, dimension=2d e query=tileset para mostrar tiles de masmorra. Use dimension=3d para modelos, dimension=texture para texturas PBR CC0 ou dimension=audio para pacotes de som CC0. Baixe itens compatíveis com acquire_model ou abra a página de origem para pacotes.",
     "Listen": "Ouvir",
     "Could not play audio preview": "Não foi possível reproduzir a prévia de áudio"
   },
@@ -219,8 +203,6 @@
     "Casino": "Carte e fiches",
     "Jingles": "Jingle",
     "Snow ground": "Neve",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Cerca sprite/UI 2D gratuiti, modelli 3D, texture PBR CC0 senza cuciture e pacchetti audio CC0 selezionati. I modelli e le texture CC0 supportati si scaricano direttamente; i pacchetti rimandano alla pagina di origine per l’Agent. Controlla fonte e licenza prima dell’uso.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Usa openmotion_asset_manage con browse_models, il mio conversationId, dimension=2d e query=tileset per mostrare tile da dungeon. Usa dimension=3d per modelli, dimension=texture per texture PBR CC0 o dimension=audio per pacchetti audio CC0. Scarica gli elementi supportati con acquire_model o apri la pagina sorgente per i pacchetti.",
     "Listen": "Ascolta",
     "Could not play audio preview": "Impossibile riprodurre l’anteprima audio"
   },
@@ -244,8 +226,6 @@
     "Casino": "Kart ve çip",
     "Jingles": "Jingle’lar",
     "Snow ground": "Kar",
-    "Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.": "Ücretsiz 2D sprite/UI, 3D modeller, kesintisiz CC0 dokular ve seçilmiş CC0 oyun ses paketlerini arayın. Desteklenen modeller ve CC0 dokular doğrudan indirilir; paket öğeleri Agent aktarımı için kaynak sayfasına yönlendirir. Kullanmadan önce kaynak ve lisansı kontrol edin.",
-    "Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.": "Zindan karolarını göstermek için openmotion_asset_manage aracını browse_models, conversationId, dimension=2d ve query=tileset ile kullan. Modeller için dimension=3d, kesintisiz CC0 PBR dokular için dimension=texture, seçilmiş CC0 ses paketleri için dimension=audio kullan. Desteklenenleri acquire_model ile indir, paketler için kaynak sayfasını aç.",
     "Listen": "Dinle",
     "Could not play audio preview": "Ses önizlemesi oynatılamadı"
   }
