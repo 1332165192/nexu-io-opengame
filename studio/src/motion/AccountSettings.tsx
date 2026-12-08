@@ -24,7 +24,7 @@ import { clearActiveTemplateAttribution, consumePendingAttribution, evaluateEnti
 import { setMotionSignedIn } from './trackingContext';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { saveUpgradeIntent } from './upgradeIntent';
-import { formatBalance } from './BalanceEntry';
+import { formatBalance } from './balanceFormat';
 
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
