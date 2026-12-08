@@ -105,7 +105,9 @@ export type CommunityCreateRequest = { item: CommunityFeedItem; prompt: string }
  * a reader can follow. Each post is our own short summary linking to the original, with one action that starts a
  * new game from it.
  */
-export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn, trackingPage = 'explore' }: {
+export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn, trackingPage = 'explore', active = true }: {
+  /** Whether the host page is showing; a hidden kept-alive host reports no exposure. */
+  active?: boolean;
   /** The page the feed sits on, for Tracking v2: `explore` on /explore/community, `home` in the home composer's game tab, `studio` on the Game Studio route. */
   trackingPage?: CommunityPage;
   /** Whether the reader is signed in; `false` sends a like or reaction to sign-in first. Unknown is treated as signed in. */
@@ -185,9 +187,10 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
 
   // v2 exposure: now, and again if the tracking config turns v2 on after the feed is already showing.
   useEffect(() => {
+    if (!active) return;
     reportCommunityFeedViewed(trackingPage);
     return onTrackingV2Activated(() => reportCommunityFeedViewed(trackingPage));
-  }, [trackingPage]);
+  }, [trackingPage, active]);
 
   // Likes brought back from the server (or rolled back after a 4xx rejection) replace this browser's copy.
   useEffect(() => {

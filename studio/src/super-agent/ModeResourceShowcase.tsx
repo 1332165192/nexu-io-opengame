@@ -2049,6 +2049,7 @@ export function ModeResourceShowcase({
     return (
       <GameCommunityFeed
         trackingPage={communityTrackingPage}
+        active={active}
         signedIn={cloud ? !cloudGuest : getMotionSignedIn()}
         onRequireSignIn={communityChrome?.openAccountSettings}
         games={publishedGameTemplates}

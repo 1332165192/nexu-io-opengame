@@ -477,3 +477,14 @@ it('reports the feed exposure again once Tracking v2 turns on after the feed is 
   expect(v2ActivationListeners.size).toBe(0);
   root = createRoot(container);
 });
+
+it('reports no v2 exposure while its host is hidden, and reports it when the host shows again', async () => {
+  act(() => root.unmount());
+  vi.mocked(trackV2ElementViewed).mockClear();
+  root = createRoot(container);
+  await act(async () => { root.render(<GameCommunityFeed items={items} trackingPage="home" active={false} />); });
+  expect(vi.mocked(trackV2ElementViewed)).not.toHaveBeenCalled();
+  expect(v2ActivationListeners.size).toBe(0);
+  await act(async () => { root.render(<GameCommunityFeed items={items} trackingPage="home" active />); });
+  expect(vi.mocked(trackV2ElementViewed).mock.calls.map(([props]) => props)).toEqual([{ page: 'home', area: 'community_feed', element: 'feed' }]);
+});
