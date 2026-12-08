@@ -2,7 +2,9 @@ import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type 
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
 import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
+import { CatalogUnavailableError, readBuiltInKitPreview, searchModels } from '../../gateway/model-catalog.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
+import { ToolInputError } from '../../shared/tool-input-error.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
 import { formatFileVersion } from '../studio/etag.ts';
 import { readMcpProjectFile, type ProjectFileQuery } from '../mcp/project-file-read.ts';
@@ -3986,9 +3988,29 @@ export function createApiApp(deps: CreateApiAppDeps): {
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, guardedCloudBridge);
 
   for (const prefix of ['/cloud-api', '/motion-api']) {
-    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, authMiddleware, requireScope('assets:read'), toCloudBridge);
+    // Catalog reads use shared assets and do not need a workspace or the data disk.
+    app.get(`${prefix}/model-catalog/search`, async c => {
+      const { q, dimension, cursor } = c.req.query();
+      c.header('Cache-Control', 'no-store');
+      try {
+        return c.json(await searchModels(q, dimension, cursor));
+      } catch (error) {
+        if (error instanceof ToolInputError) return c.json({ error: error.message }, 400);
+        if (error instanceof CatalogUnavailableError) return c.json({ error: error.message }, 503);
+        throw error;
+      }
+    });
+    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, async c => {
+      const { category, name } = c.req.param();
+      const png = name.endsWith('.png') && await readBuiltInKitPreview(category, name.slice(0, -4));
+      if (!png) return c.json({ error: 'Unknown prop preview' }, 404);
+      return new Response(new Uint8Array(png), { headers: {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    });
     app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
-    app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
     app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
     app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
   }

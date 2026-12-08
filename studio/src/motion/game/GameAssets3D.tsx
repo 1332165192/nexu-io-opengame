@@ -1,10 +1,10 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { RemixIcon } from '../../../../packages/design-system/react/RemixIcons';
 import type { CatalogModel } from '../../../../shared/model-catalog';
 import { useI18n } from '../../i18n/I18n';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { getCloudAuthHint, subscribeCloudAuthHint, useCloudAccountEpoch, useCloudDisklessMode } from '../../utils/cloudRuntime';
-import { motionApi, type MotionApiError } from '../useWorkspace';
+import { motionApi } from '../useWorkspace';
 import { send, slugField } from '../reporting';
 import './gameAssets3D.css';
 import { ChipRail } from './ChipRail';
@@ -50,38 +50,24 @@ export async function loadGameAssets(signal?: AbortSignal): Promise<GameAsset[]>
  */
 type GameAssetProps = {
   onUse: (prompt: string, asset: GameAsset) => void;
-  onRequireSignIn?: () => void;
   load?: typeof loadGameAssets;
 };
 
-export function GameAssets3D(props: GameAssetProps) {
-  const cloud = useCloudDisklessMode();
-  const auth = useSyncExternalStore(subscribeCloudAuthHint, getCloudAuthHint, getCloudAuthHint);
-  const accountEpoch = useCloudAccountEpoch();
-  if (cloud && auth !== 'authenticated') return <AssetSignIn onClick={props.onRequireSignIn} />;
-  return <GameAssetCatalog key={accountEpoch} {...props} />;
-}
-
-function AssetSignIn({ onClick }: { onClick?: () => void }) {
+export function GameAssets3D({ onUse, load = loadGameAssets }: GameAssetProps) {
   const { t } = useI18n();
-  return <div className="om-game-assets-empty">
-    <Button type="button" variant="secondary" className="om-button" onClick={onClick}>{t('Sign in to continue')}</Button>
-  </div>;
-}
-
-function GameAssetCatalog({ onUse, onRequireSignIn, load = loadGameAssets }: GameAssetProps) {
-  const { t } = useI18n();
+  const useInChat = t('Use in chat');
   const [assets, setAssets] = useState<GameAsset[] | null>(null);
-  const [failure, setFailure] = useState<'load' | 'auth' | null>(null);
+  const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [category, setCategory] = useState('all');
+  const [query, setQuery] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setFailure(null);
+    setFailed(false);
     void load(controller.signal).then(list => {
       if (!controller.signal.aborted) setAssets(list);
-    }).catch((error: MotionApiError) => {
-      if (!controller.signal.aborted) setFailure(error?.status === 401 ? 'auth' : 'load');
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
   }, [load, attempt]);
@@ -90,10 +76,11 @@ function GameAssetCatalog({ onUse, onRequireSignIn, load = loadGameAssets }: Gam
     return [...Object.keys(CATEGORY_LABELS).filter(id => present.has(id)), ...[...present].filter(id => !(id in CATEGORY_LABELS))];
   }, [assets]);
   const label = (id: string) => (CATEGORY_LABELS[id] ? t(CATEGORY_LABELS[id], undefined, '3D asset category') : id);
-  const matches = (assets ?? []).filter(asset => category === 'all' || asset.category === category);
+  const search = query.trim().toLowerCase();
+  const matches = (assets ?? []).filter(asset => (category === 'all' || asset.category === category)
+    && asset.title.toLowerCase().includes(search));
 
-  if (failure === 'auth') return <AssetSignIn onClick={onRequireSignIn} />;
-  if (failure) {
+  if (failed) {
     return <div className="om-game-assets-empty" role="alert">
       <span>{t('Free assets could not be loaded.')}</span>
       <Button type="button" variant="secondary" className="om-button" onClick={() => setAttempt(n => n + 1)}>{t('Retry')}</Button>
@@ -101,6 +88,11 @@ function GameAssetCatalog({ onUse, onRequireSignIn, load = loadGameAssets }: Gam
   }
   return (
     <section className="om-game-assets" aria-label={t('Free assets')}>
+      <div className="om-field om-search-field">
+        <RemixIcon name="search-line" size={16} />
+        <input type="search" data-panel-search-input value={query} onChange={event => setQuery(event.target.value)}
+          aria-label={t('Search assets')} placeholder={t('Search assets')} />
+      </div>
       <div className="om-game-assets-bar">
         <ChipRail className="om-game-assets-chips" role="group" aria-label={t('Free asset categories')}>
           {['all', ...categories].map(id => (
@@ -112,18 +104,24 @@ function GameAssetCatalog({ onUse, onRequireSignIn, load = loadGameAssets }: Gam
         </ChipRail>
         {assets && <span className="om-muted" role="status">{t('{count} 3D props', { count: matches.length })}</span>}
       </div>
-      {assets && !assets.length ? <p className="om-muted">{t('No free assets yet.')}</p> : (
+      {assets && !matches.length ? <p className="om-muted">{t(assets.length ? 'No assets found' : 'No free assets yet.')}</p> : (
         <ul className="om-game-assets-grid">
           {!assets && Array.from({ length: 10 }, (_, index) => <li key={index}><Skeleton /></li>)}
           {matches.map((asset, index) => (
             <li key={asset.id}>
-              <Button variant="plain" type="button" className="om-game-asset" title={asset.title} onClick={() => {
+              <Button variant="plain" type="button" className="om-game-asset" title={asset.title} aria-label={`${useInChat} · ${asset.title}`} onClick={() => {
                 // `environment/brazier_pillar` reports as `environment-brazier-pillar` (tracking slugs allow letters, digits and hyphens).
                 send('ui_click', { ...track, element: 'open_asset', position: index + 1, ...slugField('resource_id', asset.id.replace(/^opengame-kits:/, '').replace(/[/_]/g, '-')) });
                 onUse(t('Make a 3D game with the built-in prop “{title}” ({id}).', { title: asset.title, id: asset.id }), asset);
               }}>
-                <img src={asset.thumbnailUrl} alt="" loading="lazy" />
-                <span><strong>{asset.title}</strong><small className="om-muted">{label(asset.category)}</small></span>
+                <span className="om-game-asset-preview">
+                  <img src={asset.thumbnailUrl} alt="" loading="lazy" />
+                  <span className="om-game-asset-action">{useInChat}</span>
+                </span>
+                <span className="om-game-asset-details">
+                  <strong>{asset.title}</strong>
+                  <small className="om-muted">{label(asset.category)}</small>
+                </span>
               </Button>
             </li>
           ))}

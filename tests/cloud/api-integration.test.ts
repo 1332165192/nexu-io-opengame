@@ -3259,6 +3259,36 @@ describe('Cloud API Entrypoint — End-to-End Product, Studio & Streamable HTTP 
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Routes', () => {
+  it('lets guests browse free model catalog pages and previews while protecting workspace actions', async () => {
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+    for (const prefix of ['/motion-api', '/cloud-api']) {
+      const catalog = `${prefix}/model-catalog`;
+      const search = `${catalog}/search?q=opengame-kits&dimension=3d`;
+      const first = await app.request(search);
+      assert.equal(first.status, 200);
+      const { models, nextCursor } = await first.json();
+      assert.ok(models.length > 0 && models.every(model => model.provider === 'opengame-kits'));
+      assert.equal(typeof nextCursor, 'string');
+
+      const next = await app.request(`${search}&cursor=${encodeURIComponent(nextCursor)}`);
+      assert.equal(next.status, 200);
+      const secondPage = (await next.json()).models;
+      assert.ok(secondPage.length > 0 && secondPage.every(model => models.every(firstModel => firstModel.id !== model.id)));
+      assert.equal((await app.request(`${search}&cursor=invalid`)).status, 400);
+
+      const preview = await app.request(models[0].thumbnailUrl.replace('/motion-api', prefix));
+      assert.equal(preview.status, 200);
+      assert.equal(preview.headers.get('content-type'), 'image/png');
+      assert.deepEqual(Buffer.from(await preview.arrayBuffer()).subarray(0, 4), Buffer.from([137, 80, 78, 71]));
+      assert.equal((await app.request(`${catalog}/kit-preview/vehicles/missing.png`)).status, 404);
+
+      for (const action of ['import', 'acquire', 'open']) {
+        assert.equal((await app.request(`${catalog}/${action}`, { method: 'POST' })).status, 401, action);
+      }
+    }
+    assert.equal((await app.request('/motion-api/assets')).status, 401);
+  });
+
   it('wires /motion-api/models, /motion-api/account, /motion-api/integration, catalog & P2 501 routes', async () => {
     const { app } = createApiFixture({ config: { AUTH_MODE: 'dev' } });
 

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n/I18n';
 import { setCachedCloudDisklessMode, setCloudAuthHint } from '../../utils/cloudRuntime';
+import { subscribeEntitlementModal } from '../entitlementModalBus';
 import { GameAssets3D, type GameAsset } from './GameAssets3D';
 
 vi.mock('../reporting', () => ({ send: vi.fn(), slugField: (key: string, value?: string) => (value ? { [key]: value } : {}) }));
@@ -24,50 +25,70 @@ afterEach(() => {
   container?.remove();
   container = null;
   setCachedCloudDisklessMode(null);
+  setCloudAuthHint(null);
   vi.unstubAllGlobals();
 });
 
-async function mount(load?: () => Promise<GameAsset[]>, onUse = vi.fn(), onRequireSignIn = vi.fn()) {
+async function mount(load?: () => Promise<GameAsset[]>) {
+  const onUse = vi.fn();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => { root!.render(<I18nProvider><GameAssets3D load={load} onUse={onUse} onRequireSignIn={onRequireSignIn} /></I18nProvider>); });
+  await act(async () => { root!.render(<I18nProvider initialLocale="en"><GameAssets3D load={load} onUse={onUse} /></I18nProvider>); });
   await act(async () => { await Promise.resolve(); });
-  return { el: container, onUse, onRequireSignIn };
+  return { el: container, onUse };
 }
 const titles = (el: HTMLElement) => [...el.querySelectorAll('.om-game-asset strong')].map(node => node.textContent);
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find(node => node.textContent === text)!;
 
 describe('GameAssets3D', () => {
-  it('waits for a hosted session before fetching kit pages or preview images and clears them on sign-out', async () => {
+  it('loads both kit pages and hands back the same prompt for guests and signed-in users', async () => {
     setCachedCloudDisklessMode(true);
+    setCloudAuthHint('guest');
     const fetchPage = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), location.origin);
       expect(url.pathname).toBe('/motion-api/model-catalog/search');
       expect(url.searchParams.get('q')).toBe('opengame-kits');
       expect(url.searchParams.get('dimension')).toBe('3d');
       return url.searchParams.get('cursor') === 'kits/2'
-        ? Response.json({ models: [assets[1]] })
+        ? Response.json({ models: [assets[1], assets[2]] })
         : Response.json({ models: [assets[0]], nextCursor: 'kits/2' });
     });
     vi.stubGlobal('fetch', fetchPage);
-    const { el, onRequireSignIn } = await mount();
-    expect(fetchPage).not.toHaveBeenCalled();
-    await act(async () => setCloudAuthHint('guest'));
-    expect(el.querySelector('img')).toBeNull();
-    await act(async () => button(el, 'Sign in to continue').click());
-    expect(onRequireSignIn).toHaveBeenCalledOnce();
-    expect(fetchPage).not.toHaveBeenCalled();
+    const promptSignIn = vi.fn();
+    const unsubscribe = subscribeEntitlementModal(promptSignIn);
+    try {
+      const { el, onUse } = await mount();
+      expect(titles(el)).toEqual(assets.slice(0, 3).map(asset => asset.title));
+      expect(el.querySelector('img')?.getAttribute('src')).toBe(assets[0].thumbnailUrl);
+      await act(async () => button(el, 'Vehicles').click());
+      expect(titles(el)).toEqual([assets[1].title, assets[2].title]);
+      const search = el.querySelector<HTMLInputElement>('[aria-label="Search assets"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, ' Cargo ');
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(titles(el)).toEqual([assets[2].title]);
+      expect(promptSignIn).not.toHaveBeenCalled();
 
-    await act(async () => setCloudAuthHint('authenticated'));
-    expect(fetchPage).toHaveBeenCalledTimes(2);
-    expect(titles(el)).toEqual([assets[0].title, assets[1].title]);
-    expect(el.querySelector('img')?.getAttribute('src')).toBe(assets[0].thumbnailUrl);
+      const card = el.querySelector<HTMLButtonElement>('.om-game-asset')!;
+      const action = card.querySelector<HTMLElement>('.om-game-asset-action')!;
+      expect(action.textContent).toBe('Use in chat');
+      expect(card.getAttribute('aria-label')).toContain(assets[2].title);
+      const prompt = `Make a 3D game with the built-in prop “${assets[2].title}” (${assets[2].id}).`;
+      await act(async () => action.click());
+      expect(onUse).toHaveBeenCalledExactlyOnceWith(prompt, assets[2]);
 
-    await act(async () => setCloudAuthHint('guest'));
-    expect(el.querySelector('img')).toBeNull();
-    expect(titles(el)).toEqual([]);
-    expect(fetchPage).toHaveBeenCalledTimes(2);
+      setCloudAuthHint('authenticated');
+      await act(async () => card.click());
+      expect(onUse).toHaveBeenCalledTimes(2);
+      expect(onUse).toHaveBeenLastCalledWith(prompt, assets[2]);
+      expect(promptSignIn).not.toHaveBeenCalled();
+      expect(el.querySelector('.om-game-asset')).toBe(card);
+      expect(fetchPage).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('lists every prop and filters by category', async () => {
