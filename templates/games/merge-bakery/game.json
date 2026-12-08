@@ -77,7 +77,8 @@
     "mechanic-match-merge",
     "mechanic-simulation",
     "format-anime",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "remix": {
     "params": [

@@ -261,7 +261,7 @@ export const invalidFields = [
   'referenceVideoId', 'references', 'references[]', 'references[].assetId', 'references[].versionId', 'refresh',
   'requestId', 'requirements', 'review', 'review.conclusion', 'review.evidence', 'review.objectId',
   'review.range', 'review.range.end', 'review.range.start', 'review.source', 'review.versionId', 'sessionId',
-  'sort', 'source', 'sourcePath', 'start', 'summary', 'target', 'templateId', 'templateIds', 'templateIds[]',
+  'sort', 'source', 'sourcePath', 'start', 'summary', 'target', 'templateId', 'templateIds', 'templateIds[]', 'simulateBroken',
   'timestamps', 'timestamps[]', 'title', 'transcript', 'transcript.captionSettings',
   'transcript.captionSettings.pacing', 'transcript.captionSettings.position',
   'transcript.captionSettings.preset', 'transcript.captionSettings.scale', 'transcript.captionSettings.visible',
