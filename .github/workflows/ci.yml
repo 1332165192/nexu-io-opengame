@@ -436,7 +436,9 @@ jobs:
           python3 -B tests/test_game_template_dev_delivery.py
       - name: OpenGame read ownership
         if: matrix.suite == 'runtime'
-        run: node --test --test-name-pattern='Cloud read ownership' tests/cloud/api-integration.test.ts
+        run: |
+          node --test --test-name-pattern='Cloud read ownership' tests/cloud/api-integration.test.ts
+          node --test tests/cloud/game-search.test.ts tests/cloud/game-play.test.ts tests/cloud/game-interactions.test.ts tests/cloud/catalog-cas.test.ts tests/cloud/assets-cas.test.ts
       - name: Application diagnostics
         if: matrix.suite == 'runtime'
         run: node --test --test-skip-pattern="^CLI works without a running app" tests/diagnostics.test.ts

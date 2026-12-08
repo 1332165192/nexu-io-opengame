@@ -868,7 +868,7 @@ describe('Cloud read ownership', () => {
   }
 
   it('isolates project reads across OpenGame workspaces', async (t) => {
-    const { app, authStore, config, library, pgClient, services } = createApiFixture({
+    const { app, authStore, config, gateway, library, pgClient, services } = createApiFixture({
       config: { AUTH_MODE: 'oidc', APP_PRODUCT: 'opengame' },
     });
     async function createOwner(label: string) {
@@ -953,11 +953,75 @@ describe('Cloud read ownership', () => {
       const headers = { Authorization: `Bearer ${pat.token}` };
       const get = (pathname: string, method = 'GET') => app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), { headers, method });
       const call = await connectMcp(app, headers);
-      return { auth, project, message, review, source, jobId, mediaJobId, assetId, versionId, assetName, image, get, call };
+      return { auth, tokenId: pat.id, project, message, review, source, jobId, mediaJobId, assetId, versionId, assetName, image, get, call };
     }
 
     const a = await createOwner('a');
     const b = await createOwner('b');
+
+    await t.test('identity, workspaces, tokens, and connected apps belong to the caller', async () => {
+      for (const owner of [a, b]) {
+        const { userId, workspaceId } = owner.auth;
+        await authStore.createOAuthClient({
+          clientId: userId, clientName: `Client ${userId}`, clientSecretHash: null,
+          redirectUris: ['http://localhost/callback'], grantTypes: ['authorization_code'], tokenEndpointAuthMethod: 'none',
+        });
+        await authStore.createOAuthToken({
+          clientId: userId, userId, workspaceId, accessTokenHash: createHash('sha256').update(userId).digest('hex'),
+          refreshTokenHash: null, scope: 'projects:read', resource: `${config.APP_PUBLIC_ORIGIN}/mcp`,
+          accessExpiresAt: new Date(Date.now() + 60_000), refreshExpiresAt: null,
+        });
+      }
+      for (const owner of [a, b]) {
+        for (const pathname of ['/auth/me', '/motion-api/account/workspaces', '/motion-api/account/summary']) {
+          const response = await owner.get(pathname);
+          assert.equal(response.status, 200, pathname);
+          const body = await response.json();
+          assert.deepEqual(body.workspaces.map((workspace: { id: string }) => workspace.id), [owner.auth.workspaceId]);
+          if (body.user) assert.equal(body.user.id, owner.auth.userId);
+        }
+        const tokens = await owner.get('/motion-api/tokens');
+        assert.equal(tokens.status, 200);
+        assert.deepEqual((await tokens.json()).tokens.map((token: { id: string }) => token.id), [owner.tokenId]);
+        const connections = await owner.get('/motion-api/connections');
+        assert.equal(connections.status, 200);
+        assert.deepEqual((await connections.json()).connections.map((connection: { clientId: string }) => connection.clientId), [owner.auth.userId]);
+      }
+    });
+
+    await t.test('model catalogs, workspace defaults, and MCP media actions use the current workspace', async (t) => {
+      const model = (await gateway.listMediaModels({ workspaceId: a.auth.workspaceId })).find(model => model.modality === 'image');
+      assert.ok(model);
+      const modelId = (workspaceId: string) => `opendesign:ownership-${workspaceId}`;
+      t.mock.method(gateway, 'listMediaModels', async ({ workspaceId }: { workspaceId: string }) => [
+        { ...model, id: modelId(workspaceId), modelId: modelId(workspaceId) },
+      ]);
+      for (const owner of [a, b]) {
+        const expected = modelId(owner.auth.workspaceId);
+        await authStore.updateWorkspaceDefaultModels(owner.auth.workspaceId, { image: expected });
+        for (const pathname of ['/motion-api/models', '/motion-api/models/catalog', '/motion-api/models/defaults']) {
+          const response = await owner.get(pathname);
+          assert.equal(response.status, 200, pathname);
+          const body = await response.json();
+          assert.deepEqual(body.defaults, { image: expected });
+          if (body.models) assert.deepEqual(body.models.map((item: { id: string }) => item.id), [expected]);
+        }
+        const status = await owner.get('/motion-api/models/status');
+        assert.equal(status.status, 200);
+        assert.deepEqual((await status.json()).routes, { image: expected });
+        const inspect = await owner.call('openmotion_media_use', { action: 'inspect' });
+        assert.equal(inspect.isError, undefined);
+        assert.deepEqual(inspect.structuredContent.routes, { image: expected });
+        const models = await owner.call('openmotion_media_use', { action: 'models' });
+        assert.equal(models.isError, undefined);
+        assert.deepEqual(models.structuredContent.models.map((item: { id: string }) => item.id), [expected]);
+        const reference = await owner.call('openmotion_media_use', { action: 'reference', provider: 'opendesign' });
+        const guide = await owner.get('/motion-api/models/providers/opendesign/reference');
+        assert.equal(guide.status, 200);
+        assert.equal(reference.isError, undefined);
+        assert.equal(reference.structuredContent.content, (await guide.json()).content);
+      }
+    });
 
     await t.test('GET project and session catalogs return only the current workspace data', async () => {
       for (const [owner, other] of [[a, b], [b, a]]) {
