@@ -753,7 +753,8 @@ const featureModels = () => {
   return {
     sunburst: { ...base, id: 'opendesign:gpt-image-2.6-sunburst', provider: 'opendesign', modelId: 'gpt-image-2.6-sunburst', label: 'gpt-image-2.6-sunburst' } as Model,
     flare: { ...base, id: 'opendesign:gpt-image-2.6-flare', provider: 'opendesign', modelId: 'gpt-image-2.6-flare', label: 'gpt-image-2.6-flare' } as Model,
-    seedream: { ...base, id: 'opendesign:seedream-5.5', provider: 'opendesign', modelId: 'seedream-5.5', label: 'seedream-5.5' } as Model,
+    seedream: { ...base, id: 'opendesign:seedream-5.5', provider: 'opendesign', modelId: 'seedream-5.5', label: 'seedream-5.5', maxInputImages: 10 } as Model,
+    singleRef: { ...base, id: 'opendesign:single-ref-editor', provider: 'opendesign', modelId: 'single-ref-editor', label: 'Single-Ref Editor', maxInputImages: 1 } as Model,
     flash: { ...base, id: 'opendesign:seedream-5.0-flash', provider: 'opendesign', modelId: 'seedream-5.0-flash', label: 'seedream-5.0-flash', maxInputImages: 10 } as Model,
     accountGpt: { ...base, id: 'account:gpt-image-2.6-sunburst', provider: 'account', modelId: 'gpt-image-2.6-sunburst', label: 'gpt-image-2.6-sunburst' } as Model,
   };
@@ -1079,7 +1080,7 @@ it.each([
     await click(picker('Generation model'));
     const names = optionNames();
     expect(names).toContain(modality === 'video' ? 'Wan 2.7' : 'GPT Image 2.6 Sunburst');
-    expect(names.includes('Seedream 5.5')).toBe(modality === 'image' && sceneId !== 'remove-background' && sceneId !== 'image-blend');
+    expect(names.includes('Seedream 5.5')).toBe(modality === 'image' && sceneId !== 'remove-background');
     expect(names.includes('Seedance 2.5')).toBe(modality === 'video');
     await click(picker('Generation model'));
   }
@@ -1339,10 +1340,11 @@ it('blends 2 to 5 references: blocks submit below two with a hint, numbers each 
   expect(hint()?.getAttribute('role')).toBe('status');
   expect(hint()?.textContent).toBe('Add at least {min} images to blend ({count}/{min}).');
   expect(translate).toHaveBeenCalledWith('Add at least {min} images to blend ({count}/{min}).', { min: 2, count: 0 });
-  // Seedream 5.5 accepts one reference, so it is never offered for blending.
+  // Single-reference models are never offered for blending; multi-reference models (Sunburst & Seedream 5.5) are offered.
   await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Generation model"]')!.click());
-  expect(optionNames()).not.toContain('Seedream 5.5');
+  expect(optionNames()).not.toContain('Single-Ref Editor');
   expect(optionNames()).toContain('GPT Image 2.6 Sunburst');
+  expect(optionNames()).toContain('Seedream 5.5');
   await act(async () => root.unmount()); root = createRoot(container);
 
   // One reference: still blocked, hint counts 1 of 2.
@@ -1362,7 +1364,7 @@ it('blends 2 to 5 references: blocks submit below two with a hint, numbers each 
 
   // Two references and a prompt: numbered badges sit beside (not on) the remove control and the request is sent.
   translate.mockClear();
-  await renderFeature('image-blend', { prompt: 'Place the speaker from Image 1 on the table in Image 2.', model: 'opendesign:seedream-5.5', references: [reference('one'), reference('two')] });
+  await renderFeature('image-blend', { prompt: 'Place the speaker from Image 1 on the table in Image 2.', model: 'opendesign:single-ref-editor', references: [reference('one'), reference('two')] });
   expect(hint()).toBeNull();
   const tiles = [...container.querySelectorAll('.om-scene-source-file[data-layout="grid"]')];
   expect(tiles).toHaveLength(2);
@@ -1697,14 +1699,14 @@ it('keeps Image blend upload actions available up to 5 images even with a 1-ref 
   const { mediaEditorDestination } = await import('./creativeStudios');
   const existing = featureModels();
   const multiCatalog = {
-    models: [existing.sunburst, existing.seedream],
+    models: [existing.sunburst, existing.singleRef],
     status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] },
   };
   const oneRef = [reference('hero-1')];
   const fiveRefs = ['hero-1', 'hero-2', 'hero-3', 'hero-4', 'hero-5'].map(id => reference(id));
 
-  // Even when Seedream 5.5 (1-ref) is pinned, Image blend keeps Upload/Choose open because Sunburst (multi-ref) is available.
-  await act(async () => root.render(<AssetComposer {...props} onUploadReference={vi.fn()} draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: oneRef }} studio={{
+  // Even when a 1-ref model is pinned, Image blend keeps Upload/Choose open because Sunburst (multi-ref) is available.
+  await act(async () => root.render(<AssetComposer {...props} onUploadReference={vi.fn()} draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: oneRef }} studio={{
     catalog: { catalog: multiCatalog, failed: false, retry: vi.fn() }, chooseModel: vi.fn(), remember: vi.fn(),
     destination: mediaEditorDestination('image-blend'),
   }} />));
@@ -1737,8 +1739,8 @@ it('keeps Image blend upload actions available up to 5 images even with a 1-ref 
   expect(container.querySelector('.om-source-actions')).not.toBeNull();
   await act(async () => root.unmount()); root = createRoot(container);
 
-  // A pinned Seedream 5.5 is never used for blending; Sunburst runs it instead.
-  await act(async () => root.render(<AssetComposer {...props} onUploadReference={vi.fn()} draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: [reference('hero-1'), reference('hero-2')] }} studio={{
+  // A pinned 1-ref model is never used for blending; Sunburst runs it instead.
+  await act(async () => root.render(<AssetComposer {...props} onUploadReference={vi.fn()} draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: [reference('hero-1'), reference('hero-2')] }} studio={{
     catalog: { catalog: multiCatalog, failed: false, retry: vi.fn() }, chooseModel: vi.fn(), remember: vi.fn(),
     destination: mediaEditorDestination('image-blend'),
   }} />));
@@ -1748,7 +1750,7 @@ it('keeps Image blend upload actions available up to 5 images even with a 1-ref 
 
   // When only a 1-ref model exists, nothing can blend: attaching stays open to the feature's limit but generation is blocked.
   await act(async () => root.render(<AssetComposer {...props} onUploadReference={vi.fn()} draft={{ modality: 'image', prompt: 'Hero in Tokyo', references: oneRef }} studio={{
-    catalog: { catalog: { models: [existing.seedream], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } }, failed: false, retry: vi.fn() },
+    catalog: { catalog: { models: [existing.singleRef], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } }, failed: false, retry: vi.fn() },
     chooseModel: vi.fn(), remember: vi.fn(),
     destination: mediaEditorDestination('image-blend'),
   }} />));
@@ -1770,7 +1772,7 @@ it('shows reference quota counter, compact thumbnail grid, drag/paste upload, st
   const { mediaEditorDestination } = await import('./creativeStudios');
   const existing = featureModels();
   const multiCatalog = {
-    models: [existing.sunburst, existing.seedream],
+    models: [existing.sunburst, existing.singleRef],
     status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] },
   };
   const onUploadFiles = vi.fn();
@@ -1782,13 +1784,13 @@ it('shows reference quota counter, compact thumbnail grid, drag/paste upload, st
     destination: mediaEditorDestination('image-blend'),
   };
 
-  // 1 reference with Seedream 5.5 selected -> shows 1 / 5 counter and grid layout.
+  // 1 reference with a 1-ref model pinned -> shows 1 / 5 counter and grid layout.
   await act(async () => root.render(<AssetComposer
     {...props}
     onUploadReference={vi.fn()}
     onUploadFiles={onUploadFiles}
     onInfo={onInfo}
-    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: [reference('hero-1')] }}
+    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: [reference('hero-1')] }}
     studio={studio}
   />));
   expect(container.querySelector('.om-scene-source-count')?.textContent).toBe('1 / 5');
@@ -1847,7 +1849,7 @@ it('shows reference quota counter, compact thumbnail grid, drag/paste upload, st
     onUploadFiles={onUploadFiles}
     uploadingReferences
     onInfo={onInfo}
-    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: [reference('hero-1')] }}
+    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: [reference('hero-1')] }}
     studio={studio}
   />));
   const uploadingBtn = container.querySelector<HTMLButtonElement>('.om-source-actions button')!;
@@ -1861,7 +1863,7 @@ it('shows reference quota counter, compact thumbnail grid, drag/paste upload, st
     onUploadReference={vi.fn()}
     onUploadFiles={onUploadFiles}
     onInfo={onInfo}
-    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: [reference('hero-1'), reference('hero-2')] }}
+    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: [reference('hero-1'), reference('hero-2')] }}
     studio={studio}
   />));
   expect(container.querySelector('.om-scene-source-count')?.textContent).toBe('2 / 5');
@@ -1875,7 +1877,7 @@ it('shows reference quota counter, compact thumbnail grid, drag/paste upload, st
     onUploadReference={vi.fn()}
     onUploadFiles={onUploadFiles}
     onInfo={onInfo}
-    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.seedream.id, references: [reference('hero-1'), reference('hero-2'), reference('hero-3')] }}
+    draft={{ modality: 'image', prompt: 'Hero in Tokyo', model: existing.singleRef.id, references: [reference('hero-1'), reference('hero-2'), reference('hero-3')] }}
     studio={studio}
   />));
   expect(onInfo).not.toHaveBeenCalled();
