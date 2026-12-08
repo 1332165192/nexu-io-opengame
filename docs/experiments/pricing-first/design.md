@@ -36,7 +36,12 @@ or feature-gate behavior. Do not reuse web sign-in as local authorization.
 
 ## Assignment and attribution
 
-The source checkout has opt-in environment switches (e.g.
+The earlier Black Friday modal trial (#248, commit `49a5ef0619`) used
+sticky random 50/50 browser-profile localStorage labels and joined
+payments through the claim's entry ID. #306 ended that trial;
+`magi2LaunchModalConfig.ts` now serves the winning arm with a QA preview
+URL override. Do not reuse a browser-profile assignment or preview URL
+for device-level pricing enrollment. The source checkout has opt-in environment switches (e.g.
 `shared/kernel-mode.ts`) and Studio build/runtime environment switches
 (`studio/src/components/editor/manualEditingAvailability.ts`), not an
 existing remote device-bucketing service. The landing site's experiment
@@ -56,7 +61,8 @@ account or browser cookie. SHA-256 of
 in one arm across workspaces, hooks and sessions. No fallback for an
 unavailable device identity. Respect the existing telemetry preference,
 environment lock, and browser DNT. Only telemetry-enabled devices with
-available identity are eligible for assignment. A/A and future A/B are
+available identity are eligible for assignment. Require the existing
+`deploymentMode() === 'local'` predicate (exclude hybrid and cloud). A/A and future A/B are
 separate analysis phases; do not pool their results. Reuse the label hash
 for the later treatment only after the A/A acceptance and new release
 are authorized. Prevent overlapping phases and wait for the previous
@@ -106,11 +112,13 @@ patch:**
   existing no-device-data-in-URL boundary. The receipt join provides
   derived device/arm attribution for matches; it does **not** claim
   direct device/arm metadata on the authoritative receipt.
-- The landing checkout helper `__odRecordCampaignEntry` in
-  `od-landing/app/_lib/posthog-analytics.ts` sets source product to
-  `open_design` even when it preserves an inbound entry ID. Verify
-  the actual deployed checkout path, and correct product propagation
-  before A/B. Current source inspection is not a live checkout test.
+- Landing previously overwrote the source with `open_design` in
+  `app/_lib/posthog-analytics.ts` (old checkout `68e50e2f`). Its inspected
+  `origin/main` at `b6244282` now uses `app/_lib/campaign-handoff.ts`,
+  preserving a validated complete inbound entry tuple and `od_origin`
+  such as `opengame`. Verify that the deployed site includes this fix,
+  then test Pricing → web sign-in → checkout → receipt attribution.
+  Source inspection is not a live checkout test.
 - With billing/measurement owners, prefer server-side entry correlation
   to enrich receipts rather than sending a persistent device identifier
   via external URLs. If direct receipt metadata is required, extend
@@ -213,14 +221,16 @@ A short run can establish UX improvement, not business noninferiority.
    enrollment end, version and rollout coverage. Run at least 7 full
    enrollment days and at least 200 assigned devices (extend at least
    to 14 days if needed; if still below 200, replan, not pass).
-   Hold the same flag/version through another 7 days for matured D7.
+   Hold the same flag/version through another 7 days plus 15 minutes
+   for matured D7 and a clock-skew sensitivity check.
    Examine the whole cohort, not just the devices that signed in.
 3. In [PostHog project 420348](https://us.posthog.com/project/420348),
    run the aggregate SQL below. Replace the historical example
    boundaries with the recorded UTC dates; keep the enrollment end and
    observation end distinct. The example dates are not a launch plan.
    No settings or existing insights change is needed.
-   - [aa-quality.sql](aa-quality.sql): SRM on unique devices, not events.
+   - [aa-quality.sql](aa-quality.sql): SRM on unique first-enrolled
+     devices, not events, including crossover checks in the follow-up.
      Require zero crossovers/conflicting entry IDs, no known-device
      unassigned arm; unknown device coverage <=5% of entries (otherwise
      investigate platform/version). Pearson chi-square
@@ -235,12 +245,23 @@ A short run can establish UX improvement, not business noninferiority.
      in coverage, pending a verified reason for any missing report.
      Terminal matches are *not* expected on every click; investigate
      gaps using start/terminal data and comparison to ordinary click logs.
+   - [aa-reverse-coverage.sql](aa-reverse-coverage.sql): independently
+     match same-version local commercial terminal entries to Studio clicks
+     and the new entry event. Restrict to approved rollout versions;
+     unobserved eligibility, DNT and existing authorization mean
+     unmatched terminals are diagnostic, not automatically failures.
    - [aa-auth-guardrail.sql](aa-auth-guardrail.sql): terminal attempt success,
-     cancellation and expiry by assigned device and commercial, functional
-     gate or other hook. Compare both functional-gate and overall local
+     cancellation and expiry by assigned device and commercial, explicit
+     functional sign-in, paid-feature gate or other hook; use the
+     assigned-device denominator even for devices with no attempts. Compare both functional-gate and overall local
      success with a separate same-version all-local baseline.
    - [aa-funnel.sql](aa-funnel.sql): D7 ITT observed receipts and
-     authorization outcomes per arm. Compare D1 actual render, D7
+     authorization outcomes per arm, splitting initial and upgrade.
+     Allow up to 15 minutes of clock skew for exact entry-receipt joins;
+     audit negative-time matches and near-D7-boundary sensitivity.
+     The entry/eligibility event uses device time, not authoritative billing
+     time; investigate out-of-bound skew rather than silently discard
+     payments. Compare D1 actual render, D7
      terminal completion/expiry, checkout, payment and refund using
      audited receipt/render data as it becomes available. Use exact
      binomial intervals at low counts and report differences with

@@ -1783,7 +1783,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const summary = await gateway.account.summary(url.searchParams.get('refresh') === 'true');
         // The click's authoritative account read precedes the existing CLI route, regardless of its result.
         if (url.searchParams.has('pricing_entry_id')) {
-          void trackPricingEntry(context.tracking, summary.state, url.searchParams, req.headers.dnt === '1').catch(() => {});
+          void trackPricingEntry(context.tracking, summary.state, url.searchParams, req.headers.dnt === '1', deploymentMode()).catch(() => {});
         }
         return json(res, 200, summary);
       }

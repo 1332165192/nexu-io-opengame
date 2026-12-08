@@ -8,12 +8,13 @@ WITH entries AS (
     any(toString(properties.hook_id)) AS hook,
     any(toString(properties.app_version)) AS version,
     any(toString(properties.platform)) AS platform,
-    min(timestamp) AS clicked_at
+    min(coalesce(parseDateTimeBestEffortOrNull(toString(properties.entry_occurred_at)), timestamp)) AS clicked_at
   FROM events WHERE event = 'pricing_entry_attribution'
     AND properties.env = 'production' AND properties.product = 'opengame'
     AND properties.experiment_id = 'opengame_pricing_first_v1'
     AND properties.experiment_phase = 'aa'
     AND properties.device_id_source = 'platform'
+    AND match(toString(properties.device_id), '^omd_[0-9a-f]{64}$')
     AND properties.experiment_arm IN ('control', 'treatment')
     AND timestamp >= toDateTime('2026-12-01 00:00:00', 'UTC')
     AND timestamp < toDateTime('2026-12-08 00:00:00', 'UTC')
@@ -41,14 +42,15 @@ WITH entries AS (
     AND timestamp < toDateTime('2026-12-09 00:00:00', 'UTC')
   GROUP BY entry
 )
-SELECT e.arm AS arm, e.hook AS hook, e.version AS version, e.platform AS platform,
+SELECT toDate(e.clicked_at) AS day, e.arm AS arm, e.hook AS hook, e.version AS version, e.platform AS platform,
   uniqExact(e.device) AS devices, count() AS entries,
   countIf(notEmpty(c.entry)) AS click_matches,
   countIf(notEmpty(c.entry) AND (e.hook != c.hook OR e.device != c.device)) AS click_mismatches,
   countIf(c.destination = 'sign_in') AS sign_in_destination,
   countIf(c.destination = 'landing_pricing') AS fallback_destination,
+  countIf(c.destination = 'amr_plans') AS plans_destination,
   countIf(notEmpty(a.entry)) AS terminal_matches,
   countIf(notEmpty(a.entry) AND (e.hook != a.hook OR e.device != a.device)) AS terminal_mismatches
 FROM entries e LEFT JOIN clicks c ON e.entry = c.entry
 LEFT JOIN attempts a ON e.entry = a.entry
-GROUP BY arm, hook, version, platform ORDER BY arm, hook, version, platform LIMIT 500
+GROUP BY day, arm, hook, version, platform ORDER BY day, arm, hook, version, platform LIMIT 2000

@@ -276,3 +276,23 @@ it('attributes a public guest click at the authoritative check without changing 
   expect(request).toHaveBeenCalledWith('settings/account/login', 'POST', { hookId: 'header_pricing', entryId, studioId: 'header', modality: 'all' });
   expect(window.open).not.toHaveBeenCalled();
 });
+
+it('preserves account reads without attribution for DNT and feature gates', async () => {
+  setMotionSignedIn(false);
+  try {
+    vi.stubGlobal('navigator', { doNotTrack: '1' });
+    serve({ 'settings/account': [signedOut], 'settings/account/login': [authorizing] });
+    routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_header_pricing', entryId);
+    await flush();
+    expect(request).toHaveBeenCalledWith('settings/account');
+    expect(request).toHaveBeenCalledWith('settings/account/login', 'POST', { hookId: 'header_pricing', entryId, studioId: 'header', modality: 'all' });
+    expect(request.mock.calls.some(call => call[0].includes('pricing_entry_id'))).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+  resetPendingUpgradeSignIn();
+  request.mockReset();
+  serve({ 'settings/account': [signedOut], 'settings/account/login': [authorizing] });
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'opengame_studio_free_gate', entryId);
+  await flush();
+  expect(request).toHaveBeenCalledWith('settings/account');
+  expect(request.mock.calls.some(call => call[0].includes('pricing_entry_id'))).toBe(false);
+});

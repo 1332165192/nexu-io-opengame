@@ -4,6 +4,7 @@ import { loadDeviceIdentity, type DeviceIdentity } from '../tracking/device.ts';
 import { currentProductId } from './product-identity.ts';
 import { isPricingExperimentHook, pricingExperimentId, type PricingExperimentHook } from './pricing-experiment.ts';
 import type { OmTracking } from './tracking.ts';
+import type { DeploymentMode } from './agent-runtimes.ts';
 import type { AccountSummary } from './provider-directory.ts';
 
 export function pricingExperimentArm(device: DeviceIdentity): 'control' | 'treatment' | 'unassigned' {
@@ -21,13 +22,14 @@ export function pricingExperimentEnabled(env: NodeJS.ProcessEnv = process.env): 
 type PricingEntry = {
   product: string;
   env: NodeJS.ProcessEnv;
+  mode: DeploymentMode;
   state: AccountSummary['state'];
   hookId: unknown;
   entryId: unknown;
 };
 
 function eligible(input: PricingEntry): input is PricingEntry & { hookId: PricingExperimentHook; entryId: string } {
-  return input.product === 'opengame' && input.env.OPENMOTION_DEPLOYMENT_MODE?.trim().toLowerCase() !== 'cloud'
+  return input.product === 'opengame' && input.mode === 'local' && input.env.OPENMOTION_DEPLOYMENT_MODE?.trim().toLowerCase() !== 'cloud'
     && input.state === 'signed-out' && isPricingExperimentHook(input.hookId)
     && typeof input.entryId === 'string' && uuid.test(input.entryId);
 }
@@ -49,11 +51,11 @@ export function pricingEntryFields(input: PricingEntry & { occurredAt: string; d
 // the existing tracking sender attaches the same pseudonymous device_id to the entry event.
 // AMR receipts retain the product-prefixed entry_id, which is the cross-service join key.
 export async function trackPricingEntry(
-  tracking: OmTracking | undefined, state: AccountSummary['state'], params: URLSearchParams, dnt: boolean,
+  tracking: OmTracking | undefined, state: AccountSummary['state'], params: URLSearchParams, dnt: boolean, mode: DeploymentMode,
 ) {
   if (dnt || !tracking?.enabled()) return;
   const input: PricingEntry = {
-    product: currentProductId(), env: process.env, state,
+    product: currentProductId(), env: process.env, state, mode,
     hookId: params.get('pricing_hook_id'), entryId: params.get('pricing_entry_id'),
   };
   if (!eligible(input)) return;
