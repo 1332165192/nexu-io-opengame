@@ -236,6 +236,51 @@ test('a Pilot tool card shows its arguments, its result and the artifact a JSON 
   }
 }));
 
+// The fake supplies Pilot's documented native media result at the fixed-price boundary.
+// Link, not OpenGame, owns the actual admission decision and ledger.
+for (const balance of [0, 50, 500]) {
+  test(`cloud image task: Pilot media result for a fixture balance of ${balance} against a 100-credit price`, () => fixture(async store => {
+    const saved = { ...process.env };
+    const service = new SuperAgentConversations(store);
+    const insufficient = balance < 100;
+    const prompt = 'Generate one original geometric image.';
+    const pilot = startPilot(async () => ({}), () => true, session => session.project, () => [
+      { type: 'assistant', text: '', calls: [{ id: 'image-1', name: 'generate_media', arguments: { kind: 'image', model: 'gpt-image-2', prompt, filename: 'image.png' } }],
+        usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'toolUse' },
+      { type: 'tool', callId: 'image-1', name: 'generate_media', outcome: insufficient ? 'failed' : 'ok',
+        text: insufficient
+          ? '[media_error:insufficient_quota] Insufficient credits or balance for media generation.\nUser credits/balance are insufficient for media generation. Do not retry automatically; use procedural/code-drawn visuals or synthesized audio instead and inform the user.'
+          : JSON.stringify({ path: 'assets/image.png', kind: 'image', model: 'gpt-image-2' }) },
+    ]);
+    await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+    try {
+      process.env.APP_DEPLOYMENT_MODE = 'cloud';
+      process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+      process.env.PILOT_TICKET = 'test-ticket';
+      const runtime = {
+        origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
+        pilotAccess: testPilotAccess(createPilotClient()!),
+      };
+      const chat = await service.create({});
+      await service.start(chat.id, { requestId: 'req-image', text: prompt }, runtime);
+      await service.waitForChat(chat.id);
+      const persisted = await service.get(chat.id);
+      assert.equal(persisted.state, 'idle', persisted.error);
+      assert.equal(persisted.remote?.activeInput, undefined);
+      assert.equal(persisted.messages.find(message => message.role === 'user')?.text, prompt);
+      const card = persisted.messages.find(message => message.id === 'tool:image-1')?.toolEvent;
+      assert.ok(card);
+      assert.equal(card.status, insufficient ? 'failed' : 'completed');
+      assert.equal(card.actionCard?.kind, insufficient ? 'top_up' : undefined);
+      assert.equal(pilot.received.length, 1);
+    } finally {
+      await service.close();
+      process.env = saved;
+      await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+    }
+  }));
+}
+
 test('a Pilot turn on a migrated conversation ignores changes in its former local working directory', () => fixture(async store => {
   const saved = { ...process.env };
   const service = new SuperAgentConversations(store);
