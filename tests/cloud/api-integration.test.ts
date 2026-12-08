@@ -3266,13 +3266,13 @@ describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Ro
       const search = `${catalog}/search?q=opengame-kits&dimension=3d`;
       const first = await app.request(search);
       assert.equal(first.status, 200);
-      const { models, nextCursor } = await first.json();
+      const { models, nextCursor } = await first.json() as { models: Array<{ id: string; provider: string; thumbnailUrl: string }>; nextCursor?: string };
       assert.ok(models.length > 0 && models.every(model => model.provider === 'opengame-kits'));
       assert.equal(typeof nextCursor, 'string');
 
-      const next = await app.request(`${search}&cursor=${encodeURIComponent(nextCursor)}`);
+      const next = await app.request(`${search}&cursor=${encodeURIComponent(nextCursor!)}`);
       assert.equal(next.status, 200);
-      const secondPage = (await next.json()).models;
+      const secondPage = (await next.json() as { models: Array<{ id: string; provider: string }> }).models;
       assert.ok(secondPage.length > 0 && secondPage.every(model => models.every(firstModel => firstModel.id !== model.id)));
       assert.equal((await app.request(`${search}&cursor=invalid`)).status, 400);
 

@@ -2,7 +2,7 @@ import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type 
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
 import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
-import { CatalogUnavailableError, readBuiltInKitPreview, searchModels } from '../../gateway/model-catalog.ts';
+import { CatalogUnavailableError, readBuiltInKitPreview, searchModels } from '../../gateway/model-catalog-search.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
