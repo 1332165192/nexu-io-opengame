@@ -2,6 +2,7 @@ CREATE TABLE "games" (
 	"workspace_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
 	"game_id" varchar(160) NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
 	"data" jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

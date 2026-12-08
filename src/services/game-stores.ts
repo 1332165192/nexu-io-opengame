@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import {
   GAME_RECEIPT_CONFLICT,
+  GAME_SAVE_CONFLICT,
   type GameOwner,
   type GameReceiptRecord,
   type GameStore,
@@ -15,7 +16,9 @@ import { idempotencyReceipts } from '../db/schema/jobs.ts';
 import { jsonbText } from './agent-conversations.ts';
 
 /** How long a delivery waits for another replica delivering the same game, as the desktop's file lock does. */
-const DELIVERY_LOCK_TIMEOUT = '30s';
+const DELIVERY_LOCK_WAIT_MS = 30_000;
+/** How often a waiting delivery tries the lock again; it holds no connection in between. */
+const DELIVERY_LOCK_RETRY_MS = 250;
 
 /** What a game's create or remix receipt keeps: the request's intent, then the attempt that completed it. */
 interface ReceiptPayload {
@@ -55,9 +58,17 @@ export function createPgGameStores(db: Database): GameStoresByOwner {
           .where(receiptRow(key));
         return row?.payload as unknown as ReceiptPayload | undefined;
       };
+      /** The version each record this store read or saved was at. */
+      const versions = new WeakMap<StoredGameRecord, number>();
       const read = async (gameId: string) => {
-        const [row] = await db.select({ data: workspaceGames.data }).from(workspaceGames).where(gameRow(gameId));
-        return row ? { ...row.data, id: gameId } as StoredGameRecord : null;
+        const [row] = await db
+          .select({ data: workspaceGames.data, version: workspaceGames.version })
+          .from(workspaceGames)
+          .where(gameRow(gameId));
+        if (!row) return null;
+        const game = { ...row.data, id: gameId } as StoredGameRecord;
+        versions.set(game, row.version);
+        return game;
       };
       const addGame = (game: StoredGameRecord) =>
         asInsert(workspaceGames, { ...owner, gameId: game.id, data: jsonb(game) });
@@ -74,14 +85,23 @@ export function createPgGameStores(db: Database): GameStoresByOwner {
           return rows.map(row => row.gameId);
         },
 
-        async save(game) {
+        async save(game, basis) {
           // Saving changes an existing game; a game deleted meanwhile stays deleted.
-          const saved = await db
+          const expected = basis && versions.get(basis);
+          const [saved] = await db
             .update(workspaceGames)
-            .set(asUpdate(workspaceGames, { data: jsonb(game), updatedAt: sql`now()` }))
-            .where(gameRow(game.id))
-            .returning({ gameId: workspaceGames.gameId });
-          if (!saved.length) throw Object.assign(new Error(`Game ${game.id} does not exist`), { code: 'ENOENT' });
+            .set(asUpdate(workspaceGames, { data: jsonb(game), version: sql`${workspaceGames.version} + 1`, updatedAt: sql`now()` }))
+            .where(expected === undefined ? gameRow(game.id) : and(gameRow(game.id), eq(workspaceGames.version, expected)))
+            .returning({ version: workspaceGames.version });
+          if (saved) {
+            versions.set(game, saved.version);
+            if (basis) versions.set(basis, saved.version);
+            return;
+          }
+          if (expected !== undefined && await read(game.id)) {
+            throw Object.assign(new Error(`Game ${game.id} was changed by another request`), { code: GAME_SAVE_CONFLICT });
+          }
+          throw Object.assign(new Error(`Game ${game.id} does not exist`), { code: 'ENOENT' });
         },
 
         async remove(gameId) {
@@ -148,14 +168,23 @@ export function createPgGameStores(db: Database): GameStoresByOwner {
         },
 
         async withDeliveryLock(gameId, work) {
-          // The lock is held until the transaction ends, after `work`; it blocks only deliveries of this game.
-          return db.transaction(async tx => {
-            await tx.execute(sql`SELECT set_config('lock_timeout', ${DELIVERY_LOCK_TIMEOUT}, true)`);
-            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${
-              `og-game-delivery:${owner.workspaceId}:${owner.userId}:${gameId}`
-            }, 0))`);
-            return work();
-          });
+          // The holder keeps the lock, and its transaction's connection, until `work` ends; it blocks only deliveries
+          // of this game. A delivery that finds the lock taken gives its connection back while it waits.
+          const lock = `og-game-delivery:${owner.workspaceId}:${owner.userId}:${gameId}`;
+          const deadline = Date.now() + DELIVERY_LOCK_WAIT_MS;
+          for (;;) {
+            const done = await db.transaction(async tx => {
+              const { rows } = await tx.execute<{ acquired: boolean }>(
+                sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${lock}, 0)) AS acquired`,
+              );
+              return rows[0]?.acquired ? { result: await work() } : undefined;
+            });
+            if (done) return done.result;
+            if (Date.now() >= deadline) {
+              throw Object.assign(new Error(`Timed out waiting for another delivery of game ${gameId}`), { code: 'PROCESS_LOCK_TIMEOUT' });
+            }
+            await new Promise(resolve => setTimeout(resolve, DELIVERY_LOCK_RETRY_MS));
+          }
         },
       };
     },

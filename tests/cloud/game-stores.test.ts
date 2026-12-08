@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { GAME_RECEIPT_CONFLICT } from '../../src/contracts/game-store.ts';
+import { GAME_RECEIPT_CONFLICT, GAME_SAVE_CONFLICT } from '../../src/contracts/game-store.ts';
 import { createPgGameStores } from '../../src/services/game-stores.ts';
 
 test('PostgreSQL game store: games per person, exactly-once receipts and one delivery per game at a time',
@@ -34,6 +34,12 @@ test('PostgreSQL game store: games per person, exactly-once receipts and one del
       assert.deepEqual(await createPgGameStores(handle.db).ownersOf(gameId),
         [owner, other].sort((x, y) => x.userId.localeCompare(y.userId)));
 
+      // A save based on an older read is refused, so two replicas do not overwrite each other's changes.
+      const readByA = (await a.read(gameId))!, readByB = (await b.read(gameId))!;
+      await a.save({ ...readByA, status: 'ready' }, readByA);
+      await assert.rejects(b.save({ ...readByB, title: 'Stale' }, readByB), { code: GAME_SAVE_CONFLICT });
+      await a.save({ ...readByA, status: 'ready', title: 'Again' }, readByA);
+      assert.deepEqual(await b.read(gameId), { id: gameId, title: 'Again', status: 'ready' }, 'a save counts as a read of what it saved');
       await b.save({ id: gameId, title: 'Renamed', unicode: 'a\u0000b' });
       assert.deepEqual(await a.read(gameId), { id: gameId, title: 'Renamed', unicode: 'ab' }, 'text jsonb refuses is cleaned');
       assert.equal((await theirs.read(gameId))?.title, 'Theirs');

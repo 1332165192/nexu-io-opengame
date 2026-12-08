@@ -24,13 +24,20 @@ export interface GameReceiptRecord {
 /** Thrown by `GameStore.installIntent` when the request key was recorded for a different request. */
 export const GAME_RECEIPT_CONFLICT = 'GAME_RECEIPT_CONFLICT';
 
+/** Thrown by `GameStore.save` when the game was saved elsewhere since the record a save is based on was read. */
+export const GAME_SAVE_CONFLICT = 'GAME_SAVE_CONFLICT';
+
 export interface GameStore {
   /** The game's metadata, or null when there is no such game. */
   read(gameId: string): Promise<StoredGameRecord | null>;
   /** The IDs of every game. */
   ids(): Promise<string[]>;
-  /** Saves the game's metadata. */
-  save(game: StoredGameRecord): Promise<void>;
+  /**
+   * Saves the game's metadata. `basis` is the record this store read that the save changes: when another process
+   * saved the game since that read, the save is refused with `GAME_SAVE_CONFLICT`. After a save, `game` and `basis`
+   * count as read at the saved version. A store kept by one process alone may ignore `basis`.
+   */
+  save(game: StoredGameRecord, basis?: StoredGameRecord): Promise<void>;
   /** Removes the game's metadata; nothing happens when there is none. */
   remove(gameId: string): Promise<void>;
 

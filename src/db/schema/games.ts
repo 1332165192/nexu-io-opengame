@@ -99,6 +99,8 @@ export const workspaceGames = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     gameId: varchar('game_id', { length: 160 }).notNull(),
+    /** Grows with every save, so two replicas changing the same game do not overwrite each other. */
+    version: integer('version').notNull().default(1),
     data: jsonb('data').$type<Record<string, unknown>>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

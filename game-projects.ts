@@ -69,7 +69,7 @@ import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
-import { GAME_RECEIPT_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from './src/contracts/game-store.ts';
+import { GAME_RECEIPT_CONFLICT, GAME_SAVE_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from './src/contracts/game-store.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import {
   formatPlaytestBurstFilename,
@@ -3073,7 +3073,7 @@ export class GameProjects {
       updatedAt: now,
     };
     if (!nextPlayableAd) delete updated.playableAd;
-    await this.save(id, updated);
+    await this.save(id, updated, stored);
     return {
       game: await this.get(id),
       agentInstruction: instruction(updated, {
@@ -3087,10 +3087,14 @@ export class GameProjects {
       }),
     };
   }); }
-  private async save(id: string, game: StoredGame) {
+  /** Saves a game's metadata; `basis` is the record read for this change, refused if the game changed since. */
+  private async save(id: string, game: StoredGame, basis: StoredGame = game) {
     idPart(id);
     const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
-    await this.games.save(jsonCopy({ ...stored, id }));
+    await this.games.save(jsonCopy({ ...stored, id }), basis).catch(error => {
+      if (error?.code === GAME_SAVE_CONFLICT) throw new GameError('The game was changed by another request. Reload it and try again.', 409, GAME_SAVE_CONFLICT, false);
+      throw error;
+    });
   }
   /** Record external MCP client provenance on a workspace game and ensure it surfaces in the sidebar mirror. */
   async recordExternalMcpOrigin(id: string, rawOrigin: ExternalMcpOrigin): Promise<void> {
@@ -4271,9 +4275,9 @@ server.listen(port, '127.0.0.1', () => {
     targets: Array<{ file: string; content: string | Buffer; previous: boolean }>,
     removals: Array<{ rel: string; full: string }>, result: () => Promise<T>,
   ): Promise<T> {
+    const previousMetadata = await this.storedGame(id);
     const staging = await mkdtemp(path.join(dir, '.write-')), committed: number[] = [], movedRemovals: number[] = [], directories: string[] = [];
     let keepRecovery = false, metadataAttempted = false;
-    const previousMetadata = await this.storedGame(id);
     try {
       // Stage complete source bytes and backups before changing any live file.
       for (const [i, target] of targets.entries()) {
@@ -4300,7 +4304,7 @@ server.listen(port, '127.0.0.1', () => {
       return await result();
     } catch (error) {
       const failures: unknown[] = [];
-      if (metadataAttempted) try { await this.games.save(previousMetadata); } catch (failure) { failures.push(failure); }
+      if (metadataAttempted) try { await this.games.save(previousMetadata, stored); } catch (failure) { failures.push(failure); }
       for (const i of committed.reverse()) try {
         if (targets[i].previous) await rename(path.join(staging, 'old-' + i), targets[i].file);
         else await rm(targets[i].file, { force: true });
@@ -4665,6 +4669,8 @@ server.listen(port, '127.0.0.1', () => {
     const located=await this.locateCard(id),workspace=path.dirname(this.root);
     const root=located.source==='mine'?located.dir:path.join(workspace,'game-trailers',located.resolvedId);
     if(create){
+      // A game kept in PostgreSQL has no folder of its own until a file is kept beside it (OPEND-6399).
+      if(located.source==='mine') await mkdir(root,{recursive:true});
       await safeFile(located.source==='mine'?root:workspace,located.source==='mine'?'trailer/job.json':`game-trailers/${located.resolvedId}/trailer/job.json`,true);
       await mkdir(path.join(root,'trailer'),{recursive:true});
     }
