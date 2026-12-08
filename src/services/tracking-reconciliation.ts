@@ -1,4 +1,5 @@
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { PILOT_TURN_HOLD_TTL_MS } from '../contracts/pilot-turns.ts';
 import type { Database } from '../db/client.ts';
 import { asUpdate } from '../db/helpers.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
@@ -19,10 +20,28 @@ import type {
   V2Modality,
 } from '../../tracking/v2/enums.ts';
 
+export const DEFAULT_TURN_LOST_TIMEOUT_MS = 90 * 60_000;
+export const TURN_LOST_GRACE_MS = 15 * 60_000;
+
+/**
+ * Derives the turn lost-reconciliation cutoff so it always exceeds the configured
+ * `PILOT_TURN_TIMEOUT_MINUTES` (configurable up to 24h) plus a grace buffer.
+ */
+export function resolveTurnLostTimeoutMs(pilotTurnTimeoutMinutes?: number): number {
+  if (
+    typeof pilotTurnTimeoutMinutes === 'number' &&
+    Number.isFinite(pilotTurnTimeoutMinutes) &&
+    pilotTurnTimeoutMinutes > 0
+  ) {
+    return Math.max(DEFAULT_TURN_LOST_TIMEOUT_MS, pilotTurnTimeoutMinutes * 60_000 + TURN_LOST_GRACE_MS);
+  }
+  return DEFAULT_TURN_LOST_TIMEOUT_MS;
+}
+
 export interface ReconcileLostTasksOptions {
   readonly db: Database;
   readonly cloudTracking: CloudTrackingHandle;
-  /** Default 90 minutes (must exceed PILOT_TURN_TIMEOUT_MINUTES). */
+  /** Default 90 minutes; callers must pass `resolveTurnLostTimeoutMs(config.PILOT_TURN_TIMEOUT_MINUTES)`. */
   readonly turnLostTimeoutMs?: number;
   /** Default 60 minutes for stuck queued/running media_generate jobs. */
   readonly generationLostTimeoutMs?: number;
@@ -93,7 +112,8 @@ export async function reconcileLostCloudTasks(
   options: ReconcileLostTasksOptions,
 ): Promise<ReconcileLostTasksResult> {
   const now = options.now ?? new Date();
-  const turnCutoff = new Date(now.getTime() - (options.turnLostTimeoutMs ?? 90 * 60_000));
+  const turnCutoff = new Date(now.getTime() - (options.turnLostTimeoutMs ?? DEFAULT_TURN_LOST_TIMEOUT_MS));
+  const activeLeaseCutoff = new Date(now.getTime() - PILOT_TURN_HOLD_TTL_MS);
   const generationCutoff = new Date(now.getTime() - (options.generationLostTimeoutMs ?? 60 * 60_000));
   const exportCutoff = new Date(now.getTime() - (options.exportLostTimeoutMs ?? 60 * 60_000));
 
@@ -102,10 +122,23 @@ export async function reconcileLostCloudTasks(
   let exportsLost = 0;
 
   // 1. Reconcile orphaned in-flight turns -> turn_finished(outcome='lost')
+  //    Skip any turn whose conversation currently holds a live heartbeat lease in `agent_turns`.
   const lostTurns = await options.db
     .update(trackingTurnRuns)
     .set(asUpdate(trackingTurnRuns, { status: 'lost', settledAt: now }))
-    .where(and(eq(trackingTurnRuns.status, 'running'), lt(trackingTurnRuns.heartbeatAt, turnCutoff)))
+    .where(
+      and(
+        eq(trackingTurnRuns.status, 'running'),
+        lt(trackingTurnRuns.heartbeatAt, turnCutoff),
+        sql`NOT EXISTS (
+          SELECT 1
+          FROM agent_turns AS at
+          WHERE at.chat_id = tracking_turn_runs.chat_id
+            AND at.holder IS NOT NULL
+            AND at.heartbeat_at >= ${activeLeaseCutoff}
+        )`,
+      ),
+    )
     .returning();
 
   for (const row of lostTurns) {

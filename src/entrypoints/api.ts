@@ -128,7 +128,7 @@ import {
   exportWorksDimension,
   loadInternalPrincipalsMatcher,
 } from '../services/tracking-dimensions.ts';
-import { reconcileLostCloudTasks } from '../services/tracking-reconciliation.ts';
+import { reconcileLostCloudTasks, resolveTurnLostTimeoutMs } from '../services/tracking-reconciliation.ts';
 import {
   LocalFsColdArchiveBackend,
   StoragePortColdArchiveBackend,
@@ -2832,6 +2832,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             target: trackingTurnRuns.turnId,
             set: asUpdate(trackingTurnRuns, {
               status: 'settled',
+              heartbeatAt: now,
               settledAt: now,
               ...(event.workId ? { workId: event.workId } : {}),
               ...(event.isWorkUsableBeforeTurn ? { isWorkUsableBeforeTurn: true } : {}),
@@ -3335,8 +3336,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     return next();
   });
-  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin, { cloudTracking }));
-  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin, { cloudTracking }));
+  // Tracking ingestion, public share beacons, and guest game plays share one limiter and one
+  // client-IP resolver so proxy hops, header fallbacks and bucket eviction never drift across surfaces.
+  const requestRateLimiter = new WindowedRateLimiter({ rateLimiter: deps.rateLimiter });
+  const sharePreviewTrackingOptions = {
+    cloudTracking,
+    rateLimiter: requestRateLimiter,
+    trustProxyHops: config.TRUST_PROXY_HOPS,
+  };
+  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin, sharePreviewTrackingOptions));
+  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin, sharePreviewTrackingOptions));
 
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
@@ -3767,9 +3776,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   });
 
-  // Tracking ingestion and guest game plays share one limiter and one client-IP resolver so the
-  // proxy hops, header fallbacks and bucket eviction never drift between the two surfaces.
-  const requestRateLimiter = new WindowedRateLimiter({ rateLimiter: deps.rateLimiter });
   const TRACKING_RATE_LIMIT_PER_MIN = 60;
   const TRACKING_GLOBAL_LIMIT_PER_MIN = 1200;
   const checkTrackingRateLimit = (rawIp: string): Promise<boolean> =>
@@ -4025,7 +4031,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.post('/internal/tracking/reconcile-lost', async (c) => {
     const denied = requireInternalTrackingAuth(c);
     if (denied) return denied;
-    const result = await reconcileLostCloudTasks({ db, cloudTracking });
+    const result = await reconcileLostCloudTasks({
+      db,
+      cloudTracking,
+      turnLostTimeoutMs: resolveTurnLostTimeoutMs(config.PILOT_TURN_TIMEOUT_MINUTES),
+    });
     return c.json({ ok: true, ...result });
   });
   app.post('/internal/tracking/label-turns', async (c) => {

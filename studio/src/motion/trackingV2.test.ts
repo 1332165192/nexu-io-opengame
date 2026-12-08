@@ -195,6 +195,50 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
     );
   });
 
+  it('never rotates an existing device_id via URL query params and only adopts query device_id on trusted first-party handoffs', () => {
+    configureTrackingV2(v2RuntimeConfig());
+
+    // 1. Fresh browser arriving from an untrusted external/direct link with ?device_id= must IGNORE the spoofed ID.
+    const attackerUuid = '11111111-1111-4111-8111-111111111111';
+    const untrustedDirect = captureV2AttributionFromLocation(`?device_id=${attackerUuid}`, '');
+    expect(untrustedDirect.deviceId).not.toBe(attackerUuid);
+    const establishedId = untrustedDirect.deviceId;
+
+    // 2. Subsequent visits with ?device_id= or ?od_device_id= (even from internal referrers) MUST NEVER rotate the persisted ID.
+    const externalAttempt = captureV2AttributionFromLocation(
+      `?device_id=${attackerUuid}`,
+      'https://evil.example/phish',
+    );
+    expect(externalAttempt.deviceId).toBe(establishedId);
+    expect(getOrCreateV2DeviceId(attackerUuid)).toBe(establishedId);
+
+    const internalAttempt = captureV2AttributionFromLocation(
+      `?od_device_id=${attackerUuid}`,
+      'https://share.open-design.ai/share/game/abc',
+    );
+    expect(internalAttempt.deviceId).toBe(establishedId);
+
+    // 3. Brand-new browser (no persisted cookie/localStorage/memory ID) arriving from a trusted first-party
+    //    OpenDesign/AMR handoff origin MAY adopt the handoff device_id once.
+    resetTrackingV2ForTests();
+    clearAllCookies();
+    localStorage.clear();
+    const handoffUuid = '22222222-2222-4222-8222-222222222222';
+    const trustedHandoff = captureV2AttributionFromLocation(
+      `?device_id=${handoffUuid}`,
+      'https://auth.open-design.ai/callback',
+    );
+    expect(trustedHandoff.deviceId).toBe(handoffUuid);
+    expect(getOrCreateV2DeviceId()).toBe(handoffUuid);
+
+    // 4. Once adopted, it stays immutable against further query attempts.
+    const postHandoffSpoof = captureV2AttributionFromLocation(
+      `?device_id=${attackerUuid}`,
+      'https://app.open-design.ai/',
+    );
+    expect(postHandoffSpoof.deviceId).toBe(handoffUuid);
+  });
+
   it('queues and flushes all 5 v2 client events with per-visit element_viewed dedup, route dedup, and DNT/opt-out suppression', async () => {
     const batches: Array<{ device_id: string; events: Array<Record<string, unknown>> }> = [];
     vi.stubGlobal(

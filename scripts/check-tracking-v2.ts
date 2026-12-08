@@ -111,6 +111,40 @@ export function detectBreakingSchemaChanges(
           }
         }
       }
+      if (currSpec.min !== undefined && (baseSpec.min === undefined || currSpec.min > baseSpec.min)) {
+        violations.push(
+          `breaking: tightened ${scope}.${key} min (${baseSpec.min ?? 'none'} -> ${currSpec.min})`,
+        );
+      }
+      if (currSpec.max !== undefined && (baseSpec.max === undefined || currSpec.max < baseSpec.max)) {
+        violations.push(
+          `breaking: tightened ${scope}.${key} max (${baseSpec.max ?? 'none'} -> ${currSpec.max})`,
+        );
+      }
+      if (
+        currSpec.maxLength !== undefined &&
+        (baseSpec.maxLength === undefined || currSpec.maxLength < baseSpec.maxLength)
+      ) {
+        violations.push(
+          `breaking: tightened ${scope}.${key} maxLength (${baseSpec.maxLength ?? 'none'} -> ${currSpec.maxLength})`,
+        );
+      }
+      if (
+        currSpec.maxItems !== undefined &&
+        (baseSpec.maxItems === undefined || currSpec.maxItems < baseSpec.maxItems)
+      ) {
+        violations.push(
+          `breaking: tightened ${scope}.${key} maxItems (${baseSpec.maxItems ?? 'none'} -> ${currSpec.maxItems})`,
+        );
+      }
+      if (currSpec.pattern !== undefined && currSpec.pattern !== baseSpec.pattern) {
+        violations.push(
+          `breaking: tightened/changed ${scope}.${key} pattern (${baseSpec.pattern ?? 'none'} -> ${currSpec.pattern})`,
+        );
+      }
+      if (Boolean(baseSpec.allowFreeText) && !Boolean(currSpec.allowFreeText)) {
+        violations.push(`breaking: tightened ${scope}.${key} allowFreeText (true -> false)`);
+      }
     }
   };
 
@@ -122,11 +156,17 @@ export function detectBreakingSchemaChanges(
       violations.push(`breaking: removed event ${eventName}`);
       continue;
     }
+    if (currEvent.priority !== baseEvent.priority) {
+      violations.push(`breaking: changed priority of ${eventName} (${baseEvent.priority} -> ${currEvent.priority})`);
+    }
     if (currEvent.emitter !== baseEvent.emitter) {
       violations.push(`breaking: changed emitter of ${eventName} (${baseEvent.emitter} -> ${currEvent.emitter})`);
     }
     if (currEvent.owner !== baseEvent.owner) {
       violations.push(`breaking: changed owner of ${eventName} (${baseEvent.owner} -> ${currEvent.owner})`);
+    }
+    if (!baseEvent.requireTraceId && currEvent.requireTraceId) {
+      violations.push(`breaking: tightened ${eventName} requireTraceId (false -> true)`);
     }
     compareFields(`events.${eventName}`, baseEvent.fields, currEvent.fields);
   }

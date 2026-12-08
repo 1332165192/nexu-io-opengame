@@ -31,7 +31,13 @@ import {
   workFeedback,
   workUsableMilestones,
 } from '../../src/db/schema/tracking-v2.ts';
-import { reconcileLostCloudTasks } from '../../src/services/tracking-reconciliation.ts';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import {
+  reconcileLostCloudTasks,
+  resolveTurnLostTimeoutMs,
+} from '../../src/services/tracking-reconciliation.ts';
+import { WindowedRateLimiter } from '../../src/infra/request-rate-limit.ts';
 import { gameFileRoutes, publicPreviewRoutes } from '../../src/routes/games/publication.ts';
 import { GameWebPublishService } from '../../src/services/game-web-publish.ts';
 import type { GameBundleFiles } from '../../src/services/game-bundle-files.ts';
@@ -824,13 +830,16 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     };
 
     let updateCall = 0;
+    const capturedWhereSql: Array<{ sql: string; params: unknown[] }> = [];
+    const pgDialect = new PgDialect();
     const fakeDb = {
       update() {
         const idx = updateCall++;
         return {
           set() {
             return {
-              where() {
+              where(expr: SQL) {
+                capturedWhereSql.push(pgDialect.sqlToQuery(expr));
                 return {
                   async returning() {
                     if (idx === 0) {
@@ -876,25 +885,124 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       },
     } as unknown as Database;
 
-    const firstPass = await reconcileLostCloudTasks({ db: fakeDb, cloudTracking: tracking, now });
+    // Verify cutoff scales strictly above configured PILOT_TURN_TIMEOUT_MINUTES (up to 24h).
+    assert.equal(resolveTurnLostTimeoutMs(60), 90 * 60_000);
+    assert.equal(resolveTurnLostTimeoutMs(24 * 60), (24 * 60 + 15) * 60_000);
+
+    const configuredTurnTimeoutMs = resolveTurnLostTimeoutMs(24 * 60);
+    const firstPass = await reconcileLostCloudTasks({
+      db: fakeDb,
+      cloudTracking: tracking,
+      turnLostTimeoutMs: configuredTurnTimeoutMs,
+      now,
+    });
     assert.deepEqual(firstPass, { turnsLost: 1, generationsLost: 1, exportsLost: 1 });
+
+    // Verify the generated WHERE SQL enforces heartbeat_at cutoff AND skips live agent_turns leases.
+    const turnWhere = capturedWhereSql[0]!;
+    assert.match(turnWhere.sql, /"status" = \$1/);
+    assert.match(turnWhere.sql, /"heartbeat_at" < \$2/);
+    assert.match(turnWhere.sql, /NOT EXISTS\s*\(/i);
+    assert.match(turnWhere.sql, /FROM agent_turns AS at/i);
+    assert.match(turnWhere.sql, /at\.chat_id = tracking_turn_runs\.chat_id/i);
+    assert.match(turnWhere.sql, /at\.holder IS NOT NULL/i);
+    const expectedTurnCutoffIso = new Date(now.getTime() - configuredTurnTimeoutMs).toISOString();
+    assert.ok(
+      turnWhere.params.some((p) => (p instanceof Date ? p.toISOString() : String(p)) === expectedTurnCutoffIso),
+      'turn reconciliation WHERE clause must bind the configured turnLostTimeoutMs cutoff',
+    );
 
     // Second pass after rows transitioned -> 0 additional emissions
     updateCall = 0;
-    const secondPass = await reconcileLostCloudTasks({ db: fakeDb, cloudTracking: tracking, now });
+    const secondPass = await reconcileLostCloudTasks({
+      db: fakeDb,
+      cloudTracking: tracking,
+      turnLostTimeoutMs: configuredTurnTimeoutMs,
+      now,
+    });
     assert.deepEqual(secondPass, { turnsLost: 0, generationsLost: 0, exportsLost: 0 });
 
+    // Re-emitting a duplicate `lost` for the same turn is still deduplicated by deterministic lost event_id.
+    const dupLostAccepted = tracking.trackTurnFinished(
+      {
+        accountId: staleTurnRow.accountId,
+        workspaceId: staleTurnRow.workspaceId,
+        workspaceType: 'personal',
+        studio: 'game',
+        workType: 'game',
+        surface: 'cloud_web',
+        traceId: randomUUID(),
+      },
+      {
+        turn_id: staleTurnRow.turnId,
+        chat_id: staleTurnRow.chatId,
+        work_id: staleTurnRow.workId,
+        turn_index: staleTurnRow.turnIndex,
+        outcome: 'lost',
+        is_work_modified: false,
+        is_usable_after_turn: false,
+        is_work_usable_before_turn: false,
+        duration_ms: 1000,
+        tool_call_count: 0,
+        tool_failure_count: 0,
+        attachment_count: 0,
+      },
+    );
+    assert.equal(dupLostAccepted, false, 'duplicate lost emission for the same turn_id must stay deduplicated');
+
+    // Regression: if the same turn subsequently finishes cleanly, its real terminal settlement
+    // MUST survive (distinct deterministic event_id from reconciled `lost`).
+    const realSettlementAccepted = tracking.trackTurnFinished(
+      {
+        accountId: staleTurnRow.accountId,
+        workspaceId: staleTurnRow.workspaceId,
+        workspaceType: 'personal',
+        studio: 'game',
+        workType: 'game',
+        surface: 'cloud_web',
+        traceId: randomUUID(),
+      },
+      {
+        turn_id: staleTurnRow.turnId,
+        chat_id: staleTurnRow.chatId,
+        work_id: staleTurnRow.workId,
+        turn_index: staleTurnRow.turnIndex,
+        outcome: 'success',
+        is_work_modified: true,
+        is_usable_after_turn: true,
+        is_work_usable_before_turn: false,
+        duration_ms: 5_000,
+        model_id: 'claude-sonnet-4-5',
+        tool_call_count: 2,
+        tool_failure_count: 0,
+        tool_sequence: ['file_write', 'opendesign_verify'],
+        attachment_count: 0,
+      },
+    );
+    assert.equal(realSettlementAccepted, true, 'real turn completion after a lost reconciliation must not be dropped');
+
     await tracking.shutdown({ timeoutMs: 2000 });
-    assert.equal(capture.events.length, 3);
+    assert.equal(capture.events.length, 4);
+    const lostEvents = capture.events.filter((e) => e.properties.outcome === 'lost');
+    const successTurn = capture.events.find(
+      (e) => e.event === 'turn_finished' && e.properties.outcome === 'success',
+    );
+    const lostTurn = capture.events.find(
+      (e) => e.event === 'turn_finished' && e.properties.outcome === 'lost',
+    );
+    assert.equal(lostEvents.length, 3);
     assert.deepEqual(
-      capture.events.map((e) => e.event).sort(),
+      lostEvents.map((e) => e.event).sort(),
       ['export_finished', 'generation_finished', 'turn_finished'],
     );
-    for (const evt of capture.events) {
-      assert.equal(evt.properties.outcome, 'lost');
+    for (const evt of lostEvents) {
       assert.equal(evt.properties.failure_category, undefined);
       assert.equal(evt.properties.failure_code, undefined);
     }
+    assert.ok(lostTurn && successTurn);
+    assert.equal(lostTurn.uuid, deterministicV2EventId('turn_finished', staleTurnRow.turnId, 'lost'));
+    assert.equal(successTurn.uuid, deterministicV2EventId('turn_finished', staleTurnRow.turnId));
+    assert.notEqual(lostTurn.uuid, successTurn.uuid);
   });
 
   it('TurnColdArchiveService respects disabled flag, redacts PII, prunes 30-day TTL, and runs stratified offline labeling', async () => {
@@ -1077,20 +1185,42 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     }
   });
 
-  it('CI Schema-Lock gate catches breaking removals/tightening and permits version-bumped evolution', () => {
+  it('CI Schema-Lock gate catches breaking removals/tightening (including validation constraints & event flags) and permits version-bumped evolution', () => {
     const baseline = exportV2SchemaSnapshot();
+    // Snapshot must serialize validation constraints for runtime-enforced fields.
+    assert.equal(baseline.events.search_finished!.fields.query_text!.maxLength, 100);
+    assert.equal(baseline.events.search_finished!.fields.query_text!.allowFreeText, true);
+    assert.equal(baseline.events.page_viewed!.requireTraceId, false);
+    assert.equal(baseline.events.page_viewed!.priority, 'P0');
+
     const broken = structuredClone(baseline);
     delete broken.events.turn_finished!.fields.tool_sequence;
     broken.events.page_viewed!.fields.page!.enumValues = broken.events.page_viewed!.fields.page!.enumValues!.filter(
       (v) => v !== 'share',
     );
     broken.events.work_created!.fields.template_id!.required = true;
+    broken.events.search_finished!.fields.query_text!.maxLength = 10;
+    broken.events.search_finished!.fields.query_text!.allowFreeText = false;
+    broken.common.account_id!.pattern = '^acct_[0-9]+$';
+    broken.events.feedback_submitted!.fields.score!.min = 5;
+    broken.events.feedback_submitted!.fields.score!.max = 8;
+    broken.events.feedback_submitted!.fields.reason_tags!.maxItems = 1;
+    broken.events.page_viewed!.requireTraceId = true;
+    broken.events.page_viewed!.priority = 'P1';
 
     const failed = detectBreakingSchemaChanges(baseline, broken);
     assert.equal(failed.ok, false);
     assert.ok(failed.violations.some((v) => v.includes('removed field events.turn_finished.tool_sequence')));
     assert.ok(failed.violations.some((v) => v.includes('removed enum value "share"')));
     assert.ok(failed.violations.some((v) => v.includes('tightened events.work_created.template_id required')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened events.search_finished.query_text maxLength')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened events.search_finished.query_text allowFreeText')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened/changed common.account_id pattern')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened events.feedback_submitted.score min')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened events.feedback_submitted.score max')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened events.feedback_submitted.reason_tags maxItems')));
+    assert.ok(failed.violations.some((v) => v.includes('tightened page_viewed requireTraceId')));
+    assert.ok(failed.violations.some((v) => v.includes('changed priority of page_viewed')));
 
     const bumped = { ...broken, schemaVersion: baseline.schemaVersion + 1 };
     assert.equal(detectBreakingSchemaChanges(baseline, bumped).ok, true);
@@ -1392,6 +1522,67 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
     assert.equal(((await proxyRes.json()) as { acceptedCount: number }).acceptedCount, 1);
     await prodTracking.shutdown({ timeoutMs: 2000 });
     assert.equal(prodCapture.events.length, 1);
+
+    // Rate limiting on /:slug/__od_track rejects over-budget IP and per-slug traffic with 429 BEFORE DB lookup.
+    const rlCapture = createPosthogCapture();
+    const rlTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: rlCapture.fetchFn });
+    let metaLookups = 0;
+    const rlRoutes = publicPreviewRoutes(
+      'game',
+      {
+        origin: shareOrigin,
+        async readShare() {
+          return rawHtml;
+        },
+        async getShareTrackingMeta(s) {
+          metaLookups += 1;
+          return s === slug ? { workId: 'work_shared_42', ownerId: 'owner_1' } : null;
+        },
+      },
+      appOrigin,
+      {
+        cloudTracking: rlTracking,
+        rateLimiter: new WindowedRateLimiter(),
+        trustProxyHops: 1,
+        shareTrackLimits: { perIpPerMin: 2, perSlugPerMin: 3, globalPerMin: 10 },
+      },
+    );
+    const rlApp = new Hono();
+    rlApp.route('/share/game', rlRoutes);
+    const sendBeacon = (clientIp: string) =>
+      rlApp.request(`${shareOrigin}/share/game/${slug}/__od_track`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': clientIp,
+          'user-agent': 'Mozilla/5.0 Chrome/130.0.0.0',
+        },
+        body: JSON.stringify({
+          device_id: devId,
+          events: [
+            {
+              event_name: 'page_viewed',
+              event_id: randomUUID(),
+              occurred_at: new Date().toISOString(),
+              visit_id: visId,
+              properties: { page: 'share' },
+            },
+          ],
+        }),
+      });
+
+    // IP 1: 2 requests succeed, 3rd hits per-IP 429 without calling getShareTrackingMeta
+    assert.equal((await sendBeacon('203.0.113.10')).status, 202);
+    assert.equal((await sendBeacon('203.0.113.10')).status, 202);
+    assert.equal((await sendBeacon('203.0.113.10')).status, 429);
+    assert.equal(metaLookups, 2, 'rate-limited IP must not trigger getShareTrackingMeta DB lookup');
+
+    // IP 2: 1st request succeeds (consuming slug budget 3/3); 2nd hits per-slug 429 before DB lookup
+    assert.equal((await sendBeacon('203.0.113.11')).status, 202);
+    assert.equal((await sendBeacon('203.0.113.11')).status, 429);
+    assert.equal(metaLookups, 3, 'per-slug rate limit must reject before getShareTrackingMeta DB lookup');
+    await rlTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(rlCapture.events.length, 3);
   });
 
   it('prevents share_created double-count on snapshot update, skips export_finished on ?report=1, and pairs hook_id+entry_id in AMR auth handoff', async () => {

@@ -5,27 +5,35 @@
     "account_id": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:@/-]+$"
     },
     "app_commit": {
       "type": "string",
       "required": true,
-      "nullable": false
+      "nullable": false,
+      "maxLength": 7,
+      "pattern": "^[0-9a-f]{7}$"
     },
     "app_version": {
       "type": "string",
       "required": true,
-      "nullable": false
+      "nullable": false,
+      "maxLength": 128
     },
     "browser": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 32
     },
     "country": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 2,
+      "pattern": "^[A-Z]{2}$"
     },
     "device_id": {
       "type": "uuid",
@@ -46,7 +54,9 @@
     "distinct_id": {
       "type": "string",
       "required": true,
-      "nullable": false
+      "nullable": false,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:@/-]+$"
     },
     "emitter": {
       "type": "enum",
@@ -109,7 +119,8 @@
     "locale": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 32
     },
     "occurred_at": {
       "type": "timestamp",
@@ -119,7 +130,8 @@
     "os": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 32
     },
     "product": {
       "type": "enum",
@@ -137,12 +149,15 @@
     "region": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 64
     },
     "schema_version": {
       "type": "integer",
       "required": true,
-      "nullable": false
+      "nullable": false,
+      "min": 2,
+      "max": 2
     },
     "studio": {
       "type": "enum",
@@ -175,17 +190,22 @@
     "timezone": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 64
     },
     "trace_id": {
       "type": "string",
       "required": false,
-      "nullable": false
+      "nullable": false,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:@/-]+$"
     },
     "utc_offset_minutes": {
       "type": "integer",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "min": -720,
+      "max": 840
     },
     "visit_id": {
       "type": "uuid",
@@ -210,7 +230,9 @@
     "workspace_id": {
       "type": "string",
       "required": false,
-      "nullable": true
+      "nullable": true,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:@/-]+$"
     },
     "workspace_type": {
       "type": "enum",
@@ -233,7 +255,8 @@
         "amount_usd": {
           "type": "number",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "billing_cycle": {
           "type": "enum",
@@ -248,7 +271,9 @@
         "checkout_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "checkout_kind": {
           "type": "enum",
@@ -263,12 +288,15 @@
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "entry_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "failure_category": {
           "type": "enum",
@@ -427,7 +455,9 @@
         "entry_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "hook_id": {
           "type": "enum",
@@ -526,22 +556,29 @@
         "position": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "template_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -622,7 +659,9 @@
         "entry_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "hook_id": {
           "type": "enum",
@@ -667,22 +706,29 @@
         "position": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "template_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -695,7 +741,8 @@
         "attempt_no": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "caller": {
           "type": "enum",
@@ -710,7 +757,9 @@
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "client_app": {
           "type": "enum",
@@ -730,12 +779,15 @@
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "export_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "failure_category": {
           "type": "enum",
@@ -815,7 +867,9 @@
         "work_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -838,17 +892,23 @@
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "export_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "feedback_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "feedback_scene": {
           "type": "enum",
@@ -898,27 +958,36 @@
             "design_layout_broken",
             "design_style_mismatch",
             "other"
-          ]
+          ],
+          "maxItems": 10
         },
         "score": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0,
+          "max": 10
         },
         "submission_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "turn_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -931,7 +1000,8 @@
         "attempt_no": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "billing_route": {
           "type": "enum",
@@ -955,12 +1025,15 @@
         "capability_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 64
         },
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "client_app": {
           "type": "enum",
@@ -980,7 +1053,8 @@
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "failure_category": {
           "type": "enum",
@@ -1031,7 +1105,9 @@
         "generation_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "modality": {
           "type": "enum",
@@ -1047,12 +1123,14 @@
         "model_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "model_provider": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 64
         },
         "outcome": {
           "type": "enum",
@@ -1068,17 +1146,22 @@
         "queue_ms": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "turn_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -1096,7 +1179,8 @@
         "load_ms": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "page": {
           "type": "enum",
@@ -1118,17 +1202,23 @@
         "ref_share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "ref_work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "referral_code": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "referrer_kind": {
           "type": "enum",
@@ -1170,42 +1260,53 @@
         "share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "template_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "utm_campaign": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "utm_content": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "utm_medium": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "utm_source": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "utm_term": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -1218,7 +1319,8 @@
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "filter_category": {
           "type": "enum",
@@ -1250,17 +1352,22 @@
         "query_text": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 100,
+          "allowFreeText": true
         },
         "result_count": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "search_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "search_scope": {
           "type": "enum",
@@ -1315,7 +1422,9 @@
         "share_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "share_target": {
           "type": "enum",
@@ -1334,7 +1443,9 @@
         "work_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -1347,17 +1458,22 @@
         "attempt_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "entry_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "failure_category": {
           "type": "enum",
@@ -1424,17 +1540,23 @@
         "first_touch_ref_share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "first_touch_ref_work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "first_touch_referral_code": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "first_touch_referrer_kind": {
           "type": "enum",
@@ -1454,27 +1576,32 @@
         "first_touch_utm_campaign": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "first_touch_utm_content": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "first_touch_utm_medium": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "first_touch_utm_source": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "first_touch_utm_term": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "hook_id": {
           "type": "enum",
@@ -1507,12 +1634,16 @@
         "last_touch_ref_share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "last_touch_ref_work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "method": {
           "type": "enum",
@@ -1557,7 +1688,9 @@
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "client_app": {
           "type": "enum",
@@ -1577,12 +1710,14 @@
         "client_app_raw": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 32
         },
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "failure_category": {
           "type": "enum",
@@ -1634,7 +1769,9 @@
         "tool_call_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "tool_name": {
           "type": "enum",
@@ -1673,12 +1810,16 @@
         "turn_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -1691,7 +1832,8 @@
         "attachment_count": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "attachment_kinds": {
           "type": "array<enum>",
@@ -1704,22 +1846,27 @@
             "runtime_errors",
             "work_project",
             "asset"
-          ]
+          ],
+          "maxItems": 6
         },
         "cached_input_tokens": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "chat_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "failure_category": {
           "type": "enum",
@@ -1769,12 +1916,14 @@
         "first_output_ms": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "input_tokens": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "is_context_compacted": {
           "type": "boolean",
@@ -1799,7 +1948,8 @@
         "model_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "outcome": {
           "type": "enum",
@@ -1815,17 +1965,20 @@
         "output_tokens": {
           "type": "integer",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "tool_call_count": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "tool_failure_count": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "tool_sequence": {
           "type": "array<enum>",
@@ -1859,22 +2012,28 @@
             "render_export",
             "web_publish",
             "other_tool"
-          ]
+          ],
+          "maxItems": 20
         },
         "turn_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "turn_index": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -1887,7 +2046,9 @@
         "chat_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "correction_kind": {
           "type": "enum",
@@ -1936,17 +2097,21 @@
         "label_confidence": {
           "type": "number",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "min": 0,
+          "max": 1
         },
         "label_model_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128
         },
         "label_version": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 32
         },
         "sample_reason": {
           "type": "enum",
@@ -1962,17 +2127,22 @@
         "sample_weight": {
           "type": "number",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "turn_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_sub_category": {
           "type": "enum",
@@ -2023,7 +2193,9 @@
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "client_app": {
           "type": "enum",
@@ -2055,22 +2227,30 @@
         "ref_share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "source_work_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "template_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -2083,7 +2263,8 @@
         "duration_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "failure_category": {
           "type": "enum",
@@ -2121,7 +2302,9 @@
         "load_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "load_scene": {
           "type": "enum",
@@ -2147,12 +2330,16 @@
         "share_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "work_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     },
@@ -2165,7 +2352,9 @@
         "chat_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "has_manual_edit": {
           "type": "boolean",
@@ -2175,17 +2364,21 @@
         "since_created_ms": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 0
         },
         "turn_id": {
           "type": "string",
           "required": false,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         },
         "usable_seq": {
           "type": "integer",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "min": 1
         },
         "verification": {
           "type": "enum",
@@ -2201,7 +2394,9 @@
         "work_id": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:@/-]+$"
         }
       }
     }

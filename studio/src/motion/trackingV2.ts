@@ -235,21 +235,13 @@ function localCalendarDay(now: Date): string {
 
 /**
  * Returns the persistent browser UUID `device_id` stored in `.open-design.ai` root-domain
- * cookie `od_device_id` (plus localStorage fallback). NEVER reset on logout or account switch.
+ * cookie `od_device_id` (plus localStorage fallback). NEVER reset or rotated on logout,
+ * account switch, or arbitrary URL navigation.
+ *
+ * `adoptCandidate` is only accepted when no persisted `device_id` exists yet (first-visit
+ * cross-domain handoff from a trusted first-party origin).
  */
 export function getOrCreateV2DeviceId(adoptCandidate?: string): string {
-  const adopted = sanitizeV2Uuid(adoptCandidate);
-  if (adopted) {
-    memoryDeviceId = adopted;
-    writeCookie(V2_COOKIE_NAMES.deviceId, adopted, ONE_YEAR_SEC);
-    try {
-      window.localStorage?.setItem(DEVICE_STORAGE_KEY, adopted);
-    } catch {
-      // Ignore storage restrictions.
-    }
-    return adopted;
-  }
-
   const fromCookie = sanitizeV2Uuid(readCookie(V2_COOKIE_NAMES.deviceId));
   if (fromCookie) {
     memoryDeviceId = fromCookie;
@@ -273,15 +265,16 @@ export function getOrCreateV2DeviceId(adoptCandidate?: string): string {
     return memoryDeviceId;
   }
 
-  const fresh = generateRandomUuid();
-  memoryDeviceId = fresh;
-  writeCookie(V2_COOKIE_NAMES.deviceId, fresh, ONE_YEAR_SEC);
+  const adopted = sanitizeV2Uuid(adoptCandidate);
+  const resolved = adopted ?? generateRandomUuid();
+  memoryDeviceId = resolved;
+  writeCookie(V2_COOKIE_NAMES.deviceId, resolved, ONE_YEAR_SEC);
   try {
-    window.localStorage?.setItem(DEVICE_STORAGE_KEY, fresh);
+    window.localStorage?.setItem(DEVICE_STORAGE_KEY, resolved);
   } catch {
     // Ignore storage restrictions.
   }
-  return fresh;
+  return resolved;
 }
 
 /**
@@ -434,7 +427,9 @@ export function captureV2AttributionFromLocation(
     };
   }
 
-  const deviceId = getOrCreateV2DeviceId(query('device_id', 'od_device_id'));
+  // Only adopt a query `device_id` on a trusted first-party handoff (and never rotate an existing persisted ID).
+  const trustedDeviceCandidate = referrerKind === 'internal' ? query('device_id', 'od_device_id') : undefined;
+  const deviceId = getOrCreateV2DeviceId(trustedDeviceCandidate);
 
   const isoNow = now.toISOString();
   let firstTouch = readV2FirstTouch();

@@ -14,6 +14,7 @@ import {
 } from '../../../tracking/v2/enums.ts';
 import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
+import { WindowedRateLimiter, resolveTrustedClientIp } from '../../infra/request-rate-limit.ts';
 import { gameMimeForPath, normalizeGamePlayAssetPath, resolveSafeDiskFile } from '../../services/game-play-service.ts';
 import { getMimeType } from '../../studio/etag.ts';
 import type { MotionWebPublishService } from '../../services/motion-web-publish.ts';
@@ -207,6 +208,9 @@ export function webPublicationRoutes(
 }
 
 const SHARE_TRACK_EVENTS = new Set(['page_viewed', 'work_load_finished', 'element_clicked']);
+const SHARE_TRACK_PER_IP_PER_MIN = 60;
+const SHARE_TRACK_PER_SLUG_PER_MIN = 300;
+const SHARE_TRACK_GLOBAL_PER_MIN = 1200;
 
 function escapeInlineJson(value: unknown): string {
   return JSON.stringify(value)
@@ -248,9 +252,23 @@ export function publicPreviewRoutes(
     getShareTrackingMeta?(slug: string): Promise<{ workId: string; ownerId: string } | null>;
   },
   appOrigin: string,
-  options?: { cloudTracking?: CloudTrackingHandle },
+  options?: {
+    cloudTracking?: CloudTrackingHandle;
+    rateLimiter?: WindowedRateLimiter;
+    trustProxyHops?: number;
+    shareTrackLimits?: {
+      perIpPerMin?: number;
+      perSlugPerMin?: number;
+      globalPerMin?: number;
+    };
+  },
 ) {
   const router = publicationRouter();
+  const shareRateLimiter = options?.rateLimiter ?? new WindowedRateLimiter();
+  const trustProxyHops = options?.trustProxyHops ?? 0;
+  const perIpLimit = options?.shareTrackLimits?.perIpPerMin ?? SHARE_TRACK_PER_IP_PER_MIN;
+  const perSlugLimit = options?.shareTrackLimits?.perSlugPerMin ?? SHARE_TRACK_PER_SLUG_PER_MIN;
+  const globalLimit = options?.shareTrackLimits?.globalPerMin ?? SHARE_TRACK_GLOBAL_PER_MIN;
   if (kind === 'game') router.use('*', gameRequestContext);
   router.use('*', async (c, next) => {
     c.header('Origin-Agent-Cluster', '?1');
@@ -275,6 +293,23 @@ export function publicPreviewRoutes(
       return c.json({ ok: true, acceptedCount: 0, droppedCount: 0 }, 202);
     }
     const slug = c.req.param('slug');
+    const clientIp = resolveTrustedClientIp(c.req.raw.headers, {
+      trustProxyHops,
+      fallback: 'unknown',
+    });
+    const ipAllowed = await shareRateLimiter.allow('share-tracking-ip', clientIp, {
+      perKeyLimit: perIpLimit,
+    });
+    if (!ipAllowed) {
+      return c.json({ error: 'Rate limit exceeded' }, 429);
+    }
+    const slugAllowed = await shareRateLimiter.allow('share-tracking-slug', `${kind}:${slug}`, {
+      perKeyLimit: perSlugLimit,
+      globalLimit,
+    });
+    if (!slugAllowed) {
+      return c.json({ error: 'Rate limit exceeded' }, 429);
+    }
     const meta = (await service.getShareTrackingMeta?.(slug)) ?? null;
     if (!meta) return c.notFound();
     let payload: unknown;

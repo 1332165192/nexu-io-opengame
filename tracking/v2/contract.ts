@@ -1676,6 +1676,12 @@ export interface V2SchemaSnapshotField {
   required: boolean;
   nullable: boolean;
   enumValues?: readonly string[];
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  maxItems?: number;
+  pattern?: string;
+  allowFreeText?: boolean;
 }
 
 export interface V2SchemaSnapshot {
@@ -1700,6 +1706,12 @@ export function exportV2SchemaSnapshot(): V2SchemaSnapshot {
     required: Boolean(spec.required),
     nullable: Boolean(spec.nullable),
     ...(spec.enumValues ? { enumValues: [...spec.enumValues] } : {}),
+    ...(spec.min !== undefined ? { min: spec.min } : {}),
+    ...(spec.max !== undefined ? { max: spec.max } : {}),
+    ...(spec.maxLength !== undefined ? { maxLength: spec.maxLength } : {}),
+    ...(spec.maxItems !== undefined ? { maxItems: spec.maxItems } : {}),
+    ...(spec.pattern !== undefined ? { pattern: spec.pattern.source } : {}),
+    ...(spec.allowFreeText !== undefined ? { allowFreeText: Boolean(spec.allowFreeText) } : {}),
   });
 
   const common: Record<string, V2SchemaSnapshotField> = {};

@@ -919,7 +919,9 @@ export function createCloudTracking(
       return emitServerOrOfflineEvent(
         'server',
         'turn_finished',
-        deterministicV2EventId('turn_finished', props.turn_id),
+        props.outcome === 'lost'
+          ? deterministicV2EventId('turn_finished', props.turn_id, 'lost')
+          : deterministicV2EventId('turn_finished', props.turn_id),
         actor,
         props as unknown as Record<string, unknown>,
         meta,
