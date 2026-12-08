@@ -13,6 +13,7 @@ import { requireExternalGameAccess, type ExternalGameProjectTool } from '../serv
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { pilotGameOperation } from './pilot-game-kernel.ts';
+import { PILOT_TURN_MOTION_TOOL_NAMES } from './pilot-turn-tools.ts';
 import {
   finalVideoTool,
   validateInput,
@@ -342,8 +343,15 @@ export class McpToolDispatcher {
 
     const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
     try {
-      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
-      if (pilotTurn) {
+      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
+      // tools (OPEND-6350) take the ordinary path below.
+      if (pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name)) {
+        if (!pilotTurn.gameId) {
+          throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${name}. This conversation has no game.`, {
+            status: 404,
+            applied: false,
+          });
+        }
         const operation = pilotGameOperation(name, argsObj, pilotTurn.gameId);
         requireToolScopes(ctx.auth, [operation.bridge.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
         if (!ctx.shelfRevision) {

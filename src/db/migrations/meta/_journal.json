@@ -92,6 +92,13 @@
       "when": 1796630400000,
       "tag": "0012_game_share_web_sdk",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796716800000,
+      "tag": "0013_pilot_turn_grants_optional_game",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
+import { setPilotCatalog, type PilotCatalog } from './cloud/pilot/catalog.ts';
 import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
 import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
@@ -52,6 +53,8 @@ export type CloudBridgeOptions = {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
     versionFile(workspaceId: string, assetId: string, versionId: string): Promise<LibraryVersionFile | null>;
   };
+  /** The Motion Skill and template catalog of the api's MCP tools (OPEND-6350); attached Skills and templates are checked against it. */
+  motionCatalog?: PilotCatalog;
 };
 
 export type CloudBridge = {
@@ -116,6 +119,7 @@ export async function createCloudBridge(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<CloudBridge> {
   const { dataDir, publicOrigin } = prepareCloudEnvironment(options, env);
+  setPilotCatalog(options.motionCatalog);
   try {
     await mkdir(path.join(dataDir, 'ws'), { recursive: true });
     await access(path.join(dataDir, 'ws'), constants.R_OK | constants.W_OK);
@@ -126,7 +130,7 @@ export async function createCloudBridge(
   }
 
   const shelf = configuredRemixShelf(env);
-  const [server, workspace, superAgent, runtimes, games, gameToolsModule, pilotRun, pilotModels] = await Promise.all([
+  const [server, workspace, superAgent, runtimes, games, gameToolsModule, pilotRun] = await Promise.all([
     import('../server.ts') as Promise<ServerModule>,
     import('../workspace.ts') as Promise<WorkspaceModule>,
     import('./super-agent.ts') as Promise<SuperAgentModule>,
@@ -134,14 +138,12 @@ export async function createCloudBridge(
     import('../game-projects.ts'),
     import('./cloud/game-tools.ts'),
     import('./cloud/pilot/run.ts'),
-    import('./cloud/pilot/models.ts'),
   ]);
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }
-  void pilotModels.warmCloudModels(env).catch(() => {});
 
   // Conversation services are cached per store object, so each person keeps one store for
   // the lifetime of the process. The store is created synchronously so concurrent first

@@ -60,13 +60,17 @@ export interface AuthMiddlewareDeps {
   isPilotTurnActive?: (claims: PilotTurnClaims) => Promise<boolean>;
 }
 
-/** What the cloud Pilot Agent may do on `/mcp` during one turn: game and media tools, no admin or exports. */
+/**
+ * What the cloud Pilot Agent may do on `/mcp` during one turn: game, Motion project, media and export tools, no
+ * admin. Exports are allowed because the local Agent can export a Motion video too (OPEND-6350).
+ */
 export const PILOT_TURN_SCOPES: readonly PatScope[] = [
   'projects:read',
   'projects:write',
   'assets:read',
   'assets:write',
   'media:generate',
+  'exports:write',
   'mcp:tools',
 ];
 
@@ -195,7 +199,11 @@ async function resolvePilotTurnAuth(
     email: membership.user.email,
     displayName: membership.user.displayName,
     avatarUrl: membership.user.avatarUrl,
-    pilotTurn: { gameId: claims.gameId, chatId: claims.chatId, turnId: claims.turnId },
+    pilotTurn: {
+      ...(claims.gameId !== undefined ? { gameId: claims.gameId } : {}),
+      chatId: claims.chatId,
+      turnId: claims.turnId,
+    },
   };
 }
 

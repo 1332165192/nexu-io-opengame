@@ -88,6 +88,8 @@ RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true 
 COPY src/ ./src/
 COPY shared/ ./shared/
 COPY studio/src/motion/game/game-market-trends.json ./studio/src/motion/game/game-market-trends.json
+# Skills page cards: library Skill titles and the technique of cards without a SKILL.md (OPEND-6350).
+COPY studio/src/motion/skillCatalog.ts ./studio/src/motion/skillCatalog.ts
 COPY gateway/ ./gateway/
 COPY tracking/ ./tracking/
 COPY skills/ ./skills/

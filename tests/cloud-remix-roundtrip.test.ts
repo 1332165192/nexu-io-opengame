@@ -393,6 +393,31 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.deepEqual(Buffer.from((await shelf.read({ projectId: copied.shelfProjectId, revision: '1', path: 'index.html' })).body), edit);
   assert.deepEqual(await bytes(copied.playUrl), edit);
   assert.deepEqual(await bytes(new URL(imagePath, new URL(copied.playUrl, base)).href), cover);
+  await t.test('private game reads authorize the owner under both API prefixes', async () => {
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const catalog = `${prefix}?limit=8&category=mine`;
+      const ownerList = await (await request(catalog, 200)).json();
+      assert.ok(ownerList.games.some((game: { id: string }) => game.id === id));
+      const teammateList = await (await request(catalog, 200, undefined, 'teammate')).json();
+      assert.deepEqual(teammateList.games, []);
+
+      const draft = `${prefix}/${id}`;
+      for (const suffix of ['/card', '/remix-state', '/load-status', '/preview-url']) {
+        const own = await (await request(draft + suffix, 200)).json();
+        if (suffix === '/card' || suffix === '/remix-state') assert.equal(own.shelfProjectId, projectId);
+        if (suffix === '/load-status') assert.equal(own.id, id);
+        if (suffix === '/preview-url') assert.equal(new URL(own.url).origin, previewOrigin);
+      }
+      for (const suffix of ['/play', '/play/index.html', `/play/${imagePath}`]) {
+        assert.deepEqual(await bytes(draft + suffix), suffix.endsWith(imagePath) ? cover : edit);
+      }
+      const before = shelfRequests.length;
+      for (const suffix of ['/card', '/remix-state', '/load-status', '/preview-url', '/play', '/play/index.html', `/play/${imagePath}`]) {
+        await request(draft + suffix, 404, undefined, 'teammate');
+      }
+      assert.equal(shelfRequests.length, before);
+    }
+  });
   const beforeDenied = shelfRequests.length;
   await request(playUrl, 404, undefined, 'teammate');
   await request(`${games}/${id}/files`, 404, undefined, 'teammate');
@@ -406,11 +431,31 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   const peerCopy = (await (await request(game + '/remix', 201, options, 'teammate')).json()).game;
   assert.equal(peerCopy.id, id, 'both users submitted the same deterministic request ID');
   assert.notEqual(peerCopy.shelfProjectId, projectId);
+  const peerCover = await readFile(new URL('../templates/games/sky-runner/cover.webp', import.meta.url));
+  assert.notDeepEqual(cover, peerCover);
+  await shelf.commit({ projectId: peerCopy.shelfProjectId, baseRevision: peerCopy.shelfRevision, requestId: randomUUID(), puts: [
+    { path: imagePath, body: peerCover },
+  ] });
   const peerPreview = (await (await request(`${games}/${id}/preview-url`, 200, undefined, 'teammate')).json()).url;
   assert.equal(new URL(ownerPreview).origin, previewOrigin);
   assert.equal(new URL(peerPreview).origin, previewOrigin);
-  assert.match(await (await app.request(peerPreview)).text(), /Publication A/);
-  assert.match(await (await app.request(ownerPreview)).text(), /Owned edit/);
+  await t.test('isolated preview aliases resolve the game in the signed owner directory', async () => {
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      for (const [launch, expected, expectedCover] of [[ownerPreview, /Owned edit/, cover], [peerPreview, /Publication A/, peerCover]] as const) {
+        const url = new URL(launch);
+        url.pathname = url.pathname.replace(/^\/motion-api\/games/, prefix);
+        const entry = await app.request(url.href);
+        assert.equal(entry.status, 200);
+        assert.equal(entry.headers.get('set-cookie'), null);
+        assert.match(await entry.text(), expected);
+        const asset = await app.request(new URL(imagePath, url).href);
+        assert.equal(asset.status, 200);
+        assert.deepEqual(Buffer.from(await asset.arrayBuffer()), expectedCover);
+      }
+      const anonymous = await app.request(`${previewOrigin}${prefix}/${id}/play/index.html`);
+      assert.equal(anonymous.status, 401);
+    }
+  });
   await t.test('a pinned manifest controls customization and the confirmed bytes belong to the Shelf copy', async () => {
     const source = await (await request(`${game}/card?templatePublicationId=${selected}`, 200, undefined, 'signed-out')).json();
     assert.equal(source.remix.params[0].id, 'tempo');
@@ -431,6 +476,8 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.equal(reopened.shelfRevision, '1');
     assert.equal(reopened.remixState.skinId, 'night');
     assert.deepEqual(reopened.remixState.params, { tempo: 3 });
+    const alias = editor.replace('/motion-api/', '/cloud-api/');
+    assert.deepEqual((await (await request(alias, 200)).json()).remixState, reopened.remixState);
     const firstArt = reopened.remixState.hero ?? reopened.remixState.assets?.lead.src;
     assert.deepEqual(await bytes(new URL(firstArt, new URL(made.game.playUrl, base)).href), uploaded);
     const initial = new JSDOM(await (await request(made.game.playUrl, 200)).text(), {
@@ -451,6 +498,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     for (const member of ['teammate', 'other', 'signed-out']) {
       const status = member === 'signed-out' ? 401 : 404;
       await request(editor, status, undefined, member);
+      await request(alias, status, undefined, member);
       await request(editor, status, save, member);
     }
     assert.equal(shelfRequests.length, beforeForeign, 'unowned requests cannot reach Shelf');
@@ -576,6 +624,11 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.deepEqual(archive.get(imagePath), art);
     assert.equal(archive.get('index.html')?.toString(), entry);
     const published = await (await request('/motion-api/web-publish/game/' + id, 200, { revision: saved.shelfRevision })).json();
+    const ownerStatus = await (await request(`/motion-api/web-publish/game/${id}`, 200)).json();
+    assert.equal(ownerStatus.active.url, published.url);
+    const beforeStatus = shelfRequests.length;
+    await request(`/motion-api/web-publish/game/${id}`, 403, undefined, 'teammate');
+    assert.equal(shelfRequests.length, beforeStatus);
     assert.equal(await (await app.request(published.url)).text(), injectWebFallbackSdkHtml(entry, { gameId: id }).toString());
     const sharedArt = await app.request(new URL(imagePath, published.url).href);
     assert.deepEqual(Buffer.from(await sharedArt.arrayBuffer()), art);

@@ -107,7 +107,7 @@ import { brandKitHttp } from './gateway/brand-http.ts';
 import { brandKitsFor } from './gateway/brand-kits.ts';
 import { AssetLibrary } from './gateway/asset-library.ts';
 import { scenarioHttp } from './gateway/scenario-http.ts';
-import { designHttp } from './design-projects.ts';
+import { designExportSandboxWarning, designHttp } from './design-projects.ts';
 import { localPublishApprovals, localPublishIdentity } from './gateway/publish-approval.ts';
 import { confirmPublishInDesktop, matchesPublishOperator } from './gateway/publish-approval-host.ts';
 import { publishApprovalId, publishApprovalPath } from './shared/publish-approval.ts';
@@ -2244,6 +2244,8 @@ export function bindHost(environment: NodeJS.ProcessEnv = process.env) {
 export async function startServer(store = sharedStore, port = runtimeEnv.number('port', 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; confirmPublish?: typeof confirmPublishInDesktop; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: runtimeEnv.get('headless') !== '1' }) {
   // Resolve the address before any child process starts, so an invalid value leaves no editor running.
   const host = bindHost();
+  const sandboxWarning = designExportSandboxWarning();
+  if (sandboxWarning) console.warn(sandboxWarning);
   const managementTokenFile = runtimeEnv.get('mcpManagementTokenFile');
   const mcpManagementToken = managementTokenFile
     ? (await readFile(managementTokenFile, 'utf8').catch(() => {
