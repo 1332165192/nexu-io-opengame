@@ -48,7 +48,12 @@ export function sharedConversations(holderOf?: (chatId: string) => string | unde
         if (state.failPreferenceReads) throw new Error('connection terminated');
         return preferences && structuredClone(preferences);
       },
-      write: async next => { preferences = structuredClone(next); },
+      update: async change => {
+        if (state.failPreferenceReads) throw new Error('connection terminated');
+        const next = change(preferences && structuredClone(preferences));
+        preferences = structuredClone(next);
+        return next;
+      },
     },
     uploads: {
       read: async uploadId => structuredClone(uploads.get(uploadId)) ?? null,

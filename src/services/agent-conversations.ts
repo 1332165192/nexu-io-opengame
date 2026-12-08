@@ -232,14 +232,24 @@ export function createPgConversationStores(db: Database, options: { holder?: str
             const [found] = await db.select({ data: agentPreferences.data }).from(agentPreferences).where(preferencesRow);
             return found?.data ?? null;
           },
-          async write(preferences) {
-            await db
-              .insert(agentPreferences)
-              .values(asInsert(agentPreferences, { ...owner, data: jsonb(preferences) }))
-              .onConflictDoUpdate({
-                target: [agentPreferences.workspaceId, agentPreferences.userId],
-                set: asUpdate(agentPreferences, { data: sql`excluded.data`, updatedAt: sql`now()` }),
-              });
+          // The row is locked from the read to the write, so an update another replica makes in between waits.
+          async update(change) {
+            return db.transaction(async (tx) => {
+              const created = await tx
+                .insert(agentPreferences)
+                .values(asInsert(agentPreferences, { ...owner, data: jsonb({}) }))
+                .onConflictDoNothing()
+                .returning({ userId: agentPreferences.userId });
+              const [found] = created.length
+                ? []
+                : await tx.select({ data: agentPreferences.data }).from(agentPreferences).where(preferencesRow).for('update');
+              const next = change(found?.data ?? null);
+              await tx
+                .update(agentPreferences)
+                .set(asUpdate(agentPreferences, { data: jsonb(next), updatedAt: sql`now()` }))
+                .where(preferencesRow);
+              return next;
+            });
           },
         },
         uploads: {

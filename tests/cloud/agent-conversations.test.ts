@@ -125,7 +125,7 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
       await a.chats.save(odd, { version: oddVersion });
       assert.deepEqual((await messageRows('chat-2')).map(row => row.updated_at.getTime()), oddRows.map(row => row.updated_at.getTime()),
         'saving the same messages again writes none of them');
-      await a.preferences.write({ note: `x\u0000${halfEmoji}` });
+      await a.preferences.update(() => ({ note: `x\u0000${halfEmoji}` }));
       assert.deepEqual(await b.preferences.read(), { note: 'x\ufffd' });
       await a.uploads.save({ id: 'u-odd', name: `file${halfEmoji}\u0000.png` });
       assert.deepEqual(await b.uploads.read('u-odd'), { id: 'u-odd', name: 'file\ufffd.png' });
@@ -139,9 +139,19 @@ test('PostgreSQL conversation store: saves write only changed messages, versions
 
       // Preferences and upload records.
       assert.equal(await a.preferences.read(), null);
-      await a.preferences.write({ paidGenerationPolicy: 'ask' });
-      await b.preferences.write({ paidGenerationPolicy: 'forbid', cloudModel: 'p/m' });
+      const seen: unknown[] = [];
+      await a.preferences.update(saved => { seen.push(saved); return { paidGenerationPolicy: 'ask' }; });
+      await b.preferences.update(saved => { seen.push(saved); return { ...saved, paidGenerationPolicy: 'forbid', cloudModel: 'p/m' }; });
+      assert.deepEqual(seen, [null, { paidGenerationPolicy: 'ask' }]);
       assert.deepEqual(await a.preferences.read(), { paidGenerationPolicy: 'forbid', cloudModel: 'p/m' }, 'every replica reads the latest');
+      // Replicas changing different preferences at once keep both changes: each update waits for the one before.
+      await Promise.all([
+        a.preferences.update(saved => ({ ...saved, approvalTimeoutMs: 60_000 })),
+        b.preferences.update(saved => ({ ...saved, failFastOnApproval: true })),
+      ]);
+      assert.deepEqual(await b.preferences.read(), {
+        paidGenerationPolicy: 'forbid', cloudModel: 'p/m', approvalTimeoutMs: 60_000, failFastOnApproval: true,
+      });
       assert.equal(await a.uploads.read('u-1'), null);
       await a.uploads.save({ id: 'u-1', name: 'a.png', shelf: { projectId: 'p-1', path: 'u-1/a.png' } });
       await b.uploads.save({ id: 'u-1', name: 'a.png', shelf: { projectId: 'p-1', path: 'u-1/a.png' }, assetId: 'asset-1' });

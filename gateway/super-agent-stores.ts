@@ -62,8 +62,18 @@ function diskPreferenceStore(store: WorkspaceStore, root: string): PreferenceSto
     async read() {
       return readSettings<Record<string, unknown> | null>(await file(), null);
     },
-    async write(preferences) {
-      await writeSettings(await file(), preferences);
+    async update(change) {
+      const target = await file();
+      let saved: Record<string, unknown> | null | undefined;
+      try {
+        saved = await readSettings<Record<string, unknown> | null>(target, null);
+      } catch (error) {
+        // A damaged file can never be read; any other failure may pass.
+        if (!((error as { cause?: unknown }).cause instanceof SyntaxError)) throw error;
+      }
+      const next = change(saved);
+      await writeSettings(target, next);
+      return next;
     },
   };
 }

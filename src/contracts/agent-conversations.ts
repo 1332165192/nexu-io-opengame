@@ -51,7 +51,12 @@ export interface ChatStore {
 export interface PreferenceStore {
   /** The saved preferences, or null when none are saved. Throws when they are saved but unreadable. */
   read(): Promise<Record<string, unknown> | null>;
-  write(preferences: Record<string, unknown>): Promise<void>;
+  /**
+   * Saves what `change` makes of the saved preferences, with no other update in between, and returns it. `change`
+   * is given null when none are saved, and undefined when they are saved but can never be read, so they are
+   * replaced; when they cannot be read right now the update fails.
+   */
+  update<T extends Record<string, unknown>>(change: (saved: Record<string, unknown> | null | undefined) => T): Promise<T>;
 }
 
 /** What is recorded about one uploaded file; its bytes are kept elsewhere. */
