@@ -1575,6 +1575,38 @@ describe('Cloud read ownership', () => {
       assert.equal(payload.code, 'PROJECT_NOT_FOUND');
       assert.equal((await a.get(`/api/projects/${randomUUID()}/selection`)).status, 404);
     });
+
+    await t.test('PUT and POST /api/projects/:id/selection reject a project in another workspace', async () => {
+      const pathname = `/api/projects/${b.project.projectId}/selection`;
+      const write = async (owner: typeof a, method: string, elementIds: string[], target = pathname) => {
+        const session = await createBrowserSession(authStore, owner.auth);
+        return app.request(new URL(target, config.APP_PUBLIC_ORIGIN), {
+          method,
+          headers: {
+            Cookie: `${SESSION_COOKIE_NAME}=${session.token}`,
+            Origin: config.APP_PUBLIC_ORIGIN,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ elementIds }),
+        });
+      };
+
+      assert.equal((await write(b, 'PUT', ['owner-selection'])).status, 200);
+
+      for (const method of ['PUT', 'POST']) {
+        const foreign = await write(a, method, [`foreign-${method}`]);
+        const payload = await foreign.json();
+        assert.equal(foreign.status, 404, method);
+        assert.equal(payload.code, 'PROJECT_NOT_FOUND', method);
+        assert.equal(payload.ok, undefined, method);
+
+        const own = await b.get(pathname);
+        assert.equal(own.status, 200, method);
+        assert.deepEqual((await own.json()).elementIds, ['owner-selection'], method);
+        assert.equal((await a.get(pathname)).status, 404, method);
+      }
+      assert.equal((await write(a, 'PUT', ['missing'], `/api/projects/${randomUUID()}/selection`)).status, 404);
+    });
   });
 
   it('isolates private game reads for two members of the same workspace', async (t) => {
