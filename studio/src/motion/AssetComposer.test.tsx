@@ -2567,8 +2567,9 @@ it('shows Auto/Transparent vertical background menu, hides unsupported resolutio
     }}
   />));
 
-  // Leading + reference trigger sits right in front of the dock prompt input.
-  expect(container.querySelector('.om-dock-prompt-row .om-dock-add-btn')).not.toBeNull();
+  // Leading + reference trigger sits at the start of the compact control bar beneath the open prompt.
+  expect(container.querySelector('.om-dock-controls-row .om-dock-add-btn')).not.toBeNull();
+  expect(container.querySelector('.om-dock-prompt-row .om-dock-prompt-input')).not.toBeNull();
   // GPT Image 2.6 Flare exposes Quality + Background (defaulting to Auto, not Transparent) and hides Resolution.
   expect(container.querySelector('button[aria-label="Resolution"]')).toBeNull();
   const bgTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="Background"]')!;

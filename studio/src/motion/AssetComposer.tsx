@@ -450,6 +450,20 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   const defaultVideoHint = isVideoSidebar && !promptOptional && (scene?.id === 'text-to-video' || scene?.id === 'image-to-video')
     ? 'Describe subject motion, camera movement, and mood. Type @ to reference media…'
     : undefined;
+  // Auto-grow the floating Image dock prompt upward as the user types multi-line descriptions.
+  useLayoutEffect(() => {
+    const el = promptRef.current;
+    if (!el) return;
+    if (!isDock) {
+      el.style.height = '';
+      el.style.overflowY = '';
+      return;
+    }
+    el.style.height = 'auto';
+    const next = Math.min(Math.max(el.scrollHeight, 44), 188);
+    el.style.height = `${next}px`;
+    el.style.overflowY = el.scrollHeight > 188 ? 'auto' : 'hidden';
+  }, [draft.prompt, isDock]);
   const promptInput: ComponentProps<'textarea'> = {
     id: promptId,
     maxLength: 20000,
@@ -985,18 +999,6 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
         <div className="om-dock-body">
           <div className="om-dock-main">
             <div className="om-dock-prompt-row">
-              {showDockAddButton && (
-                <Tooltip label={t('Choose an asset')} wrap>
-                  <IconButton
-                    variant="plain"
-                    className="om-dock-add-btn"
-                    aria-label={t('Choose an asset')}
-                    disabled={uploadingReferences || draft.references.length >= attachableReferences}
-                    onClick={() => onReference()}
-                    icon={<RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={17} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />}
-                  />
-                </Tooltip>
-              )}
               <label className="sr-only" htmlFor={promptId}>{t('Prompt')}</label>
               <FieldTextarea ref={promptRef} {...promptInput} appearance="embedded" className="om-media-prompt om-dock-prompt-input" rows={2} />
               {draft.references.length > 0 && (
@@ -1018,6 +1020,18 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
               )}
             </div>
             <div className="om-dock-controls-row">
+              {showDockAddButton && (
+                <Tooltip label={t('Choose an asset')} wrap>
+                  <IconButton
+                    variant="plain"
+                    className="om-dock-add-btn"
+                    aria-label={t('Choose an asset')}
+                    disabled={uploadingReferences || draft.references.length >= attachableReferences}
+                    onClick={() => onReference()}
+                    icon={<RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={17} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />}
+                  />
+                </Tooltip>
+              )}
               <div className="om-creation-model om-dock-model-slot">{modelPicker}</div>
               {generationSettings}
             </div>

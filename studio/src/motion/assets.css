@@ -2173,7 +2173,7 @@ video.om-hero-model-art {
   background: var(--ea-surface, var(--motion-panel));
 }
 
-/* Video Studio 3-Step Storyboard (Subtle Smoked-Glass Cards with Top-to-Bottom Clarity Gradient) */
+/* Video Studio 3-Step Storyboard (Always Clear Without Hover; Top-Half Soft Feather Strictly on Upper Edge & Left/Right Visuals) */
 .om-video-steps-stage {
   position: relative;
   isolation: isolate;
@@ -2184,18 +2184,6 @@ video.om-hero-model-art {
   display: grid;
   justify-items: center;
   gap: var(--motion-space-20);
-  opacity: 0.88;
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
-}
-.om-video-steps-stage:hover,
-.om-video-steps-stage:focus-within {
-  opacity: 1;
-}
-[data-theme="paper"] .om-video-steps-stage {
-  opacity: 0.92;
-}
-[data-theme="paper"] .om-video-steps-stage:hover,
-[data-theme="paper"] .om-video-steps-stage:focus-within {
   opacity: 1;
 }
 .om-video-steps-stage::before {
@@ -2299,40 +2287,33 @@ video.om-hero-model-art {
   border-radius: var(--motion-radius-step-18);
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--ea-surface, var(--motion-panel)) 36%, transparent) 0%,
-    color-mix(in srgb, var(--motion-neutral-n11) 66%, var(--ea-surface, var(--motion-panel))) 42%,
-    color-mix(in srgb, var(--motion-neutral-n11) 90%, var(--ea-canvas, var(--motion-bg))) 100%
+    color-mix(in srgb, var(--ea-surface, var(--motion-panel)) 72%, var(--ea-canvas, var(--motion-bg))) 0%,
+    color-mix(in srgb, var(--motion-neutral-n11) 76%, var(--ea-surface, var(--motion-panel))) 44%,
+    color-mix(in srgb, var(--motion-neutral-n11) 92%, var(--ea-canvas, var(--motion-bg))) 100%
   );
-  border: 1px solid transparent;
+  border: 1px solid var(--ea-border, var(--motion-border-subtle));
   box-shadow: var(--motion-shadow-md);
-  transition: box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
-/* Softly blurred gradient border halo so cards never compete sharply with the left sidebar */
+/* Soft Darkroom Top-Edge Dissolve Strictly on the Top 40% (Lower 60% Stays 100% Sharp & Untouched!) */
 .om-video-step-card::before {
   content: '';
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
+  inset: -1px -1px auto -1px;
+  height: 40%;
+  border-radius: var(--motion-radius-step-18) var(--motion-radius-step-18) 0 0;
+  z-index: 6;
+  pointer-events: none;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--motion-overlay-ink) 5%, transparent) 0%,
-    color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent) 58%,
-    color-mix(in srgb, var(--motion-overlay-ink) 22%, transparent) 100%
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 58%, transparent) 0%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 26%, transparent) 45%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 7%, transparent) 78%,
+    transparent 100%
   );
-  -webkit-mask: linear-gradient(var(--motion-overlay-ink) 0 0) content-box, linear-gradient(var(--motion-overlay-ink) 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  filter: blur(1.4px);
-  opacity: 0.78;
-  pointer-events: none;
-  transition: filter var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-.om-video-step-card:hover::before {
-  filter: blur(0.4px);
-  opacity: 1;
 }
 .om-video-step-card:hover {
+  border-color: var(--ea-border-strong, var(--motion-border));
   box-shadow: var(--motion-shadow-lg);
 }
 [data-theme="paper"] .om-video-step-card {
@@ -2403,34 +2384,30 @@ video.om-hero-model-art {
   display: grid;
   place-items: center;
 }
-/* Subtle Top-to-Bottom Clarity Gradient (Legible at First Glance, Not Heavy) */
-.om-video-step-visual::after {
+/* Whisper-Light Top-Half Feather Veil Strictly on Left & Right Visuals (Top 48% Only — Fully Legible Without Hover, Zero Fade Below!) */
+.om-video-step-visual:not(.om-step-prompt-visual)::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto 0;
+  height: 48%;
   z-index: 5;
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--motion-overlay-ink) 5%, color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 42%, transparent)) 0%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 22%, transparent) 28%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 6%, transparent) 50%,
-    transparent 68%
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 28%, transparent) 0%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 11%, transparent) 52%,
+    transparent 100%
   );
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
-}
-.om-video-step-card:hover .om-video-step-visual::after {
-  opacity: 0.16;
 }
 [data-theme="paper"] .om-video-step-visual {
   border-color: var(--motion-border-subtle);
 }
-[data-theme="paper"] .om-video-step-visual::after {
+[data-theme="paper"] .om-video-step-visual:not(.om-step-prompt-visual)::after {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--motion-bg) 52%, transparent) 0%,
-    color-mix(in srgb, var(--motion-bg) 18%, transparent) 38%,
-    transparent 74%
+    color-mix(in srgb, var(--motion-bg) 32%, transparent) 0%,
+    color-mix(in srgb, var(--motion-bg) 10%, transparent) 52%,
+    transparent 100%
   );
 }
 .om-step-media-stack {
@@ -2444,12 +2421,7 @@ video.om-hero-model-art {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(0.86) contrast(1.03) saturate(0.88);
-  transition: filter var(--motion-duration-normal) var(--motion-ease-out);
-}
-.om-video-step-card:hover .om-step-media-back img,
-.om-video-step-card:hover .om-step-media-front img {
-  filter: brightness(1.03) contrast(1.07) saturate(1.06);
+  filter: brightness(0.96) contrast(1.03) saturate(0.96);
 }
 .om-step-media-back {
   position: absolute;
@@ -2697,12 +2669,8 @@ video.om-hero-model-art {
   height: 100%;
   object-fit: cover;
   object-position: center center;
-  filter: brightness(0.84) contrast(1.04) saturate(0.88);
+  filter: brightness(0.96) contrast(1.04) saturate(0.98);
   animation: om-hero-dolly 18s ease-in-out infinite alternate;
-  transition: filter var(--motion-duration-normal) var(--motion-ease-out);
-}
-.om-video-step-card[data-spotlight="true"]:hover .om-step-output-art {
-  filter: brightness(1.03) contrast(1.08) saturate(1.1);
 }
 video.om-step-output-art {
   animation: none;
@@ -3196,14 +3164,14 @@ video.om-step-output-art {
   border-color: var(--ea-border-strong, var(--motion-border-strong));
 }
 
-/* Main Solid Image Console Card (1:1 Sibling of Video Left Sidebar: Deep Canvas Shell + Modular Prompt Card + Unified Ghost Parameter Capsule) */
+/* Main Solid Image Console Card (Boxless Interior: Auto-Growing Open Prompt + Individual Compact Function Pills + Bottom-Anchored CTA) */
 .om-image-dock-card {
   width: 100%;
   border-radius: var(--motion-radius-step-18);
   background: var(--ea-canvas, var(--motion-bg));
   border: 1px solid var(--ea-border-strong, var(--motion-border));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 8%, transparent), var(--motion-shadow-lg);
-  padding: var(--motion-space-10);
+  padding: var(--motion-space-12) var(--motion-space-14);
   display: grid;
   gap: var(--motion-space-8);
   transition: border-color var(--motion-duration-fast) ease;
@@ -3241,52 +3209,43 @@ video.om-step-output-art {
 }
 .om-dock-body {
   display: flex;
-  align-items: stretch;
-  gap: var(--motion-space-10);
+  align-items: flex-end;
+  gap: var(--motion-space-12);
   min-width: 0;
-  min-height: 96px;
 }
 .om-dock-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: var(--motion-space-8);
+  gap: var(--motion-space-10);
 }
-/* Modular Inner Prompt Card matching .om-video-prompt-card */
+/* Open Borderless Prompt Area (Expands Upward Smoothly as User Types) */
 .om-dock-prompt-row {
   display: flex;
   align-items: flex-start;
   gap: var(--motion-space-8);
   min-width: 0;
-  min-height: 52px;
-  padding: var(--motion-space-6) var(--motion-space-8);
-  border-radius: var(--motion-radius-xl);
-  background: var(--ea-card, var(--motion-raised));
-  border: 1px solid var(--ea-border, var(--motion-border-subtle));
-  transition: border-color var(--motion-duration-fast) ease;
-}
-.om-dock-prompt-row:focus-within {
-  border-color: var(--ea-accent-border, var(--motion-accent));
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 [data-motion-studio] .om-dock-mention-btn {
   flex: none;
-  margin-top: var(--motion-space-4);
+  margin-top: var(--motion-space-2);
 }
 [data-motion-studio] .om-dock-add-btn {
   width: 32px;
   height: 32px;
   min-height: 32px;
   flex: none;
-  border-radius: var(--motion-radius-md);
-  background: var(--ea-card-hover, var(--motion-hover));
+  border-radius: var(--motion-radius-lg);
+  background: var(--ea-card, var(--motion-raised));
   border: 1px solid var(--ea-border, var(--motion-border-subtle));
-  color: var(--motion-muted);
-  margin-top: var(--motion-space-2);
+  color: var(--motion-strong);
 }
 [data-motion-studio] .om-dock-add-btn:hover:not(:disabled) {
-  background: var(--motion-hover);
+  background: var(--ea-card-hover, var(--motion-hover));
   border-color: var(--ea-border-strong, var(--motion-border-strong));
   color: var(--motion-strong);
 }
@@ -3294,9 +3253,10 @@ video.om-step-output-art {
 :root[data-motion-ui][data-motion-studio] .om-dock-prompt-input[data-form-control="embedded"] {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
-  max-height: 96px;
-  padding: 2px 0;
+  min-height: 44px;
+  max-height: 188px;
+  overflow-y: hidden;
+  padding: var(--motion-space-2) 0;
   border: 0;
   outline: none;
   box-shadow: none;
@@ -3311,18 +3271,16 @@ video.om-step-output-art {
   border: 0;
   box-shadow: none;
 }
-/* Unified Single-Row Ghost Parameter Capsule Bar (1:1 Sibling of .om-video-param-strip) */
+/* Per-Function Compact Control Pill Row (No Outer Wrapper Box — Each Function Has Its Own Crisp Small Box!) */
 .om-dock-controls-row {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--motion-space-4);
+  gap: var(--motion-space-6);
   min-width: 0;
-  height: 36px;
-  padding: 0 var(--motion-space-6);
-  border-radius: var(--motion-radius-xl);
-  background: var(--ea-card, var(--motion-raised));
-  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 .om-creation-model.om-dock-model-slot {
   display: inline-flex;
@@ -3330,25 +3288,19 @@ video.om-step-output-art {
   container-type: normal;
   width: auto;
   flex: none;
-  padding-inline-end: var(--motion-space-6);
-  border-inline-end: 1px solid var(--ea-border, var(--motion-border-subtle));
-}
-.om-creation-model.om-dock-model-slot:last-child {
-  padding-inline-end: 0;
-  border-inline-end: 0;
 }
 .om-dock-model-pickers {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--motion-space-2);
+  gap: var(--motion-space-6);
   min-width: 0;
 }
 .om-dock-params {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--motion-space-2);
+  gap: var(--motion-space-6);
   flex: 1;
   min-width: 0;
 }
@@ -3356,21 +3308,21 @@ video.om-step-output-art {
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-pill[data-form-control="boxed"] {
   width: auto;
   min-width: 0;
-  min-height: 28px;
-  height: 28px;
-  padding: 0 var(--motion-space-8);
-  border-radius: var(--motion-radius-md);
-  border: 1px solid transparent;
-  background: transparent;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 var(--motion-space-10);
+  border-radius: var(--motion-radius-lg);
+  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  background: var(--ea-card, var(--motion-raised));
   color: var(--motion-strong);
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-medium);
   display: inline-flex;
   align-items: center;
-  gap: var(--motion-space-4);
+  gap: var(--motion-space-6);
   white-space: nowrap;
   flex: none;
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 5%, transparent);
   transition: background-color var(--motion-duration-fast) ease, border-color var(--motion-duration-fast) ease, color var(--motion-duration-fast) ease;
 }
 .om-dock-controls-row .om-dock-pill .om-picker-trigger-label {
@@ -3382,9 +3334,9 @@ video.om-step-output-art {
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-pill:hover:not(:disabled),
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-pill[aria-expanded="true"] {
   background: var(--ea-card-hover, var(--motion-hover));
-  border-color: transparent;
+  border-color: var(--ea-border-strong, var(--motion-border-strong));
 }
-/* Slightly solid elevated Model button floating cleanly above the dock parameter bar */
+/* Slightly solid elevated Model button floating cleanly on the dock parameter bar */
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill,
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill[data-form-control="boxed"] {
   background: var(--ea-card-hover, var(--motion-hover));
@@ -3413,12 +3365,13 @@ video.om-step-output-art {
   border-style: dashed;
   border-color: var(--ea-border, var(--motion-border-subtle));
   color: var(--motion-muted);
-  background: transparent;
+  background: var(--ea-surface, var(--motion-panel));
 }
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-provider-pill,
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-provider-pill[data-form-control="boxed"] {
   color: var(--motion-muted);
-  background: transparent;
+  background: var(--ea-card, var(--motion-raised));
+  border-color: var(--ea-border, var(--motion-border-subtle));
 }
 .om-dock-pill-static {
   cursor: default;
@@ -3450,11 +3403,11 @@ video.om-step-output-art {
 .om-dock-stepper {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  border-radius: var(--motion-radius-md);
-  border: 0;
-  background: transparent;
-  padding: 0 var(--motion-space-2);
+  height: 32px;
+  border-radius: var(--motion-radius-lg);
+  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  background: var(--ea-card, var(--motion-raised));
+  padding: 0 var(--motion-space-4);
   gap: var(--motion-space-2);
 }
 [data-motion-studio] .om-dock-stepper-btn {
@@ -3470,15 +3423,15 @@ video.om-step-output-art {
 .om-dock-stepper-val {
   font-size: var(--motion-text-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--motion-muted);
+  color: var(--motion-strong);
   padding-inline: var(--motion-space-4);
 }
 .om-dock-actions {
   flex: none;
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
+  align-self: flex-end;
   gap: var(--motion-space-8);
-  height: 96px;
 }
 .om-dock-ref-tile {
   position: relative;
@@ -3582,12 +3535,12 @@ video.om-step-output-art {
   opacity: 1;
 }
 [data-motion-studio] .om-dock-actions .om-emerald-cta {
-  width: 132px;
-  min-width: 132px;
-  height: 96px;
-  min-height: 96px;
+  width: 128px;
+  min-width: 128px;
+  height: 58px;
+  min-height: 58px;
   flex: none;
-  padding-inline: var(--motion-space-10);
+  padding-inline: var(--motion-space-12);
   border-radius: var(--motion-radius-xl);
   white-space: nowrap;
 }
