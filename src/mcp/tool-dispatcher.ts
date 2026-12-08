@@ -389,6 +389,10 @@ export class McpToolDispatcher {
         const write = !operation
           || !(gameToolAnnotations(operation.bridge.name, operation.args) ?? operation.bridge.annotations).readOnlyHint;
         requireToolScopes(ctx.auth, [write ? 'projects:write' : 'projects:read']);
+        // The Agent acts as the person: a viewer's turn, or a read-only workspace, cannot write.
+        if (write && (!hasMinRole(ctx.auth, 'editor') || (ctx.auth.effectiveWriteAccess !== undefined && ctx.auth.effectiveWriteAccess !== 'writable'))) {
+          throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+        }
         const pilotGames = this.ports.pilotGames;
         if (!pilotGames) {
           throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });

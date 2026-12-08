@@ -1,4 +1,4 @@
-import type { AuthContext } from '../../src/contracts/auth.ts';
+import type { AuthContext, WorkspaceRole } from '../../src/contracts/auth.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Hono } from 'hono';
@@ -63,10 +63,10 @@ type BridgeCall = {
   call: { gameId: string; name: string; args: Record<string, unknown>; write: boolean; revisions: PilotShelfRevisions };
 };
 
-function setup(options: { active?: boolean; activeError?: Error; withBridge?: boolean; bridgeError?: Error } = {}) {
+function setup(options: { active?: boolean; activeError?: Error; withBridge?: boolean; bridgeError?: Error; role?: WorkspaceRole } = {}) {
   const config = makeConfig();
   const store = new InMemoryAuthStore();
-  const tenant = store.seedWorkspace({ displayName: 'Pilot Tester' });
+  const tenant = store.seedWorkspace({ displayName: 'Pilot Tester', ...(options.role ? { role: options.role } : {}) });
   const claims: PilotTurnClaims = {
     workspaceId: tenant.workspace.id,
     userId: tenant.user.id,
@@ -427,6 +427,24 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       { claims, call: { action: 'duplicate', requestId: 'req-2', sourceGameId: GAME_ID } },
     ]);
     assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('keeps a viewer\'s turn read-only: game writes and creation return 403 without reaching storage (OPEND-6489)', async () => {
+    const { app, token, bridgeCalls, creations } = setup({ role: 'viewer' });
+    for (const args of [
+      { studio: 'game', action: 'create', requestId: 'req-1', prompt: 'Pop balloons for points' },
+      { ...project, action: 'duplicate', requestId: 'req-2' },
+      { ...project, action: 'set_status', status: 'ready' },
+    ]) {
+      const body = await callTool(app, token, 'opendesign_project_write', args, null);
+      assert.equal(body.result.isError, true, JSON.stringify(body));
+      assert.match(JSON.stringify(body.result), /read-only/);
+    }
+    assert.equal(creations.length, 0);
+    assert.equal(bridgeCalls.length, 0);
+    const read = await callTool(app, token, 'opendesign_project_read', { ...project, action: 'get' });
+    assert.notEqual(read.result.isError, true, JSON.stringify(read));
+    assert.equal(bridgeCalls.length, 1);
   });
 
   it('rejects a create or duplicate call without a request ID, or with fields it does not use', async () => {
