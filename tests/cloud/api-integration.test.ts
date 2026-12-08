@@ -3259,6 +3259,85 @@ describe('Cloud API Entrypoint — End-to-End Product, Studio & Streamable HTTP 
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Routes', () => {
+  it('lets guests browse free model catalog pages and previews while protecting workspace actions', async () => {
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+    for (const prefix of ['/motion-api', '/cloud-api']) {
+      const catalog = `${prefix}/model-catalog`;
+      const search = `${catalog}/search?q=opengame-kits&dimension=3d`;
+      const first = await app.request(search);
+      assert.equal(first.status, 200);
+      const { models, nextCursor } = await first.json() as { models: Array<{ id: string; provider: string; thumbnailUrl: string }>; nextCursor?: string };
+      assert.ok(models.length > 0 && models.every(model => model.provider === 'opengame-kits'));
+      assert.equal(typeof nextCursor, 'string');
+
+      const next = await app.request(`${search}&cursor=${encodeURIComponent(nextCursor!)}`);
+      assert.equal(next.status, 200);
+      const secondPage = (await next.json() as { models: Array<{ id: string; provider: string }> }).models;
+      assert.ok(secondPage.length > 0 && secondPage.every(model => models.every(firstModel => firstModel.id !== model.id)));
+      assert.equal((await app.request(`${search}&cursor=invalid`)).status, 400);
+
+      const preview = await app.request(models[0].thumbnailUrl.replace('/motion-api', prefix));
+      assert.equal(preview.status, 200);
+      assert.equal(preview.headers.get('content-type'), 'image/png');
+      assert.deepEqual(Buffer.from(await preview.arrayBuffer()).subarray(0, 4), Buffer.from([137, 80, 78, 71]));
+      assert.equal((await app.request(`${catalog}/kit-preview/vehicles/missing.png`)).status, 404);
+
+      for (const action of ['import', 'acquire', 'open']) {
+        assert.equal((await app.request(`${catalog}/${action}`, { method: 'POST' })).status, 401, action);
+      }
+    }
+    assert.equal((await app.request('/motion-api/assets')).status, 401);
+  });
+
+  it('bounds per-client concurrent public catalog searches without starving other clients', async () => {
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc', TRUST_PROXY_HOPS: '1' } });
+    const originalFetch = globalThis.fetch;
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>(resolve => { releaseUpstream = resolve; });
+    let pendingUpstream = 0;
+    let upstreamReady!: () => void;
+    const bothInFlight = new Promise<void>(resolve => { upstreamReady = resolve; });
+
+    globalThis.fetch = (async () => {
+      pendingUpstream += 1;
+      if (pendingUpstream >= 2) upstreamReady();
+      await upstreamGate;
+      return new Response(JSON.stringify({ results: [], providers: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const req1 = app.request('/motion-api/model-catalog/search?q=concurrency-alpha-1&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      const req2 = app.request('/motion-api/model-catalog/search?q=concurrency-alpha-2&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      await bothInFlight;
+
+      const thirdSameIp = await app.request('/motion-api/model-catalog/search?q=concurrency-alpha-3&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      assert.equal(thirdSameIp.status, 429);
+      assert.equal(thirdSameIp.headers.get('retry-after'), '5');
+
+      const otherClient = await app.request('/motion-api/model-catalog/search?q=opengame-kits&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.20' },
+      });
+      assert.equal(otherClient.status, 200);
+
+      releaseUpstream();
+      const [r1, r2] = await Promise.all([req1, req2]);
+      assert.equal(r1.status, 200);
+      assert.equal(r2.status, 200);
+    } finally {
+      releaseUpstream();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('wires /motion-api/models, /motion-api/account, /motion-api/integration, catalog & P2 501 routes', async () => {
     const { app } = createApiFixture({ config: { AUTH_MODE: 'dev' } });
 
@@ -5330,12 +5409,12 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
     }
   });
 
-  it('requires authentication for the game asset catalog before bridging search, open and acquire', async () => {
+  it('requires authentication for the game asset catalog before bridging open, acquire and import', async () => {
     const { app } = createApiFixture({ config: { AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: MAIN_ORIGIN } });
     for (const prefix of ['/cloud-api', '/motion-api']) {
-      for (const action of ['search', 'kit-preview/vehicles/drift_coupe.png', 'open', 'acquire', 'import']) {
+      for (const action of ['open', 'acquire', 'import']) {
         const response = await app.request(`${MAIN_ORIGIN}${prefix}/model-catalog/${action}`, {
-          method: action === 'search' || action.startsWith('kit-preview/') ? 'GET' : 'POST',
+          method: 'POST',
           headers: { origin: MAIN_ORIGIN },
         });
         assert.equal(response.status, 401, `${prefix}/model-catalog/${action}`);

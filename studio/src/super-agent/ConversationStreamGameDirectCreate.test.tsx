@@ -141,8 +141,6 @@ it('prefills the current composer from hosted News and Free assets, leaving both
   expect(harness.sends).toEqual([]);
 
   await openShowcaseTab('assets');
-  expect(catalog).not.toHaveBeenCalled();
-  await act(async () => setCloudAuthHint('authenticated'));
   expect(catalog).toHaveBeenCalledOnce();
   await act(async () => container!.querySelector<HTMLButtonElement>('.om-game-asset')!.click());
   expect(editor.textContent).toContain(kitId);

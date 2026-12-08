@@ -2161,7 +2161,7 @@ export function ModeResourceShowcase({
         </TabPanel>
         <TabPanel value="templates" className="om-sa-game-template-panel">{templates}</TabPanel>
         {gameDiscoveryAvailable && <>
-          <TabPanel value="assets"><GameAssets3D onUse={prefillGameBrief} onRequireSignIn={communityChrome?.openAccountSettings} /></TabPanel>
+          <TabPanel value="assets"><GameAssets3D onUse={prefillGameBrief} /></TabPanel>
           <TabPanel value="news">{renderGameNews()}</TabPanel>
         </>}
       </Tabs>

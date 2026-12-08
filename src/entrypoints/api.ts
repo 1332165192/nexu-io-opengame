@@ -3,7 +3,9 @@ import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type 
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
 import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
+import { CatalogUnavailableError, readBuiltInKitPreview, searchModels } from '../../gateway/model-catalog-search.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
+import { ToolInputError } from '../../shared/tool-input-error.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
 import { formatFileVersion } from '../studio/etag.ts';
 import { readMcpProjectFile, type ProjectFileQuery } from '../mcp/project-file-read.ts';
@@ -4002,10 +4004,60 @@ export function createApiApp(deps: CreateApiAppDeps): {
   void warmCloudModels().catch(() => {});
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, guardedCloudBridge);
 
+  const CATALOG_SEARCH_RATE_LIMIT_PER_MIN = 30;
+  const CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN = 300;
+  const CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT = 2;
+  const inFlightCatalogSearches = new Map<string, number>();
+  const resolveCatalogClientIp = (c: Context): string =>
+    resolveTrustedClientIp(c.req.raw.headers, {
+      trustProxyHops: config.TRUST_PROXY_HOPS,
+      fallback: 'local',
+    });
+  const checkCatalogSearchRateLimit = (clientIp: string): Promise<boolean> =>
+    requestRateLimiter.allow('model-catalog-search', clientIp, {
+      perKeyLimit: CATALOG_SEARCH_RATE_LIMIT_PER_MIN,
+      globalLimit: CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN,
+    });
+
   for (const prefix of ['/cloud-api', '/motion-api']) {
-    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, authMiddleware, requireScope('assets:read'), toCloudBridge);
+    // Catalog reads use shared assets and do not need a workspace or the data disk.
+    app.get(`${prefix}/model-catalog/search`, async c => {
+      const clientIp = resolveCatalogClientIp(c);
+      if (!(await checkCatalogSearchRateLimit(clientIp))) {
+        c.header('Retry-After', '60');
+        return c.json({ error: 'Too many catalog searches, please retry shortly' }, 429);
+      }
+      const activeForClient = inFlightCatalogSearches.get(clientIp) ?? 0;
+      if (activeForClient >= CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT) {
+        c.header('Retry-After', '5');
+        return c.json({ error: 'Too many concurrent catalog searches from this client' }, 429);
+      }
+      inFlightCatalogSearches.set(clientIp, activeForClient + 1);
+      const { q, dimension, cursor } = c.req.query();
+      c.header('Cache-Control', 'no-store');
+      try {
+        return c.json(await searchModels(q, dimension, cursor));
+      } catch (error) {
+        if (error instanceof ToolInputError) return c.json({ error: error.message }, 400);
+        if (error instanceof CatalogUnavailableError) return c.json({ error: error.message }, 503);
+        throw error;
+      } finally {
+        const remaining = (inFlightCatalogSearches.get(clientIp) ?? 1) - 1;
+        if (remaining <= 0) inFlightCatalogSearches.delete(clientIp);
+        else inFlightCatalogSearches.set(clientIp, remaining);
+      }
+    });
+    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, async c => {
+      const { category, name } = c.req.param();
+      const png = name.endsWith('.png') && await readBuiltInKitPreview(category, name.slice(0, -4));
+      if (!png) return c.json({ error: 'Unknown prop preview' }, 404);
+      return new Response(new Uint8Array(png), { headers: {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    });
     app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
-    app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
     app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
     app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
   }
