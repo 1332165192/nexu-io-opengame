@@ -9,6 +9,7 @@ import type { HostContext } from './tracking/host.ts';
 import type { McpCallerSurface } from './tracking/tool-fields.ts';
 import { buildProviderBillingHandoff, type McpChannel } from './gateway/media-use.ts';
 import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
+import { DEGRADED_VISUAL_VERIFICATION_INSTRUCTION } from './shared/visual-verification.ts';
 import { GAME_CHANNEL_EXPORT_FORMATS } from './gateway/playable-exporter.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
 import { DesignDeployService } from './gateway/design-deploy.ts';
@@ -1570,11 +1571,19 @@ export async function dispatchKernelTool(
       }
       if (studio === 'game') {
         const game: any = await dispatchGameTool('motion_game_get', { id: args.projectId }, store.directory, phase1.runtimeRoot);
+        const visualState = await gameProjectsFor(store.directory, phase1.runtimeRoot).getVisualVerification(args.projectId);
         return {
           studio: 'game',
           projectId: args.projectId,
           game,
           previewUrl: `${origin}/studios/game?game=${encodeURIComponent(args.projectId)}`,
+          ...(visualState?.status === 'degraded'
+            ? {
+                visualVerification: 'degraded' as const,
+                ...(visualState.reason ? { visualVerificationReason: visualState.reason } : {}),
+                visualVerificationHint: DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
+              }
+            : {}),
         };
       }
       return phase1.runSerialized(() => phase1.motion.openPreviewOrWorkRound({
