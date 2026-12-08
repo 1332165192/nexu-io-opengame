@@ -279,14 +279,6 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/ba23052cdb98bc6c85e6512e568e9558286d7dad9d27c9d8a78958458b9975f4"
     },
-    "garden-makeover-match": {
-      "sha256": "ba8887804c127d833b8cdd0d38b828bf34594ff3285fa1f87acabeef2127ee5d",
-      "bytes": 11543116
-    },
-    "giant-rush-3d": {
-      "sha256": "3d74665efd928c510e86fafa54c3dceb1a26e26d4627528bd97e45dc00d01c87",
-      "bytes": 14564939
-    },
     "gold-miner": {
       "sha256": "96f7f100db489638fe93d44697e8976aed683f1272ba3b2881494a397804531d",
       "bytes": 6013083
@@ -297,43 +289,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/d6e9604e508eef5d2e9f85be72f210ea992dd2e83fce742aa0826e7a3b19e17c"
     },
-    "gomoku-ai-pro": {
-      "sha256": "4419261fafa041168081cd51ca55b1edfda1a4f0d33e722028f3db4b9cd21f93",
-      "bytes": 7430596
-    },
-    "goods-sort-master": {
-      "sha256": "6e543c1f7fb4fa87866b7d03fc90b9c2cf3d6f06cbf0ea6648d75e4cfb5fcfc8",
-      "bytes": 6634832
-    },
-    "goofy-crazy-td": {
-      "sha256": "6f19203cb717af5e2dc00212bbeb3dc73bdbd547d23ebe013a77197d9d04e2b6",
-      "bytes": 16492584
-    },
-    "grab-a-baozi": {
-      "sha256": "51ba7c8dc9edfd6754a5c6d48f209251af17765364e1f4a277fbcb0f2cde7e5f",
-      "bytes": 7765961
-    },
     "gun-duel": {
       "sha256": "23651fa6fe59868fc409165350f466026ae5d0a647799a2f59d933fc3189960b",
       "bytes": 4064785,
       "format": "html",
       "url": "https://r.open-design.ai/files/23651fa6fe59868fc409165350f466026ae5d0a647799a2f59d933fc3189960b"
-    },
-    "gunner-rooster-run": {
-      "sha256": "13f80fb864d6acf92d99d0b73919d4ed23786bd3f61487a263c2f5e9f6ca6c6a",
-      "bytes": 6765193
-    },
-    "hammer-screw-jam": {
-      "sha256": "cf9a29af36ba3a2198db633edd6189e114e3bfdb983a0b046389a4c1e102c855",
-      "bytes": 5708570
-    },
-    "hanzi-brain-spot": {
-      "sha256": "7d8494e970826590417209fb5eb9332c344a105c047b8eb6398afbee50156e7e",
-      "bytes": 5044007
-    },
-    "hanzi-meme": {
-      "sha256": "9f59441591f76166e2dbb01dbb2fe59c989fb0cf21540ae97ca3b80f184dcb90",
-      "bytes": 3406025
     },
     "happy-filled-glass": {
       "sha256": "74b999d6f8f826f6419ec431736ed9f302dedde17bb0df3b80aa6233e99c08b6",
@@ -341,45 +301,17 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/74b999d6f8f826f6419ec431736ed9f302dedde17bb0df3b80aa6233e99c08b6"
     },
-    "happy-glass-draw": {
-      "sha256": "8bd10121a8fa20364d3e9d56006a7732d49f47b27c52725a71f026f09de6f831",
-      "bytes": 2778236
-    },
     "head-soccer": {
       "sha256": "8948a093c5b377fd9f106eef98f88e277373d4f3d142321cba4390ba05d73efc",
       "bytes": 7120349,
       "format": "html",
       "url": "https://r.open-design.ai/files/8948a093c5b377fd9f106eef98f88e277373d4f3d142321cba4390ba05d73efc"
     },
-    "hero-guard-td": {
-      "sha256": "ab9e6b56c11963944e374d5acd9e6acf06d00946c3ec0da5fa0fcfcf95fa7c36",
-      "bytes": 21287375
-    },
-    "hero-tower-climb": {
-      "sha256": "40068c1d2ff60c2ee700908c5e93ff3593280dcae90bbcacc51ccb300a946fb8",
-      "bytes": 5190748
-    },
-    "heroes-tactics-war": {
-      "sha256": "7ba4890663e63f38192f26f5bf8780ae492a5c5ecd9f142bb58dcc17318f0f32",
-      "bytes": 3526925
-    },
-    "hexa-clear-puzzle": {
-      "sha256": "9ee5835d364593dd8034052f7d0fc9af387e9cded3345e3260e71178b56706ac",
-      "bytes": 3756002
-    },
     "hide-ball-brain-teaser": {
       "sha256": "e069b516fdf872b09490fb0690f6d9ca28b25b829817efc485a6b0aa1c88655f",
       "bytes": 2962944,
       "format": "html",
       "url": "https://r.open-design.ai/files/e069b516fdf872b09490fb0690f6d9ca28b25b829817efc485a6b0aa1c88655f"
-    },
-    "hoop-dunk-master": {
-      "sha256": "f356c9ce214fa51bb9f524031a0d64c89682e1e157338e3f28995d136aeb0641",
-      "bytes": 6333985
-    },
-    "human-cannon-blast": {
-      "sha256": "0bb1c5707ac05f45fcaf12559f848a7da568c64afa860eb1052a1ebaf7b529ca",
-      "bytes": 2648192
     },
     "hzyqilwh8wppdftkjd4ejs-sv": {
       "sha256": "84adb104ce5b3a27f616f2d90fd789ecd5fabd5e74b99bd4dae4ff55e67a0073",
@@ -393,31 +325,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/dbe3d927ed2745ca06fdd769a0caa20dc40f9e429772f8d9e214ea42c5d13fc9"
     },
-    "idiom-chain-pro": {
-      "sha256": "e94bcf8e7ef2dbada408b1d7cc9c13668e5f23a37373d909ef8cdd44d5c211b3",
-      "bytes": 4475471
-    },
-    "idiom-hero-202": {
-      "sha256": "939241f876255f6f68a16dacdd41235bb792a00ca5df9cffd6303644fdbf39f6",
-      "bytes": 6632710
-    },
-    "idle-big-boss": {
-      "sha256": "5d6bfcc0af6ec1b641730baf8763b7187360fae881300455c592bb28bf788a7d",
-      "bytes": 20919576
-    },
     "idle-gun-survivor": {
       "sha256": "8d326526f776cffd0b57a938c9c24fbb0015391d9f4f24df166c544467fef962",
       "bytes": 6358185,
       "format": "html",
       "url": "https://r.open-design.ai/files/8d326526f776cffd0b57a938c9c24fbb0015391d9f4f24df166c544467fef962"
-    },
-    "imperial-palace-merge": {
-      "sha256": "b5957c0143e76e70ae2fae5bffdd2ba17051d78dde7102c36b935fc082cf63e0",
-      "bytes": 12004618
-    },
-    "invincible-tower-td": {
-      "sha256": "f9b4d9ca15ed6e0b1f4817b17377ee41557575b06645a7a52c07e4b714ae6c21",
-      "bytes": 14151599
     },
     "j6nbvg3zvmnyhrtq0mswek-sv": {
       "sha256": "520f8491729d4ec22ed2092a4cc66a5d51a8ccc75fe5d80b9796e54f63c26917",
@@ -425,33 +337,9 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/520f8491729d4ec22ed2092a4cc66a5d51a8ccc75fe5d80b9796e54f63c26917"
     },
-    "judge-idiom-court": {
-      "sha256": "187e6fedd038807fc638809f61d498b56791abf04abd1e6761540bc793f8cd77",
-      "bytes": 5131035
-    },
-    "jump-jump-3d": {
-      "sha256": "93497eb0db18c1625eb777f8774123bc5a4831f7c090bc391a5e1765b247cd54",
-      "bytes": 4526964
-    },
     "kazehane": {
       "sha256": "03a9011ed3d072d6919a95c7f2eb66d8ad1bd588bfe4f3cd1a77385dd48c9b73",
       "bytes": 7516773
-    },
-    "king-brick-breaker": {
-      "sha256": "a09df0532727aff65f6edd594614747c6836f7958f427361617006cf4cf637cf",
-      "bytes": 2339181
-    },
-    "kitty-block-jam": {
-      "sha256": "8837b8d1acaa02530d0497987e731adf04417be032eebc99d0fc4cf84637b9a3",
-      "bytes": 17210588
-    },
-    "kitty-match-3d": {
-      "sha256": "5ee7b1a0935ce0f3d450472cdee4a60b9c3b526526d9e4723f7becf1d97224dd",
-      "bytes": 4180832
-    },
-    "kitty-snack-shop": {
-      "sha256": "f0f58ffa20ca6920272b0a371101fb1179acc978fa15d2634a275b2ca3d63ecb",
-      "bytes": 5046784
     },
     "knife-hit-2pg": {
       "sha256": "57190799f5c07460738832a5c506284108a71254c0bcdc695a36df18ab6c8fda",
@@ -459,35 +347,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/57190799f5c07460738832a5c506284108a71254c0bcdc695a36df18ab6c8fda"
     },
-    "knife-throw-frenzy": {
-      "sha256": "5db4037e28cb93af082ab3a5768c43c9c3b201c44d29f0e1c0cafdb2202aa225",
-      "bytes": 4296063
-    },
-    "knit-98k-shooter": {
-      "sha256": "988fdb3506491676dbcf10f99b83feb8ad0c6eead0b87e74d1381ae432e1cdb5",
-      "bytes": 6950670
-    },
-    "knit-yarn-unravel": {
-      "sha256": "27774dbe8063a52259f7f95d330fff797eb1ce18403d8580e395dc3c43b4b2bf",
-      "bytes": 9336203
-    },
-    "lazy-cat-runner": {
-      "sha256": "44ca34a72757140159515eb04222cf5dd0fdcf15bf99b24a08ac4876725cc3c7",
-      "bytes": 14104812
-    },
-    "life-restart-sim": {
-      "sha256": "eb711b52db6f9a5fdbd3355f365bb3f2753cd42b8f82031c8fb9d0bb4b15c3c3",
-      "bytes": 3945578
-    },
     "lines98": {
       "sha256": "1f77a39c13b97f69965f9b43d018855bfc5f8eeb9c2e7edbd97638ba95baee86",
       "bytes": 1325475,
       "format": "html",
       "url": "https://r.open-design.ai/files/1f77a39c13b97f69965f9b43d018855bfc5f8eeb9c2e7edbd97638ba95baee86"
-    },
-    "lipstick-pin-hit": {
-      "sha256": "09a2c1f15908357851c3d61dba17646b8313380e7accd018c4b899aeb59c14d1",
-      "bytes": 2149664
     },
     "liquid-swarm": {
       "sha256": "c42132b9976646703ce3dbe8351274d2da77b3779bbc9a531563eab9ea1bd99d",
@@ -495,19 +359,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/c42132b9976646703ce3dbe8351274d2da77b3779bbc9a531563eab9ea1bd99d"
     },
-    "livestream-tycoon": {
-      "sha256": "355d30d7e11738dc07c3719837e27354439064a25e7f00d9d19479b98f8f7ea8",
-      "bytes": 16218414
-    },
     "longcat": {
       "sha256": "1f3e2ffab651f2ef32cdca52d403ab2e0121d344795bce7e596e6c2d6e9bb44c",
       "bytes": 5547780,
       "format": "html",
       "url": "https://r.open-design.ai/files/1f3e2ffab651f2ef32cdca52d403ab2e0121d344795bce7e596e6c2d6e9bb44c"
-    },
-    "ludo-aero-chess": {
-      "sha256": "203d5626196ac3181a148873188f1e269cc58cfbfbfe4e592480c0389e369286",
-      "bytes": 7769821
     },
     "lumen-vne": {
       "sha256": "14c2be4ce7ca951bad261fcedb4f52d1ece6bb1eb2cc24d2727e49d55b95a10d",
@@ -521,65 +377,17 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/43f319f481656ffb2916ab865e20db6acaea18f182afffad5960e305e038be86"
     },
-    "magic-tower-rpg": {
-      "sha256": "8a9de215f58b632180a1e28b45e9fc947b5c9a2e9e163a41bd65a233dabd3484",
-      "bytes": 5323131
-    },
-    "mahjong-chill-sort": {
-      "sha256": "3e1710e901c9f1506c1ce239d6eb93553f544b2cbc9085860d3f57142bc47d6d",
-      "bytes": 3796880
-    },
-    "mahjong-kong-pop": {
-      "sha256": "cf213fb921c5764feb10b6db7377f8930cd815f0e669868212b817d3d301ca58",
-      "bytes": 8293416
-    },
-    "mahjong-meld-pop": {
-      "sha256": "4a1eb178340be3c9329e97f6bbd419739928684103fa968e36c746bfdb105496",
-      "bytes": 14110355
-    },
-    "mahjong-pairs": {
-      "sha256": "7e978e3857c40a78bfcbc3005dd4b0440d38bcb7b8768b53308bea2656337726",
-      "bytes": 2960806
-    },
-    "mahjong-slide-pairs": {
-      "sha256": "39d47ea774144ba7d684b4d67011a6b284a15a9ef26370084421d562a53d05c3",
-      "bytes": 5184718
-    },
-    "marry-billionaire-sim": {
-      "sha256": "9c08966b6888fcd243c45a976a12f7dc4f0f66e99291b91f25f34826e51920b0",
-      "bytes": 3726798
-    },
-    "master-chef-bistro": {
-      "sha256": "d154f19ee4e7de9fbe7579b74bed0f7854145ae858cc1b6057a48229ccc960ee",
-      "bytes": 4982218
-    },
-    "master-hunter-3d": {
-      "sha256": "fc9c202f30eb80cf24cbb7223468234380390643e9c329dd0abe481735f4e056",
-      "bytes": 7202921
-    },
     "mcdappolyeeeck8w4rpu-sv": {
       "sha256": "a41158d9badad8632dc515d55559ab88c73ec3d33db26b939035ad73becf44d6",
       "bytes": 2654486,
       "format": "html",
       "url": "https://r.open-design.ai/files/a41158d9badad8632dc515d55559ab88c73ec3d33db26b939035ad73becf44d6"
     },
-    "meme-spot-diff": {
-      "sha256": "c062892e4ab7c2e04adb6180fb49c47d59fd7de5ece37406cc9b91c0c1825b3c",
-      "bytes": 15919108
-    },
-    "meme-spotter-king": {
-      "sha256": "1534d006bcce7469127f49575dda9a803e1b75dd153333f6f2b54c06d8fc55b0",
-      "bytes": 10262897
-    },
     "memory-cards-2pg": {
       "sha256": "c26428914a428fadb44df956f0e5ce1080f93e13b39acb523c1a16f3965cfdf5",
       "bytes": 1777651,
       "format": "html",
       "url": "https://r.open-design.ai/files/c26428914a428fadb44df956f0e5ce1080f93e13b39acb523c1a16f3965cfdf5"
-    },
-    "memory-journey-card": {
-      "sha256": "2e647072201b154e1fe4d2ff5b9fd0a333d9600ad010b4a99248b4a5e6f3f905",
-      "bytes": 4272607
     },
     "merge-cards-vintage": {
       "sha256": "dc38d0a747d67d8e7e10ce1edc33c7cfe64b0ae7ed2b96a05b3421271bc1b102",
