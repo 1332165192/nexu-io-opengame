@@ -1061,9 +1061,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // Only studios keep a sidebar: home, community and MCP use the top bar.
   const homeLandscape = !hostChrome && !narrow && !navTemplatesPage
     && ((navPage.explore && !navPage.community && !navPage.medium && !navSettings) || navCurrentPage === 'mcp' || (navPage.skills && !navSettings)
-      // The Image page (top-bar "Image") is not a studio either.
+      // Media generation pages (Image, Video, Audio) share the same top-bar layout.
       || (!navSettings && !navPage.designScene && !navPage.specialty && !navPage.cinemaLanding
-        && (navPage.studio?.scene.modality === 'image' || (navPage.studio?.scene.modality === 'video' && location.pathname.startsWith('/create/')))));
+        && ((Boolean(navPage.studio?.landing) && (navPage.studio?.scene.modality === 'image' || navPage.studio?.scene.modality === 'video'))
+          || navPage.studio?.scene.modality === 'audio')));
   const showTopHeader = showTopHeaderBase && !homeLandscape;
 
   const appNavProps: AppNavigationProps = {
@@ -1171,6 +1172,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
                 <AppSidebar
                   {...appNavProps}
                   inDrawer
+                  topNavOwned={homeLandscape}
                   onPricingCheckout={markPricingCheckout}
                   onCollapse={() => setAppSidebarDrawerOpen(false)}
                   onAfterNavigate={() => setAppSidebarDrawerOpen(false)}

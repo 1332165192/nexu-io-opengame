@@ -1711,9 +1711,8 @@ it.each([
   expect(document.querySelector('.om-creative-menu')).toBeNull();
   expect(button(label).getAttribute('aria-current')).toBe('page');
   const topBar = Boolean(container.querySelector('.om-home-topnav'));
-  expect(topBar).toBe(studio !== 'sound');
-  if (topBar) expect(button(label + ' · Scenes')).toBeUndefined();
-  else expect(button(label + ' · Scenes').getAttribute('aria-expanded')).toBe('false');
+  expect(topBar).toBe(true);
+  expect(button(label + ' · Scenes')).toBeUndefined();
   if (studio === 'cinema') expect(button('Cinema Studio')).toBeUndefined();
   const studioEntry = studioTitle && studio !== 'cinema' ? button(studioTitle) : undefined;
   if (studioEntry) {
@@ -1875,6 +1874,8 @@ it('retains the active model and scene on same-modality entry and switches modal
   history.replaceState(null, '', firstUrl.replace('#', '&page=create&scene=speech&model=voice%3Anarrator#'));
   await mount(); await click('Audio');
   expect(page().studio).toMatchObject({ studio: { id: 'sound' }, scene: { id: 'speech' }, model: 'voice:narrator' });
+  await click('Open sidebar');
+  if (!button('Cinema Studio')) await click('Studios');
   await click('Cinema Studio'); await click('Create video');
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'text-to-video' } });
   // The video page shows the top bar; its scene menu is reached from the sidebar page before it.
@@ -2518,7 +2519,9 @@ it('surfaces Game Studio on home through the top bar, the game shelf and the Age
   await waitForMount(() => gameShelf()?.querySelector('.om-gallery-cover'), 'game cards');
   expect(gameShelf().querySelector('h2')?.textContent).toBe('Game templates');
   const genres = [...gameShelf().querySelectorAll<HTMLButtonElement>('.om-filter-pill')];
-  expect(genres[0].textContent).toBe('All');
+  expect(genres[0].getAttribute('aria-label')).toBe('All');
+  expect(genres[0].querySelector('.om-filter-pill-count')?.textContent).toMatch(/^\d+$/);
+  expect(gameShelf().querySelector('[role="status"]')?.classList.contains('sr-only')).toBe(true);
   expect(genres.length).toBeGreaterThan(1);
   const gameTemplate = gameShelf().querySelector<HTMLButtonElement>('.om-gallery-cover')!;
   expect(gameTemplate.querySelector('img')?.getAttribute('src')).toBeTruthy();
@@ -2660,4 +2663,36 @@ it('returns to the originating Super Agent conversation from Assets back action 
   // Clicking New task while on the conversation starts a fresh Game mode home.
   await click('New task');
   expect(location.pathname + location.search).toBe('/agent?mode=game');
+});
+
+it('keeps Image, Video, and Audio consistent on the top bar and omits top-nav duplicates in the drawer', async () => {
+  history.replaceState(null, '', '/?page=explore');
+  await mount();
+  await waitForMount(() => container.querySelector('.om-home-topnav'), 'home top bar');
+
+  const topNavLabels = [...container.querySelectorAll('.om-home-topnav-link')].map(node => node.textContent?.trim());
+  expect(topNavLabels).toContain('Image');
+  expect(topNavLabels).toContain('Video');
+  expect(topNavLabels).toContain('Audio');
+
+  // Opening the sidebar drawer from a top-bar page keeps workspace utilities without duplicating top-bar entries.
+  await click('Open sidebar');
+  const drawer = document.querySelector('.om-app-sidebar-drawer .om-app-sidebar nav.om-app-sidebar-nav')!;
+  expect(drawer).toBeTruthy();
+  const drawerLabels = [...drawer.querySelectorAll('.om-app-sidebar-item-label')].map(node => node.textContent?.trim());
+  expect(drawerLabels).toContain('Library');
+  expect(drawerLabels).not.toContain('Explore');
+  expect(drawerLabels).not.toContain('Image');
+  expect(drawerLabels).not.toContain('Video');
+  expect(drawerLabels).not.toContain('Audio');
+  expect(drawerLabels).not.toContain('MCP');
+  await click('Collapse sidebar');
+
+  // Switching across Image, Video, and Audio preserves the same top-bar shell without a docked sidebar jump.
+  for (const label of ['Image', 'Video', 'Audio'] as const) {
+    await click(label);
+    expect(container.querySelector('.om-home-topnav')).not.toBeNull();
+    expect(container.querySelector('.om-app-sidebar-slot')).toBeNull();
+    expect(button(label).getAttribute('aria-current')).toBe('page');
+  }
 });

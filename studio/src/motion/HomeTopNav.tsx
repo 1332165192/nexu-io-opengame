@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { creativeStudios, type CreativeStudio } from '../../../shared/studio-catalog';
+import { creativeStudios, type CreativeStudio, type MediaStudio } from '../../../shared/studio-catalog';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { brand } from '../../../packages/design-system/index.js';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
@@ -51,15 +51,14 @@ export function HomeTopNav({
   const onCommunity = pathname === HOME_COMMUNITY_PATH;
   const onMcp = pathname.startsWith('/mcp-setup');
   const onSkills = pathname.startsWith('/skills');
-  const createScene = pathname.startsWith('/create/') ? pathname.split('/')[2] : null;
-  // From the parsed destination, so capability scenes (`/create/<capabilityId>`) count too.
-  const createModality = createScene ? destination?.scene.modality : undefined;
-  const onVideo = createModality === 'video';
-  const onImage = createModality === 'image';
+  const onImage = Boolean(destination?.landing && destination.scene.modality === 'image');
+  const onVideo = Boolean(destination?.landing && destination.scene.modality === 'video');
+  const onAudio = destination?.scene.modality === 'audio';
   const studioById = new Map<string, CreativeStudio>(creativeStudios.map(studio => [studio.id, studio]));
   const gamesEnabled = useCloudFeatureEnabled('gameStudio');
   const designEnabled = useCloudFeatureEnabled('designStudio');
   const primary = PRIMARY_STUDIOS.filter(id => (gamesEnabled || id !== 'game') && (designEnabled || id !== 'design')).map(id => studioById.get(id)).filter((studio): studio is CreativeStudio => Boolean(studio));
+  const audioStudio = creativeStudios.find((studio): studio is MediaStudio => studio.surface === 'media' && studio.primaryModality === 'audio');
   const imageScene = studioScenes.find(scene => scene.id === 'text-to-image');
   const videoScene = studioScenes.find(scene => scene.id === 'text-to-video');
   // Like the sidebar: re-entering the current modality keeps its scene and model; another modality starts on its first scene.
@@ -91,7 +90,7 @@ export function HomeTopNav({
         <BrandLogo variant="editor" compact />
       </Button>
       <nav className="om-home-topnav-links" aria-label={t('Home navigation')}>
-        <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onCommunity || onMcp || onSkills || onImage || onVideo ? undefined : 'page'} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
+        <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onCommunity || onMcp || onSkills || onImage || onVideo || onAudio ? undefined : 'page'} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
           {t('Explore')}
         </Button>
         <span className="om-home-topnav-divider" aria-hidden="true" />
@@ -109,6 +108,11 @@ export function HomeTopNav({
         {videoScene && (
           <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onVideo ? 'page' : undefined} onClick={() => { click('nav_media', 'video'); openMedia(videoScene); }}>
             {t('Video')}
+          </Button>
+        )}
+        {audioStudio && (
+          <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onAudio ? 'page' : undefined} onClick={() => { click('nav_media', 'audio'); onChooseStudio(audioStudio, 'audio'); }}>
+            {t('Audio')}
           </Button>
         )}
         <span className="om-home-topnav-divider" aria-hidden="true" />

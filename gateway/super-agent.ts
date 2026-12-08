@@ -169,6 +169,7 @@ import { chatStreamSnapshot, chatStreamUpdate, type ChatStreamState } from '../s
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import {
   cancelPilotInput,
+  PILOT_MESSAGES,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
   pilotTurnLimitMs,
@@ -4129,6 +4130,11 @@ export class SuperAgentConversations {
           await existing.done;
         } finally {
           this.steering.delete(id);
+        }
+        // If Pilot did not confirm cancellation within the stop-confirm window, fail before
+        // appending the follow-up message so the draft is preserved instead of entering a failed turn.
+        if (deploymentMode() === 'cloud' && existing.chat.remote?.activeInput) {
+          throw new Error(PILOT_MESSAGES.previousTurnRunning);
         }
       } else {
         throw new Error('This Agent is already working');

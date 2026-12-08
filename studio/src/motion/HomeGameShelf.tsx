@@ -38,9 +38,12 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
   const categories: readonly (readonly [GameGenre | 'all', string])[] = [['all', 'All'], ...genres.map(id => [id, t(genreLabels[id], undefined, 'game genre')] as const)];
 
   return <ExploreShelf<GameGenre | 'all'> title="Game templates" categoriesLabel="Game genres" categories={categories} selected={genre}
+    renderCategory={id => (id === 'all'
+      ? <>{t('All')}{catalog && <span className="om-filter-pill-count">{games.length}</span>}</>
+      : undefined)}
     onCategory={next => { setGenre(next); send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'category_select', filter_group: 'uses', ...slugField('filter_value', next) }); }}
     action="All templates" onOpen={() => { send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' }); onOpenAll(); }}>
-    {catalog && <span className="om-muted" role="status">{t('{count} games', { count: matches.length })}</span>}
+    {catalog && <span className="sr-only" role="status">{t('{count} games', { count: matches.length })}</span>}
     <div className="om-studio-template-grid">
       {!catalog && Array.from({ length: 8 }, (_, index) => <Skeleton key={index} />)}
       {matches.slice(0, PAGE).map((game, index) => (

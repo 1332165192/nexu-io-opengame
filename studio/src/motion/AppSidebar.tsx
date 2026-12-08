@@ -557,11 +557,13 @@ export function AppSidebar({
   onAfterNavigate,
   onPricingCheckout,
   inDrawer = false,
+  topNavOwned = false,
 }: AppNavigationProps & {
   onCollapse: () => void;
   onAfterNavigate?: () => void;
   onPricingCheckout?: (entryId: string) => void;
   inDrawer?: boolean;
+  topNavOwned?: boolean;
 }) {
   const { t } = useI18n();
   const gamesEnabled = useCloudFeatureEnabled('gameStudio');
@@ -792,6 +794,10 @@ export function AppSidebar({
     .filter(id => (gamesEnabled || id !== 'game') && (workflowsEnabled || id !== 'ads') && (designEnabled || id !== 'design'))
     .map(id => creativeStudios.find(studio => studio.id === id))
     .filter((studio): studio is CreativeStudio => Boolean(studio));
+  const drawerTopNavStudios = new Set(['game', 'motion', 'design']);
+  const visibleStudios = topNavOwned
+    ? orderedStudios.filter(studio => !drawerTopNavStudios.has(studio.id))
+    : orderedStudios;
 
   const activateModality = (kind: Modality) => {
     const studio = mediaStudios.find(item => item.primaryModality === kind);
@@ -1118,30 +1124,32 @@ export function AppSidebar({
       >
         <nav className="om-app-sidebar-nav" aria-label={t('Creative studio')}>
           <div className="om-app-sidebar-section" onPointerEnter={() => scheduleCloseFlyout(70)}>
-            <Button
-              variant="plain"
-              type="button"
-              className="om-app-sidebar-item"
-              data-active={currentPage === 'explore' || undefined}
-              aria-current={currentPage === 'explore' ? 'page' : undefined}
-              onPointerEnter={() => {
-                preloadWorkspacePage('explore');
-                prefetchStudioTarget('explore');
-              }}
-              onFocus={() => {
-                preloadWorkspacePage('explore');
-                prefetchStudioTarget('explore');
-              }}
-              onClick={() => {
-                reportCreativeClick(trackingPage, 'creative_nav', 'nav_explore', { navTarget: 'explore', inOverflow: false });
-                navigateAndClose(() => onOpenPage('explore'));
-              }}
-            >
-              <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                <RemixIcon name="global-line" size={16} />
-              </span>
-              <span className="om-app-sidebar-item-label">{t('Explore')}</span>
-            </Button>
+            {!topNavOwned && (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-app-sidebar-item"
+                data-active={currentPage === 'explore' || undefined}
+                aria-current={currentPage === 'explore' ? 'page' : undefined}
+                onPointerEnter={() => {
+                  preloadWorkspacePage('explore');
+                  prefetchStudioTarget('explore');
+                }}
+                onFocus={() => {
+                  preloadWorkspacePage('explore');
+                  prefetchStudioTarget('explore');
+                }}
+                onClick={() => {
+                  reportCreativeClick(trackingPage, 'creative_nav', 'nav_explore', { navTarget: 'explore', inOverflow: false });
+                  navigateAndClose(() => onOpenPage('explore'));
+                }}
+              >
+                <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                  <RemixIcon name="global-line" size={16} />
+                </span>
+                <span className="om-app-sidebar-item-label">{t('Explore')}</span>
+              </Button>
+            )}
 
             <Button
               variant="plain"
@@ -1166,212 +1174,218 @@ export function AppSidebar({
             </Button>
           </div>
 
-          <div className="om-app-sidebar-section" role="group" aria-label={t('Assets')}>
-            <h2 className="om-app-sidebar-section-title">{t('Assets')}</h2>
-            {(['image', 'video', 'audio'] as const).map(kind => {
-              const active = isModalityActive(kind);
-              const label = t(mediaLabels[kind]);
-              const menuLabel = `${label} · ${t('Scenes')}`;
-              const expanded = !inDrawer && openFlyout === kind;
-              return (
-                <div
-                  key={kind}
-                  className="om-app-sidebar-split"
-                  data-active={active || undefined}
-                  data-open={expanded || undefined}
-                  onPointerEnter={event => scheduleOpenFlyout(kind, event.currentTarget)}
-                >
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="om-app-sidebar-item om-app-sidebar-split-main"
+          {(!topNavOwned || Boolean(threeDStudio)) && (
+            <div className="om-app-sidebar-section" role="group" aria-label={t('Assets')}>
+              <h2 className="om-app-sidebar-section-title">{t('Assets')}</h2>
+              {!topNavOwned && (['image', 'video', 'audio'] as const).map(kind => {
+                const active = isModalityActive(kind);
+                const label = t(mediaLabels[kind]);
+                const menuLabel = `${label} · ${t('Scenes')}`;
+                const expanded = !inDrawer && openFlyout === kind;
+                return (
+                  <div
+                    key={kind}
+                    className="om-app-sidebar-split"
                     data-active={active || undefined}
-                    aria-current={active ? 'page' : undefined}
-                    onPointerEnter={() => prefetchStudioTarget(kind)}
-                    onFocus={() => prefetchStudioTarget(kind)}
-                    onClick={() => activateModality(kind)}
+                    data-open={expanded || undefined}
+                    onPointerEnter={event => scheduleOpenFlyout(kind, event.currentTarget)}
                   >
-                    <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                      <RemixIcon name={modalityIcons[kind]} size={16} />
-                    </span>
-                    <span className="om-app-sidebar-item-label">{label}</span>
-                  </Button>
-                  {!inDrawer && (
                     <Button
                       variant="plain"
                       type="button"
-                      className="om-app-sidebar-split-trigger"
-                      aria-label={menuLabel}
-                      aria-expanded={expanded}
-                      aria-controls={expanded ? `om-sidebar-flyout-${kind}` : undefined}
-                      onFocus={() => preloadSidebarFlyoutMenu(kind)}
-                      onClick={event => toggleFlyoutClick(kind, event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+                      className="om-app-sidebar-item om-app-sidebar-split-main"
+                      data-active={active || undefined}
+                      aria-current={active ? 'page' : undefined}
+                      onPointerEnter={() => prefetchStudioTarget(kind)}
+                      onFocus={() => prefetchStudioTarget(kind)}
+                      onClick={() => activateModality(kind)}
                     >
-                      <RemixIcon name="arrow-right-s-line" size={14} />
+                      <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                        <RemixIcon name={modalityIcons[kind]} size={16} />
+                      </span>
+                      <span className="om-app-sidebar-item-label">{label}</span>
                     </Button>
-                  )}
-                </div>
-              );
-            })}
+                    {!inDrawer && (
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-app-sidebar-split-trigger"
+                        aria-label={menuLabel}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? `om-sidebar-flyout-${kind}` : undefined}
+                        onFocus={() => preloadSidebarFlyoutMenu(kind)}
+                        onClick={event => toggleFlyoutClick(kind, event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+                      >
+                        <RemixIcon name="arrow-right-s-line" size={14} />
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
 
-            {threeDStudio && (
-              <Button
-                variant="plain"
-                type="button"
-                className="om-app-sidebar-item"
-                data-active={isStudioActive(threeDStudio) || undefined}
-                aria-current={isStudioActive(threeDStudio) ? 'page' : undefined}
-                onPointerEnter={() => {
-                  scheduleCloseFlyout(70);
-                  prefetchStudioTarget('skills');
-                }}
-                onFocus={() => prefetchStudioTarget('skills')}
-                onClick={() => {
-                  reportCreativeClick(trackingPage, 'creative_nav', 'nav_studio', { navTarget: '3d', studio: '3d', inOverflow: false });
-                  navigateAndClose(() => onChooseStudio(threeDStudio));
-                }}
-              >
-                <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                  <RemixIcon name="box-3-line" size={16} />
-                </span>
-                <span className="om-app-sidebar-item-label">3D</span>
-              </Button>
-            )}
-          </div>
-
-          <div className="om-app-sidebar-section" role="group" aria-label={t('Workspace')}>
-            <h2 className="om-app-sidebar-section-title">{t('Workspace')}</h2>
-            {studiosExpanded || inDrawer ? (
-              <Button
-                variant="plain"
-                type="button"
-                className="om-app-sidebar-item"
-                aria-expanded={studiosExpanded}
-                onPointerEnter={() => scheduleCloseFlyout(70)}
-                onClick={toggleStudios}
-              >
-                <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                  <RemixIcon name="stack-line" size={16} />
-                </span>
-                <span className="om-app-sidebar-item-label">{t('Studios')}</span>
-                <RemixIcon
-                  name="arrow-down-s-line"
-                  size={14}
-                  className="om-app-sidebar-chevron"
-                  data-expanded={studiosExpanded || undefined}
-                />
-              </Button>
-            ) : (
-              <div
-                className="om-app-sidebar-split"
-                data-open={openFlyout === 'studios' || undefined}
-                onPointerEnter={event => scheduleOpenFlyout('studios', event.currentTarget)}
-              >
+              {threeDStudio && (
                 <Button
                   variant="plain"
                   type="button"
-                  className="om-app-sidebar-item om-app-sidebar-split-main"
-                  aria-expanded={false}
+                  className="om-app-sidebar-item"
+                  data-active={isStudioActive(threeDStudio) || undefined}
+                  aria-current={isStudioActive(threeDStudio) ? 'page' : undefined}
+                  onPointerEnter={() => {
+                    scheduleCloseFlyout(70);
+                    prefetchStudioTarget('skills');
+                  }}
+                  onFocus={() => prefetchStudioTarget('skills')}
+                  onClick={() => {
+                    reportCreativeClick(trackingPage, 'creative_nav', 'nav_studio', { navTarget: '3d', studio: '3d', inOverflow: false });
+                    navigateAndClose(() => onChooseStudio(threeDStudio));
+                  }}
+                >
+                  <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                    <RemixIcon name="box-3-line" size={16} />
+                  </span>
+                  <span className="om-app-sidebar-item-label">3D</span>
+                </Button>
+              )}
+            </div>
+          )}
+
+          {(!topNavOwned || visibleStudios.length > 0) && (
+            <div className="om-app-sidebar-section" role="group" aria-label={t('Workspace')}>
+              <h2 className="om-app-sidebar-section-title">{t('Workspace')}</h2>
+              {visibleStudios.length > 0 && (studiosExpanded || inDrawer ? (
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-app-sidebar-item"
+                  aria-expanded={studiosExpanded}
+                  onPointerEnter={() => scheduleCloseFlyout(70)}
                   onClick={toggleStudios}
                 >
                   <span className="om-app-sidebar-item-icon" aria-hidden="true">
                     <RemixIcon name="stack-line" size={16} />
                   </span>
                   <span className="om-app-sidebar-item-label">{t('Studios')}</span>
+                  <RemixIcon
+                    name="arrow-down-s-line"
+                    size={14}
+                    className="om-app-sidebar-chevron"
+                    data-expanded={studiosExpanded || undefined}
+                  />
                 </Button>
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-app-sidebar-split-trigger"
-                  aria-label={`${t('Studios')} · ${t('More Studio')}`}
-                  aria-expanded={openFlyout === 'studios'}
-                  aria-controls={openFlyout === 'studios' ? 'om-sidebar-flyout-studios' : undefined}
-                  onClick={event => toggleFlyoutClick('studios', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+              ) : (
+                <div
+                  className="om-app-sidebar-split"
+                  data-open={openFlyout === 'studios' || undefined}
+                  onPointerEnter={event => scheduleOpenFlyout('studios', event.currentTarget)}
                 >
-                  <RemixIcon name="arrow-right-s-line" size={14} />
-                </Button>
-              </div>
-            )}
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-app-sidebar-item om-app-sidebar-split-main"
+                    aria-expanded={false}
+                    onClick={toggleStudios}
+                  >
+                    <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                      <RemixIcon name="stack-line" size={16} />
+                    </span>
+                    <span className="om-app-sidebar-item-label">{t('Studios')}</span>
+                  </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-app-sidebar-split-trigger"
+                    aria-label={`${t('Studios')} · ${t('More Studio')}`}
+                    aria-expanded={openFlyout === 'studios'}
+                    aria-controls={openFlyout === 'studios' ? 'om-sidebar-flyout-studios' : undefined}
+                    onClick={event => toggleFlyoutClick('studios', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+                  >
+                    <RemixIcon name="arrow-right-s-line" size={14} />
+                  </Button>
+                </div>
+              ))}
 
-            {studiosExpanded && (
-              <div className="om-app-sidebar-sublist">
-                {orderedStudios.map(studio => {
-                  const active = isStudioActive(studio);
-                  const badge = 'navBadge' in studio && studio.navBadge !== 'Coming soon' ? studio.navBadge : undefined;
-                  const preloadTarget = studio.surface === 'techniques' ? 'skills' : studio.id;
-                  return (
-                    <div key={studio.id} className="om-app-sidebar-subitem-wrap">
-                      <Button
-                        variant="plain"
-                        type="button"
-                        className="om-app-sidebar-item om-app-sidebar-subitem"
-                        data-active={active || undefined}
-                        aria-current={active ? 'page' : undefined}
-                        onPointerEnter={() => {
-                          scheduleCloseFlyout(70);
-                          prefetchStudioTarget(preloadTarget);
-                        }}
-                        onFocus={() => prefetchStudioTarget(preloadTarget)}
-                        onClick={() => {
-                          reportCreativeClick(trackingPage, 'creative_nav', 'nav_studio', { navTarget: studio.id, studio: studio.id, inOverflow: false });
-                          navigateAndClose(() => onChooseStudio(studio));
-                        }}
-                      >
-                        <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                          <RemixIcon name={studio.icon} size={15} />
-                        </span>
-                        <span className="om-app-sidebar-item-label">{t(studio.title)}</span>
-                        {badge && (
-                          <span className="om-badge om-app-sidebar-badge" data-nav-badge={badge} lang="en">
-                            {badge}
+              {studiosExpanded && visibleStudios.length > 0 && (
+                <div className="om-app-sidebar-sublist">
+                  {visibleStudios.map(studio => {
+                    const active = isStudioActive(studio);
+                    const badge = 'navBadge' in studio && studio.navBadge !== 'Coming soon' ? studio.navBadge : undefined;
+                    const preloadTarget = studio.surface === 'techniques' ? 'skills' : studio.id;
+                    return (
+                      <div key={studio.id} className="om-app-sidebar-subitem-wrap">
+                        <Button
+                          variant="plain"
+                          type="button"
+                          className="om-app-sidebar-item om-app-sidebar-subitem"
+                          data-active={active || undefined}
+                          aria-current={active ? 'page' : undefined}
+                          onPointerEnter={() => {
+                            scheduleCloseFlyout(70);
+                            prefetchStudioTarget(preloadTarget);
+                          }}
+                          onFocus={() => prefetchStudioTarget(preloadTarget)}
+                          onClick={() => {
+                            reportCreativeClick(trackingPage, 'creative_nav', 'nav_studio', { navTarget: studio.id, studio: studio.id, inOverflow: false });
+                            navigateAndClose(() => onChooseStudio(studio));
+                          }}
+                        >
+                          <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                            <RemixIcon name={studio.icon} size={15} />
                           </span>
-                        )}
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                          <span className="om-app-sidebar-item-label">{t(studio.title)}</span>
+                          {badge && (
+                            <span className="om-badge om-app-sidebar-badge" data-nav-badge={badge} lang="en">
+                              {badge}
+                            </span>
+                          )}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
-            <div
-              className="om-app-sidebar-split"
-              data-active={currentPage === 'mcp' || undefined}
-              data-open={openFlyout === 'mcp' || undefined}
-              onPointerEnter={event => scheduleOpenFlyout('mcp', event.currentTarget)}
-            >
-              <Button
-                variant="plain"
-                type="button"
-                className="om-app-sidebar-item om-app-sidebar-split-main"
-                data-active={currentPage === 'mcp' || undefined}
-                aria-current={currentPage === 'mcp' ? 'page' : undefined}
-                onPointerEnter={() => prefetchStudioTarget('mcp')}
-                onFocus={() => prefetchStudioTarget('mcp')}
-                onClick={() => {
-                  reportCreativeClick(trackingPage, 'creative_nav', 'nav_mcp', { navTarget: 'mcp', inOverflow: false });
-                  navigateAndClose(() => onOpenPage('mcp'));
-                }}
-              >
-                <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                  <RemixIcon name="plug-line" size={16} />
-                </span>
-                <span className="om-app-sidebar-item-label">MCP</span>
-              </Button>
-              {!inDrawer && (
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-app-sidebar-split-trigger"
-                  aria-label="Generate with Open Design MCP"
-                  aria-expanded={openFlyout === 'mcp'}
-                  aria-controls={openFlyout === 'mcp' ? 'om-sidebar-flyout-mcp' : undefined}
-                  onClick={event => toggleFlyoutClick('mcp', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+              {!topNavOwned && (
+                <div
+                  className="om-app-sidebar-split"
+                  data-active={currentPage === 'mcp' || undefined}
+                  data-open={openFlyout === 'mcp' || undefined}
+                  onPointerEnter={event => scheduleOpenFlyout('mcp', event.currentTarget)}
                 >
-                  <RemixIcon name="arrow-right-s-line" size={14} />
-                </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-app-sidebar-item om-app-sidebar-split-main"
+                    data-active={currentPage === 'mcp' || undefined}
+                    aria-current={currentPage === 'mcp' ? 'page' : undefined}
+                    onPointerEnter={() => prefetchStudioTarget('mcp')}
+                    onFocus={() => prefetchStudioTarget('mcp')}
+                    onClick={() => {
+                      reportCreativeClick(trackingPage, 'creative_nav', 'nav_mcp', { navTarget: 'mcp', inOverflow: false });
+                      navigateAndClose(() => onOpenPage('mcp'));
+                    }}
+                  >
+                    <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                      <RemixIcon name="plug-line" size={16} />
+                    </span>
+                    <span className="om-app-sidebar-item-label">MCP</span>
+                  </Button>
+                  {!inDrawer && (
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="om-app-sidebar-split-trigger"
+                      aria-label="Generate with Open Design MCP"
+                      aria-expanded={openFlyout === 'mcp'}
+                      aria-controls={openFlyout === 'mcp' ? 'om-sidebar-flyout-mcp' : undefined}
+                      onClick={event => toggleFlyoutClick('mcp', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+                    >
+                      <RemixIcon name="arrow-right-s-line" size={14} />
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-          </div>
+          )}
         </nav>
 
         <SidebarTasksSection
