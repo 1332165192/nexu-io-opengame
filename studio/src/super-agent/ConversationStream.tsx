@@ -861,13 +861,13 @@ export function ConversationStream({
     () => getStudioRandomInspirations(starterStudio, locale),
     [starterStudio, locale],
   );
-  const [starterPlaceholderIndex, setStarterPlaceholderIndex] = useState(0);
+  const [starterPlaceholderIndex, setStarterPlaceholderIndex] = useState(-1);
   const [starterHandDismissed, setStarterHandDismissed] = useState(false);
   const [selectedStarterId, setSelectedStarterId] = useState<string | null>(null);
   const lastRandomPromptRef = useRef<string | null>(null);
   const showPromptStarters = !chat && !isRunning && !sending && !hasPendingApproval && !editingQueuedId && !modeOptions.gameTemplate;
   useEffect(() => {
-    setStarterPlaceholderIndex(0);
+    setStarterPlaceholderIndex(-1);
     setSelectedStarterId(null);
     lastRandomPromptRef.current = null;
   }, [starterStudio]);
@@ -3031,7 +3031,7 @@ export function ConversationStream({
                   }
                 }
               }
-              if (showPromptStarters && randomInspirations.length > 0) {
+              if (showPromptStarters && starterPlaceholderIndex >= 0 && randomInspirations.length > 0) {
                 return randomInspirations[starterPlaceholderIndex % randomInspirations.length]
                   ?? getModeComposerPlaceholder(activeMode, modeOptions, t);
               }
