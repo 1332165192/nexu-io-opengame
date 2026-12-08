@@ -59,6 +59,10 @@ test('HTTP and MCP game reads stay within their local workspace', () => fixture(
     assert.equal(visible.isError, undefined);
     assert.deepEqual(visible.structuredContent.games.filter((game: { source: string }) => game.source === 'mine')
       .map((game: { id: string }) => game.id), [a.game.id]);
+    const catalog = await fetch(`${origin}/api/games`);
+    assert.equal(catalog.status, 200);
+    assert.deepEqual((await catalog.json()).games.filter((game: { source: string }) => game.source === 'mine')
+      .map((game: { id: string }) => game.id), [a.game.id]);
     assert.equal((await gameProjectsFor(b.store.directory).read(b.game.id, 'ownership.txt')).content, b.label);
     for (const [tool, args] of [
       ['opendesign_project_read', { action: 'get' }],
