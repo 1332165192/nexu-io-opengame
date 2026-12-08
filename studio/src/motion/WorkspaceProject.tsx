@@ -12,8 +12,9 @@ export function WorkspaceProject() {
   const project = workspace.projects.find(item => item.id === workspace.status?.projectId);
   const editingRef = useRef(false);
   const savingRef = useRef(false);
+  const expectedTitleRef = useRef<string | undefined>(undefined);
   const displayedTitle = editing ? title : project?.title || '';
-  const finishEditing = () => { editingRef.current = false; setEditing(false); };
+  const finishEditing = () => { editingRef.current = false; expectedTitleRef.current = undefined; setEditing(false); };
   const saveTitle = async () => {
     if (!editingRef.current || savingRef.current) return;
     const nextTitle = title.trim() || t('Untitled');
@@ -21,7 +22,10 @@ export function WorkspaceProject() {
     savingRef.current = true;
     try {
       // The committed rename, not each keystroke; the title itself is never reported.
-      const renamed = Boolean(await workspace.rename(project.id, nextTitle));
+      const renamed = Boolean(await workspace.rename(project.id, nextTitle, {
+        expectedTitle: expectedTitleRef.current ?? project.persistedTitle ?? project.title,
+        onConflict: finishEditing,
+      }));
       reportEdit('project_rename', 'header', renamed, project.id);
       if (renamed) finishEditing();
     }
@@ -38,6 +42,7 @@ export function WorkspaceProject() {
       disabled={workspace.busy || switchingDisabled || !project}
       onFocus={() => {
         if (editingRef.current) return;
+        expectedTitleRef.current = project ? (project.persistedTitle ?? project.title) : undefined;
         setTitle(project?.title || '');
         editingRef.current = true;
         setEditing(true);
