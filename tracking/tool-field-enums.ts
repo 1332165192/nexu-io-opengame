@@ -8,7 +8,7 @@ export const actionSets = {
   openmotion_job_manage: ['list', 'status', 'wait_all', 'cancel', 'retry_save', 'resume'],
   openmotion_asset_manage: ['list', 'get', 'read', 'import', 'update', 'import_to_project', 'brand_kit', 'present_asset', 'browse_models', 'search_models', 'acquire_model'],
   openmotion_game_trailer: ['start', 'status'],
-  openmotion_game_tune: ['get', 'apply_draft', 'propose_presets', 'commit', 'reset'],
+  openmotion_game_tune: ['get', 'apply_draft', 'propose_presets', 'commit', 'reset', 'mechanic', 'mechanic_verify'],
   openmotion_game_wechat: ['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'],
   openmotion_assets_use: assetActions,
   openmotion_assets: legacyAssetActions,
