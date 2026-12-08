@@ -712,6 +712,15 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       || (navPage.skills && !navSettings)
       || isMediaToolPage);
   const dockWorkspaceRail = unifiedTopNav && !isBrowseFullWidth;
+  const prevDockWorkspaceRailRef = useRef(dockWorkspaceRail);
+  useEffect(() => {
+    const wasDocked = prevDockWorkspaceRailRef.current;
+    prevDockWorkspaceRailRef.current = dockWorkspaceRail;
+    // Entering a Studio/workspace from a full-width page (e.g. Explore) always expands the workspace rail.
+    if (!wasDocked && dockWorkspaceRail && !appSidebarOpen) {
+      updateAppSidebarOpen(true);
+    }
+  }, [dockWorkspaceRail, appSidebarOpen, updateAppSidebarOpen]);
   const showCollapsedWorkspaceBar = dockWorkspaceRail && !appSidebarOpen;
   const showTopHeader = (showTopHeaderBase && !unifiedTopNav) || showCollapsedWorkspaceBar;
 
