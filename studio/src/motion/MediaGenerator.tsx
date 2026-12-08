@@ -60,6 +60,8 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
   const popover = useMediaPopoverPosition(request.anchor, 640, active);
   const delivered = useRef(new Set<string>());
   const submission = useRef<{ hash: string; id: string } | null>(null);
+  // Last known state of each job, including ones just submitted, so a job that settles between polls is still noticed.
+  const jobStates = useRef(new Map<string, GenerationJob['state']>());
   const mediaKind: Modality = kind === 'music' || kind === 'voice' ? 'audio' : kind;
   const activeProjectId = usePlayerStore(s => s.timelineProjectId);
   const activeSession = usePlayerStore(s => s.timelineSessionEpoch);
@@ -83,15 +85,14 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
   useEffect(() => {
     if (!projectId) return;
     let active = true, pending = false;
-    let seen: GenerationJob[] = [];
     const refresh = async () => {
       if (pending) return; pending = true;
       try {
         const value = await gatewayRequest<{ jobs: GenerationJob[] }>('generations?projectId=' + encodeURIComponent(projectId));
         if (active) {
           // A job that settles (completed, failed or cancelled) may change the charge: read the quota once more.
-          if (generationsSettled(seen, value.jobs)) notifyUsageChanged();
-          seen = value.jobs;
+          if (generationsSettled([...jobStates.current].map(([id, state]) => ({ id, state })), value.jobs)) notifyUsageChanged();
+          for (const job of value.jobs) jobStates.current.set(job.id, job.state);
           setJobs(previous => value.jobs.map(job => latestJob(previous.find(item => item.id === job.id), job)));
           for (const job of value.jobs) if (job.state === 'completed' && job.idempotencyKey?.startsWith(request.id) && !delivered.current.has(job.id)) { delivered.current.add(job.id); request.onComplete?.(job); }
         }
@@ -125,6 +126,7 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
       if (submission.current?.hash !== hash) submission.current = { hash, id: `${request.id}-${crypto.randomUUID()}` };
       for (let index = 0; index < count; index++) {
         const { job } = await generateAsset({ ...input, idempotencyKey: `${submission.current.id}-${index}` });
+        if (!jobStates.current.has(job.id)) jobStates.current.set(job.id, job.state);
         setJobs(prev => [job, ...prev.filter(j => j.id !== job.id)]);
       }
       submission.current = null;
