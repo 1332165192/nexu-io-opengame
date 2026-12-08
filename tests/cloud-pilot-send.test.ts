@@ -371,6 +371,12 @@ test('pilot turn: the turn context lists the conversation\'s other projects, new
   assert.match(send.text, /<project studio="game" category="game" id="new">[^]*\/workspace\/projects\/new\/<\/mount>[^]*<project studio="game" category="game" id="old">[^]*\/workspace\/refs\/old\/<\/mount>/);
 });
 
+test('pilot turn: a completed input reports the revisions Pilot committed for each project', async () => {
+  const { pilot, turn, deps } = setup();
+  pilot.final = { ...(pilot.final as object), revisions: { 'shelf-1': 'r-9', 'shelf-2': ' ', 'shelf-3': 4 } } as unknown as typeof pilot.final;
+  assert.deepEqual(await runPilotTurn(turn, turnInput, deps), { state: 'idle', game: { gameId: 'g-1' }, revisions: { 'shelf-1': 'r-9' } });
+});
+
 test('pilot turn: an uncertain send is resent with the same ID and Pilot holds the input once', async () => {
   const { record, pilot, turn, deps } = setup();
   pilot.steps = ['uncertain'];

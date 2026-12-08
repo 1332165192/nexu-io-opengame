@@ -150,8 +150,11 @@ export type PilotTurnDeps = {
 export type PilotTurnInput = { requestId: string; text: string };
 
 export type PilotTurnOutcome =
-  /** The turn completed; `game` is the game the turn worked on, for the delivery check. */
-  | { state: 'idle'; game?: PilotSessionGame }
+  /**
+   * The turn completed; `game` is the game the turn worked on and `revisions` the Shelf revision Pilot committed
+   * for each mounted project at the end of the turn, by Shelf project, for the delivery check.
+   */
+  | { state: 'idle'; game?: PilotSessionGame; revisions?: Readonly<Record<string, string>> }
   | { state: 'failed'; error: string }
   /** Pilot cancelled the input after the turn's owner asked to stop it. */
   | { state: 'cancelled' }
@@ -371,6 +374,17 @@ type SendResult =
 type FinalInput = Awaited<ReturnType<PilotInputClient['waitForInput']>>;
 
 /**
+ * The revisions a completed input reports in `pilot-sdk` 0.6, by Shelf project (OPEND-6526): Pilot commits every
+ * mount before it ends the input. Absent from `pilot-sdk` 0.5 and ignored when malformed.
+ */
+function finalRevisions(final: FinalInput): Record<string, string> | undefined {
+  const value = (final as { revisions?: unknown }).revisions;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '');
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/**
  * Where this turn's events start: nowhere for a new session, after the recorded cursor for a session that has
  * one, and after the last settled event for an older session that never recorded one. `undefined` means the
  * start could not be found, so the turn is followed without showing progress rather than replaying old events.
@@ -588,7 +602,10 @@ async function followToEnd(input: {
     return { state: 'unreachable' };
   }
   await clearActiveInput(record.requestId);
-  if (final.state === 'completed') return { state: 'idle', ...(input.game ? { game: input.game } : {}) };
+  if (final.state === 'completed') {
+    const revisions = finalRevisions(final);
+    return { state: 'idle', ...(input.game ? { game: input.game } : {}), ...(revisions ? { revisions } : {}) };
+  }
   if (final.state === 'cancelled' && record.stopRequested) return { state: 'cancelled' };
   log('Pilot did not complete the input', { chatId: chat.id, requestId: record.requestId, state: final.state, reason: final.reason });
   return {

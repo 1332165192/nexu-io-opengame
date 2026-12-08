@@ -259,6 +259,26 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: attached.games, shelf: shelfWith(withAttachment) }), 'unchanged');
 });
 
+test('pilot delivery: reads the revision Pilot committed this turn rather than the latest one', async () => {
+  const listed: Array<string | undefined> = [];
+  const shelf = {
+    async list(request: { revision?: string }) {
+      listed.push(request.revision);
+      return { revision: request.revision ?? 'latest', entries: [{ kind: 'file' as const, path: 'index.html', size: 10, etag: 'e' }] };
+    },
+  };
+  const pinned = fakeGames({ projectId: 'p-1' });
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: pinned.games, shelf, revision: 'turn-7' }), 'delivered');
+  assert.deepEqual(listed, ['turn-7']);
+  assert.equal(pinned.recorded[0]?.revision, 'turn-7');
+
+  // Shelf answering with another revision than the one asked for is not a delivery of that turn.
+  const mismatched = fakeGames({ projectId: 'p-1' });
+  const wrong = { async list() { return { revision: 'other', entries: [] }; } };
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: mismatched.games, shelf: wrong, revision: 'turn-7' }), 'unreadable');
+  assert.deepEqual(mismatched.recorded, []);
+});
+
 test('pilot delivery: a missing game page, an unreadable list and a game outside Shelf are not delivered', async () => {
   const noEntry = fakeGames({ projectId: 'p-1' });
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: noEntry.games, shelf: shelfWith(['src/main.js']) }), 'no-entry');

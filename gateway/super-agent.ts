@@ -192,6 +192,7 @@ import {
 } from './cloud/pilot/run.ts';
 import { publishTurnAttachment } from './cloud/pilot/input.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
+import { chatProjectStoreFor } from './chat-project-bindings.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { libraryAccessFor } from './cloud/shelf/library-index.ts';
 import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
@@ -6344,10 +6345,12 @@ export class SuperAgentConversations {
   /** Ends a Pilot turn on what Pilot said about its input. */
   private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
-    if (outcome.state === 'idle' && outcome.game) {
+    if (outcome.state === 'idle') {
       const selection = publishTurnAttachment(active);
       if (selection?.publishTarget !== 'taptap' && selection?.publishAction !== 'guide') {
-        await this.deliverPilotGame(active, outcome.game.gameId, selection);
+        for (const target of await this.pilotDeliveryTargets(active, outcome)) {
+          await this.deliverPilotGame(active, target.gameId, selection, target.revision);
+        }
       }
     }
     if (active.stopped) return;
@@ -6608,13 +6611,44 @@ export class SuperAgentConversations {
   }
 
   /**
+   * The games a completed Pilot turn may have changed: the game it worked on, and every other game the conversation
+   * edits whose Shelf project Pilot reported a revision for (OPEND-6489). Each comes with the revision Pilot
+   * committed, when it reported one.
+   */
+  private async pilotDeliveryTargets(
+    active: ActiveSuperAgentChat,
+    outcome: Extract<PilotTurnOutcome, { state: 'idle' }>,
+  ): Promise<Array<{ gameId: string; revision?: string }>> {
+    const { game, revisions } = outcome;
+    const targets: Array<{ gameId: string; revision?: string }> = [];
+    const add = (gameId: string, shelfProjectId?: string) => {
+      if (targets.some(target => target.gameId === gameId)) return;
+      const revision = shelfProjectId ? revisions?.[shelfProjectId] : undefined;
+      targets.push({ gameId, ...(revision ? { revision } : {}) });
+    };
+    if (game) add(game.gameId, game.shelfProjectId);
+    if (!revisions) return targets;
+    const projects = await chatProjectStoreFor(this.store.directory).list(active.chat.id).catch(error => {
+      console.warn('[super-agent] Could not read the conversation projects for delivery', { chatId: active.chat.id, error: (error as Error)?.message });
+      return [];
+    });
+    for (const project of projects) {
+      if (project.studio === 'game' && project.access === 'rw' && project.shelfProjectId && revisions[project.shelfProjectId]) {
+        add(project.projectId, project.shelfProjectId);
+      }
+    }
+    return targets;
+  }
+
+  /**
    * After a completed Pilot turn, compares the game's Shelf files with the last delivery (OPEND-6092). A
    * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
    * delivery card through the same path local Agents use.
    */
-  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string, selection?: SuperAgentResourceAttachment) {
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string, selection?: SuperAgentResourceAttachment, revision?: string) {
     const result = await checkPilotDelivery({
       gameId,
+      ...(revision ? { revision } : {}),
       onDelivered: revision => {
         if (selection?.id === gameId && selection.publishAction === 'fix' && isHostedPackageTarget(selection.publishTarget)) {
           active.chat.remote = { ...active.chat.remote, packageRepair: {

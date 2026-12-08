@@ -10,6 +10,9 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import type { PilotAccess } from '../gateway/cloud/pilot/authorization.ts';
 import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
+import { chatProjectStoreFor } from '../gateway/chat-project-bindings.ts';
+import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
+import { gameProjectsFor } from '../game-projects.ts';
 import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
 import {
   PILOT_MESSAGES,
@@ -44,7 +47,12 @@ const usage = { input: 1, output: 1, total: 2, cost: 0 };
 const reply = (cursor: string, text: string): SettledEvent =>
   ({ v: 1, cursor, type: 'assistant', entryId: Number(cursor), text, calls: [], usage, outcome: 'stop' } as SettledEvent);
 
-type Held = { state: 'processing' | 'completed' | 'failed' | 'cancelled'; reason: string | null; finalCursor: string | null };
+type Held = {
+  state: 'processing' | 'completed' | 'failed' | 'cancelled';
+  reason: string | null;
+  finalCursor: string | null;
+  revisions?: Record<string, string>;
+};
 
 /** An in-memory Pilot with one session: it holds inputs, keeps the session's events and obeys cancel. */
 class FakePilot {
@@ -82,8 +90,10 @@ class FakePilot {
     this.notify();
   }
 
-  finish(requestId: string, state: Held['state'], reason: string | null = null) {
-    this.inputs.set(requestId, { state, reason, finalCursor: state === 'completed' ? this.events_.at(-1)?.cursor ?? '0' : null });
+  finish(requestId: string, state: Held['state'], reason: string | null = null, revisions?: Record<string, string>) {
+    this.inputs.set(requestId, {
+      state, reason, finalCursor: state === 'completed' ? this.events_.at(-1)?.cursor ?? '0' : null, ...(revisions ? { revisions } : {}),
+    });
     this.notify();
   }
 
@@ -1473,6 +1483,49 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
     assert.equal(done.activeArtifactId, artifact.id);
     assert.deepEqual(done.artifacts.map(item => item.url), [url]);
     assert.deepEqual(done.messages.map(item => item.text), [text, 'The sandbox could not reach TapTap.']);
+  });
+}));
+
+test('a completed cloud turn delivers every edited game of the conversation at the revision Pilot committed', t => fixture(async store => {
+  const pilot = new FakePilot();
+  const listed: Array<[string, string | undefined]> = [];
+  setGameShelfForTesting({
+    async list(request: { projectId: string; revision?: string }) {
+      listed.push([request.projectId, request.revision]);
+      return { revision: request.revision ?? 'latest', entries: [{ kind: 'file', path: 'index.html', size: 1, etag: request.projectId }] };
+    },
+  } as unknown as ShelfClient);
+  t.after(() => setGameShelfForTesting(undefined));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const games = gameProjectsFor(store.directory);
+    for (const id of ['game-a', 'game-b', 'game-c']) {
+      await mkdir(path.join(store.directory, 'games', id), { recursive: true });
+      await writeFile(path.join(store.directory, 'games', id, 'game.json'), JSON.stringify({ id, title: id, source: 'mine', status: 'draft' }));
+    }
+    t.mock.method(games, 'shelfProject', async (id: string) => ({ projectId: `shelf-${id}` }));
+    const recorded: Array<[string, string]> = [];
+    t.mock.method(games, 'recordShelfDelivery', async (id: string, _digest: string, _playable: boolean, revision: string) => {
+      recorded.push([id, revision]);
+      return { title: id };
+    });
+    const chat = await service().create({ title: 'Games' });
+    const projects = chatProjectStoreFor(store.directory);
+    await projects.add(chat.id, { studio: 'game', projectId: 'game-b', shelfProjectId: 'shelf-game-b', access: 'rw' });
+    await projects.add(chat.id, { studio: 'game', projectId: 'game-c', shelfProjectId: 'shelf-game-c', access: 'ro' });
+    await service().start(chat.id, { requestId: 'edit', text: 'Edit both', attachments: [{ id: 'game-a', kind: 'game-project', title: 'A' }] }, runtime);
+    const requestId = pilotInputRequestId(chat.id, 'edit');
+    await until(() => pilot.inputs.has(requestId), 'Pilot received the turn');
+    assert.deepEqual((pilot.sessionConfig as { projects: unknown }).projects, [
+      { shelfProjectId: 'shelf-game-b', name: 'game-b', access: 'rw' },
+      { shelfProjectId: 'shelf-game-c', name: 'game-c', access: 'ro' },
+      { shelfProjectId: 'shelf-game-a', name: 'game-a', access: 'rw' },
+    ]);
+    pilot.emit(reply('1', 'Done.'));
+    pilot.finish(requestId, 'completed', null, { 'shelf-game-a': 'ra', 'shelf-game-b': 'rb', 'shelf-game-c': 'rc' });
+    const done = await service().waitForChat(chat.id);
+    assert.equal(done.state, 'idle', done.error);
+    assert.deepEqual(recorded, [['game-a', 'ra'], ['game-b', 'rb']]);
+    assert.deepEqual(listed, [['shelf-game-a', 'ra'], ['shelf-game-b', 'rb']]);
   });
 }));
 
