@@ -6,7 +6,7 @@ import { brand } from '../../../packages/design-system/index.js';
 import { useI18n } from '../i18n/I18n';
 import { Tooltip } from '../components/ui/Tooltip';
 import { RemixIcon } from '../icons/RemixIcons';
-import { DesktopWindowControls, resolveActiveStudioContext, type AppNavigationProps } from './AppSidebar';
+import { DesktopWindowControls, useEffectiveStudioContext, type AppNavigationProps } from './AppSidebar';
 import { useOptionalAgentTasks } from '../super-agent/AgentTasksContext';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { CommunityLink } from './CommunityLink';
@@ -93,10 +93,14 @@ export function HomeTopNav({
   const activeChatIntent = currentPage === 'agent' && activeChatId
     ? agentTasks?.conversations.find(item => item.id === activeChatId)?.intent ?? null
     : null;
-  const activeStudioContext = resolveActiveStudioContext({
+  const activeStudioContext = useEffectiveStudioContext({
+    currentPage,
+    activeChatId,
     specialty,
     motionActive,
     designActive,
+    destination,
+    soundTab,
     activeChatIntent,
   });
 

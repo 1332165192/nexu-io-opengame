@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { Modality } from '../../../shared/gateway';
 import type { ScenarioId } from '../../../shared/scenarios';
@@ -520,6 +520,24 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
 
 export type ActiveStudioContext = 'game' | 'motion' | 'design' | null;
 
+let rememberedStudioContext: ActiveStudioContext = null;
+const studioContextListeners = new Set<() => void>();
+
+function setRememberedStudioContext(next: ActiveStudioContext) {
+  if (rememberedStudioContext === next) return;
+  rememberedStudioContext = next;
+  for (const listener of studioContextListeners) listener();
+}
+
+function subscribeRememberedStudioContext(listener: () => void) {
+  studioContextListeners.add(listener);
+  return () => { studioContextListeners.delete(listener); };
+}
+
+function getRememberedStudioContext() {
+  return rememberedStudioContext;
+}
+
 /**
  * Resolves which primary vertical studio owns the current view or active task,
  * so both the persistent top bar highlight and the left rail's "New task" action
@@ -543,6 +561,59 @@ export function resolveActiveStudioContext({
   if (activeChatIntent === 'design' || activeChatIntent === 'website' || activeChatIntent === 'slides') return 'design';
   if (activeChatIntent === 'video') return 'motion';
   return null;
+}
+
+/**
+ * Keeps the user's active vertical studio context sticky across workspace utility views
+ * like Library (`库`) and Settings, and clears it when explicitly navigating to Explore,
+ * MCP, media tools, or general Agent.
+ */
+export function useEffectiveStudioContext({
+  currentPage,
+  activeChatId,
+  specialty,
+  motionActive,
+  designActive,
+  destination,
+  soundTab,
+  activeChatIntent,
+}: {
+  currentPage: 'explore' | 'mcp' | 'agent' | null;
+  activeChatId?: string | null;
+  specialty?: { id: string } | null;
+  motionActive?: boolean;
+  designActive?: boolean;
+  destination?: StudioDestination | null;
+  soundTab?: SoundTabId | null;
+  activeChatIntent?: string | null;
+}): ActiveStudioContext {
+  const remembered = useSyncExternalStore(
+    subscribeRememberedStudioContext,
+    getRememberedStudioContext,
+    () => null,
+  );
+  const direct = resolveActiveStudioContext({
+    specialty,
+    motionActive,
+    designActive,
+    activeChatIntent,
+  });
+  const onExplicitNonStudio =
+    currentPage === 'explore'
+    || currentPage === 'mcp'
+    || Boolean(soundTab)
+    || Boolean(destination)
+    || (currentPage === 'agent' && !activeChatId && !designActive)
+    || (currentPage === 'agent' && Boolean(activeChatId) && Boolean(activeChatIntent) && !direct);
+
+  useEffect(() => {
+    if (direct) setRememberedStudioContext(direct);
+    else if (onExplicitNonStudio) setRememberedStudioContext(null);
+  }, [direct, onExplicitNonStudio]);
+
+  if (direct) return direct;
+  if (onExplicitNonStudio) return null;
+  return remembered;
 }
 
 export function AppSidebar({
@@ -728,10 +799,14 @@ export function AppSidebar({
   const activeChatIntent = currentPage === 'agent' && activeChatId
     ? conversations.find(item => item.id === activeChatId)?.intent ?? null
     : null;
-  const activeStudioContext = resolveActiveStudioContext({
+  const activeStudioContext = useEffectiveStudioContext({
+    currentPage,
+    activeChatId,
     specialty,
     motionActive,
     designActive,
+    destination,
+    soundTab,
     activeChatIntent,
   });
 
@@ -859,7 +934,10 @@ export function AppSidebar({
     return (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) || studio.id === specialty?.id;
   };
 
-  const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive;
+  const onStudioHome = workspaceOnly && !activeChatId && !activeGameId && !settings && !assetsOpen && (
+    specialty?.id === 'game' || Boolean(motionActive) || Boolean(designActive)
+  );
+  const isNewTaskActive = (currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive) || onStudioHome;
   const openContextNewTask = () => {
     if (workspaceOnly && activeStudioContext) {
       const targetStudio = creativeStudios.find(entry => entry.id === activeStudioContext);
