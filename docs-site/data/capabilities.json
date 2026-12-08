@@ -9,7 +9,7 @@
       "GameBridge",
       "OpenGamePlaygama"
     ],
-    "packageName": "@opengame/sdk",
+    "packageName": "@opendesign/game-sdk",
     "repo": "nexu-io/opengame",
     "repoUrl": "https://github.com/nexu-io/opengame",
     "version": "0.0.1",
