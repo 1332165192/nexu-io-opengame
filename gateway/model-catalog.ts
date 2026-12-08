@@ -406,7 +406,9 @@ async function browseModels(query: string, dimension: Dimension, key: string, in
     }
   };
   if (!initial && dimension === '3d' && !homeFallback) await seedBuiltInKits();
-  if (!initial && (dimension === 'texture' || dimension === 'audio')) await seedCmsAssets();
+  const cmsSearch = dimension === 'texture' || dimension === 'audio'
+    || (!homeFallback && !localOnly && query.toLowerCase() !== 'opengame-kits');
+  if (!initial && cmsSearch) await seedCmsAssets();
   if (pending.length < 24 && sources.length) {
     const batch = sources.splice(0, 4);
     const limit = !initial && !query ? 8 : 24;

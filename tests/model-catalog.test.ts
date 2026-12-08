@@ -658,3 +658,60 @@ test('searchModels serves Prism CMS audio and texture items by locale and restri
   assert.equal(texEn.models[1].id, 'cms:cc-by-brick');
   assert.equal(texEn.models[1].downloadable, false);
 });
+
+test('2D and 3D keyword searches merge matching Prism CMS assets with live results', async t => {
+  resetModelCatalogCacheForTests();
+  const previousEnv = process.env.OPENGAME_PRISM_ASSETS_ENV;
+  process.env.OPENGAME_PRISM_ASSETS_ENV = 'dev';
+  t.after(() => {
+    if (previousEnv === undefined) delete process.env.OPENGAME_PRISM_ASSETS_ENV;
+    else process.env.OPENGAME_PRISM_ASSETS_ENV = previousEnv;
+    resetModelCatalogCacheForTests();
+  });
+
+  const packs = [
+    { id: 'kenney-tiny-dungeon', name: 'Tiny Dungeon', assetType: '2d', slug: 'tiny-dungeon' },
+    { id: 'kenney-city-kit-suburban', name: 'City Kit (Suburban)', assetType: '3d', slug: 'city-kit-suburban' },
+    { id: 'kenney-tiny-town', name: 'Tiny Town', assetType: '2d', slug: 'tiny-town' },
+    { id: 'kenney-city-kit-roads', name: 'City Kit (Roads)', assetType: '3d', slug: 'city-kit-roads' },
+  ].map(pack => ({
+    ...pack,
+    categoryId: pack.assetType,
+    provider: 'kenney',
+    license: 'CC0 1.0',
+    sourceUrl: `https://kenney.nl/assets/${pack.slug}`,
+  }));
+  const liveModel = {
+    id: 'polyhaven:suburban_house', title: 'Suburban House', provider: 'polyhaven',
+    type: 'model', price: { free: true }, url: 'https://polyhaven.com/a/suburban_house',
+    thumbnailUrl: 'https://cdn.polyhaven.com/example.png',
+  };
+  const liveSprite = {
+    id: 'kenney:dungeon-tiles', title: 'Dungeon Tiles', provider: 'kenney',
+    type: 'sprite', price: { free: true }, url: 'https://kenney.nl/assets/dungeon-tiles',
+    thumbnailUrl: 'https://kenney.nl/preview.png',
+  };
+  t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+    const url = new URL(input);
+    if (url.pathname.includes(GAME_ASSETS_RESOURCE_ID)) {
+      return Response.json({
+        ...samplePublication,
+        content: {
+          en: { ...samplePublication.content.en, assets: [...packs, packs[0], packs[1]] },
+        },
+      });
+    }
+    assert.equal(url.origin, 'https://3d.shep.bot');
+    const kind = url.searchParams.get('type');
+    return Response.json({ results: kind === 'model' ? [liveModel] : kind === 'sprite' ? [liveSprite] : [] });
+  });
+
+  const dungeon = await searchModels('kenney-tiny-dungeon', '2d');
+  assert.deepEqual(dungeon.models.map(({ id, dimension }) => [id, dimension]), [
+    ['cms:kenney-tiny-dungeon', '2d'], [liveSprite.id, '2d'],
+  ]);
+  const suburban = await searchModels('kenney-city-kit-suburban', '3d');
+  assert.deepEqual(suburban.models.map(({ id, dimension }) => [id, dimension]), [
+    ['cms:kenney-city-kit-suburban', '3d'], [liveModel.id, '3d'],
+  ]);
+});

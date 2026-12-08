@@ -17,6 +17,8 @@ import {
 import { phase1Tools, phase1McpCapabilities, phase1TransportTool, validateInput } from '../shared/phase1-tools.ts';
 import { STUDIO_SPECS, describeStudio, summarizeStudioSpecs } from '../shared/registries/studio-registry.ts';
 import { KERNEL_GATE_LIMITS } from '../shared/registries/types.ts';
+import { GAME_ASSETS_RESOURCE_ID } from '../shared/prism-game-assets.ts';
+import { resetModelCatalogCacheForTests } from '../gateway/model-catalog.ts';
 import {
   resolveIdempotencyScope,
   semanticIdempotencyHash,
@@ -1412,6 +1414,44 @@ test('opendesign_job_read & opendesign_job_write support Motion export listing a
   assert.deepEqual(cancelCalls[0], { projectId: motionA.projectId, jobId: jobAId });
 });
 
+test('opendesign_catalog lists and searches textures and audio by dimension', async t => {
+  const { phase1 } = await createIsolatedService(t);
+  resetModelCatalogCacheForTests();
+  const previousEnv = process.env.OPENGAME_PRISM_ASSETS_ENV;
+  process.env.OPENGAME_PRISM_ASSETS_ENV = 'dev';
+  t.after(() => {
+    if (previousEnv === undefined) delete process.env.OPENGAME_PRISM_ASSETS_ENV;
+    else process.env.OPENGAME_PRISM_ASSETS_ENV = previousEnv;
+    resetModelCatalogCacheForTests();
+  });
+  const entries = [
+    { kind: 'textures', assetType: 'texture', ids: ['red-brick', 'cobblestone'] },
+    { kind: 'audio', assetType: 'audio', ids: ['interface-sounds', 'footsteps'] },
+  ] as const;
+  const assets = entries.flatMap(({ assetType, ids }) => ids.map(id => ({
+    id, name: id, categoryId: assetType, assetType, provider: 'kenney',
+    license: 'CC0 1.0', sourceUrl: `https://kenney.nl/assets/${id}`,
+  })));
+  t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+    const url = new URL(input);
+    if (url.pathname.includes(GAME_ASSETS_RESOURCE_ID)) {
+      return Response.json({
+        resourceId: GAME_ASSETS_RESOURCE_ID, environment: 'dev', channel: 'default',
+        publicationId: '846ae052-daaf-4983-886f-e24336a4a25a', defaultLocale: 'en',
+        content: { en: { pageId: 'game-assets', assets } },
+      });
+    }
+    return Response.json({ results: [] });
+  });
+
+  for (const { kind, assetType, ids } of entries) {
+    const list: any = await phase1.callKernel('opendesign_catalog', { kind, action: 'list' });
+    assert.deepEqual(list.models.map(({ id, dimension }) => [id, dimension]), ids.map(id => [`cms:${id}`, assetType]));
+    const search: any = await phase1.callKernel('opendesign_catalog', { kind, action: 'search', query: ids[0] });
+    assert.deepEqual(search.models.map(({ id }) => id), [`cms:${ids[0]}`]);
+  }
+});
+
 test('opendesign_catalog fixes workflow documentId round-trip, opendesign skill lookup, design referencePath without studio, game skills list, and motion templates search', async t => {
   const { designCatalog } = await import('../shared/design-catalog.ts');
   const { TemplateCatalog } = await import('../prism-templates.ts');
@@ -1778,7 +1818,7 @@ test('every opendesign://workflow/* resource adapts legacy tool names and URIs w
         targetTool = 'opendesign_capability_run';
       } else if (typeof obj.target === 'string' && ['studios', 'capabilities', 'providers', 'models', 'automation', 'workspace'].includes(obj.target)) {
         targetTool = 'opendesign_discover';
-      } else if (typeof obj.kind === 'string' && ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows', 'community'].includes(obj.kind)) {
+      } else if (typeof obj.kind === 'string' && ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'textures', 'audio', 'workflows', 'community'].includes(obj.kind)) {
         targetTool = 'opendesign_catalog';
       } else if (obj.action === 'status' && 'jobId' in obj) {
         targetTool = 'opendesign_job_read';
@@ -1832,7 +1872,7 @@ test('every opendesign://workflow/* resource adapts legacy tool names and URIs w
   assert.match(v2Audio.content, /\{"target":"providers","modality":"audio"\}/);
 
   const v2Sourcing = JSON.parse((await readWorkflowResource('opendesign://workflow/game/sourcing', '/unused')).text);
-  assert.match(v2Sourcing.content, /opendesign_catalog\(kind="models_2d"\|"models_3d", action="search"\|"list"\)/);
+  assert.match(v2Sourcing.content, /opendesign_catalog\(kind="models_2d"\|"models_3d"\|"textures"\|"audio", action="search"\|"list"\)/);
   assert.match(v2Sourcing.content, /\{"kind":"models_3d","action":"search","query":"low-poly lighthouse"\}/);
   assert.match(v2Sourcing.content, /\{"kind":"models_3d","action":"list","query":"lighthouse"\}/);
   assert.match(v2Sourcing.content, /opendesign_asset_write\(action="acquire_catalog"/);

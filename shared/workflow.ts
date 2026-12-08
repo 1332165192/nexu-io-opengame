@@ -253,8 +253,8 @@ function resolveContextualKernelV2Label(tool: string, before: string, after: str
     }
   }
   if (tool === 'openmotion_asset_manage') {
-    if (/\b(?:search_models|browse_models)\b|"kind":"models_(?:2d|3d)"/.test(after)) {
-      return 'opendesign_catalog(kind="models_2d"|"models_3d", action="search"|"list")';
+    if (/\b(?:search_models|browse_models)\b|"kind":"(?:models_2d|models_3d|textures|audio)"/.test(after)) {
+      return 'opendesign_catalog(kind="models_2d"|"models_3d"|"textures"|"audio", action="search"|"list")';
     }
     if (/\bacquire_model\b/.test(after)) return 'opendesign_asset_write(action="acquire_catalog")';
     if (/\bimport_to_project\b/.test(after)) return 'opendesign_file_write(action="import_asset", studio="motion"|"game"|"design")';

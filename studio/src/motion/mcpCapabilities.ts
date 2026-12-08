@@ -56,7 +56,7 @@ export const mcpScenarios = [animeOpeningScenario, {
   id: 'browse-game-models', icon: 'search-line', title: 'Browse free game assets',
   description: 'Search free 2D sprites/UI, 3D models, tileable CC0 textures, and curated CC0 game audio packs. Supported models and CC0 textures download directly; pack items link to their source page for Agent handoff. Check the source and license before use.',
   tools: ['openmotion_asset_manage'],
-  prompt: 'Use openmotion_asset_manage with browse_models, my conversationId, dimension=2d and query=tileset to show me dungeon tiles. Use dimension=3d for models, dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Download supported items with acquire_model, or open the source page for pack items that need an Agent handoff.',
+  prompt: 'If tools/list exposes opendesign_catalog, find tileable textures with {"kind":"textures","action":"search","query":"brick"} and browse sound packs with {"kind":"audio","action":"list"}. Use models_2d for sprites and models_3d for models. Follow nextCursor with the same query to see more. If a search is empty, try a broader keyword. If only openmotion_asset_manage is available, use search_models with dimension=2d, 3d, texture or audio. Check the source and license. Use the source page for packs without a direct download.',
 }, {
   id: 'present-game-asset', icon: 'box-3-line', title: 'Preview a game asset',
   description: 'Open a workspace file or a saved asset version in the conversation viewer.',
