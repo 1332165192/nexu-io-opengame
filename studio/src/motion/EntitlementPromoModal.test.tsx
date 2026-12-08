@@ -283,21 +283,3 @@ it('preserves active side-rail slot ownership and staggers secondary waves via t
   act(() => vi.advanceTimersByTime(310));
   expect(host.querySelector('[data-promo-slot="top1-figma.mp4"] video')).not.toBeNull();
 });
-
-it('shows saved-draft reassurance and sign-in-and-send CTA when autoSendDraft is enabled', () => {
-  act(() => root.render(
-    <StrictMode>
-      <EntitlementPromoModal open mode="guest" hookId="studio_generate" autoSendDraft onClose={() => {}} />
-    </StrictMode>,
-  ));
-  expect(host.textContent).toContain('Your prompt is saved and will send automatically after sign-in.');
-  expect(host.querySelector('.om-epm-cta')?.textContent).toContain('Sign in & send');
-
-  act(() => root.render(
-    <StrictMode>
-      <EntitlementPromoModal open mode="guest" hookId="header_pricing" onClose={() => {}} />
-    </StrictMode>,
-  ));
-  expect(host.textContent).not.toContain('Your prompt is saved and will send automatically after sign-in.');
-  expect(host.querySelector('.om-epm-cta')?.textContent).toContain('Sign in now');
-});

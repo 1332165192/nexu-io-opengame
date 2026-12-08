@@ -70,6 +70,16 @@ CREATE INDEX IF NOT EXISTS "idx_tracking_works_workspace" ON "tracking_works" US
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_tracking_works_created" ON "tracking_works" USING btree ("created_at");
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_tracking_works_created_work" ON "tracking_works" USING btree ("created_at" DESC, "work_id" DESC);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_tracking_works_updated_work" ON "tracking_works" USING btree ("updated_at" ASC, "work_id" ASC);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_game_web_publications_published_id" ON "game_web_publications" USING btree ("published_at" DESC, "id" DESC);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_game_web_publications_updated_id" ON "game_web_publications" USING btree ("updated_at" ASC, "id" ASC);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_wechat_publish_states_uploaded_updated_id" ON "wechat_publish_states" USING btree ("updated_at" DESC, "id" DESC) WHERE "upload_info" IS NOT NULL;
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "tracking_turn_runs" (
   "turn_id" varchar(128) PRIMARY KEY NOT NULL,
   "chat_id" varchar(128) NOT NULL,

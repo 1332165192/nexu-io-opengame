@@ -171,13 +171,13 @@ export function RouteViewport({
     targetLabel?: string;
   } | null>(null);
   const remixSeedSeqRef = useRef(0);
-  const openGameStudioDetail = (gameId?: string, view?: 'templates') => {
+  const openGameStudioDetail = (gameId?: string, view?: 'templates' | 'news') => {
     const gameStudio = creativeStudios.find(
       (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
     );
     if (gameStudioEnabled && gameStudio) {
       navigatePage(
-        { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', skill: null, templates: false, ...lastExplore },
+        { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', gameNews: view === 'news', skill: null, templates: false, ...lastExplore },
         false,
         'from-page',
       );
@@ -408,6 +408,7 @@ export function RouteViewport({
               active={!connectionsOpen}
               onOpenEditor={() => void openMotionEditor('first')}
               editorDisabled={motionEditorDisabled}
+              onOpenSkill={openSkill}
               onBackToExplore={fromExplore ? returnToExplore : undefined}
               onStartScenario={workflowsEnabled ? () => openScenario('motion-full-chain', undefined, true) : undefined}
               onOpenAgent={() => navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'motion', templates: false })}
@@ -603,7 +604,8 @@ export function RouteViewport({
               if ((page.gameId ?? null) === nextGameId) return;
               navigatePage({ gameId: nextGameId }, true);
             }}
-            browseGameTemplates={gameStudioActive && page.gameTemplates}
+            browseGameTemplates={page.gameTemplates}
+            browseGameNews={page.gameNews}
             isGameStudioRoute={gameStudioActive}
             onChangeRequestedMode={mode => {
               navigatePage(
@@ -637,6 +639,9 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
+            onOpenMotionEditor={() => void openMotionEditor('first')}
+            motionEditorDisabled={motionEditorDisabled}
+            onStartMotionScenario={workflowsEnabled ? () => openScenario('motion-full-chain', undefined, true) : undefined}
             externalGameRemixSeed={externalGameRemixSeed}
             externalSelectionSeed={externalSelectionSeed}
             onOpenAsset={(assetId, assetVersion) => navigatePage(

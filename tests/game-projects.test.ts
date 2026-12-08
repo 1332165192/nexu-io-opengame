@@ -1140,7 +1140,7 @@ test('continuous zero-motion/no-fire input remains an idle loss rather than an a
 }));
 
 import { inspectProject, pluginRoot as trailerRuntimeRoot } from '../hyperframes.ts';
-import { gameTrailerComposition, trailerTransition } from '../game-projects.ts';
+import { copyGameRevision, gameTrailerComposition, trailerTransition } from '../game-projects.ts';
 import type { GameCard, GameTrailer } from '../shared/game-contract.ts';
 import type { GameMediaStore, GameTrailerStore, StoredGameTrailer } from '../src/contracts/game-media.ts';
 
@@ -1263,6 +1263,64 @@ test('cloud trailers are recorded in the trailer store and their files kept in t
   const recovered=await other.trailer(game.id);assert.equal(recovered.status,'failed');assert.match(recovered.error!,/service restart/);
   await other.delete(game.id);assert.equal(shared.trailers.has(game.id),false);assert.equal(shared.media.size,0,'deleting the game removes its kept files');
 }));
+
+test('a Shelf-bound game records a trailer on a server whose disk never held its files (OPEND-6399)',()=>fixture(async(_,workspace)=>{
+  const projectId='trailer-shelf-project';
+  // Records where the cover would be read from, and what that copy holds at that moment.
+  class CopyAwareTrailerProjects extends StubTrailerProjects {
+    composed:{gameDir?:string;entry?:Buffer}[]=[];
+    protected override async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{gameDir?:string}={}) {
+      this.composed.push({gameDir:options.gameDir,entry:options.gameDir?await readFile(path.join(options.gameDir,'index.html')):undefined});
+      return super.composeTrailer(game,root,clips,onProject);
+    }
+  }
+  const service=new CopyAwareTrailerProjects(workspace,path.join(workspace,'templates'),legacyKits);
+  service.setShelfClient({ createProject: async () => ({ projectId, revision: 'initial' }) } as ShelfClient, workspace);
+  const shared=sharedTrailerStores();service.setTrailerStore(shared.trailerStore);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create({...brief,requestId:'trailer-shelf'});await service.status(game.id,'ready');
+  const dir=path.join(service.root,game.id);
+  // The delivered files: those of the same brief built on a local disk.
+  const plain=new GameProjects(path.join(workspace,'plain'),path.join(workspace,'templates'),legacyKits);
+  const local=path.join(plain.root,(await plain.create(brief)).game.id);
+  const committed=new Map<string,Buffer>();
+  for(const relative of (await readdir(local,{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>path.relative(local,path.join(entry.parentPath,entry.name)).split(path.sep).join('/')))
+    if(relative!=='game.json'&&!relative.startsWith('.'))committed.set(relative,await readFile(path.join(local,relative)));
+  assert(committed.has('index.html'),'the fixture game has an entry page');
+  const reads:(string|undefined)[]=[];
+  service.setShelfRemixWriter(undefined,async(id,file,revision)=>{assert.equal(id,projectId);reads.push(revision);
+    const bytes=committed.get(file);if(!bytes)throw Object.assign(new Error(`${file} is not in Shelf`),{code:'ENOENT'});return bytes;},
+    async id=>{assert.equal(id,projectId);return {revision:'delivered',files:[...committed].map(([file,bytes])=>({path:file,bytes:bytes.length}))};});
+  // This server holds none of the game's files, only its metadata (kept in PostgreSQL in the cloud).
+  const serverFiles=async()=>(await readdir(dir).catch(()=>[] as string[])).filter(name=>name!=='game.json'&&!name.startsWith('.')).sort();
+  assert.deepEqual(await serverFiles(),[]);
+  await service.startTrailer(game.id);let job=await waitTrailer(service,game.id);
+  assert.equal(job.status,'ready',job.error);
+  assert(reads.length>0&&reads.every(revision=>revision==='delivered'),'every file is read at the listed revision');
+  const [first]=service.composed;
+  assert(first.gameDir&&!first.gameDir.startsWith(dir),'the cover is read from the revision copy');
+  assert.deepEqual(first.entry,committed.get('index.html'));
+  await assert.rejects(readdir(first.gameDir!),{code:'ENOENT'},'the revision copy is removed after the run');
+  assert.deepEqual(await serverFiles(),['trailer'],'the game files are not kept in the server folder');
+  // A file left in the server folder by an earlier revision does not take part in validation.
+  await writeFile(path.join(dir,'stale.js'),'fetch("https://tracker.invalid/collect")');
+  await service.startTrailer(game.id);job=await waitTrailer(service,game.id);
+  assert.equal(job.status,'ready',job.error);
+}));
+
+test('a revision copy that fails to read a file leaves nothing behind and stops reading (OPEND-6399)',async()=>{
+  const tmp=await mkdtemp(path.join(tmpdir(),'game-copy-failure-'));
+  try{
+    const files=Array.from({length:40},(_,i)=>({path:`assets/part-${i}.bin`}));
+    let reads=0;
+    await assert.rejects(copyGameRevision({gameId:'copy-failure',metadata:{id:'copy-failure'},files,tmpDir:tmp,read:async relative=>{
+      reads++;await new Promise(resolve=>setTimeout(resolve,relative.endsWith('-0.bin')?0:5));
+      if(relative.endsWith('-0.bin'))throw new Error('Shelf is unavailable');return Buffer.from(relative);
+    }}),/Shelf is unavailable/);
+    await new Promise(resolve=>setTimeout(resolve,50));
+    assert.deepEqual(await readdir(tmp),[],'the copy is removed and nothing writes into it afterwards');
+    assert(reads<=8,`reading stops after the failure (${reads} reads)`);
+  }finally{await rm(tmp,{recursive:true,force:true});}
+});
 
 test('playtest screenshots are served from the media store',()=>fixture(async(_,workspace)=>{
   const shared=sharedTrailerStores(),service=new GameProjects(workspace);service.setMediaStore(shared.mediaStore);

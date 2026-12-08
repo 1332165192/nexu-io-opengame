@@ -245,7 +245,6 @@ it('opens the guest onboarding modal instead of redirecting directly when the mo
       mode: 'guest',
       hookId: 'studio_generate',
       preferPopup: true,
-      autoSendDraft: true,
       attribution: { studioId: 'game' },
     });
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();

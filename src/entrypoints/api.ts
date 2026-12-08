@@ -1,9 +1,12 @@
+import { injectCloudPageMetadata } from '../../packages/design-system/metadata.js';
 import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type PublishApprovalStore } from '../../shared/publish-approval.ts';
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
 import { parseWebMcpTrackingReport } from '../routes/webmcp-tracking.ts';
 import { RedisPublishApprovalStore } from '../services/publish-approval.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
+import { CatalogUnavailableError, readBuiltInKitPreview, searchModels } from '../../gateway/model-catalog-search.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
+import { ToolInputError } from '../../shared/tool-input-error.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
 import { formatFileVersion } from '../studio/etag.ts';
 import { readMcpProjectFile, type ProjectFileQuery } from '../mcp/project-file-read.ts';
@@ -130,6 +133,7 @@ import {
   exportInternalPrincipalsDimension,
   exportSharesDimension,
   exportWorksDimension,
+  parseDimensionPaginationQuery,
 } from '../services/tracking-dimensions.ts';
 import { reconcileLostCloudTasks, resolveTurnLostTimeoutMs } from '../services/tracking-reconciliation.ts';
 import {
@@ -207,6 +211,12 @@ import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
+import {
+  createRedisSuperAgentCluster,
+  type SuperAgentClusterEventBus,
+  type SuperAgentClusterRedisHash,
+} from '../services/super-agent-cluster.ts';
+import type { SuperAgentCluster } from '../contracts/super-agent-cluster.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
 import { createPgGameTrailerStores } from '../services/game-trailer-store.ts';
 import type { GameReadersByOwner } from '../contracts/game-store.ts';
@@ -546,7 +556,26 @@ interface CloudBridge {
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
+  /** Stops picking up other servers' conversation turns and ends open event streams; requests are still served. */
+  drain(): void;
+  /** Refuses further conversation requests and hands running turns over. */
   close(): Promise<void>;
+}
+
+/**
+ * Registers the HTTP server and the Cloud Bridge for shutdown. Hooks run LIFO: conversation event streams end first
+ * so they do not hold the drain open, then requests already in flight complete, and only then does the bridge
+ * refuse conversation requests and hand running turns over. Closing the bridge first answered requests caught
+ * mid-flight by SIGTERM with 503 during a rolling deploy (OPEND-6399).
+ */
+export function registerHttpShutdown(
+  shutdown: Pick<ShutdownCoordinator, 'register'>,
+  closeServer: () => Promise<void>,
+  bridge?: () => Promise<Pick<CloudBridge, 'drain' | 'close'>>,
+): void {
+  if (bridge) shutdown.register('cloud-bridge', async () => (await bridge()).close());
+  shutdown.register('http-server', closeServer);
+  if (bridge) shutdown.register('cloud-bridge-drain', async () => (await bridge()).drain());
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
 type CloudLibraryIndexInput = Omit<Parameters<AssetLibraryService['indexShelfFiles']>[0], 'workspaceId'>;
@@ -565,6 +594,7 @@ interface CloudBridgeModule {
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
     turns?: PilotTurnStores;
+    cluster?: SuperAgentCluster;
     motionCatalog?: {
       skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
       template(id: string): Promise<{ title: string } | null>;
@@ -717,17 +747,25 @@ let cloudMotionCatalog: MotionAttachmentCatalogSource | undefined;
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
   | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
-> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED' | 'PILOT_GRANT_ENCRYPTION_KEY' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>, db?: Database): Promise<CloudBridge> {
+> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED' | 'PILOT_GRANT_ENCRYPTION_KEY' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>, db?: Database, clusterDeps?: { redis: SuperAgentClusterRedisHash; eventBus: SuperAgentClusterEventBus }): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
     const pilotTurnTokens = authStore && createPilotTurnTokenIssuer(authStore, config);
     const amrPilotAuth = amrPilotAuthFromConfig(config);
+    const cluster = clusterDeps
+      ? createRedisSuperAgentCluster({
+          redis: clusterDeps.redis,
+          eventBus: clusterDeps.eventBus,
+          instanceId: PROCESS_TURN_HOLDER,
+        })
+      : undefined;
     return bridgeModule.createCloudBridge({
       dataDir: cloudDataRoot(config),
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth,
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
+      ...(cluster ? { cluster } : {}),
       ...(config.OPENGAME_INTERNAL_API_TOKEN && authStore && authCache
         ? {
             pilotSession: (sessionKey: string) =>
@@ -4421,6 +4459,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             chatId: trackingTurnRuns.chatId,
             accountId: trackingTurnRuns.accountId,
             workspaceId: trackingTurnRuns.workspaceId,
+            workspaceType: trackingTurnRuns.workspaceType,
           })
           .from(trackingTurnRuns)
           .where(eq(trackingTurnRuns.turnId, turnId))
@@ -4429,7 +4468,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
           return c.json({ code: 'NOT_FOUND', error: 'Referenced turn was not found' }, 404);
         }
         const accountMatches = Boolean(turnRow.accountId && allowedAccountIds.has(turnRow.accountId));
-        const workspaceMatches = Boolean(turnRow.workspaceId && allowedWorkspaceIds.has(turnRow.workspaceId));
+        const personalUnboundMatch =
+          turnRow.workspaceId === null &&
+          auth.externalWorkspaceId == null &&
+          (auth.workspaceType ?? 'personal') === 'personal' &&
+          turnRow.workspaceType === 'personal';
+        const workspaceMatches =
+          Boolean(turnRow.workspaceId && allowedWorkspaceIds.has(turnRow.workspaceId)) ||
+          personalUnboundMatch;
         if (!accountMatches || !workspaceMatches) {
           return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another user or workspace turn' }, 403);
         }
@@ -4451,7 +4497,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const feedbackId =
       sanitizeV2EntityId(typeof raw.feedbackId === 'string' ? raw.feedbackId : undefined) ??
       defaultFeedbackId;
-    const actorPersistedWorkspaceId = auth.externalWorkspaceId ?? auth.workspaceId;
+    const actorPersistedWorkspaceId = auth.externalWorkspaceId ?? null;
     if (typeof db.select === 'function' && typeof raw.feedbackId === 'string') {
       const [existingFeedback] = await db
         .select({
@@ -4468,7 +4514,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       if (existingFeedback) {
         const ownerMatches =
           existingFeedback.accountId === actorAccountId &&
-          existingFeedback.workspaceId === actorPersistedWorkspaceId;
+          (existingFeedback.workspaceId ?? null) === actorPersistedWorkspaceId;
         const targetMatches =
           existingFeedback.feedbackScene === feedbackScene &&
           (existingFeedback.workId ?? null) === (workId ?? null) &&
@@ -4551,12 +4597,24 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.get('/internal/tracking/dimensions/works', async (c) => {
     const denied = requireInternalTrackingAuth(c);
     if (denied) return denied;
-    return c.json({ table: 'works', rows: await exportWorksDimension(db) });
+    const opts = parseDimensionPaginationQuery({
+      limit: c.req.query('limit'),
+      cursor: c.req.query('cursor'),
+      updated_since: c.req.query('updated_since'),
+    });
+    const page = await exportWorksDimension(db, opts);
+    return c.json({ table: 'works', ...page });
   });
   app.get('/internal/tracking/dimensions/shares', async (c) => {
     const denied = requireInternalTrackingAuth(c);
     if (denied) return denied;
-    return c.json({ table: 'shares', rows: await exportSharesDimension(db) });
+    const opts = parseDimensionPaginationQuery({
+      limit: c.req.query('limit'),
+      cursor: c.req.query('cursor'),
+      updated_since: c.req.query('updated_since'),
+    });
+    const page = await exportSharesDimension(db, opts);
+    return c.json({ table: 'shares', ...page });
   });
   app.get('/internal/tracking/dimensions/internal-principals', (c) => {
     const denied = requireInternalTrackingAuth(c);
@@ -5054,10 +5112,60 @@ export function createApiApp(deps: CreateApiAppDeps): {
   void warmCloudModels().catch(() => {});
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, guardedCloudBridge);
 
+  const CATALOG_SEARCH_RATE_LIMIT_PER_MIN = 30;
+  const CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN = 300;
+  const CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT = 2;
+  const inFlightCatalogSearches = new Map<string, number>();
+  const resolveCatalogClientIp = (c: Context): string =>
+    resolveTrustedClientIp(c.req.raw.headers, {
+      trustProxyHops: config.TRUST_PROXY_HOPS,
+      fallback: 'local',
+    });
+  const checkCatalogSearchRateLimit = (clientIp: string): Promise<boolean> =>
+    requestRateLimiter.allow('model-catalog-search', clientIp, {
+      perKeyLimit: CATALOG_SEARCH_RATE_LIMIT_PER_MIN,
+      globalLimit: CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN,
+    });
+
   for (const prefix of ['/cloud-api', '/motion-api']) {
-    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, authMiddleware, requireScope('assets:read'), toCloudBridge);
+    // Catalog reads use shared assets and do not need a workspace or the data disk.
+    app.get(`${prefix}/model-catalog/search`, async c => {
+      const clientIp = resolveCatalogClientIp(c);
+      if (!(await checkCatalogSearchRateLimit(clientIp))) {
+        c.header('Retry-After', '60');
+        return c.json({ error: 'Too many catalog searches, please retry shortly' }, 429);
+      }
+      const activeForClient = inFlightCatalogSearches.get(clientIp) ?? 0;
+      if (activeForClient >= CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT) {
+        c.header('Retry-After', '5');
+        return c.json({ error: 'Too many concurrent catalog searches from this client' }, 429);
+      }
+      inFlightCatalogSearches.set(clientIp, activeForClient + 1);
+      const { q, dimension, cursor } = c.req.query();
+      c.header('Cache-Control', 'no-store');
+      try {
+        return c.json(await searchModels(q, dimension, cursor));
+      } catch (error) {
+        if (error instanceof ToolInputError) return c.json({ error: error.message }, 400);
+        if (error instanceof CatalogUnavailableError) return c.json({ error: error.message }, 503);
+        throw error;
+      } finally {
+        const remaining = (inFlightCatalogSearches.get(clientIp) ?? 1) - 1;
+        if (remaining <= 0) inFlightCatalogSearches.delete(clientIp);
+        else inFlightCatalogSearches.set(clientIp, remaining);
+      }
+    });
+    app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, async c => {
+      const { category, name } = c.req.param();
+      const png = name.endsWith('.png') && await readBuiltInKitPreview(category, name.slice(0, -4));
+      if (!png) return c.json({ error: 'Unknown prop preview' }, 404);
+      return new Response(new Uint8Array(png), { headers: {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    });
     app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
-    app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
     app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
     app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
   }
@@ -5341,7 +5449,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     try {
       const rawHtml = await readFile(path.join(studioBuildDir, 'index.html'), 'utf8');
       const renderedHtml = injectTrackingRuntimeConfigIntoHtml(
-        injectRuntimeConfigIntoHtml(rawHtml, browserObservabilityConfig),
+        injectRuntimeConfigIntoHtml(injectCloudPageMetadata(rawHtml), browserObservabilityConfig),
         cloudTracking.browserConfig(),
       );
       const preconnectHints = [
@@ -5508,7 +5616,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   // Load the cloud bridge before serving so a wrong deployment mode or working directory stops startup.
   if (isCloudBridgeEnabled(config)) {
-    await loadCloudBridge(config, authStore, authCache, dbHandle.db);
+    await loadCloudBridge(config, authStore, authCache, dbHandle.db, { redis: redisCmd, eventBus });
     logger.info('Cloud bridge enabled', { dataDir: cloudDataRoot(config) });
   }
 
@@ -5564,18 +5672,11 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     });
   });
 
-  shutdown.register('http-server', () =>
-    closeHttpServerWithDrain(server, {
-      activeDrainTimeoutMs: options.httpDrainTimeoutMs,
-      logger,
-    }),
+  registerHttpShutdown(
+    shutdown,
+    () => closeHttpServerWithDrain(server, { activeDrainTimeoutMs: options.httpDrainTimeoutMs, logger }),
+    isCloudBridgeEnabled(config) ? () => loadCloudBridge(config, authStore) : undefined,
   );
-  // Runs before 'http-server' (LIFO): ends conversation event streams so close() is not held open.
-  if (isCloudBridgeEnabled(config)) {
-    shutdown.register('cloud-bridge', async () => {
-      await (await loadCloudBridge(config, authStore)).close();
-    });
-  }
 
   // Periodic cleanup of anonymous DCR OAuth clients that never exchanged a token (spec §6.6).
   if (config.AUTH_MODE === 'oidc' && config.MCP_OAUTH_MODE === 'proxy') {

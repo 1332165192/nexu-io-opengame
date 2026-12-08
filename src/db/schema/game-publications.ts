@@ -1,4 +1,4 @@
-import { bigint, boolean, check, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 export const gameWebPublications = pgTable('game_web_publications', {
@@ -21,4 +21,6 @@ export const gameWebPublications = pgTable('game_web_publications', {
 }, table => [
   unique().on(table.gameId, table.targetKind),
   check('game_web_publications_status', sql`${table.status} in ('published', 'stopped')`),
+  index('idx_game_web_publications_published_id').on(table.publishedAt.desc(), table.id.desc()),
+  index('idx_game_web_publications_updated_id').on(table.updatedAt.asc(), table.id.asc()),
 ]);

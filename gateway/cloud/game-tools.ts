@@ -18,12 +18,10 @@
  * and plays the game in its own sandbox.
  */
 import { shelfGameTuning } from './shelf/game-tuning.ts';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import path from 'node:path';
 import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
-import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
+import { analyzePngFrame, copyGameRevision, dispatchGameTool, GameError, gameProjectsFor, type GameProjects, type GameRevisionCopy } from '../../game-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import type { WorkspaceStore } from '../../workspace.ts';
 import { superAgentConversations } from '../super-agent.ts';
@@ -65,9 +63,6 @@ export const DEFAULT_REVISION_WAIT_MS = 10_000;
 /** The same bounds game exports use. */
 const MAX_SNAPSHOT_FILES = 5000;
 const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
-const READ_CONCURRENCY = 8;
-/** Binding and creation fields that would make the snapshot look like a Shelf game again. */
-const SHELF_FIELDS = ['shelfRemixReceiptKey', 'shelfProjectId', 'shelfRevision', 'shelfFiles', 'createRequest'];
 /** Where the Agent saves the cover it screenshots in its sandbox; the same path the local capture writes. */
 const COVER_PATH = 'assets/cover.png';
 
@@ -84,12 +79,6 @@ function shelfFailure(error: unknown, revision: string): unknown {
   if (error.code === 'not_found' || error.code === 'unavailable' || error.code === 'conflict') return revisionUnavailable(revision);
   return fail(`Shelf request failed (${error.code})`, 502, 'shelf_error');
 }
-
-type Snapshot = {
-  /** The temporary workspace: `<workspace>/games/<id>/` holds the game. */
-  workspace: string;
-  service: GameProjects;
-};
 
 export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameTools {
   const { storeFor, shelf } = options;
@@ -126,40 +115,18 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
   }
 
   /** Copies the revision and the game's metadata into a temporary workspace the game-projects operations can use. */
-  async function materialize(games: GameProjects, location: GameFileLocation, revision: string): Promise<Snapshot> {
-    const stored = await games.readMetadata(location.id);
-    for (const field of SHELF_FIELDS) delete stored[field];
+  async function materialize(games: GameProjects, location: GameFileLocation, revision: string): Promise<GameRevisionCopy> {
+    const metadata = await games.readMetadata(location.id);
     const files = await listRevision(location, revision);
     if (files.length > MAX_SNAPSHOT_FILES) throw fail('Too many game files', 413, 'GAME_TOO_LARGE');
     if (files.reduce((sum, file) => sum + file.bytes, 0) > MAX_SNAPSHOT_BYTES) throw fail('Game files exceed 64 MiB', 413, 'GAME_TOO_LARGE');
-
-    const workspace = await mkdtemp(path.join(options.tmpDir ?? tmpdir(), 'opengame-revision-'));
-    const gameDir = path.join(workspace, 'games', location.id);
-    try {
-      await mkdir(gameDir, { recursive: true });
-      let next = 0;
-      await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, async () => {
-        while (next < files.length) {
-          const file = files[next++];
-          let data: Buffer;
-          try { data = await bundles!.read(location, file.path, revision); }
-          catch (error) { throw shelfFailure(error, revision); }
-          const target = path.join(gameDir, ...file.path.split('/'));
-          await mkdir(path.dirname(target), { recursive: true });
-          await writeFile(target, data);
-        }
-      }));
-      await writeFile(path.join(gameDir, 'game.json'), JSON.stringify(stored, null, 2));
-      return { workspace, service: gameProjectsFor(workspace, games.runtimeRoot) };
-    } catch (error) {
-      await rm(workspace, { recursive: true, force: true });
-      throw error;
-    }
-  }
-
-  async function dispose(snapshot: Snapshot) {
-    forgetGameProjects(snapshot.workspace);
-    await rm(snapshot.workspace, { recursive: true, force: true, maxRetries: 3 });
+    return copyGameRevision({
+      gameId: location.id, metadata, files, runtimeRoot: games.runtimeRoot, tmpDir: options.tmpDir,
+      read: async relative => {
+        try { return await bundles!.read(location, relative, revision); }
+        catch (error) { throw shelfFailure(error, revision); }
+      },
+    });
   }
 
   /** Points the game's cover at the screenshot the Agent saved in this revision. */
@@ -262,7 +229,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
           default: return { ...await games.publish(gameId, snapshot.service), revision };
         }
       } finally {
-        await dispose(snapshot);
+        await snapshot.dispose();
       }
     },
   };

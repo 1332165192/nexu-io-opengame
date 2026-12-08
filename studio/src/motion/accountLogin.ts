@@ -4,6 +4,7 @@ import { isDesktopApp, startDesktopBrowserLogin } from '../utils/platformHost';
 import { currentReturnToPath } from './authRecoveryStore';
 import type { EntryAttribution } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
+import { isOdSilentSignInOptedOut } from './odSilentSignIn';
 import { isBrowserTrackingSuppressed } from './tracking';
 import { getBrowserTrackingDeviceId } from './trackingDeviceId';
 import { appendV2AuthHandoffParams } from './trackingV2';
@@ -22,6 +23,9 @@ export function buildLoginUrl(
   },
 ): string {
   const params = new URLSearchParams({ returnTo: returnTo || '/' });
+  // Hosted sign-out deliberately preserves the OpenDesign session. Require fresh
+  // authentication on the next explicit sign-in instead of silently adopting it.
+  if (isOdSilentSignInOptedOut() && !isDesktopApp()) params.set('prompt', 'login');
   if (attribution?.popup) {
     params.set('popup', '1');
     if (attribution.popupAttemptId) params.set('popup_id', attribution.popupAttemptId);

@@ -572,12 +572,16 @@ export function SuperAgentWorkspace({
   requestedGameId = null,
   onRequestedGameIdChange,
   browseGameTemplates = false,
+  browseGameNews = false,
   isGameStudioRoute,
   onBack,
   onChangeRequestedMode,
   onChatIdChange,
   onOpenDesignProject,
   onOpenMotionProject,
+  onOpenMotionEditor,
+  motionEditorDisabled = false,
+  onStartMotionScenario,
   onOpenGameStudio,
   onPlayCommunityGame,
   onOpenAsset,
@@ -598,12 +602,16 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   onRequestedGameIdChange?: (gameId: string | null) => void;
   browseGameTemplates?: boolean;
+  browseGameNews?: boolean;
   isGameStudioRoute?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
+  onOpenMotionEditor?: () => void;
+  motionEditorDisabled?: boolean;
+  onStartMotionScenario?: () => void;
   onOpenGameStudio?: (gameId?: string) => void;
   /** Opens a community game on the game templates page (used by "play while you wait"). */
   onPlayCommunityGame?: (gameId: string) => void;
@@ -3192,8 +3200,8 @@ export function SuperAgentWorkspace({
   }, []);
 
   useEffect(() => {
-    if (active && browseGameTemplates) closeViewer();
-  }, [active, browseGameTemplates, closeViewer]);
+    if (active && (browseGameTemplates || browseGameNews) && !requestedGameId) closeViewer();
+  }, [active, browseGameTemplates, browseGameNews, closeViewer, requestedGameId]);
 
   const handleCloseTab = (tabId: string) => {
     if (automaticallyOpenedMotionId === tabId) setAutomaticallyOpenedMotionId(null);
@@ -3796,6 +3804,7 @@ export function SuperAgentWorkspace({
             requestedMode={requestedMode}
             requestedDesignModule={requestedDesignModule}
             browseGameTemplates={browseGameTemplates}
+            browseGameNews={browseGameNews}
             isGameStudioRoute={isGameStudioRoute}
             playingGameId={playingGameId}
             externalMirrorGame={externalMirrorGame}
@@ -3886,6 +3895,9 @@ export function SuperAgentWorkspace({
             onOpenActionCardSettings={handleOpenActionCardSettings}
             onOpenInDesignStudio={onOpenDesignProject}
             onOpenInMotionStudio={onOpenMotionProject}
+            onOpenMotionEditor={onOpenMotionEditor}
+            motionEditorDisabled={motionEditorDisabled}
+            onStartMotionScenario={onStartMotionScenario}
             onOpenInAssets={onOpenAsset}
             onOpenInBrandKit={onOpenBrandKit}
             onOpenAgentSettings={onOpenAgentSettings}

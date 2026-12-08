@@ -44,6 +44,8 @@ import {
   resolveTurnLostTimeoutMs,
 } from '../../src/services/tracking-reconciliation.ts';
 import { jobs } from '../../src/db/schema/jobs.ts';
+import { gameWebPublications } from '../../src/db/schema/game-publications.ts';
+import { wechatPublishStates } from '../../src/db/schema/wechat-publish.ts';
 import { workspaces } from '../../src/db/schema/auth.ts';
 import { createCatalogRoutes } from '../../src/routes/catalog.ts';
 import { createProjectsRouter } from '../../src/routes/projects.ts';
@@ -51,7 +53,13 @@ import { ExportService } from '../../src/services/export-service.ts';
 import { processMediaGenerateJob } from '../../src/workers/media-generate.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import { createLogger } from '../../src/infra/logger.ts';
-import { exportInternalPrincipalsDimension } from '../../src/services/tracking-dimensions.ts';
+import {
+  DEFAULT_DIMENSION_EXPORT_LIMIT,
+  exportInternalPrincipalsDimension,
+  exportSharesDimension,
+  exportWorksDimension,
+} from '../../src/services/tracking-dimensions.ts';
+import { metricsRegistry, resetMetricsForTests } from '../../src/observability/metrics.ts';
 import { WindowedRateLimiter } from '../../src/infra/request-rate-limit.ts';
 import { gameFileRoutes, publicPreviewRoutes } from '../../src/routes/games/publication.ts';
 import { GameWebPublishService } from '../../src/services/game-web-publish.ts';
@@ -2944,7 +2952,9 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     );
     assert.equal(extReadRes.isError, undefined);
 
-    // 3. External game opendesign_present hitting #568 publication approval gate emits tool_call_finished (failure / policy_blocked / policy).
+    // 3. External game opendesign_present hitting #568 publication approval gate emits tool_call_finished (failure / policy_blocked / policy)
+    //    while Prometheus records outcome="ok" (expected interactive pause, not an operational error).
+    resetMetricsForTests();
     const presentDef = externalGameTools.find((t) => t.name === 'opendesign_present')!;
     const blockedPresentRes = await dispatcher.dispatch(
       'opendesign_present',
@@ -2962,7 +2972,8 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(blockedPresentRes.isError, true);
     assert.equal(blockedPresentRes.structuredContent?.code, 'PUBLISH_APPROVAL_REQUIRED');
 
-    // 4. Domain openmotion_assets_use web_publish hitting #568 approval gate emits tool_call_finished with game work_id and policy_blocked.
+    // 4. Domain openmotion_assets_use web_publish hitting #568 approval gate emits tool_call_finished with game work_id and policy_blocked
+    //    while Prometheus records outcome="ok".
     const blockedAssetsPublishRes = await dispatcher.dispatch(
       'openmotion_assets_use',
       {
@@ -3007,6 +3018,16 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
       },
     });
     assert.equal(communityRead.isError, undefined);
+
+    const metricFamilies = await metricsRegistry.getMetricsAsJSON();
+    const mcpCallsFamily = metricFamilies.find((f) => f.name === 'opengame_mcp_tool_calls_total');
+    assert.ok(mcpCallsFamily, 'Expected opengame_mcp_tool_calls_total metric family');
+    const metricVal = (tool: string, outcome: string): number =>
+      mcpCallsFamily.values.find((entry) => entry.labels.tool === tool && entry.labels.outcome === outcome)?.value ?? 0;
+    assert.equal(metricVal('opendesign_present', 'ok'), 1, 'publish approval pause on opendesign_present must record Prometheus outcome=ok');
+    assert.equal(metricVal('opendesign_present', 'error'), 0, 'publish approval pause on opendesign_present must not record Prometheus outcome=error');
+    assert.equal(metricVal('openmotion_assets_use', 'ok'), 1, 'publish approval pause on openmotion_assets_use must record Prometheus outcome=ok');
+    assert.equal(metricVal('openmotion_assets_use', 'error'), 0, 'publish approval pause on openmotion_assets_use must not record Prometheus outcome=error');
 
     await tracking.shutdown({ timeoutMs: 2000 });
 
@@ -3069,30 +3090,59 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
 
   it('Fix 1: deployment manifests wire APP_TRACKING_ENV and tracking governance vars safely while keeping worker-render isolated', async () => {
     const configmap = await readFile(path.resolve('deploy/k8s/configmap.yaml'), 'utf8');
+    const secretExample = await readFile(path.resolve('deploy/k8s/secret.example.yaml'), 'utf8');
     const apiDeploy = await readFile(path.resolve('deploy/k8s/api-deployment.yaml'), 'utf8');
     const mediaDeploy = await readFile(path.resolve('deploy/k8s/worker-media-deployment.yaml'), 'utf8');
     const renderDeploy = await readFile(path.resolve('deploy/k8s/worker-render-deployment.yaml'), 'utf8');
     const compose = await readFile(path.resolve('deploy/docker-compose.services.yml'), 'utf8');
     const envExample = await readFile(path.resolve('deploy/services.env.example'), 'utf8');
 
-    for (const key of [
+    const sharedConfigKeys = [
       'APP_TRACKING_ENV',
       'APP_TRACKING_PROD_HOSTS',
-      'APP_TRACKING_COLD_ARCHIVE_ENABLED',
+      'APP_TRACKING_TEST_RUN_ID',
+      'APP_TRACKING_INTERNAL_ACCOUNTS',
+      'APP_TRACKING_INTERNAL_DEVICES',
       'APP_TRACKING_INTERNAL_EMAIL_DOMAINS',
-    ]) {
+      'APP_COMMIT',
+    ];
+    for (const key of [...sharedConfigKeys, 'APP_TRACKING_COLD_ARCHIVE_ENABLED']) {
       assert.match(configmap, new RegExp(`${key}:`), `configmap.yaml must define ${key}`);
       assert.match(apiDeploy, new RegExp(`name: ${key}`), `api-deployment.yaml must wire ${key}`);
       assert.match(compose, new RegExp(`${key}:`), `docker-compose.services.yml must wire ${key}`);
       assert.match(envExample, new RegExp(`^${key}=`, 'm'), `services.env.example must define ${key}`);
     }
-    for (const key of ['APP_TRACKING_ENV', 'APP_TRACKING_PROD_HOSTS', 'APP_TRACKING_INTERNAL_EMAIL_DOMAINS']) {
+    for (const key of sharedConfigKeys) {
       assert.match(mediaDeploy, new RegExp(`name: ${key}`), `worker-media-deployment.yaml must wire ${key}`);
       assert.match(renderDeploy, new RegExp(`name: ${key}`), `worker-render-deployment.yaml must wire ${key}`);
+      const composeMatches = compose.match(new RegExp(`^\\s+${key}:`, 'gm')) ?? [];
+      assert.equal(composeMatches.length, 3, `docker-compose.services.yml must wire ${key} on api, worker-media, and worker-render`);
     }
+    for (const secretKey of ['APP_TRACKING_PROD_API_KEY', 'APP_TRACKING_NONPROD_API_KEY']) {
+      assert.match(secretExample, new RegExp(`${secretKey}:`), `secret.example.yaml must define ${secretKey}`);
+      assert.match(apiDeploy, new RegExp(`name: ${secretKey}`), `api-deployment.yaml must wire ${secretKey}`);
+      assert.match(mediaDeploy, new RegExp(`name: ${secretKey}`), `worker-media-deployment.yaml must wire ${secretKey}`);
+      assert.match(renderDeploy, new RegExp(`name: ${secretKey}`), `worker-render-deployment.yaml must wire ${secretKey}`);
+      assert.match(envExample, new RegExp(`^${secretKey}=`, 'm'), `services.env.example must define ${secretKey}`);
+      const composeSecretMatches = compose.match(new RegExp(`^\\s+${secretKey}:`, 'gm')) ?? [];
+      assert.equal(composeSecretMatches.length, 3, `docker-compose.services.yml must wire ${secretKey} on api, worker-media, and worker-render`);
+    }
+    assert.match(secretExample, /OPENGAME_INTERNAL_API_TOKEN:/);
+    assert.match(apiDeploy, /name: OPENGAME_INTERNAL_API_TOKEN/);
     assert.match(apiDeploy, /name: OPENDESIGN_INTERNAL_API_TOKEN/);
     assert.match(mediaDeploy, /name: OPENDESIGN_INTERNAL_API_TOKEN/);
+    assert.doesNotMatch(mediaDeploy, /name: OPENGAME_INTERNAL_API_TOKEN/, 'worker-media does not need OPENGAME_INTERNAL_API_TOKEN');
     assert.doesNotMatch(renderDeploy, /name: OPENDESIGN_/, 'worker-render must never receive OPENDESIGN_* secrets');
+    assert.doesNotMatch(renderDeploy, /name: OPENGAME_INTERNAL_API_TOKEN/, 'worker-render must never receive OPENGAME_INTERNAL_API_TOKEN');
+    assert.match(envExample, /^OPENGAME_INTERNAL_API_TOKEN=/m);
+    const composeRenderSection = compose.slice(compose.indexOf('  worker-render:'));
+    assert.doesNotMatch(
+      composeRenderSection,
+      /^\s+(?:OPENDESIGN_|OPENGAME_INTERNAL_API_TOKEN)/m,
+      'compose worker-render must never receive internal API secrets',
+    );
+    const composeInternalMatches = compose.match(/^\s+OPENGAME_INTERNAL_API_TOKEN:/gm) ?? [];
+    assert.equal(composeInternalMatches.length, 1, 'docker-compose.services.yml must wire OPENGAME_INTERNAL_API_TOKEN on api only');
     assert.match(envExample, /^APP_TRACKING_ENV=development$/m);
     assert.doesNotMatch(
       compose,
@@ -3122,15 +3172,23 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.doesNotThrow(() => parseConfig(baseProdEnv));
 
     // Enabling a sink in production without APP_TRACKING_ENV must still fail closed.
+    const activeSinkMissingEnv: NodeJS.ProcessEnv = {
+      ...baseProdEnv,
+      APP_TRACKING_ENABLED: '1',
+      APP_POSTHOG_TOKEN: ['phc', 'testtoken123456'].join('_'),
+      APP_TRACERT_SPM_A: 'a1234',
+      APP_TRACKING_ENV: '',
+    };
+    assert.throws(() => parseConfig(activeSinkMissingEnv), /Missing APP_TRACKING_ENV/);
+
+    // Emergency kill switches (APP_TELEMETRY=0 or DO_NOT_TRACK=1) disable sinks cleanly at boot even when APP_TRACKING_ENV is unset.
+    assert.doesNotThrow(() => parseConfig({ ...activeSinkMissingEnv, APP_TELEMETRY: '0' }));
+    assert.doesNotThrow(() => parseConfig({ ...activeSinkMissingEnv, DO_NOT_TRACK: '1' }));
+
+    // Explicitly invalid APP_TRACKING_ENV still fails closed even under emergency opt-out.
     assert.throws(
-      () =>
-        parseConfig({
-          ...baseProdEnv,
-          APP_TRACKING_ENABLED: '1',
-          APP_POSTHOG_TOKEN: ['phc', 'testtoken123456'].join('_'),
-          APP_TRACKING_ENV: '',
-        }),
-      /Missing APP_TRACKING_ENV/,
+      () => parseConfig({ ...activeSinkMissingEnv, APP_TELEMETRY: '0', APP_TRACKING_ENV: 'staging' }),
+      /Unregistered APP_TRACKING_ENV/,
     );
 
     // Setting APP_TRACKING_ENV=production allows startup cleanly.
@@ -5768,5 +5826,634 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(uuidCalls, 0, 'GPC-only share page must mint 0 device/visit IDs');
     assert.equal(Object.keys(listeners).length, 0, 'GPC-only share page must register 0 tracking listeners');
     await cloudTracking.shutdown({ timeoutMs: 2000 });
+  });
+
+  it('Round 5 Fix 3: tracking-dimensions supports bounded deterministic keyset pagination for works & shares plus SQL indexes', async () => {
+    const migrationSql = await readFile(path.resolve('src/db/migrations/0018_tracking_v2.sql'), 'utf8');
+    for (const idxName of [
+      'idx_tracking_works_created_work',
+      'idx_tracking_works_updated_work',
+      'idx_game_web_publications_published_id',
+      'idx_game_web_publications_updated_id',
+      'idx_wechat_publish_states_uploaded_updated_id',
+    ]) {
+      assert.match(migrationSql, new RegExp(`CREATE INDEX IF NOT EXISTS "${idxName}"`), `0018_tracking_v2.sql must define ${idxName}`);
+    }
+
+    const pgDialect = new PgDialect();
+    interface WorkFixture {
+      workId: string;
+      workType: string;
+      studio: string;
+      authorAccountId: string | null;
+      workspaceId: string | null;
+      createMode: string;
+      templateId: string | null;
+      sourceWorkId: string | null;
+      workSubCategory: string | null;
+      firstUsableAt: Date | null;
+      usableCount: number;
+      hasManualEdit: boolean;
+      createdAt: Date;
+      updatedAt: Date;
+    }
+    interface WebShareFixture {
+      id: string;
+      slug: string;
+      gameId: string;
+      targetKind: string;
+      status: 'published' | 'stopped';
+      publishedAt: Date;
+      updatedAt: Date;
+      appUserId: string | null;
+      ownerId: string;
+    }
+    interface WechatShareFixture {
+      id: string;
+      gameId: string;
+      uploadInfo: { at: string; version: string } | null;
+      updatedAt: Date;
+      appUserId: string | null;
+      ownerId: string;
+    }
+
+    const recordedQueries: Array<{ table: string; sql: string; limit: number }> = [];
+    const buildDimensionMockDb = (fixtures: {
+      works: WorkFixture[];
+      webShares: WebShareFixture[];
+      wechatShares: WechatShareFixture[];
+    }): Database => {
+      const execute = (
+        table: unknown,
+        whereExpr: SQL | undefined,
+        orderExprs: SQL[],
+        limitVal: number,
+      ): unknown[] => {
+        const whereBuilt = whereExpr ? pgDialect.sqlToQuery(whereExpr) : { sql: '', params: [] as unknown[] };
+        const orderSql = orderExprs.map((e) => pgDialect.sqlToQuery(e).sql).join(', ');
+        const params = whereBuilt.params;
+
+        const asDate = (v: unknown): number =>
+          v instanceof Date ? v.getTime() : new Date(String(v)).getTime();
+
+        if (table === trackingWorks) {
+          recordedQueries.push({ table: 'tracking_works', sql: `${whereBuilt.sql} | ${orderSql}`, limit: limitVal });
+          const isIncremental = orderSql.includes('"updated_at" asc');
+          let list = [...fixtures.works];
+          if (isIncremental) {
+            if (params.length >= 1) {
+              const sinceMs = asDate(params[0]);
+              list = list.filter((r) => r.updatedAt.getTime() >= sinceMs);
+            }
+            if (params.length >= 4) {
+              const curTs = asDate(params[1]);
+              const curId = String(params[3]);
+              list = list.filter(
+                (r) =>
+                  r.updatedAt.getTime() > curTs ||
+                  (r.updatedAt.getTime() === curTs && r.workId > curId),
+              );
+            }
+            list.sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || (a.workId < b.workId ? -1 : a.workId > b.workId ? 1 : 0));
+          } else {
+            if (params.length >= 3) {
+              const curTs = asDate(params[0]);
+              const curId = String(params[2]);
+              list = list.filter(
+                (r) =>
+                  r.createdAt.getTime() < curTs ||
+                  (r.createdAt.getTime() === curTs && r.workId < curId),
+              );
+            }
+            list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.workId > b.workId ? -1 : a.workId < b.workId ? 1 : 0));
+          }
+          return list.slice(0, limitVal);
+        }
+
+        if (table === gameWebPublications) {
+          recordedQueries.push({ table: 'game_web_publications', sql: `${whereBuilt.sql} | ${orderSql}`, limit: limitVal });
+          const isIncremental = orderSql.includes('"updated_at" asc');
+          let list = [...fixtures.webShares];
+          if (isIncremental) {
+            if (params.length >= 1) {
+              const sinceMs = asDate(params[0]);
+              list = list.filter((r) => r.updatedAt.getTime() >= sinceMs);
+            }
+            if (params.length >= 4) {
+              const curTs = asDate(params[1]);
+              const curId = String(params[3]);
+              list = list.filter(
+                (r) =>
+                  r.updatedAt.getTime() > curTs ||
+                  (r.updatedAt.getTime() === curTs && r.id > curId),
+              );
+            }
+            list.sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          } else {
+            if (params.length >= 3) {
+              const curTs = asDate(params[0]);
+              const curId = String(params[2]);
+              list = list.filter(
+                (r) =>
+                  r.publishedAt.getTime() < curTs ||
+                  (r.publishedAt.getTime() === curTs && r.id < curId),
+              );
+            }
+            list.sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime() || (a.id > b.id ? -1 : a.id < b.id ? 1 : 0));
+          }
+          return list.slice(0, limitVal);
+        }
+
+        if (table === wechatPublishStates) {
+          recordedQueries.push({ table: 'wechat_publish_states', sql: `${whereBuilt.sql} | ${orderSql}`, limit: limitVal });
+          assert.match(whereBuilt.sql, /"wechat_publish_states"\."upload_info" is not null/i, 'upload_info IS NOT NULL must be pushed into SQL WHERE');
+          const isIncremental = orderSql.includes('"updated_at" asc') || whereBuilt.sql.includes('"updated_at" >=');
+          let list = fixtures.wechatShares.filter((r) => r.uploadInfo !== null);
+          if (isIncremental) {
+            if (params.length >= 1) {
+              const sinceMs = asDate(params[0]);
+              list = list.filter((r) => r.updatedAt.getTime() >= sinceMs);
+            }
+            if (params.length >= 4) {
+              const curTs = asDate(params[1]);
+              const curId = String(params[3]);
+              list = list.filter(
+                (r) =>
+                  r.updatedAt.getTime() > curTs ||
+                  (r.updatedAt.getTime() === curTs && r.id > curId),
+              );
+            }
+            list.sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          } else {
+            if (params.length >= 3) {
+              const curTs = asDate(params[0]);
+              const curId = String(params[2]);
+              list = list.filter(
+                (r) =>
+                  r.updatedAt.getTime() < curTs ||
+                  (r.updatedAt.getTime() === curTs && r.id < curId),
+              );
+            }
+            list.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id > b.id ? -1 : a.id < b.id ? 1 : 0));
+          }
+          return list.slice(0, limitVal);
+        }
+
+        return [];
+      };
+
+      const makeChain = (table: unknown) => {
+        let whereExpr: SQL | undefined;
+        let orderExprs: SQL[] = [];
+        const chain = {
+          leftJoin() { return chain; },
+          where(expr: SQL) { whereExpr = expr; return chain; },
+          orderBy(...exprs: SQL[]) { orderExprs = exprs; return chain; },
+          async limit(n: number) { return execute(table, whereExpr, orderExprs, n); },
+        };
+        return chain;
+      };
+
+      return {
+        select() {
+          return {
+            from(table: unknown) {
+              return makeChain(table);
+            },
+          };
+        },
+      } as unknown as Database;
+    };
+
+    const t1 = new Date('2026-04-01T10:00:00.000Z');
+    const t2 = new Date('2026-04-02T10:00:00.000Z');
+    const t3 = new Date('2026-04-03T10:00:00.000Z');
+    const mkWork = (workId: string, createdAt: Date, updatedAt: Date): WorkFixture => ({
+      workId,
+      workType: 'game',
+      studio: 'game',
+      authorAccountId: 'acct_dim_1',
+      workspaceId: 'ws_ext_dim_1',
+      createMode: 'prompt',
+      templateId: null,
+      sourceWorkId: null,
+      workSubCategory: null,
+      firstUsableAt: null,
+      usableCount: 0,
+      hasManualEdit: false,
+      createdAt,
+      updatedAt,
+    });
+    const workFixtures: WorkFixture[] = [
+      mkWork('work_a', t1, t1),
+      mkWork('work_b', t2, t2),
+      mkWork('work_c', t2, t2), // Equal timestamp tie-break with work_b & work_d!
+      mkWork('work_d', t2, t3),
+      mkWork('work_e', t3, t3),
+    ];
+
+    const webId1 = '00000000-0000-4000-8000-000000000101';
+    const webId2 = '00000000-0000-4000-8000-000000000102';
+    const wcId1 = '00000000-0000-4000-8000-000000000201';
+    const wcId2 = '00000000-0000-4000-8000-000000000202';
+    const wcIdNull = '00000000-0000-4000-8000-000000000299';
+    const webFixtures: WebShareFixture[] = [
+      { id: webId1, slug: 'slug-1', gameId: 'game-1', targetKind: 'game', status: 'published', publishedAt: t2, updatedAt: t2, appUserId: 'acct_1', ownerId: 'owner_1' },
+      { id: webId2, slug: 'slug-2', gameId: 'game-2', targetKind: 'motion', status: 'stopped', publishedAt: t2, updatedAt: t3, appUserId: 'acct_2', ownerId: 'owner_2' },
+    ];
+    const wechatFixtures: WechatShareFixture[] = [
+      { id: wcId1, gameId: 'game-w1', uploadInfo: { at: t2.toISOString(), version: '1.0.0' }, updatedAt: t2, appUserId: 'acct_w1', ownerId: 'owner_w1' },
+      { id: wcId2, gameId: 'game-w2', uploadInfo: { at: t2.toISOString(), version: '1.0.1' }, updatedAt: t2, appUserId: 'acct_w2', ownerId: 'owner_w2' },
+      { id: wcIdNull, gameId: 'game-null', uploadInfo: null, updatedAt: t3, appUserId: 'acct_null', ownerId: 'owner_null' },
+    ];
+
+    const mockDb = buildDimensionMockDb({
+      works: workFixtures,
+      webShares: webFixtures,
+      wechatShares: wechatFixtures,
+    });
+
+    // 1. Default limit enforcement (500 -> fetches limit + 1 = 501).
+    const defaultWorks = await exportWorksDimension(mockDb);
+    assert.equal(defaultWorks.limit, DEFAULT_DIMENSION_EXPORT_LIMIT);
+    assert.equal(defaultWorks.has_more, false);
+    assert.equal(defaultWorks.next_cursor, null);
+    assert.equal(recordedQueries[recordedQueries.length - 1]!.limit, DEFAULT_DIMENSION_EXPORT_LIMIT + 1);
+
+    // 2. Full works multi-page keyset traversal with equal-timestamp tie-breaking (limit=2).
+    const collectedFullWorks: string[] = [];
+    let worksCursor: string | undefined;
+    let worksPages = 0;
+    while (true) {
+      const page = await exportWorksDimension(mockDb, { limit: 2, ...(worksCursor ? { cursor: worksCursor } : {}) });
+      worksPages += 1;
+      collectedFullWorks.push(...page.rows.map((r) => r.work_id));
+      if (!page.has_more) {
+        assert.equal(page.next_cursor, null);
+        break;
+      }
+      assert.ok(page.next_cursor);
+      worksCursor = page.next_cursor;
+    }
+    assert.equal(worksPages, 3);
+    assert.deepEqual(collectedFullWorks, ['work_e', 'work_d', 'work_c', 'work_b', 'work_a']);
+
+    // 3. Incremental works traversal with updated_since (updated_at >= t2, ASC tie-break).
+    const collectedIncWorks: string[] = [];
+    let incWorksCursor: string | undefined;
+    while (true) {
+      const page = await exportWorksDimension(mockDb, {
+        limit: 2,
+        updatedSince: t2.toISOString(),
+        ...(incWorksCursor ? { cursor: incWorksCursor } : {}),
+      });
+      collectedIncWorks.push(...page.rows.map((r) => r.work_id));
+      if (!page.has_more) {
+        assert.equal(page.next_cursor, null);
+        break;
+      }
+      assert.ok(page.next_cursor);
+      incWorksCursor = page.next_cursor;
+    }
+    assert.deepEqual(collectedIncWorks, ['work_b', 'work_c', 'work_d', 'work_e']);
+
+    // 4. Shares 2-phase traversal: EXACT webRows.length === limit boundary (limit=2, 2 web rows + 2 qualifying wechat rows + 1 null uploadInfo).
+    const sharesPage1 = await exportSharesDimension(mockDb, { limit: 2 });
+    assert.deepEqual(sharesPage1.rows.map((r) => r.share_id), ['slug-2', 'slug-1']);
+    assert.equal(sharesPage1.has_more, true, 'exact web boundary must probe wechat and report has_more=true');
+    assert.ok(sharesPage1.next_cursor);
+    const decodedBoundary = JSON.parse(Buffer.from(sharesPage1.next_cursor, 'base64url').toString('utf8'));
+    assert.deepEqual(decodedBoundary, { v: 1, mode: 'full', src: 'wechat', start: true });
+
+    const sharesPage2 = await exportSharesDimension(mockDb, { limit: 2, cursor: sharesPage1.next_cursor });
+    assert.deepEqual(sharesPage2.rows.map((r) => r.share_id), ['wechat:game-w2:1.0.1', 'wechat:game-w1:1.0.0']);
+    assert.equal(sharesPage2.has_more, false);
+    assert.equal(sharesPage2.next_cursor, null);
+
+    // 5. Shares exact web boundary when NO qualifying wechat rows exist (only uploadInfo=null).
+    const mockDbNoWechat = buildDimensionMockDb({
+      works: [],
+      webShares: webFixtures,
+      wechatShares: [wechatFixtures[2]!],
+    });
+    const exactEmptyProbe = await exportSharesDimension(mockDbNoWechat, { limit: 2 });
+    assert.deepEqual(exactEmptyProbe.rows.map((r) => r.share_id), ['slug-2', 'slug-1']);
+    assert.equal(exactEmptyProbe.has_more, false, 'exact web boundary with zero uploaded wechat rows must return has_more=false');
+    assert.equal(exactEmptyProbe.next_cursor, null);
+
+    // 6. Shares partial web page spilling into wechat (limit=3 across 2 web + 2 wechat).
+    const spillPage1 = await exportSharesDimension(mockDb, { limit: 3 });
+    assert.deepEqual(spillPage1.rows.map((r) => r.share_id), ['slug-2', 'slug-1', 'wechat:game-w2:1.0.1']);
+    assert.equal(spillPage1.has_more, true);
+    assert.ok(spillPage1.next_cursor);
+    const spillPage2 = await exportSharesDimension(mockDb, { limit: 3, cursor: spillPage1.next_cursor });
+    assert.deepEqual(spillPage2.rows.map((r) => r.share_id), ['wechat:game-w1:1.0.0']);
+    assert.equal(spillPage2.has_more, false);
+    assert.equal(spillPage2.next_cursor, null);
+
+    // 7. Shares incremental mode (updated_since=t3 -> only webId2 has updatedAt >= t3; wechat rows at t2 are excluded).
+    const incShares = await exportSharesDimension(mockDb, { limit: 5, updatedSince: t3.toISOString() });
+    assert.deepEqual(incShares.rows.map((r) => r.share_id), ['slug-2']);
+    assert.equal(incShares.has_more, false);
+    assert.equal(incShares.next_cursor, null);
+
+    // 8. HTTP endpoints validate limit/cursor/updated_since with HTTP 400 INVALID_ARGUMENT and return paginated envelope.
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const internalToken = ['tok', 'internal', 'dim', 'pagination', '00000001'].join('_');
+    const apiConfig = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      OPENGAME_INTERNAL_API_TOKEN: internalToken,
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+    const { app, cloudTracking } = createApiApp({
+      config: apiConfig,
+      db: mockDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: new InMemoryAuthStore(),
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+    });
+    const authHeaders = { 'x-internal-token': internalToken };
+
+    const okWorksRes = await app.request('/internal/tracking/dimensions/works?limit=2', { headers: authHeaders });
+    assert.equal(okWorksRes.status, 200);
+    const okWorksBody = (await okWorksRes.json()) as {
+      table: string;
+      rows: Array<{ work_id: string }>;
+      limit: number;
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    assert.equal(okWorksBody.table, 'works');
+    assert.equal(okWorksBody.limit, 2);
+    assert.equal(okWorksBody.has_more, true);
+    assert.ok(okWorksBody.next_cursor);
+    assert.deepEqual(okWorksBody.rows.map((r) => r.work_id), ['work_e', 'work_d']);
+
+    const okSharesRes = await app.request('/internal/tracking/dimensions/shares?limit=2', { headers: authHeaders });
+    assert.equal(okSharesRes.status, 200);
+    const okSharesBody = (await okSharesRes.json()) as {
+      table: string;
+      rows: Array<{ share_id: string }>;
+      limit: number;
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    assert.equal(okSharesBody.table, 'shares');
+    assert.equal(okSharesBody.limit, 2);
+    assert.equal(okSharesBody.has_more, true);
+    assert.ok(okSharesBody.next_cursor);
+
+    const nonUuidSharesCursor = Buffer.from(
+      JSON.stringify({ v: 1, mode: 'full', src: 'web', ts: t2.toISOString(), id: 'not-a-uuid' }),
+      'utf8',
+    ).toString('base64url');
+    const badRequests = [
+      '/internal/tracking/dimensions/works?limit=0',
+      '/internal/tracking/dimensions/works?limit=-1',
+      '/internal/tracking/dimensions/works?limit=2001',
+      '/internal/tracking/dimensions/works?limit=1.5',
+      '/internal/tracking/dimensions/works?limit=abc',
+      '/internal/tracking/dimensions/works?limit=',
+      '/internal/tracking/dimensions/works?updated_since=not-a-date',
+      '/internal/tracking/dimensions/works?updated_since=2026-02-30T00:00:00Z',
+      '/internal/tracking/dimensions/works?updated_since=2026-04-01',
+      '/internal/tracking/dimensions/works?cursor=!!!bad!!!',
+      '/internal/tracking/dimensions/works?cursor=',
+      // Mode mismatch: full cursor passed with updated_since.
+      `/internal/tracking/dimensions/works?updated_since=${encodeURIComponent(t2.toISOString())}&cursor=${encodeURIComponent(okWorksBody.next_cursor)}`,
+      // Cross-table cursor confusion: shares cursor sent to works and works cursor sent to shares.
+      `/internal/tracking/dimensions/works?cursor=${encodeURIComponent(okSharesBody.next_cursor)}`,
+      `/internal/tracking/dimensions/shares?cursor=${encodeURIComponent(okWorksBody.next_cursor)}`,
+      // Non-UUID id in shares cursor must fail 400 instead of 500ing PostgreSQL.
+      `/internal/tracking/dimensions/shares?cursor=${encodeURIComponent(nonUuidSharesCursor)}`,
+    ];
+    for (const url of badRequests) {
+      const res = await app.request(url, { headers: authHeaders });
+      assert.equal(res.status, 400, `Expected HTTP 400 for ${url}, got ${res.status}`);
+      const body = (await res.json()) as { code: string };
+      assert.equal(body.code, 'INVALID_ARGUMENT', `Expected INVALID_ARGUMENT for ${url}`);
+    }
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+  });
+
+  it('Round 5 Fix 4: personal-workspace users with null externalWorkspaceId can rate & update Pilot turns without leaking internal workspace UUID', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const capture = createPosthogCapture();
+
+    const personalUser = store.seedWorkspace({
+      oidcSub: 'sub_personal_null_ext',
+      email: 'personal-null@example.test',
+      displayName: 'Personal Null Ext',
+      role: 'owner',
+      name: 'Personal',
+    });
+    store.users.set(personalUser.user.id, { ...personalUser.user, appUserId: 'acct_personal_null_ext' });
+    store.workspaces.set(personalUser.workspace.id, {
+      ...personalUser.workspace,
+      externalWorkspaceId: null,
+      workspaceType: 'personal',
+    });
+
+    const teamUserNullExt = store.seedWorkspace({
+      oidcSub: 'sub_team_null_ext',
+      email: 'team-null@example.test',
+      displayName: 'Team Null Ext',
+      role: 'owner',
+      name: 'Team Unbound',
+    });
+    store.users.set(teamUserNullExt.user.id, { ...teamUserNullExt.user, appUserId: 'acct_personal_null_ext' });
+    store.workspaces.set(teamUserNullExt.workspace.id, {
+      ...teamUserNullExt.workspace,
+      externalWorkspaceId: null,
+      workspaceType: 'team',
+    });
+
+    const personalSession = await createBrowserSession(
+      store,
+      { userId: personalUser.user.id, workspaceId: personalUser.workspace.id },
+    );
+    const teamSession = await createBrowserSession(
+      store,
+      { userId: teamUserNullExt.user.id, workspaceId: teamUserNullExt.workspace.id },
+    );
+
+    const chatId = 'chat_personal_null_ext';
+    const personalTurnId = 'og-turn:chat_personal_null_ext:req-1';
+    const teamNullWsTurnId = 'og-turn:chat_personal_null_ext:req-team';
+    const pilotFeedbackId = `turn:acct_personal_null_ext:${chatId}:${personalTurnId}`;
+    const insertedRows: Array<Record<string, unknown>> = [];
+
+    const fakeDb = {
+      select() {
+        return {
+          from(table: unknown) {
+            return {
+              where(expr: SQL) {
+                const { params } = new PgDialect().sqlToQuery(expr);
+                const lookupKey = String(params[0] ?? '');
+                return {
+                  async limit() {
+                    if (table === trackingTurnRuns) {
+                      if (lookupKey === personalTurnId) {
+                        return [{
+                          chatId,
+                          accountId: 'acct_personal_null_ext',
+                          workspaceId: null,
+                          workspaceType: 'personal',
+                        }];
+                      }
+                      if (lookupKey === teamNullWsTurnId) {
+                        return [{
+                          chatId,
+                          accountId: 'acct_personal_null_ext',
+                          workspaceId: null,
+                          workspaceType: 'team',
+                        }];
+                      }
+                      return [];
+                    }
+                    if (table === workFeedback) {
+                      if (lookupKey === pilotFeedbackId) {
+                        return [{
+                          accountId: 'acct_personal_null_ext',
+                          workspaceId: null,
+                          feedbackScene: 'turn',
+                          workId: null,
+                          turnId: personalTurnId,
+                          exportId: null,
+                        }];
+                      }
+                      return [];
+                    }
+                    return [];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+      insert() {
+        return {
+          values(row: Record<string, unknown>) {
+            return {
+              onConflictDoUpdate() {
+                return {
+                  async returning() {
+                    insertedRows.push(row);
+                    return [{ feedbackId: String(row.feedbackId ?? '') }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const { app, cloudTracking } = createApiApp({
+      config,
+      db: fakeDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: store,
+      authCache: cache,
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+
+    const postFeedback = (token: string, body: Record<string, unknown>) =>
+      app.request('/motion-api/feedback', {
+        method: 'POST',
+        headers: {
+          Origin: PUBLIC_ORIGIN,
+          'content-type': 'application/json',
+          Cookie: `${SESSION_COOKIE_NAME}=${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+    // 1. Personal workspace user with externalWorkspaceId=null rating & updating Pilot-originated feedback -> 201!
+    const rRate = await postFeedback(personalSession.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId,
+      turnId: personalTurnId,
+    });
+    assert.equal(rRate.status, 201);
+
+    const rUpdate = await postFeedback(personalSession.token, {
+      feedbackId: pilotFeedbackId,
+      feedbackScene: 'turn',
+      action: 'update',
+      rating: 'positive',
+      chatId,
+      turnId: personalTurnId,
+    });
+    assert.equal(rUpdate.status, 201);
+
+    // 2. Team workspace caller with externalWorkspaceId=null MUST still receive 403 on null-workspace turn!
+    const rTeamCaller = await postFeedback(teamSession.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId,
+      turnId: personalTurnId,
+    });
+    assert.equal(rTeamCaller.status, 403);
+
+    // 3. Personal workspace caller MUST still receive 403 when turnRow.workspaceType is 'team'!
+    const rTeamTurn = await postFeedback(personalSession.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId,
+      turnId: teamNullWsTurnId,
+    });
+    assert.equal(rTeamTurn.status, 403);
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+
+    assert.equal(insertedRows.length, 2);
+    assert.equal(insertedRows[0]!.workspaceId, null, 'persisted work_feedback.workspace_id must stay null (never internal DB workspace UUID)');
+    assert.equal(insertedRows[1]!.workspaceId, null, 'updated work_feedback.workspace_id must stay null');
+    assert.equal(capture.events.length, 2);
+    for (const ev of capture.events) {
+      assert.notEqual(
+        ev.properties.workspace_id,
+        personalUser.workspace.id,
+        'internal DB workspace UUID must never leak to PostHog workspace_id',
+      );
+      assert.equal(ev.properties.workspace_id ?? null, null);
+    }
   });
 });
