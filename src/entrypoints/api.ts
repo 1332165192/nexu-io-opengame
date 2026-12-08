@@ -157,6 +157,7 @@ import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
+import type { GameReadersByOwner } from '../contracts/game-store.ts';
 import { diskGameRecords } from '../services/disk-game-records.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
@@ -715,6 +716,11 @@ export interface CreateApiAppDeps {
   readonly gamePublicationStore?: GamePublicationStore;
   readonly publishApprovalStore?: PublishApprovalStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
+  /**
+   * Where play, publishing and search read people's games; defaults to PostgreSQL with Shelf, as the cloud bridge
+   * loaded with the database keeps them, and to the data directory without Shelf (OPEND-6399).
+   */
+  readonly gameRecords?: GameReadersByOwner;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
   /** Library files in Shelf; defaults to the process Shelf client (OPEND-6234). */
@@ -2588,7 +2594,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   // With Shelf, game metadata is in PostgreSQL, where the cloud bridge keeps it (OPEND-6399).
   const cloudGameRecords = config.APP_DATA_DIR
-    ? shelfForGames ? createPgGameStores(db) : diskGameRecords(config.APP_DATA_DIR)
+    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(config.APP_DATA_DIR))
     : null;
   const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && cloudGameRecords
