@@ -2979,25 +2979,39 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(templateRead.isError, undefined);
     const missingTemplate = await dispatcher.dispatch('openmotion_get_template', { templateId: 'missing_template' }, ctx);
     assert.equal(missingTemplate.isError, true);
-    const catalogue = {
-      name: 'opendesign_catalog',
+    const gameGetDef = {
+      name: 'openmotion_game_get',
       title: 'Read one game',
       description: 'Read one game',
       inputSchema: { type: 'object' as const, properties: { id: { type: 'string' as const } }, required: ['id'] },
     };
-    const gameRead = await dispatcher.dispatch(catalogue.name, { id: 'known_game' }, {
+    const gameRead = await dispatcher.dispatch(gameGetDef.name, { id: 'known_game' }, {
       ...ctx,
       externalGame: {
-        definition: catalogue as unknown as typeof externalGameTools[number],
+        definition: gameGetDef as unknown as typeof externalGameTools[number],
         call: async () => ({ id: 'known_game' }),
       },
     });
     assert.equal(gameRead.isError, undefined);
+    const communityDef = {
+      name: 'openmotion_game_community',
+      title: 'Read community post',
+      description: 'Read community post',
+      inputSchema: { type: 'object' as const, properties: { id: { type: 'string' as const } }, required: ['id'] },
+    };
+    const communityRead = await dispatcher.dispatch(communityDef.name, { id: 'community_post_slug' }, {
+      ...ctx,
+      externalGame: {
+        definition: communityDef as unknown as typeof externalGameTools[number],
+        call: async () => ({ id: 'community_post_slug' }),
+      },
+    });
+    assert.equal(communityRead.isError, undefined);
 
     await tracking.shutdown({ timeoutMs: 2000 });
 
-    assert.equal(capture.events.length, 7);
-    const [ePilotMotion, eExtRead, eBlockedPresent, eBlockedAssets, eTemplate, eMissingTemplate, eCatalogue] = capture.events;
+    assert.equal(capture.events.length, 8);
+    const [ePilotMotion, eExtRead, eBlockedPresent, eBlockedAssets, eTemplate, eMissingTemplate, eCatalogue, eCommunity] = capture.events;
 
     assert.equal(ePilotMotion.event, 'tool_call_finished');
     assert.equal(ePilotMotion.properties.studio, 'motion');
@@ -3040,6 +3054,7 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(eMissingTemplate.properties.failure_code, 'not_found');
     assert.equal(eMissingTemplate.properties.failure_category, 'user');
     assert.equal(eCatalogue.properties.work_id, 'known_game');
+    assert.equal(eCommunity.properties.work_id, undefined);
 
     // Verify normalizeToolName covers #528 / #561 / domain tools cleanly.
     assert.equal(normalizeToolName('opendesign_file_read'), 'file_read');
