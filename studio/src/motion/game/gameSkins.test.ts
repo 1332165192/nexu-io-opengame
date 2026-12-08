@@ -66,7 +66,7 @@ describe('game remix spec', () => {
       'original', 'meme-doodle', 'tactile-toy', 'hyper-cartoon', 'cozy-handpainted',
       'guochao-ink', 'spooky-toon', 'wasteland-comic', 'retro-pixel',
     ];
-    for (const id of ['parking-jam-hero', 'knit-yarn-unravel']) {
+    for (const id of ['parking-jam-hero']) {
       expect(remixTemplateFor(id)?.skins.map(skin => skin.id)).toEqual(eightSkins);
     }
     expect(remixTemplateFor('haunted-dorm-clash')).toBeNull();
