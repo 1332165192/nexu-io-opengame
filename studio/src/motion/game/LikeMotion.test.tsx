@@ -55,25 +55,55 @@ it('crossfades the thumb and pops only for a positive pop count, alternating so 
 });
 
 it('rolls the count up for a like and down for an undo while its text stays the current number', () => {
-  render(<RollingCount value={9} text="9" />);
+  render(<RollingCount value={9} text="9" liked={false} />);
   const initial = container.querySelector('.om-like-count')!;
   expect(initial.hasAttribute('data-roll')).toBe(false);
-  render(<RollingCount value={10} text="10" />);
+  render(<RollingCount value={10} text="10" liked />);
   let count = container.querySelector('.om-like-count')!;
   expect(count.getAttribute('data-roll')).toBe('up');
   expect(count.getAttribute('data-prev')).toBe('9');
   expect(count.textContent).toBe('10');
-  render(<RollingCount value={9} text="9" />);
+  render(<RollingCount value={9} text="9" liked={false} />);
   count = container.querySelector('.om-like-count')!;
   expect(count.getAttribute('data-roll')).toBe('down');
   expect(count.getAttribute('data-prev')).toBe('10');
   expect(count.textContent).toBe('9');
 });
 
+it('clears the outgoing number once the roll ends so it leaves the accessibility tree', () => {
+  render(<RollingCount value={41} text="41" liked={false} />);
+  render(<RollingCount value={42} text="42" liked />);
+  const count = container.querySelector('.om-like-count')!;
+  expect(count.getAttribute('data-prev')).toBe('41');
+  act(() => { count.querySelector('.om-like-count-value')!.dispatchEvent(new Event('animationend', { bubbles: true })); });
+  const settled = container.querySelector('.om-like-count')!;
+  expect(settled.hasAttribute('data-roll')).toBe(false);
+  expect(settled.hasAttribute('data-prev')).toBe(false);
+  expect(settled.textContent).toBe('42');
+});
+
+it('swaps the count without rolling for a new identity or a change that is not a like', () => {
+  render(<RollingCount value={12} text="12" liked identity="game-a" />);
+  // The feed moves to another game: a different count and like state, but no roll.
+  render(<RollingCount value={300} text="300" liked={false} identity="game-b" />);
+  let count = container.querySelector('.om-like-count')!;
+  expect(count.textContent).toBe('300');
+  expect(count.hasAttribute('data-roll')).toBe(false);
+  expect(count.hasAttribute('data-prev')).toBe(false);
+  // A server refresh changes the count while the reader's like stays the same: no roll either.
+  render(<RollingCount value={305} text="305" liked={false} identity="game-b" />);
+  count = container.querySelector('.om-like-count')!;
+  expect(count.textContent).toBe('305');
+  expect(count.hasAttribute('data-roll')).toBe(false);
+  // The reader's own like on the new game still rolls.
+  render(<RollingCount value={306} text="306" liked identity="game-b" />);
+  expect(container.querySelector('.om-like-count')!.getAttribute('data-roll')).toBe('up');
+});
+
 it('keeps only the instant state change when the reader prefers reduced motion', () => {
   reducedMotion = true;
-  render(<><LikeIcon liked={false} size={14} /><RollingCount value={1} text="1" /></>);
-  render(<><LikeIcon liked size={14} pop={1} /><RollingCount value={2} text="2" /></>);
+  render(<><LikeIcon liked={false} size={14} /><RollingCount value={1} text="1" liked={false} /></>);
+  render(<><LikeIcon liked size={14} pop={1} /><RollingCount value={2} text="2" liked /></>);
   const icon = container.querySelector('.om-like-icon')!;
   const count = container.querySelector('.om-like-count')!;
   expect(icon.hasAttribute('data-liked')).toBe(true);

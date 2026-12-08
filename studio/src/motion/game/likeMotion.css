@@ -31,7 +31,8 @@
 @keyframes om-like-pop-b { 0% { scale: 1; } 40% { scale: var(--motion-scale-pop); } 100% { scale: 1; } }
 
 /* The count rolls inside its own line box; the outgoing number is absolutely placed so it never widens the control. */
-.om-like-count { position: relative; display: inline-block; overflow: hidden; vertical-align: top; font-variant-numeric: tabular-nums; }
+/* Clip only vertically so a wider outgoing number (100 to 99) is not cut off at the side. */
+.om-like-count { position: relative; display: inline-block; overflow: hidden; overflow-x: visible; overflow-y: clip; vertical-align: top; font-variant-numeric: tabular-nums; }
 .om-like-count-value { display: inline-block; }
 .om-like-count[data-roll="up"] { --om-like-roll: 1; }
 .om-like-count[data-roll="down"] { --om-like-roll: -1; }

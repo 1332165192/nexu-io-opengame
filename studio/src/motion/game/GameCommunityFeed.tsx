@@ -629,6 +629,8 @@ export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem;
       className="om-game-community-like-count"
       value={total}
       text={formatCommunityCount(total, locale)}
+      liked={liked}
+      identity={item.id}
       title={base > 0 && !communityDemoLikesEnabled() ? t('Includes {count} likes from the original post', { count: base }) : undefined}
     />
   );
