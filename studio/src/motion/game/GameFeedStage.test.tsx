@@ -201,11 +201,10 @@ describe('GameFeedStage', () => {
 
     const incrementedLabel = container.querySelector('.om-gf-rail-item[data-action="like"] .om-gf-rail-label')!.textContent!;
     expect(Number(incrementedLabel.replaceAll(',', ''))).toBe(initialCount + 1);
-    const railBurst = likedBtn.querySelector('[data-game-like-burst]');
-    expect(railBurst).not.toBeNull();
-    expect(railBurst!.querySelector('.om-gf-like-ring')).not.toBeNull();
-    expect(railBurst!.querySelector('.om-gf-like-plus')?.textContent).toBe('+1');
-    expect(railBurst!.querySelectorAll('.om-gf-like-thumb-particle').length).toBe(4);
+    // Liking pops the rail icon in place; no burst, particles, ring or +1 fly out over the neighbouring rail buttons.
+    expect(likedBtn.querySelector('.om-like-icon')?.getAttribute('data-pop')).not.toBeNull();
+    expect(likedBtn.querySelector('[data-game-like-burst], .om-gf-like-burst-layer, .om-gf-like-ring, .om-gf-like-plus, .om-gf-like-thumb-particle')).toBeNull();
+    expect(likedBtn.textContent).not.toContain('+1');
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="Remix"]')!.click();
@@ -234,7 +233,7 @@ describe('GameFeedStage', () => {
     expect(infoRegion!.querySelector('[data-game-news]')?.textContent).toContain('Earnings news');
     expect(infoRegion!.querySelector('.om-gf-info-pill-count')?.textContent).toBe(incrementedLabel);
 
-    // Dislike clears Like cleanly, and clicking Info Like pill bursts inside the Info card without double counting
+    // Dislike clears Like cleanly, and clicking Info Like pill pops its icon without a burst or double counting
     const infoPills = [...infoRegion!.querySelectorAll<HTMLButtonElement>('button.om-gf-info-pill')];
     await act(async () => {
       infoPills[1].click();
@@ -245,7 +244,9 @@ describe('GameFeedStage', () => {
     await act(async () => {
       infoPills[0].click();
     });
-    expect(infoPills[0].querySelector('[data-game-like-burst]')).not.toBeNull();
+    expect(infoPills[0].querySelector('.om-like-icon')?.getAttribute('data-pop')).not.toBeNull();
+    expect(infoPills[0].querySelector('[data-game-like-burst], .om-gf-like-burst-layer, .om-gf-like-ring, .om-gf-like-plus, .om-gf-like-thumb-particle')).toBeNull();
+    expect(container.querySelector('[data-game-like-burst], .om-gf-like-thumb-particle')).toBeNull();
     expect(infoRegion!.querySelector('.om-gf-info-pill-count')?.textContent).toBe(incrementedLabel);
 
     // Replay menu item
