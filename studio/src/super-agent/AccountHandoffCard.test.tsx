@@ -82,6 +82,16 @@ async function render(target = card, strict = false, handoffKey?: string) {
 }
 
 describe('AccountHandoffCard', () => {
+  it('keeps a local storage error visible with retry and does not resume', async () => {
+    loginResult = { state: 'signed-out', consoleUrl: '', errorCode: 'local_storage_unavailable',
+      error: "Couldn't save your sign-in locally because a file is in use. Close any other app using the account files, then retry." };
+    await render();
+    await click('Sign in & continue');
+    expect(status()).toBe('failed');
+    expect(container.textContent).toContain(loginResult.error);
+    expect(container.textContent).toContain('Retry');
+    expect(onResume).not.toHaveBeenCalled();
+  });
   it('starts attributed sign-in, shows browser details, and resumes Plus exactly once', async () => {
     await render();
     await click('Sign in & continue');

@@ -111,9 +111,9 @@ if (args[0] === 'login') {
       }
       stage('token_exchange_result', 'success');
       // A local write failure leaves no credentials behind either.
-      if (scenario === 'login-persist-failure') {
+      if (scenario === 'login-persist-failure' || scenario === 'login-persist-failure-full') {
         stage('credential_persist_result', 'failed', 'credential_persist_error');
-        console.error('Error: write credentials: private local path');
+        console.error('Error: write credentials: private local path' + (scenario.endsWith('-full') ? ': no space left on device' : ''));
         process.exit(1);
       }
       const apiUrl = existsSync(path.join(home, 'fixture-api-url')) ? readFileSync(path.join(home, 'fixture-api-url'), 'utf8').trim() : '';
