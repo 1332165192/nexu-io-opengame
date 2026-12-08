@@ -579,7 +579,7 @@ if (selfTests !== 'missing') {
 }
 </script></body></html>`,
       },
-    ]);
+    ], { requireSelfTests: true });
 
     for (const [selfTests, message] of [
       ['missing', /Define window\.__omGame\.runSelfTests/],
