@@ -2662,7 +2662,8 @@ export class GameProjects {
           workType: 'game',
           studio: 'game',
           createMode: 'brief',
-          caller: 'user',
+          caller: bridge.actor.caller ?? 'user',
+          ...(bridge.actor.clientApp ? { clientApp: bridge.actor.clientApp } : {}),
           createdAt: new Date(now),
         })).catch(() => {});
       }
@@ -2844,8 +2845,21 @@ export class GameProjects {
         }
         const { reaction: _reaction, favorite: _favorite, ...stored } = game;
         await saveJson(path.join(dir, 'game.json'), stored);
+        const importedCard = await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId);
+        const bridge = getCloudTrackingBridge(this.root);
+        if (bridge) {
+          void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+            workId: id,
+            workType: 'game',
+            studio: 'game',
+            createMode: 'import',
+            caller: bridge.actor.caller ?? 'user',
+            ...(bridge.actor.clientApp ? { clientApp: bridge.actor.clientApp } : {}),
+            createdAt: new Date(now),
+          })).catch(() => {});
+        }
         return {
-          game: await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId),
+          game: importedCard,
           agentInstruction: instruction(game, {
             prompt: rawPrompt,
             genre,

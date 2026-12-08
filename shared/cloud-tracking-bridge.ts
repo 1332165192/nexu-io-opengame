@@ -24,6 +24,8 @@ export interface CloudTrackingBridgeActor {
   readonly workspaceType: V2WorkspaceType;
   readonly email?: string | null;
   readonly traceId?: string | null;
+  readonly caller?: V2Caller;
+  readonly clientApp?: V2ClientApp;
 }
 
 export interface CloudBridgeWorkCreatedEvent {

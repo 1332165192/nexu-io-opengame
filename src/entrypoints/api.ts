@@ -3132,7 +3132,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const externalGameTool = deps.externalGameTool ?? (shelfForGames && gameSearchProjects && publication ? createExternalGameTool({
     projects: gameSearchProjects, shelf: shelfForGames, appOrigin: appOriginUrl.origin, publication,
-    createOwnedGame: async (owner, title, requestId) => (await loadCloudBridge(config, authStore)).createOwnedGame(owner, title, requestId),
+    createOwnedGame: async (owner, title, requestId, trackingActor) =>
+      (await loadCloudBridge(config, authStore)).createOwnedGame(owner, title, requestId, trackingActor),
     refreshGameDelivery: async (owner, gameId) => (await loadCloudBridge(config, authStore)).refreshGameDelivery(owner, gameId),
   }) : undefined);
 

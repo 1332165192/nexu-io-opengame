@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { isModelRunnableOnProvider, type Model } from '../../../shared/gateway';
 import { openDesignModels } from '../../../shared/opendesign-models';
 import { useI18n } from '../i18n/I18n';
@@ -20,7 +20,7 @@ import {
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import { resolveExploreHeroCopy } from './ExploreBlackFridayHero';
 import { trackMotion } from './tracking';
-import { trackV2ElementClicked } from './trackingV2';
+import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 
 /**
@@ -52,9 +52,21 @@ function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: bool
   const copy = resolveExploreHeroCopy(t);
   const [time, setTime] = useState(() => readBlackFridayCountdown());
   const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const viewReportedRef = useRef(false);
   // The route viewport owns the listener so it outlives Explore; the local one is only a fallback when rendered alone.
   const localMarkCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid', undefined, { enabled: !onMarkCheckoutReturn });
   const markCheckoutReturn = onMarkCheckoutReturn ?? localMarkCheckoutReturn;
+  useEffect(() => {
+    if (!active || viewReportedRef.current) return;
+    viewReportedRef.current = true;
+    trackV2ElementViewed({
+      page: 'explore',
+      area: 'card',
+      element: 'banner',
+      hook_id: 'campaign_cta',
+      entry_id: entryId,
+    });
+  }, [active, entryId]);
   useEffect(() => {
     if (!active) return;
     const tick = () => {
@@ -71,7 +83,7 @@ function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: bool
     const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
     trackV2ElementClicked({
       page: 'explore',
-      area: 'campaign_banner',
+      area: 'card',
       element: 'cta_primary',
       hook_id: 'campaign_cta',
       entry_id: clickedId,

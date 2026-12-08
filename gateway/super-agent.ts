@@ -4228,7 +4228,7 @@ export class SuperAgentConversations {
         else if (rawKind === 'folder' || rawKind === 'directory') v2AttachmentKindSet.add('folder');
         else if (rawKind === 'runtime-errors' || rawKind === 'console-errors') v2AttachmentKindSet.add('runtime_errors');
         else if (rawKind === 'game-project' || rawKind === 'motion-project' || rawKind === 'design-project') v2AttachmentKindSet.add('work_project');
-        else if (rawKind === 'asset' || rawKind === 'library-asset') v2AttachmentKindSet.add('asset');
+        else if (rawKind === 'asset' || rawKind === 'library-asset' || rawKind === 'skill' || rawKind === 'motion-template') v2AttachmentKindSet.add('asset');
         else v2AttachmentKindSet.add('file');
       }
       active.v2AttachmentCount = v2Attachments.length;

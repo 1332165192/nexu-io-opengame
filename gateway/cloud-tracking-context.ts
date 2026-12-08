@@ -37,7 +37,10 @@ export function runWithCloudTrackingActor<T>(
 ): Promise<T> {
   if (!actor) return fn();
   const normalized = normalizeDirKey(dir);
-  rememberCloudTrackingActorForDir(normalized, actor);
+  // Keep request-scoped external MCP callers out of the directory cache so detached browser/Pilot turns keep user attribution.
+  if (actor.caller !== 'external_client') {
+    rememberCloudTrackingActorForDir(normalized, actor);
+  }
   return requestTrackingStorage.run({ actor, dir: normalized }, fn);
 }
 

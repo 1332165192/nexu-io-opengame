@@ -59,6 +59,10 @@ import {
   exportV2SchemaSnapshot,
 } from '../../tracking/v2/index.ts';
 import { detectBreakingSchemaChanges } from '../../scripts/check-tracking-v2.ts';
+import { McpToolDispatcher } from '../../src/mcp/tool-dispatcher.ts';
+import { externalGameTools } from '../../shared/external-game-mcp.ts';
+import { PublishApprovals, LocalPublishApprovalStore } from '../../shared/publish-approval.ts';
+import { normalizeToolName } from '../../tracking/v2/contract.ts';
 
 interface CapturedPosthogEvent {
   event: string;
@@ -2390,4 +2394,194 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
       }
     },
   );
+});
+
+describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)', () => {
+  it('attributes Pilot Motion tools to motion studio, external game tools to game studio with client_app, and tracks publish-approval blocks', async () => {
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const config = parseConfig({
+      AUTH_MODE: 'dev',
+      MODEL_GATEWAY_MODE: 'mock',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      DATABASE_URL: 'postgres://localhost:5432/test',
+      REDIS_URL: 'redis://localhost:6379/0',
+    });
+    const approvals = new PublishApprovals(new LocalPublishApprovalStore());
+    const motionProjectId = randomUUID();
+    const gameProjectId = randomUUID();
+    const pilotGameId = randomUUID();
+
+    const dispatcher = new McpToolDispatcher(
+      config,
+      {
+        publishApprovals: approvals,
+        projects: {
+          async getProject() {
+            return { projectId: motionProjectId, status: 'ready' };
+          },
+          async createProject() {
+            return { projectId: motionProjectId, sessionId: randomUUID() };
+          },
+          async editProject() {
+            return { projectId: motionProjectId };
+          },
+          async openPreview() {
+            return { projectId: motionProjectId };
+          },
+          async manageProject() {
+            return { projectId: motionProjectId };
+          },
+        },
+        gamePublication: {
+          async approvalSelection() {
+            return { digest: 'digest-1', revision: 'rev-1' };
+          },
+          async status() {
+            throw new Error('not used');
+          },
+          async change() {
+            throw new Error('not used');
+          },
+        } as unknown as import('../../src/services/game-web-publish.ts').GameWebPublishService,
+      },
+      { cloudTracking: tracking },
+    );
+
+    const pilotAuth: AuthContext = {
+      userId: randomUUID(),
+      appUserId: 'acct_pilot_1',
+      workspaceId: randomUUID(),
+      externalWorkspaceId: 'ext-ws-pilot-1',
+      workspaceType: 'personal',
+      role: 'editor',
+      authMode: 'oidc',
+      authMethod: 'pilot_turn',
+      scopes: ['mcp:tools', 'projects:read', 'projects:write', 'exports:write'],
+      pilotTurn: {
+        chatId: 'chat_pilot_1',
+        turnId: 'turn_pilot_1',
+        gameId: pilotGameId,
+      },
+    };
+
+    const externalAuth: AuthContext = {
+      userId: randomUUID(),
+      appUserId: 'acct_ext_1',
+      workspaceId: randomUUID(),
+      externalWorkspaceId: 'ext-ws-ext-1',
+      workspaceType: 'personal',
+      role: 'editor',
+      authMode: 'oidc',
+      authMethod: 'pat',
+      scopes: ['projects:read', 'projects:write', 'mcp:tools'],
+    };
+
+    // 1. Pilot turn calling a Motion tool (#561) must attribute to studio=motion and motion work_id, NOT pilotTurn.gameId.
+    const pilotMotionRes = await dispatcher.dispatch(
+      'openmotion_get_project',
+      { projectId: motionProjectId },
+      { auth: pilotAuth, supportsMcpAppsUi: false },
+    );
+    assert.equal(pilotMotionRes.isError, undefined);
+
+    // 2. External game tool (#528) with clientName='claude-code' attributes to studio=game, work_type=game, client_app='claude', tool_name='file_read'.
+    const fileReadDef = externalGameTools.find((t) => t.name === 'opendesign_file_read')!;
+    const extReadRes = await dispatcher.dispatch(
+      'opendesign_file_read',
+      { studio: 'game', action: 'list', projectId: gameProjectId },
+      {
+        auth: externalAuth,
+        clientName: 'claude-code',
+        supportsMcpAppsUi: false,
+        externalGame: {
+          definition: fileReadDef,
+          call: async () => ({ studio: 'game', projectId: gameProjectId, versionId: 'r1', files: [] }),
+        },
+      },
+    );
+    assert.equal(extReadRes.isError, undefined);
+
+    // 3. External game opendesign_present hitting #568 publication approval gate emits tool_call_finished (failure / policy_blocked / policy).
+    const presentDef = externalGameTools.find((t) => t.name === 'opendesign_present')!;
+    const blockedPresentRes = await dispatcher.dispatch(
+      'opendesign_present',
+      { studio: 'game', target: 'share', action: 'publish', projectId: gameProjectId, versionId: 'rev-1' },
+      {
+        auth: externalAuth,
+        clientName: 'cursor',
+        supportsMcpAppsUi: false,
+        externalGame: {
+          definition: presentDef,
+          call: async () => ({ studio: 'game', projectId: gameProjectId }),
+        },
+      },
+    );
+    assert.equal(blockedPresentRes.isError, true);
+    assert.equal(blockedPresentRes.structuredContent?.code, 'PUBLISH_APPROVAL_REQUIRED');
+
+    // 4. Domain openmotion_assets_use web_publish hitting #568 approval gate emits tool_call_finished with game work_id and policy_blocked.
+    const blockedAssetsPublishRes = await dispatcher.dispatch(
+      'openmotion_assets_use',
+      {
+        action: 'web_publish',
+        webPublish: { targetKind: 'game', targetId: gameProjectId, command: 'publish', revision: 'rev-1' },
+      },
+      { auth: externalAuth, clientName: 'codex', supportsMcpAppsUi: false },
+    );
+    assert.equal(blockedAssetsPublishRes.isError, true);
+    assert.equal(blockedAssetsPublishRes.structuredContent?.code, 'PUBLISH_APPROVAL_REQUIRED');
+
+    await tracking.shutdown({ timeoutMs: 2000 });
+
+    assert.equal(capture.events.length, 4);
+    const [ePilotMotion, eExtRead, eBlockedPresent, eBlockedAssets] = capture.events;
+
+    assert.equal(ePilotMotion.event, 'tool_call_finished');
+    assert.equal(ePilotMotion.properties.studio, 'motion');
+    assert.equal(ePilotMotion.properties.work_type, 'motion');
+    assert.equal(ePilotMotion.properties.work_id, motionProjectId);
+    assert.equal(ePilotMotion.properties.caller, 'own_agent');
+    assert.equal(ePilotMotion.properties.surface, 'cloud_web');
+    assert.equal(ePilotMotion.properties.outcome, 'success');
+
+    assert.equal(eExtRead.event, 'tool_call_finished');
+    assert.equal(eExtRead.properties.studio, 'game');
+    assert.equal(eExtRead.properties.work_type, 'game');
+    assert.equal(eExtRead.properties.work_id, gameProjectId);
+    assert.equal(eExtRead.properties.tool_name, 'file_read');
+    assert.equal(eExtRead.properties.caller, 'external_client');
+    assert.equal(eExtRead.properties.client_app, 'claude');
+    assert.equal(eExtRead.properties.surface, 'external_mcp');
+    assert.equal(eExtRead.properties.outcome, 'success');
+
+    assert.equal(eBlockedPresent.event, 'tool_call_finished');
+    assert.equal(eBlockedPresent.properties.studio, 'game');
+    assert.equal(eBlockedPresent.properties.work_type, 'game');
+    assert.equal(eBlockedPresent.properties.work_id, gameProjectId);
+    assert.equal(eBlockedPresent.properties.tool_name, 'web_publish');
+    assert.equal(eBlockedPresent.properties.client_app, 'cursor');
+    assert.equal(eBlockedPresent.properties.outcome, 'failure');
+    assert.equal(eBlockedPresent.properties.failure_code, 'policy_blocked');
+    assert.equal(eBlockedPresent.properties.failure_category, 'policy');
+
+    assert.equal(eBlockedAssets.event, 'tool_call_finished');
+    assert.equal(eBlockedAssets.properties.studio, 'game');
+    assert.equal(eBlockedAssets.properties.work_type, 'game');
+    assert.equal(eBlockedAssets.properties.work_id, gameProjectId);
+    assert.equal(eBlockedAssets.properties.client_app, 'codex');
+    assert.equal(eBlockedAssets.properties.outcome, 'failure');
+    assert.equal(eBlockedAssets.properties.failure_code, 'policy_blocked');
+    assert.equal(eBlockedAssets.properties.failure_category, 'policy');
+
+    // Verify normalizeToolName covers #528 / #561 / domain tools cleanly.
+    assert.equal(normalizeToolName('opendesign_file_read'), 'file_read');
+    assert.equal(normalizeToolName('opendesign_file_write'), 'file_write');
+    assert.equal(normalizeToolName('opendesign_present'), 'browser_preview');
+    assert.equal(normalizeToolName('openmotion_media_use'), 'media_generate');
+    assert.equal(normalizeToolName('openmotion_game_customize'), 'opendesign_studio_action');
+    assert.equal(normalizeToolName('openmotion_game_wechat'), 'web_publish');
+    assert.equal(normalizeToolName('openmotion_game_community'), 'opendesign_search');
+    assert.equal(normalizeToolName('openmotion_get_skill'), 'opendesign_templates');
+  });
 });

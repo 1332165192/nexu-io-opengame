@@ -150,6 +150,7 @@ import { CreationHome } from './CreationHome';
 import { getCachedCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { startAccountLogin } from '../motion/accountLogin';
 import { newTrackingId, send as sendMotionReport } from '../motion/reporting';
+import { trackV2ElementClicked } from '../motion/trackingV2';
 
 // A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277).
 const GUEST_SEND_DRAFT_KEY = 'om:sa-guest-send-draft';
@@ -939,6 +940,19 @@ export function ConversationStream({
       entry_id: entryId,
       ...(studioId ? { studio_id: studioId } : {}),
     });
+    trackV2ElementClicked(
+      {
+        page: 'chat',
+        area: 'composer',
+        element: 'sign_in',
+        hook_id: 'onboarding_signin',
+        entry_id: entryId,
+      },
+      {
+        studio: studioId ?? 'super_agent',
+        workType: studioId === 'game' ? 'game' : 'none',
+      },
+    );
     try {
       const draft: GuestSendDraft = {
         text,
