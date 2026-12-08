@@ -27,6 +27,8 @@ Direct loopback connections to the default local gateway have Read access withou
 - **Write** adds ordinary workspace operations. Discovery excludes Admin-only tools. Mixed tools such as Publish remain visible for their allowed actions, and calls to their privileged actions are rejected.
 - **Admin** also permits publishing changes, permanent Design or Motion project or comment deletion, Design source restoration, explicit Design or Game source removal or replacement, Brand Kit removal and automation batches or triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
 
+The legacy profile still requires a Write token for asset library listing and reads, provider inspection, and job listing and polling through its mixed tools. Read clients can use the dedicated Kernel v2 asset and job read tools and its capability discovery tool. Legacy game tune and WeChat status, as well as Asset Manage model search, are available with Read.
+
 These scopes apply to the local gateway over HTTP in both supported protocol flows. Local stdio keeps the same tool names and operations.
 
 #### Provision tokens for an authenticated gateway
