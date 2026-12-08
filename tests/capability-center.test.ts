@@ -5058,6 +5058,55 @@ test('hy-3d-3.6 discovery advertises only GLB formats accepted by preflight and 
         assert.equal(dryConvert.dryRun, true);
       }
 
+      // Invalid contract enum / boolean parameters must be rejected locally in dryRun with 0 upstream submissions
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Crate',
+          parameters: { tex_res: '128000' },
+        }),
+        /parameters\.tex_res.*2k, 4k, 8k/,
+      );
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Crate',
+          parameters: { enable_pbr: 'invalid' },
+        }),
+        /parameters\.enable_pbr.*boolean/,
+      );
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          parameters: { operation: 'retopology', original_model_task_id: 'hy-3d-3.6~chain-1', face_level: 'ultra' },
+        }),
+        /parameters\.face_level.*low, medium, high/,
+      );
+      // Valid contract parameters + oversized face_count must echo the effective browser-clamped face_count in dryRun
+      const dryClamped = await api.call('openmotion_capability_run', {
+        action: 'run',
+        dryRun: true,
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        prompt: 'Crate',
+        parameters: { tex_res: '4k', enable_pbr: true, face_count: 999_999_999 },
+      });
+      assert.equal(dryClamped.dryRun, true);
+      assert.equal(dryClamped.effectiveParameters?.operation, 'text_to_model');
+      assert.equal(dryClamped.effectiveParameters?.face_count, 30000);
+      assert.equal(dryClamped.effectiveParameters?.tex_res, '4k');
+      assert.equal(dryClamped.effectiveParameters?.enable_pbr, true);
+      assert.equal(submitted.length, 0, 'dryRun checks must never submit upstream tasks');
+
       // 2) Chained base -> retopology:
       //    - Base omits face_count -> injects browser-safe 10,000
       const baseRes = await api.call('openmotion_capability_run', {

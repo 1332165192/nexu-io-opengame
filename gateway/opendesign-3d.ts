@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectGlb } from '../scripts/game-glb-inspect.mjs';
 import { OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES, OPEN_DESIGN_UPLOAD_SOFT_BUDGET_BYTES } from '../shared/asset-limits.ts';
-import { AMR_SPATIAL_GLB_FORMATS, getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement } from '../shared/amr-media-contract.ts';
+import { AMR_SPATIAL_GLB_FORMATS, getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement, getAmrSpatialParameters } from '../shared/amr-media-contract.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { atomicAssetJson, assetHash } from './asset-library.ts';
 import type { CapabilityScriptContext, CapabilityScriptOutput, CapabilityScriptStage, CapabilityScriptTelemetryMeta } from './capability-scripts.ts';
@@ -1290,6 +1290,50 @@ function validateGeneric3dSchemaPreflight(input: {
     }
   }
 
+  // Enforce declared contract parameter types and enum bounds (e.g. hy-3d-3.6 tex_res / enable_pbr / face_level)
+  // before hitting AMR so hallucinated agent parameters fail locally with actionable enum/type hints.
+  const declaredParams = getAmrSpatialParameters(modelId);
+  if (declaredParams?.length) {
+    for (const spec of declaredParams) {
+      if (spec.key === 'face_count' || spec.key === 'face_limit' || spec.key === 'result_format' || spec.key === 'format') {
+        continue;
+      }
+      const value = params[spec.key];
+      if (value === undefined) continue;
+      if (spec.type === 'boolean') {
+        if (typeof value !== 'boolean') {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a boolean (received ${JSON.stringify(value)})`,
+          );
+        }
+        continue;
+      }
+      if (spec.type === 'integer' || spec.type === 'number') {
+        if (typeof value !== 'number' || !Number.isFinite(value) || (spec.type === 'integer' && !Number.isInteger(value))) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a ${spec.type} (received ${JSON.stringify(value)})`,
+          );
+        }
+        if ((spec.min !== undefined && value < spec.min) || (spec.max !== undefined && value > spec.max)) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be within ${spec.min ?? '-Infinity'}..${spec.max ?? 'Infinity'} (received ${value})`,
+          );
+        }
+      } else if (spec.type === 'string') {
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a non-empty string (received ${JSON.stringify(value)})`,
+          );
+        }
+      }
+      if (spec.enum?.length && !spec.enum.includes(value as string | number | boolean)) {
+        throw new Error(
+          `3d-asset parameters.${spec.key} on ${modelId} must be one of ${spec.enum.join(', ')} (received ${JSON.stringify(value)})`,
+        );
+      }
+    }
+  }
+
   // Pre-submit GLB output guards: 3d-asset only imports binary .glb meshes into Three.js,
   // sharing `AMR_SPATIAL_GLB_FORMATS` with discovery so advertised and accepted enums stay in lockstep.
   if (params.result_format !== undefined && !ALLOWED_SPATIAL_GLB_FORMATS.has(String(params.result_format).trim().toUpperCase())) {
@@ -1601,7 +1645,13 @@ export async function preflightOpenDesign3dRequest(input: {
   referencesCount: number;
   options: Record<string, unknown>;
   parameters: Record<string, unknown>;
-}): Promise<{ provider: SpatialProvider; modelId: string; operation: string; faceLimit?: number }> {
+}): Promise<{
+  provider: SpatialProvider;
+  modelId: string;
+  operation: string;
+  faceLimit?: number;
+  effectiveParameters: Record<string, unknown>;
+}> {
   const params = input.parameters ?? {};
   const requestedRaw = input.model || (typeof params.model === 'string' ? params.model : undefined);
   const requested = parseProviderModel(requestedRaw);
@@ -1653,6 +1703,7 @@ export async function preflightOpenDesign3dRequest(input: {
     modelId,
     operation: plan.effectiveOp,
     ...(faceLimit !== undefined ? { faceLimit } : {}),
+    effectiveParameters: meshParams,
   };
 }
 

@@ -1188,6 +1188,7 @@ export async function capabilityRun(
         if (!handler) throw new Error(`CAPABILITY_UNAVAILABLE: Script executor ${scriptId} is not registered`);
         if (isDryRun) {
           let selectedModel = `script:${scriptId}`;
+          let effectiveParameters: Record<string, unknown> | undefined;
           if (scriptId === 'opendesign-3d') {
             const preflight = await preflightOpenDesign3dRequest({
               store,
@@ -1200,6 +1201,10 @@ export async function capabilityRun(
                 : {},
             });
             selectedModel = `${preflight.provider}:${preflight.modelId}`;
+            effectiveParameters = {
+              operation: preflight.operation,
+              ...preflight.effectiveParameters,
+            };
           } else if (scriptId === 'opendesign-world') {
             const requestedModel = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
             const colon = requestedModel?.indexOf(':') ?? -1;
@@ -1228,7 +1233,14 @@ export async function capabilityRun(
             parameters: args.parameters ?? {},
             referenceCount: references.length,
           });
-          return { dryRun: true, capabilityId: cap.id, executorKind: 'script' as const, selectedModel, quote };
+          return {
+            dryRun: true,
+            capabilityId: cap.id,
+            executorKind: 'script' as const,
+            selectedModel,
+            ...(effectiveParameters ? { effectiveParameters } : {}),
+            quote,
+          };
         }
 
         const scriptModality = isMediaTelemetryModality(cap.modality) ? cap.modality : '3d';
