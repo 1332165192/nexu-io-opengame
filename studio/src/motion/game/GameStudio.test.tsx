@@ -339,13 +339,19 @@ describe('GameStudio end-to-end transport: monetization gates, 401 sign-in modal
         );
       });
       await flushUi();
+      const textarea = container.querySelector<HTMLTextAreaElement>('.om-game-hero textarea')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'Dodge falling stars');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
       await act(async () => {
         container.querySelector<HTMLButtonElement>('.om-game-hero .om-game-send')!.click();
       });
       await flushUi();
       expect(posts.filter(url => url === '/cloud-api/games')).toEqual([]);
+      // The chosen options travel in the text too: a handoff queued before the Agent is ready keeps only the text.
       expect(chrome.openInSuperAgent).toHaveBeenCalledWith(expect.objectContaining({
-        prompt: expect.stringMatching(/\S/), mode: 'game', newChat: true, autoSend: true,
+        prompt: expect.stringMatching(/Shooter.*Dodge falling stars/), mode: 'game', newChat: true, autoSend: true,
         contextTags: expect.arrayContaining([expect.objectContaining({ kind: 'mode' }), expect.objectContaining({ kind: 'param' })]),
       }));
     } finally {

@@ -771,7 +771,8 @@ export function GameStudio({
     // Choosing options without typing is enough to start: the composed brief becomes the prompt.
     try {
       const input = { prompt: prompt.trim() || brief, genre, style, setting, multiplayer: false, orientation, playableAd: adBuild };
-      if (briefCloudAgent(input.prompt, input)) { setPrompt(''); return; }
+      // The composed brief carries the chosen options in the text, which a handoff waiting for the Agent keeps.
+      if (briefCloudAgent(brief, input)) { setPrompt(''); return; }
       const created = await gameApi.create({ ...input, requestId: firstSendRequestId(createRequest, JSON.stringify(input)) });
       createRequest.current = null;
       reportGameCreate('brief', { game: created.game, handoff: started(created) }, tracked); setPrompt('');
