@@ -18,7 +18,7 @@
  * and plays the game in its own sandbox.
  */
 import { shelfGameTuning } from './shelf/game-tuning.ts';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
@@ -127,8 +127,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
 
   /** Copies the revision and the game's metadata into a temporary workspace the game-projects operations can use. */
   async function materialize(games: GameProjects, location: GameFileLocation, revision: string): Promise<Snapshot> {
-    const { dir } = await games.locate(location.id, true);
-    const stored = JSON.parse(await readFile(path.join(dir, 'game.json'), 'utf8')) as Record<string, unknown>;
+    const stored = await games.readMetadata(location.id);
     for (const field of SHELF_FIELDS) delete stored[field];
     const files = await listRevision(location, revision);
     if (files.length > MAX_SNAPSHOT_FILES) throw fail('Too many game files', 413, 'GAME_TOO_LARGE');
