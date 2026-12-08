@@ -1,3 +1,4 @@
+import { submitPublishApproval } from './publish-approval-fixture.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -56,6 +57,7 @@ function createRecordingWebPublishAccount() {
   }
 
   const client: WebPublishAccountClient = {
+    async readLocalSessionState() { return { signedIn: true, identity: 'deploy-chain-test' }; },
     async isSignedIn() {
       return true;
     },
@@ -192,6 +194,16 @@ async function callHttpTool(
     sessionId,
   );
   assert.equal(res.status, 200, `Expected 200 on ${name}`);
+  const approval = payload.result?.structuredContent;
+  if (expectSuccess && approval?.code === 'PUBLISH_APPROVAL_REQUIRED') {
+    assert.equal(approval.applied, false);
+    assert.equal((await submitPublishApproval(approval.approvalUrl)).status, 200);
+    const retryArgs = name === 'openmotion_assets_use'
+      ? { ...args, webPublish: { ...(args.webPublish as object), approvalId: approval.approvalId } }
+      : { ...args, approvalId: approval.approvalId };
+    assert.notDeepEqual(retryArgs, args);
+    return callHttpTool(mcpUrl, token, sessionId, id + 1000, name, retryArgs);
+  }
   if (expectSuccess) {
     assert.ok(!payload.error, `Unexpected JSON-RPC error on ${name}: ${JSON.stringify(payload.error)}`);
     assert.ok(!payload.result?.isError, `Unexpected tool error on ${name}: ${JSON.stringify(payload.result)}`);
@@ -206,7 +218,7 @@ test('E2E full chain: Streamable HTTP & stdio MCP deployment, game lifecycle wit
     const { client, pushes } = createRecordingWebPublishAccount();
     webPublishFor(store.directory, client);
 
-    const running = await startServer(store, 0, { editor: false });
+    const running = await startServer(store, 0, { editor: false, confirmPublish: async () => true });
     const port = (running.server.address() as { port: number }).port;
     const origin = `http://127.0.0.1:${port}`;
     const mcpUrl = `${origin}${MCP_HTTP_PATH}`;
@@ -539,20 +551,16 @@ test('E2E full chain: Streamable HTTP & stdio MCP deployment, game lifecycle wit
       );
       assert.equal((stdioList as any).result.structuredContent.publications.length, 4);
 
-      const stdioDeploy = await rpc(
-        {
-          jsonrpc: '2.0',
-          id: 101,
-          method: 'tools/call',
-          params: { name: 'openmotion_design_project', arguments: { action: 'deploy', projectId: designId, deployMode: 'resume' } },
-        },
-        store,
-        releaseRegistry,
-        undefined,
-        undefined,
-        { callPhase1 },
+      const deployArgs = { action: 'deploy', projectId: designId, deployMode: 'resume' };
+      const stdioDeploy = (args: Record<string, unknown>) => rpc(
+        { jsonrpc: '2.0', id: 101, method: 'tools/call', params: { name: 'openmotion_design_project', arguments: args } },
+        store, releaseRegistry, undefined, undefined, { callPhase1 },
       );
-      assert.equal((stdioDeploy as any).result.structuredContent.deployment.status, 'published');
+      const pending = (await stdioDeploy(deployArgs) as any).result.structuredContent;
+      assert.equal(pending.code, 'PUBLISH_APPROVAL_REQUIRED');
+      assert.equal((await submitPublishApproval(pending.approvalUrl)).status, 200);
+      const deployed = await stdioDeploy({ ...deployArgs, approvalId: pending.approvalId });
+      assert.equal((deployed as any).result.structuredContent.deployment.status, 'published');
 
       // 9. Super Agent Auto-Artifact Extraction extracts 'game-project' and 'web' artifacts cleanly
       const agentDesign = await designProjectsFor(store.directory).create({
