@@ -81,29 +81,31 @@ test('browserExecutable discovers Windows Edge and x86 Chrome fallbacks and repo
   );
 });
 
-test('launchGameBrowser fails closed on Linux sandbox errors and keeps the launch diagnostic', async () => {
-  const calls: string[][] = [];
-  await assert.rejects(
-    launchGameBrowser(
-      {
-        async launch(options) {
-          calls.push(options.args as string[]);
-          throw new Error('Failed to launch the browser process! No usable sandbox!');
+test('launchGameBrowser fails closed on Linux and keeps the launch diagnostic', async () => {
+  for (const message of ['No usable sandbox!', 'Protocol error (Target.setDiscoverTargets): Target closed']) {
+    const calls: string[][] = [];
+    await assert.rejects(
+      launchGameBrowser(
+        {
+          async launch(options) {
+            calls.push(options.args as string[]);
+            throw new Error(message);
+          },
         },
-      },
-      { executablePath: '/usr/bin/chromium', userDataDir: '/tmp/profile' },
-      'linux',
-    ),
-    (error: unknown) => error instanceof GameError
-      && error.code === 'GAME_BROWSER_LAUNCH_FAILED'
-      && error.applied === false
-      && error.message.includes('No usable sandbox!')
-      && error.message.includes('Chromium requires a working Linux sandbox'),
-  );
-  assert.equal(calls.length, 1);
-  assert.ok(calls[0].includes('--disable-dev-shm-usage'));
-  assert.ok(!calls[0].includes('--no-sandbox'));
-  assert.ok(!calls[0].includes('--disable-setuid-sandbox'));
+        { executablePath: '/usr/bin/chromium', userDataDir: '/tmp/profile' },
+        'linux',
+      ),
+      (error: unknown) => error instanceof GameError
+        && error.code === 'GAME_BROWSER_LAUNCH_FAILED'
+        && error.applied === false
+        && error.message.includes(message)
+        && error.message.includes('Chromium requires a working Linux sandbox'),
+    );
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].includes('--disable-dev-shm-usage'));
+    assert.ok(!calls[0].includes('--no-sandbox'));
+    assert.ok(!calls[0].includes('--disable-setuid-sandbox'));
+  }
 
   const macCalls: string[][] = [];
   await assert.rejects(

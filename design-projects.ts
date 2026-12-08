@@ -19,7 +19,6 @@ import { readProjectZip } from './shared/project-zip.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { zip } from './scripts/zip.mjs';
 import { browserExecutable } from './browser.ts';
-import { deploymentMode } from './gateway/agent-runtimes.ts';
 import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
@@ -669,9 +668,10 @@ export function allowDesignExportNoSandbox(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
+  const mode = env.MOTION_DEPLOYMENT_MODE?.trim().toLowerCase() || 'local';
   return platform === 'linux'
     && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1'
-    && deploymentMode(env) === 'local';
+    && mode === 'local';
 }
 
 export function designExportSandboxWarning(

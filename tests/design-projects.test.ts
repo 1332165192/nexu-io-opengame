@@ -1141,7 +1141,7 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
   assert.ok(linuxOptInArgs.includes('--disable-setuid-sandbox'));
   assert.ok(!linuxOptInArgs.includes('--disable-gpu-sandbox'));
 
-  for (const mode of ['cloud', 'hybrid']) {
+  for (const mode of ['cloud', 'hybrid', 'unknown']) {
     const env = { MOTION_DEPLOYMENT_MODE: mode, OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' };
     assert.match(designExportSandboxWarning(env, 'linux') ?? '', /WARNING: Ignoring/);
     assert.equal(allowDesignExportNoSandbox(env, 'linux'), false);
