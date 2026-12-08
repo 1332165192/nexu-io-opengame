@@ -615,6 +615,9 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
+            onOpenMotionEditor={() => void openMotionEditor('first')}
+            motionEditorDisabled={motionEditorDisabled}
+            onStartMotionScenario={() => openScenario('motion-full-chain', undefined, true)}
             externalGameRemixSeed={externalGameRemixSeed}
             externalSelectionSeed={externalSelectionSeed}
             onOpenAsset={(assetId, assetVersion) => navigatePage(

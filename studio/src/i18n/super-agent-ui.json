@@ -1323,7 +1323,11 @@
     "Polish gameplay feel and pacing": "优化玩法手感与难度节奏",
     "Upgrade visuals and UI details": "升级美术画面与界面细节",
     "Check and fix current issues": "检查并修复当前问题",
-    "Built-in Kits": "内置白模"
+    "Built-in Kits": "内置白模",
+    "Options": "选项",
+    "Try:": "试试示例：",
+    "Image edit": "图像编辑",
+    "Blend subjects, props, and references into one cohesive scene": "将主体、道具与参考图自然融合到同一场景中"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2649,7 +2653,11 @@
     "Polish gameplay feel and pacing": "操作感とテンポを改善する",
     "Upgrade visuals and UI details": "ビジュアルと UI の細部を磨く",
     "Check and fix current issues": "現在の問題を確認して修正する",
-    "Built-in Kits": "内蔵キット"
+    "Built-in Kits": "内蔵キット",
+    "Options": "オプション",
+    "Try:": "例を試す：",
+    "Image edit": "画像編集",
+    "Blend subjects, props, and references into one cohesive scene": "被写体・小物・参照画像をひとつの自然なシーンに融合"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3975,7 +3983,11 @@
     "Polish gameplay feel and pacing": "게임플레이 손맛과 템포 다듬기",
     "Upgrade visuals and UI details": "비주얼과 UI 디테일 업그레이드",
     "Check and fix current issues": "현재 문제 점검 및 수정",
-    "Built-in Kits": "기본 키트"
+    "Built-in Kits": "기본 키트",
+    "Options": "옵션",
+    "Try:": "예시:",
+    "Image edit": "이미지 편집",
+    "Blend subjects, props, and references into one cohesive scene": "피사체, 소품, 참고 이미지를 하나의 자연스러운 장면으로 합성"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5307,7 +5319,11 @@
     "Polish gameplay feel and pacing": "Spielgefühl und Tempo verfeinern",
     "Upgrade visuals and UI details": "Optik und UI-Details verbessern",
     "Check and fix current issues": "Aktuelle Probleme prüfen und beheben",
-    "Built-in Kits": "Integrierte Kits"
+    "Built-in Kits": "Integrierte Kits",
+    "Options": "Optionen",
+    "Try:": "Beispiel:",
+    "Image edit": "Bildbearbeitung",
+    "Blend subjects, props, and references into one cohesive scene": "Motive, Requisiten und Referenzen zu einer stimmigen Szene verbinden"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6639,7 +6655,11 @@
     "Polish gameplay feel and pacing": "Peaufiner les sensations et le rythme",
     "Upgrade visuals and UI details": "Améliorer les visuels et l’interface",
     "Check and fix current issues": "Vérifier et corriger les problèmes actuels",
-    "Built-in Kits": "Kits intégrés"
+    "Built-in Kits": "Kits intégrés",
+    "Options": "Options",
+    "Try:": "Exemples :",
+    "Image edit": "Retouche d’image",
+    "Blend subjects, props, and references into one cohesive scene": "Fusionnez sujets, accessoires et références dans une scène cohérente"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7970,7 +7990,11 @@
     "Polish gameplay feel and pacing": "Улучшить динамику и ощущения от игры",
     "Upgrade visuals and UI details": "Улучшить графику и детали интерфейса",
     "Check and fix current issues": "Проверить и исправить текущие проблемы",
-    "Built-in Kits": "Встроенные наборы"
+    "Built-in Kits": "Встроенные наборы",
+    "Options": "Параметры",
+    "Try:": "Примеры:",
+    "Image edit": "Редактирование изображения",
+    "Blend subjects, props, and references into one cohesive scene": "Объедините объекты, реквизит и референсы в единую гармоничную сцену"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -9302,7 +9326,11 @@
     "Polish gameplay feel and pacing": "Pulir sensaciones y ritmo de juego",
     "Upgrade visuals and UI details": "Mejorar visuales y detalles de UI",
     "Check and fix current issues": "Revisar y corregir problemas actuales",
-    "Built-in Kits": "Kits integrados"
+    "Built-in Kits": "Kits integrados",
+    "Options": "Opciones",
+    "Try:": "Prueba:",
+    "Image edit": "Edición de imagen",
+    "Blend subjects, props, and references into one cohesive scene": "Combina sujetos, objetos y referencias en una sola escena coherente"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10634,7 +10662,11 @@
     "Polish gameplay feel and pacing": "Polir a jogabilidade e o ritmo",
     "Upgrade visuals and UI details": "Aprimorar visuais e detalhes de UI",
     "Check and fix current issues": "Verificar e corrigir problemas atuais",
-    "Built-in Kits": "Kits integrados"
+    "Built-in Kits": "Kits integrados",
+    "Options": "Opções",
+    "Try:": "Experimente:",
+    "Image edit": "Edição de imagem",
+    "Blend subjects, props, and references into one cohesive scene": "Misture elementos, objetos e referências em uma única cena coesa"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11966,7 +11998,11 @@
     "Polish gameplay feel and pacing": "Rifinisci feeling e ritmo di gioco",
     "Upgrade visuals and UI details": "Migliora grafica e dettagli UI",
     "Check and fix current issues": "Controlla e risolvi i problemi attuali",
-    "Built-in Kits": "Kit integrati"
+    "Built-in Kits": "Kit integrati",
+    "Options": "Opzioni",
+    "Try:": "Esempi:",
+    "Image edit": "Modifica immagine",
+    "Blend subjects, props, and references into one cohesive scene": "Fondi soggetti, oggetti e riferimenti in un’unica scena coerente"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -13292,6 +13328,10 @@
     "Polish gameplay feel and pacing": "Oynanış hissini ve tempoyu iyileştir",
     "Upgrade visuals and UI details": "Görselleri ve arayüz detaylarını geliştir",
     "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt",
-    "Built-in Kits": "Yerleşik kitler"
+    "Built-in Kits": "Yerleşik kitler",
+    "Options": "Seçenekler",
+    "Try:": "Dene:",
+    "Image edit": "Görsel düzenleme",
+    "Blend subjects, props, and references into one cohesive scene": "Özneleri, nesneleri ve referansları uyumlu tek bir sahnede birleştirin"
   }
 }
