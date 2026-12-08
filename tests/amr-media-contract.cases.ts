@@ -53,9 +53,11 @@ test('consolidated AMR registry is deeply frozen and retires expand=schema', () 
   const voicesCopy = getAmrVerifiedSpeechVoices('byteplus-tts-2')!;
   voicesCopy.push({ value: 'mutated', label: 'Mutated' });
   assert.equal(AMR_VERIFIED_SPEECH_VOICES['byteplus-tts-2'].length, 10);
+  const initialHyParamsLen = AMR_SPATIAL_FALLBACKS['hy-3d-3.6'].parameters!.length;
   const hyParamsCopy = getAmrSpatialParameters('hy-3d-3.6')!;
   hyParamsCopy.push({ key: 'mutated' });
-  assert.equal(AMR_SPATIAL_FALLBACKS['hy-3d-3.6'].parameters?.length, 6);
+  assert.equal(AMR_SPATIAL_FALLBACKS['hy-3d-3.6'].parameters?.length, initialHyParamsLen);
+  assert.equal(initialHyParamsLen, 7);
 
   // Delegated image reference caps, video fallbacks & spatial mesh/preflight contracts
   assert.equal(openDesignImageReferenceCap('gpt-image-2.6-sunburst'), getAmrImageReferenceCap('gpt-image-2.6-sunburst'));
@@ -234,6 +236,9 @@ test('spatial contract unlocks 3D/World operations, limits, and parameters from 
   assert.equal(hy.limits?.max_prompt_length, 1024);
   assert.equal(hy.limits?.motion_max_prompt_length, 128);
   assert.equal(hy.parameters?.find(p => p.key === 'face_count')?.max, 2_000_000);
+  assert.deepEqual(hy.parameters?.find(p => p.key === 'face_level')?.enum, ['low', 'medium', 'high']);
+  assert.deepEqual(hy.parameters?.find(p => p.key === 'result_format')?.enum, ['GLB']);
+  assert.deepEqual(hy.parameters?.find(p => p.key === 'format')?.enum, ['GLB']);
   assert.equal('inputSchema' in hy, false);
   assert.equal('endpoints' in hy, false);
 

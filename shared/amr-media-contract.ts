@@ -158,6 +158,9 @@ export function isAmrFirstFrameRatioModel(modelId: unknown): boolean {
 
 // ── 4. Spatial (3D & World) Contracts (ADR 0005 returns `{}`) ────────────────
 
+/** Formats accepted and advertised by OpenGame `3d-asset` (Three.js binary `.glb` import only). */
+export const AMR_SPATIAL_GLB_FORMATS: readonly string[] = Object.freeze(['GLB']);
+
 /**
  * Transitional contracts for known AMR 3D/World models (aligned with `gateway/opendesign-3d.ts`).
  * Operations and prompt limits are applied ONLY when the live server row omits them — explicit
@@ -207,11 +210,35 @@ export const AMR_SPATIAL_FALLBACKS: Readonly<Record<string, AmrSpatialFallback>>
       defaultValue: 2_000_000,
     }),
     parameters: Object.freeze([
-      Object.freeze({ key: 'face_count', type: 'integer', min: 1000, max: 2_000_000, default: 2_000_000, description: 'Target polygon count' }),
+      Object.freeze({
+        key: 'face_count',
+        type: 'integer',
+        min: 1000,
+        max: 2_000_000,
+        default: 2_000_000,
+        description: 'Target polygon count for base generation (3d-asset clamps to browser-safe <=30,000 and defaults to preset)',
+      }),
+      Object.freeze({
+        key: 'face_level',
+        type: 'string',
+        enum: Object.freeze(['low', 'medium', 'high']),
+        description: 'Target mesh density level for retopology (hy-3d-retopology)',
+      }),
       Object.freeze({ key: 'enable_pbr', type: 'boolean', default: false, description: 'Generate PBR maps' }),
       Object.freeze({ key: 'tex_res', type: 'string', enum: Object.freeze(['2k', '4k', '8k']), default: '4k' }),
-      Object.freeze({ key: 'result_format', type: 'string', enum: Object.freeze(['STL', 'USDZ', 'FBX', 'OBJ', 'GLB']) }),
-      Object.freeze({ key: 'format', type: 'string', enum: Object.freeze(['STL', 'USDZ', 'FBX', 'OBJ', 'GLB', 'MP4', 'GIF']) }),
+      Object.freeze({
+        key: 'result_format',
+        type: 'string',
+        enum: AMR_SPATIAL_GLB_FORMATS,
+        default: 'GLB',
+        description: 'Output mesh format (3d-asset imports binary GLB only)',
+      }),
+      Object.freeze({
+        key: 'format',
+        type: 'string',
+        enum: AMR_SPATIAL_GLB_FORMATS,
+        description: 'Target format for format conversion (3d-asset imports binary GLB only)',
+      }),
       Object.freeze({ key: 'original_model_task_id', type: 'string', description: 'Upstream task ID for post-processing chaining' }),
     ]),
     operationRequirements: Object.freeze({

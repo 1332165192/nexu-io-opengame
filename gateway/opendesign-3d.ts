@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectGlb } from '../scripts/game-glb-inspect.mjs';
 import { OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES, OPEN_DESIGN_UPLOAD_SOFT_BUDGET_BYTES } from '../shared/asset-limits.ts';
-import { getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement } from '../shared/amr-media-contract.ts';
+import { AMR_SPATIAL_GLB_FORMATS, getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement } from '../shared/amr-media-contract.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { atomicAssetJson, assetHash } from './asset-library.ts';
 import type { CapabilityScriptContext, CapabilityScriptOutput, CapabilityScriptStage, CapabilityScriptTelemetryMeta } from './capability-scripts.ts';
@@ -1112,9 +1112,11 @@ async function downloadArtifact(
 
 const LOCAL_3D_CONTROL_KEYS = new Set(['model', 'operation', 'slim', 'max_texture_size', 'jpeg_quality']);
 const GENERIC_3D_BASE_OPERATIONS = new Set(['text_to_model', 'image_to_model', 'multiview_to_model']);
+const GENERIC_3D_FACE_DEFAULT_OPERATIONS = new Set(['text_to_model', 'image_to_model', 'multiview_to_model', 'generate']);
 const SAFE_3D_OPERATION_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/i;
 const MAX_BROWSER_3D_FACE_LIMIT = 30_000;
 const MAX_GENERIC_3D_REFERENCES = 8;
+const ALLOWED_SPATIAL_GLB_FORMATS = new Set(AMR_SPATIAL_GLB_FORMATS.map(fmt => fmt.toUpperCase()));
 
 function hasNonEmptyValue(value: unknown): boolean {
   if (value === undefined || value === null) return false;
@@ -1196,11 +1198,15 @@ function prepareMeshParameters(
   const params = stripLocal3dControlParameters(raw);
   const faceField = getAmrSpatialMeshFaceParam(modelId);
 
-  if (faceField && (!effectiveOp || GENERIC_3D_BASE_OPERATIONS.has(effectiveOp))) {
+  if (faceField) {
     const min = Math.max(1, Math.round(faceField.min));
     const max = Math.round(faceField.max);
     const browserCap = Math.max(min, Math.min(max, MAX_BROWSER_3D_FACE_LIMIT));
     const rawVal = params[faceField.key];
+    // Always clamp an explicit face-count value (even on non-base ops) so callers can never bypass
+    // the browser-safe 30k polygon cap. Only auto-inject a default on base generation operations
+    // because AMR post-processing sub-models (e.g. hy-3d-retopology, uv, texture, component, format)
+    // do not accept `face_count` (hy-3d-retopology uses `face_level` / `polygon_type` instead).
     if (rawVal !== undefined && rawVal !== null) {
       const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
         ? Number(rawVal)
@@ -1212,12 +1218,14 @@ function prepareMeshParameters(
       params[faceField.key] = clamped;
       return { params, faceLimit: clamped };
     }
-    if (faceField.defaultValue === undefined || faceField.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
-      const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
-      params[faceField.key] = injected;
-      return { params, faceLimit: injected };
+    if (!effectiveOp || GENERIC_3D_FACE_DEFAULT_OPERATIONS.has(effectiveOp)) {
+      if (faceField.defaultValue === undefined || faceField.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
+        const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
+        params[faceField.key] = injected;
+        return { params, faceLimit: injected };
+      }
+      return { params, faceLimit: Math.round(faceField.defaultValue) };
     }
-    return { params, faceLimit: Math.round(faceField.defaultValue) };
   }
 
   const faceRaw = typeof raw.face_limit === 'number' || (typeof raw.face_limit === 'string' && raw.face_limit.trim())
@@ -1282,13 +1290,14 @@ function validateGeneric3dSchemaPreflight(input: {
     }
   }
 
-  // Pre-submit GLB output guards: 3d-asset only imports binary .glb meshes into Three.js.
-  if (params.result_format !== undefined && String(params.result_format).trim().toUpperCase() !== 'GLB') {
+  // Pre-submit GLB output guards: 3d-asset only imports binary .glb meshes into Three.js,
+  // sharing `AMR_SPATIAL_GLB_FORMATS` with discovery so advertised and accepted enums stay in lockstep.
+  if (params.result_format !== undefined && !ALLOWED_SPATIAL_GLB_FORMATS.has(String(params.result_format).trim().toUpperCase())) {
     throw new Error(
       `3d-asset only imports binary .glb meshes; parameters.result_format="${String(params.result_format)}" does not produce a GLB output`,
     );
   }
-  if (params.out_format !== undefined && String(params.out_format).trim().toUpperCase() !== 'GLB') {
+  if (params.out_format !== undefined && !ALLOWED_SPATIAL_GLB_FORMATS.has(String(params.out_format).trim().toUpperCase())) {
     throw new Error(
       `3d-asset only imports binary .glb meshes; parameters.out_format="${String(params.out_format)}" does not produce a GLB output`,
     );
@@ -1296,7 +1305,7 @@ function validateGeneric3dSchemaPreflight(input: {
   if (effectiveOp === 'format' || effectiveOp === 'convert') {
     const rawTarget = params.format ?? params.out_format;
     const targetFmt = typeof rawTarget === 'string' ? rawTarget.trim().toUpperCase() : '';
-    if (targetFmt !== 'GLB') {
+    if (!ALLOWED_SPATIAL_GLB_FORMATS.has(targetFmt)) {
       throw new Error(
         `3d-asset operation=${effectiveOp} only imports binary .glb meshes (pass parameters.format="GLB" to convert into GLB; received "${targetFmt || 'none'}")`,
       );

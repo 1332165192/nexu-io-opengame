@@ -4979,3 +4979,132 @@ test('multi-step 3D rig_retarget shares one pipeline deadline and resumes cleanl
       await gateway.close();
     }
   }));
+
+test('hy-3d-3.6 discovery advertises only GLB formats accepted by preflight and chained base -> retopology clamps explicit face_count without injecting into retopology', () =>
+  fixture(async store => {
+    clearOpenDesign3dDiscoveryCache();
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+    gateway.options.pollMs = 1;
+    const glbBytes = makeTinyGlb();
+    const submitted: any[] = [];
+    let taskSeq = 0;
+
+    gateway.options.fetcher = (async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/api/v1/media/models')) {
+        return new Response(JSON.stringify({
+          models: [{ model: 'hy-3d-3.6', kind: '3d_generations', capabilities: {} }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (target.endsWith('/api/v1/media/3d/tasks') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}'));
+        submitted.push(body);
+        const taskId = `hy-3d-3.6~chain-${++taskSeq}`;
+        return new Response(JSON.stringify({ task_id: taskId }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (target.includes('/content')) {
+        return new Response(new Uint8Array(glbBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'model/gltf-binary' },
+        });
+      }
+      const match = /\/api\/v1\/media\/3d\/tasks\/([^/?]+)/.exec(target);
+      if (match) {
+        const id = decodeURIComponent(match[1]);
+        return new Response(JSON.stringify({
+          task_id: id,
+          status: 'succeeded',
+          artifacts: [{ name: 'glb', format: 'glb', content_path: `/api/v1/media/3d/tasks/${encodeURIComponent(id)}/content?artifact=glb` }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as Fetcher;
+
+    try {
+      await gateway.configureProvider('opendesign', { apiKey: 'od_hy3d_chain', baseUrl: productionApi });
+
+      // 1) Discovered format enums must only advertise values accepted by 3d-asset preflight (GLB only)
+      const discovered = await api.call('openmotion_capability_discover', { action: 'models', modality: '3d' });
+      const hy = discovered.catalogs[0].models.find((m: any) => m.modelId === 'hy-3d-3.6');
+      assert.deepEqual(hy.parameters.find((p: any) => p.key === 'result_format')?.enum, ['GLB']);
+      assert.deepEqual(hy.parameters.find((p: any) => p.key === 'format')?.enum, ['GLB']);
+      assert.deepEqual(hy.parameters.find((p: any) => p.key === 'face_level')?.enum, ['low', 'medium', 'high']);
+
+      // Every advertised result_format / format value succeeds in dryRun preflight
+      for (const fmt of hy.parameters.find((p: any) => p.key === 'result_format').enum) {
+        const dryBase = await api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Crate',
+          parameters: { result_format: fmt },
+        });
+        assert.equal(dryBase.dryRun, true);
+      }
+      for (const fmt of hy.parameters.find((p: any) => p.key === 'format').enum) {
+        const dryConvert = await api.call('openmotion_capability_run', {
+          action: 'run',
+          dryRun: true,
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          parameters: { operation: 'format', format: fmt, original_model_task_id: 'hy-3d-3.6~chain-1' },
+        });
+        assert.equal(dryConvert.dryRun, true);
+      }
+
+      // 2) Chained base -> retopology:
+      //    - Base omits face_count -> injects browser-safe 10,000
+      const baseRes = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-chain-base-1',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        prompt: 'Low-poly lantern',
+        parameters: { slim: false },
+      });
+      assert.equal(submitted[0].operation, 'text_to_model');
+      assert.equal(submitted[0].parameters.face_count, 10000);
+
+      //    - Chained retopology omits face_count -> does NOT inject bogus face_count into hy-3d-retopology
+      await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-chain-retopo-clean',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        parameters: {
+          operation: 'retopology',
+          original_model_task_id: baseRes.result.taskId,
+          face_level: 'low',
+          slim: false,
+        },
+      });
+      assert.equal(submitted[1].operation, 'retopology');
+      assert.equal('face_count' in submitted[1].parameters, false, 'omitted face_count must not be injected into hy-3d-retopology');
+      assert.equal(submitted[1].parameters.face_level, 'low');
+
+      //    - Chained retopology with explicit oversized face_count -> still clamped to browser-safe 30,000
+      await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-chain-retopo-clamped',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        parameters: {
+          operation: 'retopology',
+          original_model_task_id: baseRes.result.taskId,
+          face_count: 500000,
+          slim: false,
+        },
+      });
+      assert.equal(submitted[2].operation, 'retopology');
+      assert.equal(submitted[2].parameters.face_count, 30000, 'explicit oversized face_count must still clamp to <=30,000 on non-base ops');
+    } finally {
+      clearOpenDesign3dDiscoveryCache();
+      await gateway.close();
+    }
+  }));
