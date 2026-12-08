@@ -9,10 +9,12 @@ const buildDir = new URL('../studio/build/', import.meta.url);
 test('the built startup shell is themed and centered before the Studio JavaScript loads', { timeout: 60_000 }, async () => {
   const html = await readFile(new URL('index.html', buildDir), 'utf8');
   const browser = await puppeteer.launch({
-    executablePath: process.env.HYPERFRAMES_BROWSER_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: process.env.HYPERFRAMES_BROWSER_PATH || (process.platform === 'darwin'
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome'),
     headless: true,
   });
   try {
+    const backgrounds: string[] = [];
     for (const theme of ['dark', 'light']) {
       const page = await browser.newPage();
       try {
@@ -23,7 +25,8 @@ test('the built startup shell is themed and centered before the Studio JavaScrip
         // Exercise only the compiled HTML and its initial stylesheet(s), without
         // any main JS/CSS chunks, remote hosts, account or project requests.
         await page.setRequestInterception(true);
-        page.on('request', async request => {
+        let requestError: unknown;
+        page.on('request', request => void (async () => {
           const url = new URL(request.url());
           if (url.origin !== 'http://studio.test') return void await request.abort();
           if (url.pathname === '/') {
@@ -36,8 +39,12 @@ test('the built startup shell is themed and centered before the Studio JavaScrip
           // Simulate a main chunk that has not yet arrived; the HTML boot mark
           // and its own CSS must not depend on the main entrypoint.
           await request.abort();
-        });
+        })().catch(async error => {
+          requestError = error;
+          if (!request.isInterceptResolutionHandled()) await request.abort().catch(() => undefined);
+        }));
         await page.goto('http://studio.test/', { waitUntil: 'domcontentloaded' });
+        assert.equal(requestError, undefined, 'startup stylesheet requests should succeed');
         const state = await page.$eval('#root > .motion-loading', element => {
           const style = getComputedStyle(element);
           const box = element.getBoundingClientRect();
@@ -55,6 +62,7 @@ test('the built startup shell is themed and centered before the Studio JavaScrip
         assert.equal(state.theme, theme === 'light' ? 'paper' : undefined);
         assert.ok(state.bgToken, `${theme}: startup stylesheet must define the shared background token`);
         assert.notEqual(state.background, 'rgba(0, 0, 0, 0)', theme);
+        backgrounds.push(state.background);
         assert.ok(state.height > 780, `${theme}: startup shell must fill the viewport`);
         assert.ok(Math.abs(state.labelCenter - 400) < 80, `${theme}: loading label must be centered`);
         assert.ok(state.markHeight > 0, `${theme}: loading brand mark must be visible`);
@@ -62,6 +70,7 @@ test('the built startup shell is themed and centered before the Studio JavaScrip
         await page.close();
       }
     }
+    assert.notEqual(backgrounds[0], backgrounds[1], 'light and dark startup backgrounds must differ');
   } finally {
     await browser.close();
   }

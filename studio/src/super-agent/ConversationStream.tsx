@@ -985,9 +985,18 @@ export function ConversationStream({
   const signInToSend = cloudGuest && !editingQueuedId;
   const canSubmit = hasDraft && !signInToSend && !waitingForBriefRuntime && !sending && !stopping && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
   const [startingSignIn, setStartingSignIn] = useState(false);
-  const signInAttempt = useRef(0);
+  const signInAttempt = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!cloudGuest) setStartingSignIn(false);
+    return () => {
+      signInAttempt.current?.abort();
+      signInAttempt.current = null;
+    };
+  }, [cloudGuest]);
   async function startSignInToSend() {
-    const attempt = ++signInAttempt.current;
+    signInAttempt.current?.abort();
+    const attempt = new AbortController();
+    signInAttempt.current = attempt;
     const hookId = 'studio_generate';
     const entryId = newTrackingId();
     const studioId = activeMode?.id === 'game' ? 'game' : undefined;
@@ -1014,7 +1023,7 @@ export function ConversationStream({
     };
     setStartingSignIn(true);
     try {
-      await startGuestSendSignIn({ hookId, entryId, ...(studioId ? { studioId } : {}) }, saveRedirectDraft, unlockSend);
+      await startGuestSendSignIn({ hookId, entryId, ...(studioId ? { studioId } : {}) }, saveRedirectDraft, unlockSend, attempt.signal);
     } catch {
       if (signInAttempt.current === attempt) {
         const message = t('Could not update account');
@@ -1022,6 +1031,7 @@ export function ConversationStream({
       }
     } finally {
       unlockSend();
+      if (signInAttempt.current === attempt) signInAttempt.current = null;
     }
   }
 

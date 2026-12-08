@@ -14,6 +14,14 @@ export type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTa
 // Pilot's auth_failed describes model service authorization, not the browser login.
 export const PILOT_MODEL_AUTH_FAILED_MESSAGE = 'The cloud model could not be authorized. Contact support if the problem persists.';
 
+const LEGACY_PILOT_MODEL_AUTH_FAILED_MESSAGE = 'The cloud model could not verify your account. Sign in again, then try again.';
+
+export function isPilotModelAuthFailedMessage(message: string): boolean {
+  const normalized = message.trim().toLowerCase();
+  return normalized === PILOT_MODEL_AUTH_FAILED_MESSAGE.toLowerCase()
+    || normalized === LEGACY_PILOT_MODEL_AUTH_FAILED_MESSAGE.toLowerCase();
+}
+
 export const SUPER_AGENT_API = `${CLOUD_API_PREFIX}/super-agent`;
 
 export const SUPER_AGENT_DESIGN_MODULES = [

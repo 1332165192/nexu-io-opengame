@@ -82,7 +82,7 @@
     "The selected cloud model is unavailable. Choose another model.": "Das ausgewählte Cloud-Modell ist nicht verfügbar. Wähle ein anderes Modell.",
     "Your plan does not include the selected cloud model. Choose another model or upgrade your plan.": "Dein Tarif enthält das ausgewählte Cloud-Modell nicht. Wähle ein anderes Modell oder wechsle den Tarif.",
     "Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.": "Das Guthaben oder Tarifkontingent für Cloud-Modelle ist aufgebraucht. Lade Guthaben auf oder wechsle den Tarif und versuche es dann erneut.",
-    "The cloud model could not be authorized. Contact support if the problem persists.": "Die Autorisierung des Cloud-Modells ist fehlgeschlagen. Wenden Sie sich an den Support, falls das Problem weiterhin besteht.",
+    "The cloud model could not be authorized. Contact support if the problem persists.": "Die Autorisierung des Cloud-Modells ist fehlgeschlagen. Wende dich an den Support, falls das Problem weiterhin besteht.",
     "Your account cannot use the cloud Agent in this workspace.": "Dein Konto kann den Cloud-Agenten in diesem Arbeitsbereich nicht verwenden.",
     "The cloud Agent is unavailable. Try again later.": "Der Cloud-Agent ist nicht verfügbar. Versuche es später erneut.",
     "Could not reach the cloud Agent. Try again.": "Der Cloud-Agent ist nicht erreichbar. Versuche es erneut.",
