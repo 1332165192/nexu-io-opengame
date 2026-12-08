@@ -2428,7 +2428,7 @@ export class SuperAgentConversations {
     this.preferencesCache = next;
 
     const effectivePolicy = resolvePaidGenerationPolicy(next, process.env);
-    // Turning paid generation to forbid immediately rejects waiting generation approvals.
+    // Turning paid generation to forbid immediately rejects ALL waiting generation approvals (including forced 3D budget-cap cards).
     if (effectivePolicy === 'forbid') {
       for (const active of this.active.values()) {
         if (active.stopped || active.deleted) continue;
@@ -2436,7 +2436,7 @@ export class SuperAgentConversations {
         const resolvedIds = new Set<string>();
         for (const [approvalId, resolvePending] of active.approvals.entries()) {
           const entryMeta = active.approvalMeta?.get(approvalId);
-          if (entryMeta?.kind !== 'generation' || entryMeta.forcePrompt) continue;
+          if (entryMeta?.kind !== 'generation') continue;
           active.approvals.delete(approvalId);
           active.approvalMeta?.delete(approvalId);
           const timer = active.approvalTimers?.get(approvalId);

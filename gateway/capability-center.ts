@@ -603,8 +603,8 @@ export function compute3dSpendWeight(args: Record<string, unknown> | null | unde
       ? { units: 3, operation: 'rig_retarget', capabilityId }
       : { units: 1, operation: 'rig', capabilityId };
   }
-  const isImplicitStaticOp = rawOp === 'auto' || (!explicitParamOp && (rawOp === 'text_to_model' || rawOp === 'image_to_model'));
-  if (isImplicitStaticOp) {
+  const isUpgradeableBaseOp = rawOp === 'auto' || rawOp === 'text_to_model' || rawOp === 'image_to_model';
+  if (isUpgradeableBaseOp) {
     if (hasRetargetAnimation) return { units: 3, operation: 'rig_retarget', capabilityId };
     if (rigOnlyPreset) return { units: 1, operation: 'rig', capabilityId };
     return { units: 1, operation: rawOp === 'auto' ? 'static_3d' : rawOp, capabilityId };

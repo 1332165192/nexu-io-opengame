@@ -168,6 +168,19 @@ test('selectCompatible3dModel filters by GLB capability first, then honors serve
   assert.equal(selectCompatible3dModel([hyNonRigGlb, tripo], { operation: 'rig' })?.modelId, 'tripo-3.0');
   assert.equal(selectCompatible3dModel([hyNonRigGlb, tripo], { rigPreset: 'mixamo-combat' })?.modelId, 'tripo-3.0');
   assert.equal(selectCompatible3dModel([hyNonRigGlb, tripo], { options: { rigPreset: 'mixamo-locomotion' } })?.modelId, 'tripo-3.0');
+  // Explicit parameters.operation=text_to_model/image_to_model combined with animation or rigPreset upgrades to rig_retarget/rig and selects a GLB-rigging model
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, tripo], { parameters: { operation: 'text_to_model', animation: 'preset:idle' } })?.modelId,
+    'tripo-3.0',
+  );
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, tripo], { parameters: { operation: 'image_to_model' }, options: { rigPreset: 'mixamo-combat' }, referencesCount: 1 })?.modelId,
+    'tripo-3.0',
+  );
+  assert.equal(
+    selectCompatible3dModel([hyNonRigGlb, tripo], { parameters: { operation: 'text_to_model' }, options: { rigPreset: 'mixamo-only' } })?.modelId,
+    'tripo-3.0',
+  );
 
   // 3) Future non-Tripo model advertising GLB rig/retarget wins over Tripo when listed first for raw rig_retarget/retarget
   assert.equal(selectCompatible3dModel([hyNonRigGlb, futureGlbRig, tripo], { operation: 'rig_retarget' })?.modelId, 'nextgen-rig-3d');
@@ -388,6 +401,9 @@ test('atomic weighted 3D spend slot guard prevents concurrent races, weights rig
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { operation: 'rig_retarget', rigPreset: 'mixamo-combat' } }).units, 3);
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { rigPreset: 'mixamo-locomotion' } }).units, 3);
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { operation: 'rig' }, parameters: { animation: 'preset:idle' } }).units, 3);
+  assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', parameters: { operation: 'text_to_model', animation: 'preset:idle' } }).units, 3);
+  assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', parameters: { operation: 'image_to_model' }, options: { rigPreset: 'mixamo-combat' } }).units, 3);
+  assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', parameters: { operation: 'text_to_model' }, options: { rigPreset: 'mixamo-only' } }).operation, 'rig');
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { operation: 'rig', rigPreset: 'mixamo-only' } }).units, 1);
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { operation: 'retarget' } }).units, 1);
   assert.equal(compute3dSpendWeight({ capabilityId: '3d-asset', options: { operation: 'text_to_model' } }).units, 1);
@@ -643,6 +659,20 @@ test('interactive Studio forces approval card over 3D cap even when autoMultimod
       assert.equal(thirdBody.result.isError, true);
       overCapDeclineObserved = true;
       assert.equal(scriptRuns, 2, 'declined over-cap call must never run underlying 3D script');
+
+      // 4) Switching workspace paidGenerationPolicy to "forbid" immediately rejects a waiting forced 3D budget-cap card
+      const fourthPromise = call3d(4, { requestId: 'studio-prop-4', prompt: 'Blocked by forbid kill switch' });
+      await waitFor(async () => {
+        const current = await service.get(chat.id);
+        return current.state === 'waiting' && current.approvals.length > 0 ? current : null;
+      }, 'fourth forced 3D budget cap approval card');
+      await service.updatePreferences({ paidGenerationPolicy: 'forbid' });
+      const fourthBody = await (await fourthPromise).json() as any;
+      assert.equal(fourthBody.result.isError, true);
+      assert.match(fourthBody.result.content[0].text, /PAID_GENERATION_FORBIDDEN/i);
+      const afterForbid = await service.get(chat.id);
+      assert.equal(afterForbid.approvals.length, 0, 'forbid policy must clear waiting forced 3D budget-cap approval cards');
+      assert.equal(scriptRuns, 2, 'forbid-rejected over-cap call must never invoke underlying 3D script');
 
       await onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } });
     },

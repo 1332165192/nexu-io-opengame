@@ -1645,14 +1645,14 @@ export function selectCompatible3dModel(
     ? Math.floor(intent.referencesCount)
     : 0;
 
-  const isImplicitStaticOp = rawOp === 'auto' || (!rawParamOp && (rawOp === 'text_to_model' || rawOp === 'image_to_model'));
+  const isUpgradeableBaseOp = rawOp === 'auto' || rawOp === 'text_to_model' || rawOp === 'image_to_model';
   const wantsRigRetarget = rawOp === 'rig_retarget'
     || (rawOp === 'rig' && hasRetargetAnimation)
-    || (isImplicitStaticOp && hasRetargetAnimation);
+    || (isUpgradeableBaseOp && hasRetargetAnimation);
   const wantsRetarget = !wantsRigRetarget && rawOp === 'retarget';
   const wantsRig = !wantsRigRetarget && !wantsRetarget && (
     rawOp === 'rig'
-    || (isImplicitStaticOp && (rigOnlyPreset || (rawOp === 'auto' && hasOriginalTaskId)))
+    || (isUpgradeableBaseOp && (rigOnlyPreset || (rawOp === 'auto' && hasOriginalTaskId)))
   );
 
   let compatible: Cloud3dModelEntry[];
