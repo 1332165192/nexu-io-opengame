@@ -1,6 +1,13 @@
 import { CloudEmptyModelsNotice, isCloudEmptyCatalog, isUnifiedCloudGateway } from './ProviderSetupNotice';
 import { upgradePlan, useAccountSummary } from './AccountSettings';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
+import {
+  armGuestStudioAutoSubmit,
+  clearGuestStudioAutoSubmit,
+  currentReturnToPath,
+  hasPendingGuestStudioAutoSubmit,
+  savePersistedStudioDraft,
+} from './authRecoveryStore';
 import { FreePlanGenerationGate } from './EntitlementTouchpointCards';
 import { needsUnifiedCloudMediaUpgrade } from './imageMenuModels';
 import { Button } from 'open-design-ui/button';
@@ -271,6 +278,16 @@ export function SoundComposer({
     }
   };
 
+  const soundDraftKey = studio.draftKey ?? `sound/${effectiveTab}`;
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!active || cloudGuestSubmit || cloudFreeUpgradeSubmit || !canSubmit) return;
+    if (!hasPendingGuestStudioAutoSubmit(soundDraftKey)) return;
+    clearGuestStudioAutoSubmit(soundDraftKey);
+    void submitRef.current();
+  }, [active, cloudGuestSubmit, cloudFreeUpgradeSubmit, canSubmit, soundDraftKey]);
+
   const handleParamChange = (model: Model, value: ParameterDraft) => {
     setParameterDrafts(current => ({ ...current, [model.id]: value }));
     try {
@@ -417,13 +434,24 @@ export function SoundComposer({
             aria-label={t('Asset prompt')}
             placeholder={t(INPUT_PLACEHOLDER[effectiveTab])}
             value={draft.prompt}
-            onChange={event => setDraft(current => ({ ...current, prompt: event.target.value }))}
+            onChange={event => {
+              clearGuestStudioAutoSubmit(soundDraftKey);
+              setDraft(current => ({ ...current, prompt: event.target.value }));
+            }}
             onKeyDown={event => {
               if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSubmit) {
                 event.preventDefault();
                 if (cloudGuestSubmit) {
+                  savePersistedStudioDraft(soundDraftKey, draft);
+                  if (draft.prompt.trim()) armGuestStudioAutoSubmit(soundDraftKey);
                   if (hasEntitlementModalListeners()) {
-                    openEntitlementModal({ mode: 'guest', hookId: 'studio_generate' });
+                    openEntitlementModal({
+                      mode: 'guest',
+                      hookId: 'studio_generate',
+                      returnTo: currentReturnToPath(),
+                      attribution: { studioId: 'sound', modality: 'audio' },
+                      onAuthCancel: () => clearGuestStudioAutoSubmit(soundDraftKey),
+                    });
                   } else {
                     (openAccountSettings ?? openModelSettings)();
                   }
@@ -686,8 +714,16 @@ export function SoundComposer({
           disabled={!canSubmit}
           onClick={() => {
             if (cloudGuestSubmit) {
+              savePersistedStudioDraft(soundDraftKey, draft);
+              if (draft.prompt.trim()) armGuestStudioAutoSubmit(soundDraftKey);
               if (hasEntitlementModalListeners()) {
-                openEntitlementModal({ mode: 'guest', hookId: 'studio_generate' });
+                openEntitlementModal({
+                  mode: 'guest',
+                  hookId: 'studio_generate',
+                  returnTo: currentReturnToPath(),
+                  attribution: { studioId: 'sound', modality: 'audio' },
+                  onAuthCancel: () => clearGuestStudioAutoSubmit(soundDraftKey),
+                });
               } else {
                 (openAccountSettings ?? openModelSettings)();
               }

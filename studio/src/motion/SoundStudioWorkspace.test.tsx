@@ -1348,10 +1348,11 @@ describe('SoundStudioWorkspace', () => {
       expect(host.querySelector('[data-testid="sound-studio-free-gate"]')).toBeNull();
       expect(host.textContent).not.toContain('This task’s model is unavailable');
       await act(async () => submit().click());
-      expect(modal).toHaveBeenCalledExactlyOnceWith({ mode: 'guest', hookId: 'studio_generate' });
+      expect(modal).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'guest', hookId: 'studio_generate' }));
       expect(assetRequestMock).toHaveBeenCalledTimes(1);
     } finally {
       unsubscribe();
+      sessionStorage.clear();
       await act(async () => resetAccountSummaryCacheForTest());
     }
   });

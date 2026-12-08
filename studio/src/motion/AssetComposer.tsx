@@ -14,6 +14,13 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { AssetTaskHistory } from './AssetTaskHistory';
 import type { AssetChatSummary, AssetTaskMode } from './assetTasks';
 import { openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
+import {
+  armGuestStudioAutoSubmit,
+  clearGuestStudioAutoSubmit,
+  currentReturnToPath,
+  hasPendingGuestStudioAutoSubmit,
+  savePersistedStudioDraft,
+} from './authRecoveryStore';
 import { useAccountSummary } from './AccountSettings';
 import { AssetConversation } from './AssetConversation';
 import { AssetGenerationCard, creationKinds } from './AssetCreationVisuals';
@@ -359,6 +366,15 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
       if (mounted.current) onError((error as Error).message);
     } finally { if (mounted.current) setBusy(false); }
   };
+  const autoSubmitDraftKey = studio?.draftKey ?? `assets/${draft.modality}`;
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!active || hostedGuest || busy || uploadingReferences || !selected || accountNotIncluded || !promptReady || invalidReferences || capabilityBlocked) return;
+    if (!hasPendingGuestStudioAutoSubmit(autoSubmitDraftKey)) return;
+    clearGuestStudioAutoSubmit(autoSubmitDraftKey);
+    void submitRef.current();
+  }, [active, hostedGuest, busy, uploadingReferences, selected, accountNotIncluded, promptReady, invalidReferences, capabilityBlocked, autoSubmitDraftKey]);
   const referenceControls = (items: AssetDraft['references'], update: (references: AssetDraft['references']) => void, maximum = Infinity) => <div className="om-asset-references"><Button variant="plain" className="om-nav-item om-creation-reference" onClick={onReference} disabled={items.length >= maximum}><RemixIcon name="add-line" size={16} />{t('Reference asset')}</Button>{items.map(item => <Button variant="plain" key={`${item.reference.assetId}/${item.reference.versionId}`} className="om-badge om-nav-item" onClick={() => update(items.filter(r => r !== item))} aria-label={t('Remove reference: {name}', { name: item.name })}><RemixIcon name="image-line" size={14} /><span>{item.name}</span><RemixIcon name="close-line" size={14} /></Button>)}</div>;
   const references = referenceControls(draft.references, references => setDraft({ ...draft, references }), maximumReferences);
 
@@ -373,7 +389,10 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     'aria-label': mediaWorkspace ? undefined : t('Asset prompt'),
     placeholder: t(promptOptional ? 'Optional: add anything the model should know.' : scene?.hint ?? (speechPrompt ? 'Write the words you want spoken.' : kind.hint)),
     value: draft.prompt,
-    onChange: event => setDraft({ ...draft, prompt: event.target.value }),
+    onChange: event => {
+      clearGuestStudioAutoSubmit(autoSubmitDraftKey);
+      setDraft({ ...draft, prompt: event.target.value });
+    },
   };
   const promptField = mediaWorkspace ? <div className="om-label">
     <label className="om-eyebrow" htmlFor={promptId}>{t('Detailed description')}</label>
@@ -501,7 +520,17 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
       catch { /* Keep invalid JSON or conflicting parameters in the local editor until corrected. */ }
     }} />;
   const generate = hostedGuest ? <Button variant="plain" className="om-button om-creation-submit-button" data-primary
-    disabled={busy || uploadingReferences} onClick={() => openEntitlementModal({ mode: 'guest', hookId: 'studio_generate' })}>
+    disabled={busy || uploadingReferences} onClick={() => {
+      if (studio?.draftKey) savePersistedStudioDraft(studio.draftKey, draft);
+      if (promptReady) armGuestStudioAutoSubmit(autoSubmitDraftKey);
+      openEntitlementModal({
+        mode: 'guest',
+        hookId: 'studio_generate',
+        returnTo: currentReturnToPath(),
+        attribution: { studioId: effectiveStudioId, modality: draft.modality },
+        onAuthCancel: () => clearGuestStudioAutoSubmit(autoSubmitDraftKey),
+      });
+    }}>
     <RemixIcon name="sparkling-fill" size={19} />{t(featureRule?.actionLabel ?? kind.action)}<RemixIcon name="arrow-right-line" size={18} />
   </Button> : !mediaWorkspace && setupProvider && !accountGuide ? <Button variant="plain" className="om-button om-creation-submit-button" data-primary onClick={() => configureProvider(setupProvider)}>
     <RemixIcon name="plug-line" size={19} />{t('Set up to generate')}<RemixIcon name="arrow-right-line" size={18} />

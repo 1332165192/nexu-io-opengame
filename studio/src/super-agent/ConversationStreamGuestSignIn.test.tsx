@@ -227,7 +227,6 @@ it('opens the guest onboarding modal instead of redirecting directly when the mo
     expect(modalRequests[0]).toMatchObject({
       mode: 'guest',
       hookId: 'studio_generate',
-      autoSendDraft: true,
       attribution: { studioId: 'game' },
     });
     expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({

@@ -1033,7 +1033,6 @@ export function ConversationStream({
         entryId,
         returnTo: currentReturnToPath(),
         ...(studioId ? { attribution: { studioId } } : {}),
-        autoSendDraft: hasSavedDraft,
         onAuthCancel: () => {
           try { sessionStorage.removeItem(GUEST_SEND_DRAFT_KEY); } catch { /* ignore */ }
         },

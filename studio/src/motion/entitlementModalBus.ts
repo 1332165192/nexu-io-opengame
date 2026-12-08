@@ -33,8 +33,6 @@ export interface EntitlementModalRequest {
   attribution?: EntitlementAttributionContext;
   /** Prefer in-place OIDC popup sign-in so active stages (e.g., a running game) do not reload. */
   preferPopup?: boolean;
-  /** Reassure guests that their composer prompt is saved and will send automatically after sign-in. */
-  autoSendDraft?: boolean;
   /**
    * Optional pending draft saved to `sessionStorage` ONLY if popup sign-in is blocked
    * and falls back to full-page OIDC redirect. Keeps `WorkspaceFrame` auto-resume from
