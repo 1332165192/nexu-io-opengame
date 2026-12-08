@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, PILOT_TURN_SCAN_MS, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { createMemorySuperAgentClusterHub } from '../src/services/super-agent-cluster.ts';
+import { sharedConversations } from './shared-conversations.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
 import { isCloudError } from '../src/contracts/errors.ts';
@@ -456,13 +458,20 @@ describe('cloud bridge pickup of cloud turns', () => {
   it('stops picking up other servers\' turns once draining, before it closes (OPEND-6399)', async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-drain-scan-'));
     let scans = 0;
-    const turns = { listDetached: async () => { scans += 1; return []; } } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['turns']>;
+    let grantReads = 0;
+    const turns = {
+      listDetached: async () => { scans += 1; return []; },
+      forOwner: () => ({ readGrant: async () => { grantReads += 1; return null; } }),
+    } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['turns']>;
     const amrPilotAuth = { revokePilotGrant: async () => {} } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>;
+    const hub = createMemorySuperAgentClusterHub();
+    const otherServer = hub.replica('pod-b');
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
     mock.timers.enable({ apis: ['setInterval'] });
     let bridge: Awaited<ReturnType<typeof createCloudBridge>> | undefined;
     try {
       bridge = await createCloudBridge({
-        dataDir, publicOrigin: PUBLIC_ORIGIN, amrPilotAuth, turns,
+        dataDir, publicOrigin: PUBLIC_ORIGIN, amrPilotAuth, turns, cluster: hub.replica('pod-a'),
         pilotSession: key => ({ key, readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }) }),
       });
       for (let i = 0; i < 100 && scans < 1; i += 1) await new Promise(resolve => setImmediate(resolve));
@@ -472,13 +481,19 @@ describe('cloud bridge pickup of cloud turns', () => {
       for (let i = 0; i < 100 && scans < 2; i += 1) await new Promise(resolve => setImmediate(resolve));
       assert.equal(scans, 2, 'and on every scan interval');
       for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      await otherServer.publishTurnDetached(owner, 'chat-before-drain');
+      for (let i = 0; i < 100 && grantReads < 1; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(grantReads, 1, 'a turn another server hands over is picked up');
       bridge.drain();
       mock.timers.tick(PILOT_TURN_SCAN_MS * 3);
+      await otherServer.publishTurnDetached(owner, 'chat-during-drain');
       for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
       assert.equal(scans, 2, 'no turn is picked up while the server drains');
+      assert.equal(grantReads, 1, 'nor one another server hands over');
     } finally {
       mock.timers.reset();
       await bridge?.close();
+      await otherServer.close();
       await rm(dataDir, { recursive: true, force: true });
     }
   });
@@ -533,5 +548,108 @@ describe('cloud data directory keys', () => {
     );
     assert.equal(dataDirKey('/example/OpenDesign', undefined), 'OpenDesign');
     assert.equal(dataDirKey('/elsewhere/store', '/data'), 'store');
+  });
+});
+
+describe('cloud bridge multi-replica HTTP & session coordination (OPEND-6159)', () => {
+  it('streams cross-replica conversation updates over HTTP SSE and broadcasts stopPilotSession across pods', async () => {
+    const dataDirA = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-pod-a-'));
+    const dataDirB = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-pod-b-'));
+    const hub = createMemorySuperAgentClusterHub();
+    const conversations = sharedConversations();
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    const bridgeA = await createCloudBridge({
+      dataDir: dataDirA,
+      publicOrigin: PUBLIC_ORIGIN,
+      conversations: { forOwner: () => conversations.replica('pod-a') },
+      cluster: hub.replica('pod-a'),
+    });
+    const bridgeB = await createCloudBridge({
+      dataDir: dataDirB,
+      publicOrigin: PUBLIC_ORIGIN,
+      conversations: { forOwner: () => conversations.replica('pod-b') },
+      cluster: hub.replica('pod-b'),
+    });
+
+    const makeServer = (bridge: CloudBridge) =>
+      createServer((req, res) => {
+        bridge.handleRequest(req, res, owner, {
+          key: String(req.headers['x-test-session'] ?? 'sess-1'),
+          readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }),
+        }).catch(error => {
+          res.writeHead(500).end(String(error));
+        });
+      });
+
+    const serverA = makeServer(bridgeA);
+    const serverB = makeServer(bridgeB);
+    await Promise.all([
+      new Promise<void>(resolve => serverA.listen(0, '127.0.0.1', resolve)),
+      new Promise<void>(resolve => serverB.listen(0, '127.0.0.1', resolve)),
+    ]);
+    const baseA = `http://127.0.0.1:${(serverA.address() as AddressInfo).port}`;
+    const baseB = `http://127.0.0.1:${(serverB.address() as AddressInfo).port}`;
+
+    try {
+      // Create conversation on Pod A.
+      const createRes = await fetch(`${baseA}/cloud-api/super-agent/chats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: PUBLIC_ORIGIN },
+        body: '{}',
+      });
+      assert.equal(createRes.status, 200);
+      const { conversation } = (await createRes.json()) as { conversation: { id: string } };
+
+      // Subscribe to HTTP SSE `/events` on Pod B while writes happen on Pod A.
+      const sseController = new AbortController();
+      const sseRes = await fetch(`${baseB}/cloud-api/super-agent/chats/${conversation.id}/events`, {
+        headers: { origin: PUBLIC_ORIGIN },
+        signal: sseController.signal,
+      });
+      assert.equal(sseRes.status, 200);
+      const reader = sseRes.body!.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      const firstChunk = await reader.read();
+      sseBuffer += decoder.decode(firstChunk.value, { stream: true });
+      assert.ok(sseBuffer.includes('event: chat'), 'initial SSE snapshot received from Pod B');
+
+      // Rename conversation via HTTP PATCH on Pod A -> Pod B's open SSE stream receives the update immediately.
+      const patchRes = await fetch(`${baseA}/cloud-api/super-agent/chats/${conversation.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', origin: PUBLIC_ORIGIN },
+        body: JSON.stringify({ title: 'Cross-Pod Shooter' }),
+      });
+      assert.equal(patchRes.status, 200);
+
+      while (!sseBuffer.includes('Cross-Pod Shooter')) {
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for cross-Pod SSE update')), 2000)),
+        ]);
+        if (chunk.done) break;
+        sseBuffer += decoder.decode(chunk.value, { stream: true });
+      }
+      assert.ok(sseBuffer.includes('Cross-Pod Shooter'));
+      sseController.abort();
+
+      // Broadcast session revocation from Pod B -> observed on Pod A's cluster bus.
+      const revokedOnA: string[] = [];
+      const observerA = hub.replica('observer-a');
+      const unsubObserver = await observerA.subscribeSessionRevoked(key => revokedOnA.push(key));
+      await bridgeB.stopPilotSession('sess-logout-from-b');
+      assert.deepEqual(revokedOnA, ['sess-logout-from-b']);
+      await unsubObserver();
+      await observerA.close();
+    } finally {
+      await bridgeA.close();
+      await bridgeB.close();
+      await Promise.all([
+        new Promise<void>(resolve => serverA.close(() => resolve())),
+        new Promise<void>(resolve => serverB.close(() => resolve())),
+      ]);
+      await rm(dataDirA, { recursive: true, force: true });
+      await rm(dataDirB, { recursive: true, force: true });
+    }
   });
 });
