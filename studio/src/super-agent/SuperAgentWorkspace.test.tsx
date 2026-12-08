@@ -9747,7 +9747,7 @@ it('shows building overlay only while the chat is actively running and defaults 
   }
 });
 
-it('keeps a remix copy playable with staged progress while the Agent edits it', async () => {
+it('keeps a remix copy playable without a preview overlay while the Agent edits it', async () => {
   const { ArtifactBrowserPane } = await import('./ArtifactBrowserPane');
   const copyId = 'copy-of-catch-goose';
   const scratchId = 'scratch-built-game';
@@ -9780,44 +9780,23 @@ it('keeps a remix copy playable with staged progress while the Agent edits it', 
     onOpenInAssets: vi.fn(), onOpenInBrandKit: vi.fn(),
   };
   try {
-    // With project files (a remix copy): the game stays playable and the strip marks step 2 of 4 as active.
+    // With project files (a remix copy): the game stays playable and nothing is overlaid on it;
+    // the Agent explains the edit in the conversation instead.
     await act(async () => root.render(
       <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: [copyId] }} activeTabId={`game:${copyId}`} />
+        <ArtifactBrowserPane {...baseProps} chatRunning activeTabId={`game:${copyId}`} />
       </I18nProvider>,
     ));
     await flush();
     expect(container.querySelector('.om-sa-game-draft-stage')).toBeNull();
     expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
-    const strip = container.querySelector('.om-sa-game-edit-progress');
-    expect(strip?.textContent).toContain('Play it now — your changes are on the way');
-    const steps = [...container.querySelectorAll('.om-sa-game-edit-progress-steps li')].map(li => li.getAttribute('data-state'));
-    expect(steps).toEqual(['done', 'active', 'pending', 'pending']);
-
-    // A running turn that edits a different game (or attached no game) leaves this copy without the strip.
-    await act(async () => root.render(
-      <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: ['another-game'] }} activeTabId={`game:${copyId}`} />
-      </I18nProvider>,
-    ));
-    await flush();
     expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
-    expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
-
-    // When the turn ends the strip disappears and the edited copy keeps playing.
-    await act(async () => root.render(
-      <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning={false} gameEdit={null} activeTabId={`game:${copyId}`} />
-      </I18nProvider>,
-    ));
-    await flush();
-    expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
-    expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
+    expect(container.textContent).not.toContain('Play it now');
 
     // Without project files (built from a brief): the existing waiting state is unchanged.
     await act(async () => root.render(
       <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: [scratchId] }} activeTabId={`game:${scratchId}`} />
+        <ArtifactBrowserPane {...baseProps} chatRunning activeTabId={`game:${scratchId}`} />
       </I18nProvider>,
     ));
     await flush();
