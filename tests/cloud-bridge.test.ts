@@ -91,6 +91,25 @@ describe('cloud bridge requests', () => {
     assert.equal(process.env.APP_DEPLOYMENT_MODE, 'cloud');
   });
 
+  it('ends open event streams for a drain while still serving conversation requests (OPEND-6399)', async () => {
+    const created = await request(WORKSPACE_A, '/motion-api/super-agent/chats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(created.status, 200, await created.clone().text());
+    const { conversation } = (await created.json()) as { conversation: { id: string } };
+    const stream = await request(WORKSPACE_A, `/motion-api/super-agent/chats/${conversation.id}/events`);
+    assert.equal(stream.status, 200);
+    const body = stream.text();
+
+    bridge.endEventStreams();
+    await body;
+
+    const list = await request(WORKSPACE_A, '/motion-api/super-agent/chats');
+    assert.equal(list.status, 200, 'requests that reach the server during the drain still complete');
+  });
+
   it('keeps conversations of different workspaces apart', async () => {
     const created = await request(WORKSPACE_A, '/motion-api/super-agent/chats', {
       method: 'POST',
@@ -430,6 +449,27 @@ describe('cloud bridge pickup of cloud turns', () => {
       assert.deepEqual(sessions, ['session-hash']);
     } finally {
       await bridge.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('answers conversation requests with 503 SHUTTING_DOWN only once closed', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-closed-'));
+    const bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
+    const server = createServer((req, res) => {
+      bridge.handleRequest(req, res, { workspaceId: WORKSPACE_A, userId: USER_1 }).catch(error => res.writeHead(500).end(String(error)));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/motion-api/super-agent/chats`;
+    try {
+      bridge.endEventStreams();
+      assert.equal((await fetch(url, { headers: { origin: PUBLIC_ORIGIN } })).status, 200);
+      await bridge.close();
+      const closed = await fetch(url, { headers: { origin: PUBLIC_ORIGIN } });
+      assert.equal(closed.status, 503);
+      assert.deepEqual(await closed.json(), { code: 'SHUTTING_DOWN' });
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(dataDir, { recursive: true, force: true });
     }
   });

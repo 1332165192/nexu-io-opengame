@@ -9927,6 +9927,11 @@ export class SuperAgentConversations {
     );
     for (const timer of this.emitTimers.values()) clearTimeout(timer);
     this.emitTimers.clear();
+    this.endEventStreams();
+  }
+
+  /** Ends every open event stream; clients reconnect and read the conversation from another server. */
+  endEventStreams(): void {
     for (const set of this.listeners.values()) {
       for (const res of set) res.end();
     }

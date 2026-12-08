@@ -158,7 +158,12 @@ export type CloudBridge = {
    * optional string `code`) on failure.
    */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
-  /** Stops running conversations and ends open event streams before the HTTP server closes. */
+  /**
+   * Ends open conversation event streams so the HTTP server can drain. Requests keep being served: call it before
+   * the server closes, and `close()` after.
+   */
+  endEventStreams(): void;
+  /** Stops accepting conversation requests and hands running conversations over; call it after the HTTP server drained. */
   close(): Promise<void>;
 };
 
@@ -384,6 +389,9 @@ export async function createCloudBridge(
         pilotAuthorization?.revokeSession(sessionKey),
         ...[...stores.values()].map(store => superAgent.superAgentConversations(store).stopPilotSession(sessionKey)),
       ]);
+    },
+    endEventStreams() {
+      for (const store of stores.values()) superAgent.superAgentConversations(store).endEventStreams();
     },
     async close() {
       closing = true;
