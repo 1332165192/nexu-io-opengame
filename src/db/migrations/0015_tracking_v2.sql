@@ -20,15 +20,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uq_work_usable_milestones_dedup" ON "work_usa
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_work_usable_milestones_work" ON "work_usable_milestones" USING btree ("work_id");
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "internal_principals" (
-  "principal_type" varchar(32) NOT NULL,
-  "principal_id" varchar(256) NOT NULL,
-  "note" text,
-  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "pk_internal_principals" PRIMARY KEY("principal_type","principal_id"),
-  CONSTRAINT "chk_internal_principals_type" CHECK ("internal_principals"."principal_type" IN ('account', 'device', 'email_domain'))
-);
---> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "work_feedback" (
   "feedback_id" varchar(128) PRIMARY KEY NOT NULL,
   "latest_submission_id" varchar(128) NOT NULL,
@@ -103,3 +94,5 @@ CREATE TABLE IF NOT EXISTS "tracking_turn_runs" (
 CREATE INDEX IF NOT EXISTS "idx_tracking_turn_runs_status_hb" ON "tracking_turn_runs" USING btree ("status","heartbeat_at");
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_tracking_turn_runs_chat" ON "tracking_turn_runs" USING btree ("chat_id");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_tracking_turn_runs_settled" ON "tracking_turn_runs" USING btree ("settled_at") WHERE "settled_at" IS NOT NULL;

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { VERSION } from '../../shared/version.ts';
-import { loadInternalPrincipalsMatcher } from '../services/tracking-dimensions.ts';
 import { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import { createCloudTracking, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
@@ -504,17 +503,6 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
     });
   const workUsableMilestones = new WorkUsableMilestoneService(dbHandle.db);
 
-  // Sync internal_principals cache at startup and refresh hourly (Section 7 / v2 spec).
-  void loadInternalPrincipalsMatcher(dbHandle.db, effectiveTrackingEnv)
-    .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
-    .catch(() => {});
-  const principalsRefreshTimer = setInterval(() => {
-    void loadInternalPrincipalsMatcher(dbHandle.db, effectiveTrackingEnv)
-      .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
-      .catch(() => {});
-  }, 60 * 60_000);
-  principalsRefreshTimer.unref?.();
-
   // Register base infrastructure close hooks first (so LIFO shuts workers down -> flushes tracking -> closes DB/S3/Redis!).
   shutdown.register('db-pool', async () => {
     await dbHandle.close();
@@ -529,7 +517,6 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
     await queues.close();
   });
   shutdown.register('cloud-tracking', async () => {
-    clearInterval(principalsRefreshTimer);
     await cloudTracking.shutdown({ timeoutMs: 3000 });
   });
 

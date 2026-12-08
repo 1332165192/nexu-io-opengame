@@ -126,7 +126,6 @@ import {
   exportInternalPrincipalsDimension,
   exportSharesDimension,
   exportWorksDimension,
-  loadInternalPrincipalsMatcher,
 } from '../services/tracking-dimensions.ts';
 import { reconcileLostCloudTasks, resolveTurnLostTimeoutMs } from '../services/tracking-reconciliation.ts';
 import {
@@ -2662,6 +2661,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(deps.trackingEnv ?? process.env),
     ...(config.APP_TRACERT_SPM_A ? { APP_TRACERT_SPM_A: config.APP_TRACERT_SPM_A } : {}),
     ...(config.APP_TRACERT_ENDPOINT ? { APP_TRACERT_ENDPOINT: config.APP_TRACERT_ENDPOINT } : {}),
+    ...(config.APP_TRACKING_INTERNAL_ACCOUNTS
+      ? { APP_TRACKING_INTERNAL_ACCOUNTS: config.APP_TRACKING_INTERNAL_ACCOUNTS }
+      : {}),
+    ...(config.APP_TRACKING_INTERNAL_DEVICES
+      ? { APP_TRACKING_INTERNAL_DEVICES: config.APP_TRACKING_INTERNAL_DEVICES }
+      : {}),
+    ...(config.APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+      ? { APP_TRACKING_INTERNAL_EMAIL_DOMAINS: config.APP_TRACKING_INTERNAL_EMAIL_DOMAINS }
+      : {}),
   };
   const cloudTracking = createCloudTracking(VERSION, effectiveTrackingEnv, deps.trackingOptions);
   const workUsableMilestones = new WorkUsableMilestoneService(db);
@@ -2678,22 +2686,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
       config.OPENDESIGN_INTERNAL_API_TOKEN ??
       'opendesign-cold-archive-v2',
   });
-
-  // Load internal_principals cache from DB and refresh hourly (v2 spec Section 7).
-  void loadInternalPrincipalsMatcher(db, effectiveTrackingEnv)
-    .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
-    .catch(() => {});
-  const principalsRefreshTimer = setInterval(() => {
-    void loadInternalPrincipalsMatcher(db, effectiveTrackingEnv)
-      .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
-      .catch(() => {});
-  }, 60 * 60_000);
-  principalsRefreshTimer.unref?.();
-  const originalTrackingShutdown = cloudTracking.shutdown.bind(cloudTracking);
-  cloudTracking.shutdown = async (opts) => {
-    clearInterval(principalsRefreshTimer);
-    await originalTrackingShutdown(opts);
-  };
 
   activeCloudBridgeTrackingHooks = {
     async onWorkCreated(actor, event) {
@@ -4018,10 +4010,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (denied) return denied;
     return c.json({ table: 'shares', rows: await exportSharesDimension(db) });
   });
-  app.get('/internal/tracking/dimensions/internal-principals', async (c) => {
+  app.get('/internal/tracking/dimensions/internal-principals', (c) => {
     const denied = requireInternalTrackingAuth(c);
     if (denied) return denied;
-    return c.json({ table: 'internal_principals', rows: await exportInternalPrincipalsDimension(db) });
+    return c.json({ table: 'internal_principals', rows: exportInternalPrincipalsDimension(effectiveTrackingEnv) });
   });
   app.get('/internal/tracking/dimensions/contract-enums', (c) => {
     const denied = requireInternalTrackingAuth(c);
@@ -4066,13 +4058,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
     const pruned = body.pruneExpired === false ? 0 : await turnColdArchive.pruneExpired();
     return c.json({ ok: true, date: targetDate, ...labeled, pruned });
-  });
-  app.post('/internal/tracking/refresh-principals', async (c) => {
-    const denied = requireInternalTrackingAuth(c);
-    if (denied) return denied;
-    const matcher = await loadInternalPrincipalsMatcher(db, effectiveTrackingEnv);
-    cloudTracking.setInternalPrincipalsMatcher(matcher);
-    return c.json({ ok: true });
   });
   const trackingPreferencesPayload = () => {
     const enabled = cloudTracking.isEnabled();

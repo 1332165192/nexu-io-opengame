@@ -2,12 +2,11 @@ import { desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { users } from '../db/schema/auth.ts';
 import { gameWebPublications } from '../db/schema/game-publications.ts';
-import { internalPrincipals, trackingWorks } from '../db/schema/tracking-v2.ts';
+import { trackingWorks } from '../db/schema/tracking-v2.ts';
 import { wechatPublishStates } from '../db/schema/wechat-publish.ts';
 import { V2_CONTRACT_ENUM_ROWS } from '../../tracking/v2/enums.ts';
 import type { V2ContractEnumRow } from '../../tracking/v2/enums.ts';
 import { InternalPrincipalsMatcher } from '../../tracking/v2/ingest-helpers.ts';
-import type { InternalPrincipalEntry } from '../../tracking/v2/ingest-helpers.ts';
 
 export interface WorksDimensionRow {
   work_id: string;
@@ -124,47 +123,21 @@ export async function exportSharesDimension(db: Database): Promise<SharesDimensi
   return out;
 }
 
-export async function exportInternalPrincipalsDimension(
-  db: Database,
-): Promise<InternalPrincipalDimensionRow[]> {
-  const rows = await db.select().from(internalPrincipals);
-  return rows.map((row) => ({
-    principal_type: row.principalType as 'account' | 'device' | 'email_domain',
-    principal_id: row.principalId,
-    note: row.note ?? null,
-    updated_at: row.updatedAt.toISOString(),
+export function exportInternalPrincipalsDimension(
+  env: Record<string, string | undefined> = process.env,
+  asOf: Date = new Date(),
+): InternalPrincipalDimensionRow[] {
+  const matcher = new InternalPrincipalsMatcher();
+  matcher.addSeedFromEnv(env);
+  const updatedAt = asOf.toISOString();
+  return matcher.listEntries().map((entry) => ({
+    principal_type: entry.principalType,
+    principal_id: entry.principalId,
+    note: 'env',
+    updated_at: updatedAt,
   }));
 }
 
 export function exportContractEnumsDimension(): readonly V2ContractEnumRow[] {
   return V2_CONTRACT_ENUM_ROWS;
-}
-
-export async function loadInternalPrincipalsMatcher(
-  db: Database | null | undefined,
-  env: Record<string, string | undefined> = process.env,
-): Promise<InternalPrincipalsMatcher> {
-  const entries: InternalPrincipalEntry[] = [];
-  if (db) {
-    try {
-      const rows = await db.select().from(internalPrincipals);
-      for (const row of rows) {
-        if (
-          row.principalType === 'account' ||
-          row.principalType === 'device' ||
-          row.principalType === 'email_domain'
-        ) {
-          entries.push({
-            principalType: row.principalType,
-            principalId: row.principalId,
-          });
-        }
-      }
-    } catch {
-      // Allow graceful startup even if table hasn't been migrated yet in isolated tests
-    }
-  }
-  const matcher = new InternalPrincipalsMatcher(entries);
-  matcher.addSeedFromEnv(env);
-  return matcher;
 }

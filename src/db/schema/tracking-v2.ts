@@ -5,7 +5,6 @@ import {
   index,
   integer,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -32,23 +31,6 @@ export const workUsableMilestones = pgTable(
     uniqueIndex('uq_work_usable_milestones_seq').on(t.workId, t.usableSeq),
     uniqueIndex('uq_work_usable_milestones_dedup').on(t.workId, t.dedupKey),
     index('idx_work_usable_milestones_work').on(t.workId),
-  ],
-);
-
-export const internalPrincipals = pgTable(
-  'internal_principals',
-  {
-    principalType: varchar('principal_type', { length: 32 }).notNull(),
-    principalId: varchar('principal_id', { length: 256 }).notNull(),
-    note: text('note'),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ name: 'pk_internal_principals', columns: [t.principalType, t.principalId] }),
-    check(
-      'chk_internal_principals_type',
-      sql`${t.principalType} IN ('account', 'device', 'email_domain')`,
-    ),
   ],
 );
 
@@ -132,6 +114,7 @@ export const trackingTurnRuns = pgTable(
   (t) => [
     index('idx_tracking_turn_runs_status_hb').on(t.status, t.heartbeatAt),
     index('idx_tracking_turn_runs_chat').on(t.chatId),
+    index('idx_tracking_turn_runs_settled').on(t.settledAt).where(sql`${t.settledAt} IS NOT NULL`),
     check('chk_tracking_turn_runs_status', sql`${t.status} IN ('running', 'settled', 'lost')`),
   ],
 );

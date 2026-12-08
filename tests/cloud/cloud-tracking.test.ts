@@ -34,9 +34,11 @@ import {
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import {
+  DEFAULT_TURN_RUNS_RETENTION_MS,
   reconcileLostCloudTasks,
   resolveTurnLostTimeoutMs,
 } from '../../src/services/tracking-reconciliation.ts';
+import { exportInternalPrincipalsDimension } from '../../src/services/tracking-dimensions.ts';
 import { WindowedRateLimiter } from '../../src/infra/request-rate-limit.ts';
 import { gameFileRoutes, publicPreviewRoutes } from '../../src/routes/games/publication.ts';
 import { GameWebPublishService } from '../../src/services/game-web-publish.ts';
@@ -830,7 +832,9 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     };
 
     let updateCall = 0;
+    let prunedOnce = false;
     const capturedWhereSql: Array<{ sql: string; params: unknown[] }> = [];
+    const capturedDeleteWhereSql: Array<{ sql: string; params: unknown[] }> = [];
     const pgDialect = new PgDialect();
     const fakeDb = {
       update() {
@@ -860,6 +864,20 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
                     return [];
                   },
                 };
+              },
+            };
+          },
+        };
+      },
+      delete() {
+        return {
+          where(expr: SQL) {
+            capturedDeleteWhereSql.push(pgDialect.sqlToQuery(expr));
+            return {
+              async returning() {
+                if (prunedOnce) return [];
+                prunedOnce = true;
+                return [{ turnId: 'turn_expired_1' }, { turnId: 'turn_expired_2' }];
               },
             };
           },
@@ -896,7 +914,17 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       turnLostTimeoutMs: configuredTurnTimeoutMs,
       now,
     });
-    assert.deepEqual(firstPass, { turnsLost: 1, generationsLost: 1, exportsLost: 1 });
+    assert.deepEqual(firstPass, { turnsLost: 1, generationsLost: 1, exportsLost: 1, turnsPruned: 2 });
+
+    // Verify 30-day retention pruning targets only terminal settled/lost rows older than TTL.
+    const deleteWhere = capturedDeleteWhereSql[0]!;
+    assert.match(deleteWhere.sql, /"status" in \(\$1, \$2\)/i);
+    assert.match(deleteWhere.sql, /"settled_at" < \$3/);
+    const expectedRetentionIso = new Date(now.getTime() - DEFAULT_TURN_RUNS_RETENTION_MS).toISOString();
+    assert.ok(
+      deleteWhere.params.some((p) => (p instanceof Date ? p.toISOString() : String(p)) === expectedRetentionIso),
+      'turn run retention DELETE must bind the 30-day settled_at cutoff',
+    );
 
     // Verify the generated WHERE SQL enforces heartbeat_at cutoff AND skips live agent_turns leases.
     const turnWhere = capturedWhereSql[0]!;
@@ -912,7 +940,7 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       'turn reconciliation WHERE clause must bind the configured turnLostTimeoutMs cutoff',
     );
 
-    // Second pass after rows transitioned -> 0 additional emissions
+    // Second pass after rows transitioned -> 0 additional emissions and 0 pruned rows
     updateCall = 0;
     const secondPass = await reconcileLostCloudTasks({
       db: fakeDb,
@@ -920,7 +948,26 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       turnLostTimeoutMs: configuredTurnTimeoutMs,
       now,
     });
-    assert.deepEqual(secondPass, { turnsLost: 0, generationsLost: 0, exportsLost: 0 });
+    assert.deepEqual(secondPass, { turnsLost: 0, generationsLost: 0, exportsLost: 0, turnsPruned: 0 });
+
+    // Verify env-backed internal_principals dimension export (no DB table required).
+    const principalsRows = exportInternalPrincipalsDimension(
+      {
+        APP_TRACKING_INTERNAL_ACCOUNTS: 'acct_staff_1',
+        APP_TRACKING_INTERNAL_DEVICES: 'DEV-UUID-1',
+        APP_TRACKING_INTERNAL_EMAIL_DOMAINS: '@refly.ai, powerformer.net',
+      },
+      now,
+    );
+    assert.deepEqual(
+      principalsRows.map((r) => [r.principal_type, r.principal_id]),
+      [
+        ['account', 'acct_staff_1'],
+        ['device', 'dev-uuid-1'],
+        ['email_domain', 'powerformer.net'],
+        ['email_domain', 'refly.ai'],
+      ],
+    );
 
     // Re-emitting a duplicate `lost` for the same turn is still deduplicated by deterministic lost event_id.
     const dupLostAccepted = tracking.trackTurnFinished(

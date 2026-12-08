@@ -22,6 +22,8 @@ import type {
 
 export const DEFAULT_TURN_LOST_TIMEOUT_MS = 90 * 60_000;
 export const TURN_LOST_GRACE_MS = 15 * 60_000;
+export const DEFAULT_TURN_RUNS_RETENTION_DAYS = 30;
+export const DEFAULT_TURN_RUNS_RETENTION_MS = DEFAULT_TURN_RUNS_RETENTION_DAYS * 24 * 60 * 60_000;
 
 /**
  * Derives the turn lost-reconciliation cutoff so it always exceeds the configured
@@ -47,6 +49,8 @@ export interface ReconcileLostTasksOptions {
   readonly generationLostTimeoutMs?: number;
   /** Default 60 minutes for stuck queued/running export_render jobs. */
   readonly exportLostTimeoutMs?: number;
+  /** Default 30 days retention for settled/lost rows in `tracking_turn_runs` to bound table size. */
+  readonly turnRunsRetentionMs?: number;
   readonly now?: Date;
 }
 
@@ -54,6 +58,7 @@ export interface ReconcileLostTasksResult {
   turnsLost: number;
   generationsLost: number;
   exportsLost: number;
+  turnsPruned: number;
 }
 
 function readString(obj: Record<string, unknown>, key: string): string | undefined {
@@ -318,5 +323,22 @@ export async function reconcileLostCloudTasks(
     if (ok) exportsLost += 1;
   }
 
-  return { turnsLost, generationsLost, exportsLost };
+  // 4. Prune terminal `tracking_turn_runs` rows older than retention TTL (default 30d) so the table stays bounded.
+  const retentionMs = options.turnRunsRetentionMs ?? DEFAULT_TURN_RUNS_RETENTION_MS;
+  let turnsPruned = 0;
+  if (retentionMs > 0 && typeof options.db.delete === 'function') {
+    const retentionCutoff = new Date(now.getTime() - retentionMs);
+    const prunedRows = await options.db
+      .delete(trackingTurnRuns)
+      .where(
+        and(
+          inArray(trackingTurnRuns.status, ['settled', 'lost']),
+          lt(trackingTurnRuns.settledAt, retentionCutoff),
+        ),
+      )
+      .returning({ turnId: trackingTurnRuns.turnId });
+    turnsPruned = prunedRows.length;
+  }
+
+  return { turnsLost, generationsLost, exportsLost, turnsPruned };
 }

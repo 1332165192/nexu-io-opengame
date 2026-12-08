@@ -178,6 +178,20 @@ export class InternalPrincipalsMatcher {
     }
     return false;
   }
+
+  listEntries(): InternalPrincipalEntry[] {
+    const out: InternalPrincipalEntry[] = [];
+    for (const accountId of [...this.accounts].sort()) {
+      out.push({ principalType: 'account', principalId: accountId });
+    }
+    for (const deviceId of [...this.devices].sort()) {
+      out.push({ principalType: 'device', principalId: deviceId });
+    }
+    for (const domain of [...this.emailDomains].sort()) {
+      out.push({ principalType: 'email_domain', principalId: domain });
+    }
+    return out;
+  }
 }
 
 export const DEFAULT_PROD_HOST_ALLOWLIST: readonly string[] = [
