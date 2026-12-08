@@ -245,6 +245,73 @@ test('pilot resumed turn: the startup deadline is measured from the recorded inp
   assert.deepEqual(pilot.sent, []);
 });
 
+test('pilot turn: send retries and reconciliation do not consume the accepted input queue budget', async t => {
+  const { chat, pilot, deps } = turnSetup();
+  let now = 1_000;
+  t.mock.method(Date, 'now', () => now);
+  pilot.initialInputState = 'queued';
+  const sends = pilot.sendInput.bind(pilot);
+  t.mock.method(pilot, 'sendInput', (...args: Parameters<typeof pilot.sendInput>) => {
+    const command = sends(...args);
+    return {
+      ...command,
+      execute: async () => {
+        await command.execute();
+        now += 45_000;
+        throw sdkError('result_uncertain');
+      },
+    };
+  });
+  const lookup = pilot.getInput.bind(pilot);
+  t.mock.method(pilot, 'getInput', async (...args: Parameters<typeof pilot.getInput>) => {
+    now += 45_000;
+    return lookup(...args);
+  });
+  const writes: SuperAgentPilotInput[] = [];
+  deps.persist = async () => {
+    if (chat.remote?.activeInput) writes.push(structuredClone(chat.remote.activeInput));
+  };
+  const following = Promise.withResolvers<void>();
+  const wait = pilot.waitForInput.bind(pilot);
+  t.mock.method(pilot, 'waitForInput', (...args: Parameters<typeof pilot.waitForInput>) => {
+    following.resolve();
+    return wait(...args);
+  });
+  const running = runPilotTurn({ chat }, input, deps);
+  await following.promise;
+  assert.deepEqual(writes[0], { requestId: sendId, sessionId: 's-1', startedAt: 1_000 });
+  assert.equal(writes.at(-1)?.acceptedAt, 136_000, 'confirmed acceptance is durable before following the input');
+  assert.equal(writes.at(-1)?.startedAt, 1_000, 'the overall turn start is unchanged');
+  await delay(20);
+  assert.equal(pilot.cancels, 0, 'a freshly confirmed queued input is not immediately cancelled');
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+  assert.deepEqual(pilot.sent, [sendId, sendId]);
+});
+
+test('pilot resumed turn: a persisted acceptance timestamp preserves the remaining queue budget', async () => {
+  const record = { ...earlierRecord(), acceptedAt: Date.now() };
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: record } }));
+  deps.queueDeadlineMs = 1_000;
+  pilot.inputs.set(record.requestId, { state: 'queued', reason: null, finalCursor: null });
+  const running = resumePilotTurn({ chat }, deps);
+  await delay(20);
+  assert.equal(pilot.cancels, 0, 'the old send start does not exhaust the new acceptance budget');
+  pilot.finish(record.requestId, 'completed');
+  assert.deepEqual(await running, { state: 'idle' });
+});
+
+test('pilot resumed turn: an expired accepted input is not given a fresh queue budget', async () => {
+  const record = { ...earlierRecord(), acceptedAt: Date.now() - 60_000 };
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: record } }));
+  pilot.initialInputState = 'queued';
+  pilot.inputs.set(record.requestId, { state: 'queued', reason: null, finalCursor: null });
+  pilot.obeysCancel = false;
+  assert.deepEqual(await resumePilotTurn({ chat }, deps), { state: 'failed', error: PILOT_MESSAGES.queueTimeout });
+  assert.equal(pilot.cancels, 1);
+  assert.equal(chat.remote?.activeInput?.acceptedAt, record.acceptedAt);
+});
+
 test('pilot turn: a processing input may outlive the queue deadline and still complete', async () => {
   const { chat, pilot, deps, shown } = turnSetup(chatRecord({
     turnActivity: { phase: 'connecting', startedAt: 0, updatedAt: 0 },

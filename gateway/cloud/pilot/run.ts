@@ -609,7 +609,8 @@ async function followToEnd(input: {
         cursorAdvanced = true;
       },
       signal: deps.signal,
-      queueDeadlineMs: Math.max(0, record.startedAt + (deps.queueDeadlineMs ?? PILOT_QUEUE_DEADLINE_MS) - Date.now()),
+      // Older or uncertain send records have no confirmed acceptance time.
+      queueDeadlineMs: Math.max(0, (record.acceptedAt ?? record.startedAt) + (deps.queueDeadlineMs ?? PILOT_QUEUE_DEADLINE_MS) - Date.now()),
       hasStarted: () => Boolean(chat.turnActivity && chat.turnActivity.phase !== 'connecting'),
       onProcessing: async () => {
         if (chat.turnActivity?.phase === 'connecting') {
@@ -873,6 +874,12 @@ export async function runPilotTurn(
       default:
         break;
     }
+
+    // Sending and reconciling an uncertain send have their own deadlines. Save the
+    // confirmed acceptance time separately so they do not consume the queue budget,
+    // and reconnecting does not restart that budget.
+    record.acceptedAt = Date.now();
+    await deps.persist();
 
     // Stop may have asked Pilot to cancel before the input arrived; ask again now that Pilot holds it.
     if (record.stopRequested) await cancelPilotInput(client, record, signal);
