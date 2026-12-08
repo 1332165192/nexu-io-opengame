@@ -51,6 +51,20 @@ function fingerprint(message: StoredChatMessage): string {
   return createHash('sha1').update(jsonbText(JSON.parse(canonicalJson(message)))).digest('base64');
 }
 
+/**
+ * The `message_id` key of a message. A message ID can carry text from an Agent (`tool:<callId>`), so it is keyed by
+ * the text jsonb keeps of it, and an ID that is then not short printable ASCII by a hash of that text; the ID itself
+ * stays in `data`. The ID read back from `data` therefore gives the same key. A plain ID never starts with `#`, so
+ * it cannot equal a hashed key.
+ */
+export function messageKey(id: string): string {
+  const kept = jsonbText(id);
+  const text = JSON.parse(kept) as string;
+  return /^[\x21\x22\x24-\x7e][\x21-\x7e]{0,199}$/.test(text)
+    ? text
+    : `#${createHash('sha256').update(kept).digest('base64url')}`;
+}
+
 /** A value for a jsonb column, in a form jsonb accepts. */
 const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
 
@@ -185,7 +199,7 @@ export function createPgConversationStores(db: Database, options: { holder?: str
             if (!next.length) throw new Error(CHAT_SAVE_CONFLICT);
             // `chat` has every message the conversation had at `version`: a message it does not have was removed.
             await tx.delete(agentChatMessages).where(messages.length
-              ? and(messageRows(chat.id), notInArray(agentChatMessages.messageId, messages.map(message => message.id)))
+              ? and(messageRows(chat.id), notInArray(agentChatMessages.messageId, messages.map(message => messageKey(message.id))))
               : messageRows(chat.id));
             if (changed.length) {
               await tx
@@ -193,7 +207,7 @@ export function createPgConversationStores(db: Database, options: { holder?: str
                 .values(changed.map(message => asInsert(agentChatMessages, {
                   ...owner,
                   chatId: chat.id,
-                  messageId: message.id,
+                  messageId: messageKey(message.id),
                   position: after.get(message.id)!.position,
                   data: jsonb(message),
                 })))
