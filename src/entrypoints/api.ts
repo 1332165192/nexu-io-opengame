@@ -3990,26 +3990,33 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const CATALOG_SEARCH_RATE_LIMIT_PER_MIN = 30;
   const CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN = 300;
-  const checkCatalogSearchRateLimit = (c: Context): Promise<boolean> =>
-    requestRateLimiter.allow(
-      'model-catalog-search',
-      resolveTrustedClientIp(c.req.raw.headers, {
-        trustProxyHops: config.TRUST_PROXY_HOPS,
-        fallback: 'local',
-      }),
-      {
-        perKeyLimit: CATALOG_SEARCH_RATE_LIMIT_PER_MIN,
-        globalLimit: CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN,
-      },
-    );
+  const CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT = 2;
+  const inFlightCatalogSearches = new Map<string, number>();
+  const resolveCatalogClientIp = (c: Context): string =>
+    resolveTrustedClientIp(c.req.raw.headers, {
+      trustProxyHops: config.TRUST_PROXY_HOPS,
+      fallback: 'local',
+    });
+  const checkCatalogSearchRateLimit = (clientIp: string): Promise<boolean> =>
+    requestRateLimiter.allow('model-catalog-search', clientIp, {
+      perKeyLimit: CATALOG_SEARCH_RATE_LIMIT_PER_MIN,
+      globalLimit: CATALOG_SEARCH_GLOBAL_LIMIT_PER_MIN,
+    });
 
   for (const prefix of ['/cloud-api', '/motion-api']) {
     // Catalog reads use shared assets and do not need a workspace or the data disk.
     app.get(`${prefix}/model-catalog/search`, async c => {
-      if (!(await checkCatalogSearchRateLimit(c))) {
+      const clientIp = resolveCatalogClientIp(c);
+      if (!(await checkCatalogSearchRateLimit(clientIp))) {
         c.header('Retry-After', '60');
         return c.json({ error: 'Too many catalog searches, please retry shortly' }, 429);
       }
+      const activeForClient = inFlightCatalogSearches.get(clientIp) ?? 0;
+      if (activeForClient >= CATALOG_SEARCH_MAX_CONCURRENT_PER_CLIENT) {
+        c.header('Retry-After', '5');
+        return c.json({ error: 'Too many concurrent catalog searches from this client' }, 429);
+      }
+      inFlightCatalogSearches.set(clientIp, activeForClient + 1);
       const { q, dimension, cursor } = c.req.query();
       c.header('Cache-Control', 'no-store');
       try {
@@ -4018,6 +4025,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
         if (error instanceof ToolInputError) return c.json({ error: error.message }, 400);
         if (error instanceof CatalogUnavailableError) return c.json({ error: error.message }, 503);
         throw error;
+      } finally {
+        const remaining = (inFlightCatalogSearches.get(clientIp) ?? 1) - 1;
+        if (remaining <= 0) inFlightCatalogSearches.delete(clientIp);
+        else inFlightCatalogSearches.set(clientIp, remaining);
       }
     });
     app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, async c => {

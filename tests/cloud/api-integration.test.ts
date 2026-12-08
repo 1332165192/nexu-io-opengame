@@ -3289,6 +3289,55 @@ describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Ro
     assert.equal((await app.request('/motion-api/assets')).status, 401);
   });
 
+  it('bounds per-client concurrent public catalog searches without starving other clients', async () => {
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc', TRUST_PROXY_HOPS: '1' } });
+    const originalFetch = globalThis.fetch;
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>(resolve => { releaseUpstream = resolve; });
+    let pendingUpstream = 0;
+    let upstreamReady!: () => void;
+    const bothInFlight = new Promise<void>(resolve => { upstreamReady = resolve; });
+
+    globalThis.fetch = (async () => {
+      pendingUpstream += 1;
+      if (pendingUpstream >= 2) upstreamReady();
+      await upstreamGate;
+      return new Response(JSON.stringify({ results: [], providers: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const req1 = app.request('/motion-api/model-catalog/search?q=concurrency-alpha-1&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      const req2 = app.request('/motion-api/model-catalog/search?q=concurrency-alpha-2&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      await bothInFlight;
+
+      const thirdSameIp = await app.request('/motion-api/model-catalog/search?q=concurrency-alpha-3&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      });
+      assert.equal(thirdSameIp.status, 429);
+      assert.equal(thirdSameIp.headers.get('retry-after'), '5');
+
+      const otherClient = await app.request('/motion-api/model-catalog/search?q=opengame-kits&dimension=3d', {
+        headers: { 'x-forwarded-for': '203.0.113.20' },
+      });
+      assert.equal(otherClient.status, 200);
+
+      releaseUpstream();
+      const [r1, r2] = await Promise.all([req1, req2]);
+      assert.equal(r1.status, 200);
+      assert.equal(r2.status, 200);
+    } finally {
+      releaseUpstream();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('wires /motion-api/models, /motion-api/account, /motion-api/integration, catalog & P2 501 routes', async () => {
     const { app } = createApiFixture({ config: { AUTH_MODE: 'dev' } });
 
