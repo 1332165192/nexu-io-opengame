@@ -242,6 +242,52 @@ describe('OpenDesign Tracking v2 — Environment Leak Gates & Config Safety', ()
     assert.equal(isCloudBrowserEventAllowed({ event: 'onetap_prompt_attempt' }), false);
     assert.equal(isCloudBrowserEventAllowed({ event: 'web_sign_in_result' }), false);
   });
+
+  it('rejects legacy v1 api/account_sign_in_result/ui_click packets via browser batch under pure v2 direct replacement', async () => {
+    const capture = createPosthogCapture();
+    const tracker = createCloudTracking(
+      '1.6.0',
+      baseTestEnv({
+        APP_PRODUCT: 'opengame',
+      }),
+      {
+        posthogFetch: capture.fetchFn,
+        serviceEntrypoint: 'api',
+      },
+    );
+
+    assert.equal(
+      tracker.acceptBrowserBatch({
+        events: [
+          {
+            event_id: randomUUID(),
+            event_name: 'ui_click',
+            entrypoint: 'api',
+            occurred_at: new Date().toISOString(),
+            properties: { page_name: 'home', area: 'workspace', element: 'new_creation' },
+          },
+          {
+            event_id: randomUUID(),
+            event_name: 'account_sign_in_result',
+            entrypoint: 'api',
+            occurred_at: new Date().toISOString(),
+            properties: {
+              attempt_id: randomUUID(),
+              outcome: 'success',
+              connector_version: 'web-oidc',
+              resumed: false,
+              duration_ms: 1,
+            },
+          },
+        ],
+      }),
+      0,
+    );
+
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+    assert.equal(capture.events.length, 0);
+  });
 });
 
 describe('OpenDesign Tracking v2 — Client Batch Ingestion, Privacy & Enrichment', () => {

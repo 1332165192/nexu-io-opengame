@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type { PublishApprovals } from '../../../shared/publish-approval.ts';
+import { isCloudPublishBrowserActor, requireCloudPublishApproval } from '../../services/publish-approval.ts';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -157,7 +159,10 @@ export function gameFileRoutes(
   return router;
 }
 
-export function webPublicationRoutes(service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>) {
+export function webPublicationRoutes(
+  service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>,
+  gate?: { approvals: PublishApprovals; origin: string; kind: 'motion' | 'game' },
+) {
   const router = publicationRouter();
   router.use('/:id', gameRequestContext, auth);
   router.get('/:id', async c => c.json(await service.status(getAuthContext(c), c.req.param('id')), 200, { 'Cache-Control': 'no-store' }));
@@ -174,9 +179,30 @@ export function webPublicationRoutes(service: GameWebPublishService | MotionWebP
     if (body.revision !== undefined && (typeof body.revision !== 'string' || !body.revision)) {
       throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty revision.');
     }
-    return c.json(await service.change(actor, c.req.param('id'), mode, body.revision));
+    const id = c.req.param('id');
+    let expectedRevision = body.revision as string | undefined;
+    let expectedPublication: string | undefined;
+    if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, mode, body.revision, body.approvalId,
+        () => service.approvalSelection(actor, id, mode));
+      if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
+      expectedPublication = approval.expectedPublication;
+      expectedRevision = approval.expectedRevision;
+    }
+    return c.json(await service.change(actor, id, mode, expectedRevision, expectedPublication));
   });
-  router.delete('/:id', async c => c.json(await service.change(getAuthContext(c), c.req.param('id'), 'stop')));
+  router.delete('/:id', async c => {
+    const actor = getAuthContext(c);
+    const id = c.req.param('id');
+    let expectedPublication: string | undefined;
+    if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
+      const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'),
+        () => service.approvalSelection(actor, id, 'stop'));
+      if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
+      expectedPublication = approval.expectedPublication;
+    }
+    return c.json(await service.change(actor, id, 'stop', undefined, expectedPublication));
+  });
   return router;
 }
 

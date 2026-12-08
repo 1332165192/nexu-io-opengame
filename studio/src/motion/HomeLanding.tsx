@@ -14,6 +14,8 @@ import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import { modelHubs } from './modelHubs';
 import { useRotatingIndex } from './HomePromptBox';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
+import { HomeModelGrid } from './HomeModelGrid';
+import type { StudioDestination } from './creativeStudios';
 import './homeLanding.css';
 
 /** Rotating hint words in the Agent box, one per kind of work, like a search box's placeholder. */
@@ -93,15 +95,17 @@ function ModelHubCard({ hub, onOpen }: { hub: typeof modelHubs[number]; onOpen: 
   );
 }
 
-/** The landscape home page: the campaign hero beside the Agent entry, then the model hubs. */
-export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMarkHeroCheckoutReturn, onOpenModelHub, onOpenAgent }: {
+/** The landscape home page with the campaign, Agent entry, model hubs and featured models. */
+export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMarkHeroCheckoutReturn, onMarkGridCheckoutReturn, onOpenModelHub, onOpenAgent, onOpenModel }: {
   /** The Black Friday hero shows while the campaign runs and the visitor has not dismissed it. */
   showCampaignHero: boolean;
   active: boolean;
   onExpireCampaign: () => void;
   onMarkHeroCheckoutReturn?: (entryId: string) => void;
+  onMarkGridCheckoutReturn?: (entryId: string) => void;
   onOpenModelHub: (id: string) => void;
   onOpenAgent: () => void;
+  onOpenModel: (target: StudioDestination) => void;
 }) {
   const { t } = useI18n();
   const gamesEnabled = useCloudFeatureEnabled('gameStudio');
@@ -129,6 +133,7 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
           <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
         ))}
       </section>
+      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel} />
     </div>
   );
 }

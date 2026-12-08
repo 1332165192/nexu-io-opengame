@@ -21,9 +21,11 @@ test('presentation documents and game template content skip product regressions'
   assert.equal(classifyChanges(['README.md', 'docs/README.ja.md']).full, false);
   assert.equal(classifyChanges(['README.md']).maintainability, false);
   assert.deepEqual(classifyChanges(['templates/games/racer/game.js', 'README.md']), {
-    full: false, maintainability: false, documents: ['README.md'],
+    full: false, maintainability: false, documents: ['README.md'], gameRules: true,
   });
   assert.equal(classifyChanges(['templates/games/racer/game.js', 'game-projects.ts']).full, true);
+  assert.equal(classifyChanges(['templates/games/racer/cover.webp']).gameRules, false);
+  assert.equal(classifyChanges(['templates/games/racer/index.html']).gameRules, true);
   for (const file of [
     'skills/openmotion-video/SKILL.md', 'skills/openmotion-video/references/shared/native.md',
     'install.md', 'docs/install.md', 'docs/npm-installation.md', 'AGENTS.md', 'CLAUDE.md',
@@ -127,7 +129,8 @@ test('CI computes scope once without credentials and gates each full job before 
     const lane = jobBody(ci, job);
     assert.match(lane, /^    needs: policy$/m, job);
     const platform = job === 'platform-reliability' ? "github.event_name != 'pull_request' && " : '';
-    assert(lane.includes(`\n    if: ${platform}needs.policy.outputs.full == 'true'\n`), job);
+    const templateRules = job === 'checks' ? " || needs.policy.outputs.game_rules == 'true'" : '';
+    assert(lane.includes(`\n    if: ${platform}needs.policy.outputs.full == 'true'${templateRules}\n`), job);
     assert(!lane.includes('steps.scope.'), job);
   }
   const checks = jobBody(ci, 'checks');
@@ -217,10 +220,11 @@ test('standalone accepts exactly the expected outcomes for each scope and event'
     input: script, encoding: 'utf8',
     env: { ...process.env, VALIDATION_RESULTS: JSON.stringify(results), GITHUB_EVENT_NAME: event },
   });
-  for (const [event, full] of [['push', 'true'], ['pull_request', 'true'], ['workflow_dispatch', 'true'],
-    ['push', 'false'], ['pull_request', 'false']]) {
+  for (const [event, full, gameRules = 'false'] of [['push', 'true'], ['pull_request', 'true'], ['workflow_dispatch', 'true'],
+    ['push', 'false'], ['pull_request', 'false'], ['pull_request', 'false', 'true']]) {
     const results = Object.fromEntries(jobs.map(job => [job, { result: full === 'true' ? 'success' : 'skipped' }]));
-    results.policy = { result: 'success', outputs: { full } };
+    results.policy = { result: 'success', outputs: { full, game_rules: gameRules } };
+    if (gameRules === 'true') results.checks.result = 'success';
     if (event === 'pull_request') results['platform-reliability'].result = 'skipped';
     assert.equal(run(results, event).status, 0, `${event}, full=${full}`);
     for (const job of jobs) {
@@ -233,7 +237,8 @@ test('standalone accepts exactly the expected outcomes for each scope and event'
       }
     }
     for (const invalid of [undefined, '', 'FALSE', 'invalid']) {
-      assert.equal(run({ ...results, policy: { result: 'success', outputs: { full: invalid } } }, event).status, 1);
+      assert.equal(run({ ...results, policy: { result: 'success', outputs: { full: invalid, game_rules: gameRules } } }, event).status, 1);
+      assert.equal(run({ ...results, policy: { result: 'success', outputs: { full, game_rules: invalid } } }, event).status, 1);
     }
   }
 });

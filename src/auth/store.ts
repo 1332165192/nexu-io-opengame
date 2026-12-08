@@ -220,7 +220,8 @@ export interface PilotTurnGrantRecord {
   turnId: string;
   workspaceId: string;
   userId: string;
-  gameId: string;
+  /** Null for a conversation without a game (OPEND-6350). */
+  gameId: string | null;
   chatId: string;
   refreshNonceHash: string;
   generation: number;
@@ -313,6 +314,7 @@ export interface AuthStore {
     expiresAt: Date | null;
   }): Promise<PatRecord>;
   findActivePatByHash(tokenHash: string): Promise<PatRecord | null>;
+  findActivePatById(tokenId: string): Promise<PatRecord | null>;
   listPats(workspaceId: string, userId?: string): Promise<PatRecord[]>;
   touchPat(tokenId: string): Promise<void>;
   revokePat(workspaceId: string, tokenId: string, userId?: string): Promise<boolean>;
@@ -376,7 +378,7 @@ export interface AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -807,6 +809,13 @@ export class InMemoryAuthStore implements AuthStore {
     return null;
   }
 
+  async findActivePatById(tokenId: string): Promise<PatRecord | null> {
+    const p = this.pats.get(tokenId);
+    if (!p || p.revokedAt) return null;
+    if (p.expiresAt && p.expiresAt.getTime() <= Date.now()) return null;
+    return p;
+  }
+
   async listPats(workspaceId: string, userId?: string): Promise<PatRecord[]> {
     return [...this.pats.values()].filter(
       (p) => p.workspaceId === workspaceId && (!userId || p.userId === userId),
@@ -1022,7 +1031,7 @@ export class InMemoryAuthStore implements AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -1030,6 +1039,7 @@ export class InMemoryAuthStore implements AuthStore {
     const existing = this.pilotTurnGrants.get(input.turnId);
     if (existing) {
       if (existing.revokedAt) return null;
+      existing.gameId = input.gameId ?? null;
       existing.generation += 1;
       existing.refreshNonceHash = input.refreshNonceHash;
       existing.rotatedAt = new Date();
@@ -1037,6 +1047,7 @@ export class InMemoryAuthStore implements AuthStore {
     }
     this.pilotTurnGrants.set(input.turnId, {
       ...input,
+      gameId: input.gameId ?? null,
       generation: 0,
       rotatedAt: null,
       revokedAt: null,
@@ -1594,6 +1605,25 @@ export function createPgAuthStore(db: Database): AuthStore {
       return row ?? null;
     },
 
+    async findActivePatById(tokenId) {
+      const now = new Date();
+      const [row] = await db
+        .select()
+        .from(personalAccessTokens)
+        .where(
+          and(
+            eq(personalAccessTokens.id, tokenId),
+            isNull(personalAccessTokens.revokedAt),
+            or(
+              isNull(personalAccessTokens.expiresAt),
+              gt(personalAccessTokens.expiresAt, now),
+            ),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
     async listPats(workspaceId, userId) {
       const predicate = userId
         ? and(
@@ -1894,7 +1924,7 @@ export function createPgAuthStore(db: Database): AuthStore {
             turnId: input.turnId,
             workspaceId: input.workspaceId,
             userId: input.userId,
-            gameId: input.gameId,
+            gameId: input.gameId ?? null,
             chatId: input.chatId,
             refreshNonceHash: input.refreshNonceHash,
             expiresAt: input.expiresAt,
@@ -1904,6 +1934,8 @@ export function createPgAuthStore(db: Database): AuthStore {
           target: pilotTurnGrants.turnId,
           set: asUpdate(pilotTurnGrants, {
             generation: sql`${pilotTurnGrants.generation} + 1`,
+            // A turn re-issued after its session was bound to another game names that game from now on.
+            gameId: input.gameId ?? null,
             refreshNonceHash: input.refreshNonceHash,
             rotatedAt: sql`now()`,
           }),

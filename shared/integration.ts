@@ -1,4 +1,5 @@
 import { externalMediaTools } from './external-media-mcp.ts';
+import { externalGameTools } from './external-game-mcp.ts';
 import { assetManageActions } from './capability-tools.ts';
 import { projectFileExample, projectFileInstruction } from './project-file-guide.ts';
 import { clipMoveExample, clipMoveInstruction, clipMoveLimits, projectEditExample, projectEditInstruction } from './clip-move-guide.ts';
@@ -60,6 +61,8 @@ export type IntegrationTransport =
 
 export const externalAgentUnavailable = 'External Agent connections are unavailable on OpenGame Cloud. Create games with Pilot in Game Studio.';
 
+export const hostedOpenGameTools = [...externalMediaTools, ...externalGameTools];
+
 export type IntegrationInfo = {
   deployment?: { type: 'docker' | 'cloud'; containerName?: string };
   templateSource?: 'repository' | 'hosted' | 'cms' | 'catalog';
@@ -112,7 +115,7 @@ export function buildCloudIntegrationInfo(options: {
           options.resourceMetadataUrl ?? `${origin}/.well-known/oauth-protected-resource/mcp`,
       },
     },
-    tools: options.product === 'opengame' ? externalMediaTools.map(({ name, description }) => ({ name, description })) : options.tools,
+    tools: options.product === 'opengame' ? hostedOpenGameTools.map(({ name, description }) => ({ name, description })) : options.tools,
   };
 }
 
@@ -603,7 +606,7 @@ Hyperframes 原生动画与视频工作室。
 - 编辑器：${info.previewUrl}
 - 数据目录：${JSON.stringify(info.dataDirectory)}
 - 版本：${info.version}
-- ${info.deployment?.type === 'docker' ? 'MCP: host stdio runs docker exec in the existing container. Workspace and media paths are container paths; mount host media before importing it. Do not install another host runtime.' : 'MCP：本机 stdio，由客户端启动 Node.js 进程。'}${info.httpTransport ? `\n- Streamable HTTP MCP: ${info.httpTransport.url} (${info.httpTransport.authRequired ? 'Bearer token required; generate om_mcp_* in Settings -> Local Agents' : 'Bearer om_mcp_* optional on loopback'}).` : ''}
+- ${info.deployment?.type === 'docker' ? 'MCP: host stdio runs docker exec in the existing container. Workspace and media paths are container paths; mount host media before importing it. Do not install another host runtime.' : 'MCP：本机 stdio，由客户端启动 Node.js 进程。'}${info.httpTransport ? `\n- Streamable HTTP MCP: ${info.httpTransport.url} (${info.httpTransport.authRequired ? 'Bearer token required; generate om_mcp_* in Settings -> Local Agents' : 'loopback defaults to read; use a Bearer token for writes'}).` : ''}
 - 使用同一台电脑上的 Codex、Claude Code、DeepSeek Harness 或支持 stdio 的 MCP 客户端。
 
 ## 接入

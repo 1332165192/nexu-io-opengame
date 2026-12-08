@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: openmotion-config
     app.kubernetes.io/part-of: openmotion
-# Every key below matches src/infra/config.ts verbatim.
+# Service settings are read by src/infra/config.ts and shared/runtime-env.ts.
 data:
   # Core service
   NODE_ENV: "production"
@@ -16,6 +16,10 @@ data:
   PORT: "4173"
   BIND_HOST: "0.0.0.0"
   LOG_LEVEL: "info"
+
+  # An empty URL uses the hosted Community feed. Set to "off" for the bundled Community snapshot.
+  APP_COMMUNITY_FEED_URL: ""
+  APP_FEEDS_OFFLINE: "0"
 
   # Database & Redis
   PG_POOL_MAX: "20"
@@ -61,6 +65,10 @@ data:
   OPENDESIGN_ONE_TAP_INTERNAL_URL: "http://amr-api.nexu.svc.cluster.local:18080"
   OPENDESIGN_ASR_URL: ""
   OPENDESIGN_BILLING_SYNC_ENABLED: "true"
+  # Declarative feature gates (all fail-closed by default; explicitly opt in per lane/environment)
+  PAT_AUTH_ENABLED: "false"
+  APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE: "false"
+  APP_GAME_ARCHIVE_IMPORT_ENABLED: "false"
   ALLOW_DOH_FAKEIP_FALLBACK: "false"
 
   # Worker concurrency, history coalescing & CAS GC tuning (7-day Mark-and-Sweep grace)

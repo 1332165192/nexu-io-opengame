@@ -6,6 +6,9 @@ import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EDITOR_I18N_NAMESPACES, LAZY_PAGE_I18N_MANIFEST } from '../router/lazyPages';
+import { gameGenreLabels } from '../../../shared/game-contract';
+import { HOME_COMMUNITY_I18N_NAMESPACES } from '../motion/homeRoutes';
+import navigationCopy from './studio-navigation-ui.json';
 import {
   I18nProvider,
   LOCALE_STORAGE_KEY,
@@ -176,6 +179,35 @@ describe('per-locale lazy i18n loading', () => {
         ? designMod.default[sampleDesignKey]
         : designMod.default[sampleDesignKey].other,
     );
+  });
+
+  it('loads the featured model descriptions and Design shelf labels with Explore in every language', async () => {
+    const keys = ['Generate with a model', 'Native 1080p video with references', 'Up to 1080p video, 4–30s',
+      'High-fidelity images, up to 16 references', 'Fast, budget-friendly 720p video',
+      'Latest Seedream, low-cost 1K/2K images', 'High-detail 1K/2K images and edits, up to 5 references', 'Design scenarios'] as const;
+    for (const locale of NON_ENGLISH_LOCALES) {
+      await ensureLocaleNamespaces(locale, LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']);
+      for (const key of keys) expect(translate(locale, key)).toBe(navigationCopy[locale][key]);
+    }
+  });
+
+  it('renders localized game genre badges on a cold Explore visit', async () => {
+    const { ExploreFableGames } = await import('../motion/ExploreStories');
+    await ensureLocaleNamespaces('zh-CN', ['core', ...LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']]);
+    act(() => root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <ExploreFableGames onOpenGame={() => {}} onOpenCollection={() => {}} />
+      </I18nProvider>,
+    ));
+
+    const genres = Object.values(gameGenreLabels);
+    const translated = genres.map(label => translate('zh-CN', label, undefined, 'game genre'));
+    const badges = [...host.querySelectorAll('.om-feed-card-label')];
+    expect(badges.length).toBeGreaterThan(0);
+    for (const badge of badges) {
+      expect(translated).toContain(badge.textContent);
+      expect(genres).not.toContain(badge.textContent);
+    }
   });
 
   it('loads only activated namespaces when switching languages', async () => {
@@ -384,6 +416,8 @@ describe('per-locale lazy i18n loading', () => {
 
     const lazyTargets: readonly (readonly [string, readonly I18nNamespace[]])[] = [
       ...(Object.entries(LAZY_PAGE_I18N_MANIFEST) as [string, readonly I18nNamespace[]][]),
+      ['motion/HomeLanding.tsx', LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']],
+      ['motion/HomeCommunity.tsx', [...LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx'], ...HOME_COMMUNITY_I18N_NAMESPACES]],
       ['motion/ImageMegaMenu.tsx', []],
       ['motion/VideoMegaMenu.tsx', []],
       ['motion/AudioNavMenu.tsx', ['assets']],

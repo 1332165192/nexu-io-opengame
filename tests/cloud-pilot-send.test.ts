@@ -291,7 +291,7 @@ test('pilot turn: a failed turn also revokes its tokens', async () => {
   assert.deepEqual(tokens.revoked, [sendId]);
 });
 
-test('pilot turn: without an issuer, a working one or a game the input is sent without tokens', async () => {
+test('pilot turn: without an issuer or a working one the input is sent without tokens', async () => {
   const unconfigured = setup();
   await runPilotTurn(unconfigured.turn, turnInput, unconfigured.deps);
   assert.equal(unconfigured.pilot.sends[0].mcpToken, undefined);
@@ -303,12 +303,23 @@ test('pilot turn: without an issuer, a working one or a game the input is sent w
   assert.equal(failing.pilot.sends[0].mcpToken, undefined);
   assert.equal(failing.pilot.sends[0].mcpRefreshToken, undefined);
 
+});
+
+test('pilot turn: a conversation without a game gets tokens without a game, for the Motion tools (OPEND-6350)', async () => {
   const gameless = setup({ session: { game: undefined } });
   const tokens = tokenIssuer();
   const outcome = await runPilotTurn(gameless.turn, turnInput, { ...gameless.deps, turnToken: tokens.turnToken });
   assert.deepEqual(outcome, { state: 'idle' });
-  assert.equal(gameless.pilot.sends[0].mcpToken, undefined);
-  assert.deepEqual(tokens.issued, []);
+  assert.equal(tokens.issued.length, 1);
+  assert.equal(tokens.issued[0].gameId, undefined);
+  assert.equal('gameId' in tokens.issued[0], false);
+  const accessToken = gameless.pilot.sends[0].mcpToken;
+  assert.ok(accessToken);
+  const claims = verifyPilotTurnToken(accessToken, SECRET);
+  assert.ok(claims);
+  assert.equal(claims.gameId, undefined);
+  assert.equal(claims.turnId, tokens.issued[0].turnId);
+  assert.equal(tokens.store.pilotTurnGrants.get(claims.turnId)?.gameId, null);
 });
 
 test('pilot turn token: issued for the owner of a cloud data directory', () => {

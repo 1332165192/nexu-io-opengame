@@ -162,6 +162,8 @@ export function RouteViewport({
   // The Explore hero sits inside the `<Activity mode="hidden">` keep-alive boundary, so this viewport (mounted
   // across route switches) owns its checkout-return listener and stays reachable after the user leaves Explore.
   const markHeroCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_hero');
+  // Kept here, like the hero's, so a purchase finished after leaving Explore still refreshes the plan.
+  const markGridCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid');
   const [externalGameRemixSeed, setExternalGameRemixSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const [externalSelectionSeed, setExternalSelectionSeed] = useState<{
     id: number;
@@ -244,6 +246,7 @@ export function RouteViewport({
           <LazyExploreStudios
             campaign={exploreCampaign}
             onMarkHeroCheckoutReturn={markHeroCheckoutReturn}
+            onMarkGridCheckoutReturn={markGridCheckoutReturn}
             initialTemplateCollection={page.templateCollection}
             onModel={openModelFromPage}
             onModelHub={openModelHub}
@@ -593,10 +596,15 @@ export function RouteViewport({
             requestedMode={gameStudioActive ? 'game' : (page.superAgentMode ?? null)}
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={(gameStudioActive || (page.superAgent && page.superAgentMode === 'game')) ? (page.gameId ?? null) : null}
+            onRequestedGameIdChange={nextGameId => {
+              if (!gameStudioActive && !(page.superAgent && page.superAgentMode === 'game')) return;
+              // Sync `?game=` on `/studios/game` and whenever a `?game=` param is already present.
+              if (!gameStudioActive && !page.gameId) return;
+              if ((page.gameId ?? null) === nextGameId) return;
+              navigatePage({ gameId: nextGameId }, true);
+            }}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
             isGameStudioRoute={gameStudioActive}
-            pricingInWorkspaceHeader={gameStudioActive && !hostChrome}
-            onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
                 {

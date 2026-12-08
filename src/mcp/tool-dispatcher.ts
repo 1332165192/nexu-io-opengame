@@ -1,3 +1,6 @@
+import { publishApprovalMcpResult } from '../../shared/mcp-publish-approval.ts';
+import type { PublishApprovals } from '../../shared/publish-approval.ts';
+import { requireCloudPublishApproval } from '../services/publish-approval.ts';
 import { PublishError } from '../../shared/wechat-publish.ts';
 import { randomUUID } from 'node:crypto';
 import { installMotionComponent, listMotionComponents, type MotionComponentFiles } from '../services/motion-component-registry.ts';
@@ -5,9 +8,12 @@ import { readFile } from 'node:fs/promises';
 import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-library.ts';
 import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
+import type { externalGameTools } from '../../shared/external-game-mcp.ts';
+import { requireExternalGameAccess, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { pilotGameOperation } from './pilot-game-kernel.ts';
+import { PILOT_TURN_MOTION_TOOL_NAMES } from './pilot-turn-tools.ts';
 import {
   finalVideoTool,
   validateInput,
@@ -56,6 +62,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface McpDomainPorts {
+  publishApprovals?: PublishApprovals;
   customizeGame?: (owner: { workspaceId: string; userId: string }, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   wechatPublish?: import('../services/wechat-cloud-publish.ts').WechatCloudPublishService;
   motionPublication?: import('../services/motion-web-publish.ts').MotionWebPublishService;
@@ -118,6 +125,7 @@ export interface McpDispatchContext {
   clientName?: string;
   isInternalProbe?: boolean;
   traceId?: string;
+  externalGame?: { definition: typeof externalGameTools[number]; call?: ExternalGameProjectTool };
   templatePresentation?: McpTemplatePresentation | null;
   renderTemplateRecommendations?: (
     presentation: McpTemplatePresentation,
@@ -432,8 +440,15 @@ export class McpToolDispatcher {
       );
     };
     try {
-      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
-      if (pilotTurn) {
+      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
+      // tools (OPEND-6350) take the ordinary path below.
+      if (pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name)) {
+        if (!pilotTurn.gameId) {
+          throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${name}. This conversation has no game.`, {
+            status: 404,
+            applied: false,
+          });
+        }
         const operation = pilotGameOperation(name, argsObj, pilotTurn.gameId);
         requireToolScopes(ctx.auth, [operation.bridge.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
         if (!ctx.shelfRevision) {
@@ -464,6 +479,29 @@ export class McpToolDispatcher {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
         };
+      }
+
+      if (ctx.externalGame && ctx.externalGame.definition.name === name) {
+        const { definition, call } = ctx.externalGame;
+        requireToolScopes(ctx.auth, []);
+        requireExternalGameAccess(ctx.auth, definition.name, argsObj);
+        validateInput(definition.inputSchema, rawArgs);
+        if (!call) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { applied: false });
+        accepted = true;
+        let expectedPublication: string | undefined;
+        if (definition.name === 'opendesign_present' && argsObj.action !== 'status') {
+          const project = String(argsObj.projectId);
+          const publication = this.ports.gamePublication;
+          const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, ctx.auth,
+            'game', project, argsObj.action as 'publish' | 'resume' | 'stop', argsObj.versionId as string | undefined, argsObj.approvalId,
+            publication ? () => publication.approvalSelection(ctx.auth, project, argsObj.action as 'publish' | 'resume' | 'stop') : undefined);
+          const pending = publishApprovalMcpResult(approval.required, undefined);
+          if (pending && 'content' in pending) return pending as McpToolCallResponse;
+          expectedPublication = approval.expectedPublication;
+        }
+        const result = await call(ctx.auth, definition.name, argsObj, expectedPublication);
+        emitToolFinished('success', { replayed: result.replayed === true });
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       }
 
       // 1. Optional negotiated MCP Apps presentation tools.
@@ -604,6 +642,8 @@ export class McpToolDispatcher {
       accepted = true;
 
       const result = await this.dispatchDomainTool(name, argsObj, ctx);
+      const approval = publishApprovalMcpResult(result, undefined);
+      if (approval && 'content' in approval) return approval as McpToolCallResponse;
 
       // Update Redis-backed session selection binding if projectId & sessionId were returned.
       if (
@@ -991,13 +1031,23 @@ export class McpToolDispatcher {
     const action = String(args.action ?? '');
 
     if (action === 'web_publish') {
-      const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
+      requireToolScopes(auth, []);
+      const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string; approvalId?: string };
+      const mode = input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish';
+      if (input.command === 'publish' || input.command === 'unpublish') {
+        const publication = input.targetKind === 'motion' ? this.ports.motionPublication : this.ports.gamePublication;
+        if (!publication) throw new CloudError('SERVICE_UNAVAILABLE', 'Publication is unavailable.');
+        const revision = input.command === 'publish' ? input.revision : undefined;
+        const approval = await requireCloudPublishApproval(this.ports.publishApprovals, this.config.APP_PUBLIC_ORIGIN, auth,
+          input.targetKind, input.targetId, mode, revision, input.approvalId,
+          () => publication.approvalSelection(auth, input.targetId, mode));
+        if (approval.required) return approval.required;
+        return publication.change(auth, input.targetId, mode, approval.expectedRevision, approval.expectedPublication);
+      }
       if (input.targetKind === 'motion') {
         const motion = this.ports.motionPublication;
         if (!motion) throw new CloudError('SERVICE_UNAVAILABLE', 'Motion publication is unavailable.');
         if (input.command === 'status') return motion.status(auth, input.targetId);
-        if (input.command === 'unpublish') return motion.change(auth, input.targetId, 'stop');
-        if (input.command === 'publish') return motion.change(auth, input.targetId, input.deployMode ?? 'publish', input.revision);
         throw new CloudError('INVALID_ARGUMENT', 'Unsupported Motion publication command.');
       }
       const service = this.ports.gamePublication;
@@ -1025,7 +1075,7 @@ export class McpToolDispatcher {
         if (input.revision) url.searchParams.set('revision', input.revision);
         return { files: await service.files.list(game, input.revision), downloadUrl: url.href };
       }
-      return service.change(auth, input.targetId, input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish', input.revision);
+      throw new CloudError('INVALID_ARGUMENT', 'Unsupported game publication command.');
     }
 
     if (action === 'search_game_props') {

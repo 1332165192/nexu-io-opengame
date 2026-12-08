@@ -106,6 +106,8 @@ test('community search filters, pages and ranks with the Community tab logic', (
   assert.deepEqual(searchCommunityFeed({ query: 'merge steam' }, items).items, []);
   const pointed = [...items, item({ id: 'd', keyPoints: { en: ['Rewarded ads paid for the servers'], 'zh-CN': ['激励视频广告覆盖了服务器成本'] } })];
   assert.deepEqual(searchCommunityFeed({ query: '服务器' }, pointed).items.map(post => [post.id, post.keyPoints?.en[0]]), [['d', 'Rewarded ads paid for the servers']]);
+  const malformed = { ...items[0], keyPoints: { en: 42, 'zh-CN': [{}] } } as unknown as CommunityFeedItem;
+  assert.equal(searchCommunityFeed({ query: 'Merge' }, [malformed]).items[0].keyPoints, null);
 
   const page = searchCommunityFeed({ limit: 2 }, items);
   assert.deepEqual([page.total, page.items.length, page.nextOffset], [3, 2, 2]);
@@ -129,7 +131,8 @@ test('community search filters, pages and ranks with the Community tab logic', (
   }
 });
 
-test('openmotion_game_community is a read-only tool that serves the shipped feed', async () => {
+test('openmotion_game_community is a read-only tool that serves the shipped feed', async t => {
+  t.mock.property(process, 'env', { ...process.env, APP_FEEDS_OFFLINE: '1' });
   assert.deepEqual(tool.annotations, { readOnlyHint: true, openWorldHint: false });
   for (const promise of ['sourceUrl', 'selfReported', 'never a promise of earnings', 'original art, names and levels', 'never opens a source page']) assert.ok(tool.description.includes(promise), promise);
   validateInput(tool.inputSchema, normalizeToolInput(tool.inputSchema, {}));
@@ -187,9 +190,8 @@ test('openmotion_game_community is a read-only tool that serves the shipped feed
 });
 
 test('openmotion_game_community reads through the server loader, so a configured remote feed reaches the Agent', async t => {
-  const previous = runtimeEnv.get('communityFeedUrl');
+  t.mock.property(process, 'env', { ...process.env, APP_FEEDS_OFFLINE: '0' });
   runtimeEnv.set('communityFeedUrl', 'https://community.invalid/mcp-feed.json');
-  t.after(() => { if (previous === undefined) runtimeEnv.set('communityFeedUrl', undefined); else runtimeEnv.set('communityFeedUrl', previous); });
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     calls++;
@@ -207,6 +209,10 @@ test('openmotion_game_community reads through the server loader, so a configured
   const wechat = await dispatchGameTool('openmotion_game_community', { tags: ['platform-wechat'] }, tmpdir()) as any;
   assert.deepEqual(wechat.items.map((post: any) => post.id), ['remote-wechat']);
   assert.equal(calls, 1, 'the five-minute cache is shared with the Community routes');
+  runtimeEnv.set('feedsOffline', 'on');
+  const offline = await dispatchGameTool('openmotion_game_community', { limit: 1 }, tmpdir()) as any;
+  assert.equal(offline.dataSource.kind, 'bundled');
+  assert.equal(calls, 1);
 });
 
 test('the expanded tag table and editorial badges provide complete 11-locale labels without CJK leaks', () => {

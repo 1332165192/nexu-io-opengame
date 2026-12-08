@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
-import { LOCAL_DIRECT_RUNTIME_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
+import { LOCAL_DIRECT_RUNTIME_ID, PILOT_AGENT_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
 import { defaultEngineForRuntime, effectiveEngineForRuntime, preferredCloudModel } from './runtimeDefaultEngine';
 import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
@@ -46,7 +46,8 @@ import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi, gameRemixIntent, gameTrialPath, mergeGameInteraction, prefetchPublicTrialFrame, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
 import { openEntitlementModal } from '../motion/entitlementModalBus';
-import { getCachedCloudDisklessMode, isKnownCloudGuest, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest, useCloudAccountEpoch, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import {
   fetchExternalPlayableCatalog,
   getExternalPlayableGameById,
@@ -566,9 +567,9 @@ export function SuperAgentWorkspace({
   requestedMode = null,
   requestedDesignModule = null,
   requestedGameId = null,
+  onRequestedGameIdChange,
   browseGameTemplates = false,
   isGameStudioRoute,
-  pricingInWorkspaceHeader = false,
   onBack,
   onChangeRequestedMode,
   onChatIdChange,
@@ -592,9 +593,9 @@ export function SuperAgentWorkspace({
   requestedMode?: SuperAgentCreationModeId | null;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   requestedGameId?: string | null;
+  onRequestedGameIdChange?: (gameId: string | null) => void;
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
-  pricingInWorkspaceHeader?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
@@ -618,11 +619,19 @@ export function SuperAgentWorkspace({
   } | null;
 }) {
   const { t, locale } = useI18n();
+  const onRequestedGameIdChangeRef = useRef(onRequestedGameIdChange);
+  onRequestedGameIdChangeRef.current = onRequestedGameIdChange;
+  const syncsRequestedGameUrlRef = useRef(Boolean(isGameStudioRoute || requestedGameId));
+  syncsRequestedGameUrlRef.current = Boolean(isGameStudioRoute || requestedGameId);
+  const handledRequestedGameRef = useRef<string | null>(null);
   const cloud = useCloudDisklessMode();
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const cloudGuest = useIsKnownCloudGuest();
+  const cloudAccountEpoch = useCloudAccountEpoch();
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
-  const { data: runtimesDir, error: runtimesError, refresh: refreshRuntimes } = useAgentRuntimes();
+  const { data: runtimesDir, error: runtimesError, loading: runtimesLoading, refresh: refreshRuntimes } = useAgentRuntimes();
+  const isCloudOnly = cloud || !externalAgentSetup || runtimesDir?.deploymentMode === 'cloud';
   const launchHostAgent = useLaunchHostAgent();
   const agents = agentDir?.agents ?? [];
 
@@ -638,6 +647,29 @@ export function SuperAgentWorkspace({
           : rt,
       );
     }
+    if (isCloudOnly && agents.length === 0) {
+      return [
+        {
+          id: PILOT_RUNTIME_ID,
+          kind: 'remote-service',
+          name: 'Cloud',
+          status: 'offline',
+          agents: [
+            {
+              id: PILOT_AGENT_ID,
+              label: 'Cloud',
+              bin: PILOT_AGENT_ID,
+              icon: 'cloud',
+              website: '',
+              installed: true,
+              auth: 'signed-in',
+              models: [],
+            },
+          ],
+          runnableAgentIds: [],
+        },
+      ];
+    }
     return [
       {
         id: LOCAL_DIRECT_RUNTIME_ID,
@@ -648,7 +680,7 @@ export function SuperAgentWorkspace({
         runnableAgentIds: agents.filter(a => a.installed && a.auth !== 'signed-out').map(a => a.id),
       },
     ];
-  }, [runtimesDir, agents]);
+  }, [runtimesDir, agents, isCloudOnly]);
 
   const agentTasks = useOptionalAgentTasks();
   const usesGlobalSidebar = Boolean(agentTasks);
@@ -709,11 +741,11 @@ export function SuperAgentWorkspace({
   const pendingAutoSend = pendingAutoSends[0];
   const dispatchedHandoffIdsRef = useRef<Set<number>>(new Set());
 
-  const [selection, setSelection] = useState<AgentSelection>({
-    engine: 'antigravity',
-    model: 'default',
-    reasoning: 'default',
-  });
+  const [selection, setSelection] = useState<AgentSelection>(() =>
+    isCloudOnly
+      ? { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'default', reasoning: 'default' }
+      : { engine: 'antigravity', model: 'default', reasoning: 'default' },
+  );
   const userPickedEngineRef = useRef(false);
   // The cloud model the user last picked: undefined while loading, null when there is none (OPEND-6233).
   const [lastCloudModel, setLastCloudModel] = useState<string | null | undefined>(undefined);
@@ -767,6 +799,7 @@ export function SuperAgentWorkspace({
     setDraftSeed(null);
     setViewerOpen(false);
     setViewerExpanded(false);
+    handledRequestedGameRef.current = null;
   }, [homeVisit]);
   // Clear a one-shot mode seed once the route owns that mode so later Browser Back to `/agent` resets to CreationHome.
   useEffect(() => {
@@ -829,6 +862,7 @@ export function SuperAgentWorkspace({
     setAutomaticallyOpenedMotionId(null);
     setViewerOpen(false);
     setViewerExpanded(false);
+    handledRequestedGameRef.current = null;
     lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
   }, [releasePreviewWebTabs]);
   const chatArtifacts = useMemo(() => {
@@ -870,7 +904,6 @@ export function SuperAgentWorkspace({
   }, [chatId, active]);
   const [pendingDeployArtifactId, setPendingDeployArtifactId] = useState<string | null>(null);
   const [pendingCodeFile, setPendingCodeFile] = useState<{ artifactId: string; filePath: string; seq: number } | null>(null);
-  const handledRequestedGameRef = useRef<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const sidebarDockedRef = useRef(true);
@@ -1089,14 +1122,53 @@ export function SuperAgentWorkspace({
 
   useBackgroundTasksPolling(conversations, chatId, setConversations, !usesGlobalSidebar && active);
 
+  // Never leave a local engine (such as antigravity) selected in cloud-only mode while no runtime is ready.
+  const hasOnlineRunnableRuntime = availableRuntimes.some(
+    item => item.status === 'online' && item.runnableAgentIds.length > 0,
+  );
+  useEffect(() => {
+    if (!isCloudOnly || activeChat?.threadId || hasOnlineRunnableRuntime) return;
+    if (selection.runtimeId === PILOT_RUNTIME_ID && selection.engine === PILOT_AGENT_ID) return;
+    setSelection(previous => ({
+      ...previous,
+      runtimeId: PILOT_RUNTIME_ID,
+      engine: PILOT_AGENT_ID,
+      model: previous.runtimeId === PILOT_RUNTIME_ID ? previous.model : 'default',
+      reasoning: 'default',
+    }));
+  }, [isCloudOnly, activeChat?.threadId, hasOnlineRunnableRuntime, selection.runtimeId, selection.engine]);
+
+  // Reset saved cloud model preference whenever the hosted account changes in place (A -> out -> B).
+  const lastCloudModelEpochRef = useRef(cloudAccountEpoch);
+  useEffect(() => {
+    if (lastCloudModelEpochRef.current === cloudAccountEpoch) return;
+    lastCloudModelEpochRef.current = cloudAccountEpoch;
+    lastCloudModelRequestedRef.current = false;
+    userPickedEngineRef.current = false;
+    setLastCloudModel(undefined);
+  }, [cloudAccountEpoch]);
+
   // Read the user's last cloud pick once the cloud runtime is available, whatever conversation is open (OPEND-6233).
   const pilotOnline = availableRuntimes.some(item => item.id === PILOT_RUNTIME_ID && item.status === 'online');
   useEffect(() => {
-    if (!pilotOnline || lastCloudModelRequestedRef.current) return;
+    if (!pilotOnline) return;
+    if (cloudGuest) {
+      // Cloud guests have no workspace preferences; unblock Pilot's default model immediately.
+      setLastCloudModel(current => (current === undefined ? null : current));
+      return;
+    }
+    if (lastCloudModelRequestedRef.current) return;
     lastCloudModelRequestedRef.current = true;
+    let active = true;
     // A pick made while this loads wins over the stored value; an empty draft picks up a late value.
-    void loadLastCloudModel().then(value => setLastCloudModel(current => (current === undefined ? value : current)));
-  }, [pilotOnline]);
+    void loadLastCloudModel().then(value => {
+      if (!active) return;
+      setLastCloudModel(current => (current === undefined || current === null ? value : current));
+    });
+    return () => {
+      active = false;
+    };
+  }, [pilotOnline, cloudGuest, cloudAccountEpoch]);
 
   useEffect(() => {
     if (!runtimesDir) return;
@@ -1445,6 +1517,7 @@ export function SuperAgentWorkspace({
     if (payload.newChat !== false && !payload.initialArtifact) {
       setActiveChat(null);
       setViewerOpen(false);
+      handledRequestedGameRef.current = null;
     }
 
     setDraftSeed({
@@ -2238,6 +2311,10 @@ export function SuperAgentWorkspace({
     return current.id.startsWith('game:') ? current.id.slice('game:'.length) : null;
   }, [viewerOpen, activeTabId, viewerArtifacts]);
 
+  const openedGame = cloud && !cloudGuest && isGameStudioRoute && !chatId && playingGameId
+    && playingGameId === requestedGameId && localPreviewArtifactIds.has(activeTabId)
+    ? playedGamesRef.current.get(playingGameId) : undefined;
+
   const gameFeed = useGameFeedController({
     enabled: active && viewerStudioMode === 'game',
     currentGameId: playingGameId,
@@ -2322,6 +2399,10 @@ export function SuperAgentWorkspace({
     setOpenTabIds(prev => (prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id]));
     setActiveTabId(fullArtifact.id);
     setViewerOpen(true);
+    if (!liveActiveChat && syncsRequestedGameUrlRef.current) {
+      handledRequestedGameRef.current = game.id;
+      onRequestedGameIdChangeRef.current?.(game.id);
+    }
     if (narrow) setViewerExpanded(true);
     if (liveActiveChat) {
       try {
@@ -2406,8 +2487,12 @@ export function SuperAgentWorkspace({
     });
     setActiveTabId(fullArtifact.id);
     setViewerOpen(true);
+    if (!activeChat && syncsRequestedGameUrlRef.current) {
+      handledRequestedGameRef.current = game.id;
+      onRequestedGameIdChangeRef.current?.(game.id);
+    }
     if (narrow) setViewerExpanded(true);
-  }, [activeTabId, isCloudMode, locale, narrow, previewArtifacts, updateGameRecord]);
+  }, [activeChat, activeTabId, isCloudMode, locale, narrow, previewArtifacts, updateGameRecord]);
 
   const pickingTrial = useRef(false);
   const handleSurpriseMe = useCallback(async () => {
@@ -2947,6 +3032,8 @@ export function SuperAgentWorkspace({
     setViewerExpanded(false);
     setViewerOpen(false);
     setAutomaticallyOpenedMotionId(null);
+    handledRequestedGameRef.current = null;
+    onRequestedGameIdChangeRef.current?.(null);
   }, []);
 
   useEffect(() => {
@@ -2967,17 +3054,18 @@ export function SuperAgentWorkspace({
     closeGamePublishIfActive(tabId);
     previewArtifactIdsRef.current.delete(tabId);
     setPreviewArtifacts(prev => prev.filter(item => item.id !== tabId));
-    setOpenTabIds(prev => {
-      const next = prev.filter(id => id !== tabId);
-      const closingActive = activeTabId === tabId;
-      if (closingActive) {
-        setActiveTabId(next.at(-1) ?? NEW_VIEWER_TAB_ID);
-      }
-      if (next.length === 0 && closingActive && (target?.kind === 'game-project' || !activeChat)) {
-        setViewerOpen(false);
-      }
-      return next;
-    });
+    const nextTabs = openTabIds.filter(id => id !== tabId);
+    const closingActive = activeTabId === tabId;
+    const shouldCloseViewer = nextTabs.length === 0 && closingActive && (target?.kind === 'game-project' || !activeChat);
+    setOpenTabIds(prev => prev.filter(id => id !== tabId));
+    if (closingActive) {
+      setActiveTabId(nextTabs.at(-1) ?? NEW_VIEWER_TAB_ID);
+    }
+    if (shouldCloseViewer) {
+      setViewerOpen(false);
+      handledRequestedGameRef.current = null;
+      onRequestedGameIdChangeRef.current?.(null);
+    }
   };
 
   const handleCopyText = async (code: string) => {
@@ -2996,6 +3084,19 @@ export function SuperAgentWorkspace({
   }, [onOpenAgentSettings]);
 
   const agentStatus = useMemo(() => {
+    if (isCloudOnly) {
+      if (runtimesLoading && !runtimesDir) {
+        return { label: t('Cloud models'), detail: t('Loading cloud models…'), ready: false, count: 0, loading: true };
+      }
+      const pilotRuntime = availableRuntimes.find(rt => rt.id === PILOT_RUNTIME_ID);
+      const readyAgents = pilotRuntime && pilotRuntime.status === 'online'
+        ? pilotRuntime.agents.filter(item => item.installed && item.auth !== 'signed-out')
+        : [];
+      const modelCount = readyAgents.reduce((total, agent) => total + agent.models.length, 0);
+      return modelCount > 0
+        ? { label: t('Cloud models'), detail: t('{count} models available', { count: modelCount }), ready: true, count: readyAgents.length, loading: false }
+        : { label: t('Cloud models'), detail: t('Cloud models are temporarily unavailable.'), ready: false, count: 0, loading: false };
+    }
     if (!agentsLoaded) {
       return { label: t('Local Agents'), detail: t('Checking Agent runtimes…'), ready: false, count: 0, loading: true };
     }
@@ -3537,7 +3638,6 @@ export function SuperAgentWorkspace({
             requestedDesignModule={requestedDesignModule}
             browseGameTemplates={browseGameTemplates}
             isGameStudioRoute={isGameStudioRoute}
-            pricingInWorkspaceHeader={pricingInWorkspaceHeader}
             playingGameId={playingGameId}
             externalMirrorGame={externalMirrorGame}
             takingOverExternalGame={takingOverExternalGame}
@@ -3558,7 +3658,9 @@ export function SuperAgentWorkspace({
             agents={agents}
             agentsLoaded={agentsLoaded}
             runtimes={availableRuntimes}
-            localDirectAvailable={runtimesDir?.localDirectAvailable ?? true}
+            runtimesLoading={runtimesLoading}
+            onRefreshRuntimes={refreshRuntimes}
+            localDirectAvailable={isCloudOnly ? false : (runtimesDir?.localDirectAvailable ?? true)}
             launchHostAgent={launchHostAgent ?? null}
             onHostPromptCopied={copied => showToast(
               t(copied ? 'Prompt copied. Paste it into {host} to continue.' : 'Could not copy the prompt', { host: hostAppLabel(launchHostAgent) ?? '' }),
@@ -3718,6 +3820,7 @@ export function SuperAgentWorkspace({
           <Suspense fallback={<RouteSurfaceFallback compact />}>
             <ArtifactBrowserPane
               active={active}
+              openedGame={openedGame}
               studioMode={viewerStudioMode}
               chatId={activeChat?.id ?? null}
               previewBrowserSessionId={previewBrowserSessionIdRef.current}

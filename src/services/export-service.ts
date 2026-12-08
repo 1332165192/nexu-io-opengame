@@ -731,12 +731,10 @@ export class ExportService {
     if (!isUuid(projectId)) {
       throw new CloudError('PROJECT_NOT_FOUND', 'Project not found', { status: 404 });
     }
-    if (ctx.authMethod === 'oauth_bearer') {
-      await loadProjectOrThrow(this.db, ctx.workspaceId, projectId, {
-        allowTrashed: true,
-        auth: ctx,
-      });
-    }
+    await loadProjectOrThrow(this.db, ctx.workspaceId, projectId, {
+      allowTrashed: true,
+      auth: ctx,
+    });
     const limit = Math.max(1, Math.min(100, options.limit ?? 50));
     const rows = await this.db
       .select()

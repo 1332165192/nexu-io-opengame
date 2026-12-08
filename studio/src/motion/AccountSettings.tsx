@@ -1,14 +1,18 @@
 import {
+  dispatchCloudSignOutAccountChanged,
   hasDocumentCloudAuthMeta,
   isCloudSignOutDispatch,
   isKnownCloudGuest,
+  resolvePendingCloudDisklessMode,
   setCloudAuthHint,
   useCloudDisklessMode,
   useIsKnownCloudGuest,
 } from '../utils/cloudRuntime';
 import { markOdSilentSignInResolved, resetOdSilentSignInAfterSignIn, startOdSilentSignInIfEligible } from './odSilentSignIn';
+import { suppressOneTapAfterConfirmedLogout } from './googleOneTap';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
+import { resetMotionTrackingIdentity } from './trackingIdentity';
 import { startAccountLogin } from './accountLogin';
 export { buildLoginUrl } from './accountLogin';
 import { Button } from 'open-design-ui/button';
@@ -17,10 +21,12 @@ import * as tracking from './pageTracking';
 import type { StudioDestination } from './creativeStudios';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
 import { Tooltip } from "../components/ui/Tooltip";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Select } from '../components/ui/Select';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
+import { useMountEffect } from '../hooks/useMountEffect';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { useSubscriptionOpener } from './useSubscriptionOpener';
@@ -30,7 +36,7 @@ import { notifyProvidersChanged } from './useProviderDirectory';
 import { createOfferVisit, reportOfferClick, useOfferImpression, type OfferVisit } from './offerTracking';
 import { AccountOfferBadge } from './AccountOfferBadge';
 import { MultimodalUpgradeButton } from './MultimodalOfferCard';
-import { activeAccountOffer, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES } from './accountOffer';
+import { activeAccountOffer, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES, setHostedSubscriptionAccount } from './accountOffer';
 import { ModelAvatar, SettingsError, SettingsLoading } from './settingsPrimitives';
 import offerStyles from './GenerationOffer.module.css';
 import { clearActiveTemplateAttribution, consumePendingAttribution, evaluateEntitlementRefresh, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
@@ -40,6 +46,34 @@ import { saveUpgradeIntent } from './upgradeIntent';
 
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
+
+export interface PersonalAccessTokenRecord {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+const DEFAULT_PAT_SCOPES = [
+  'projects:read',
+  'projects:write',
+  'assets:read',
+  'assets:write',
+  'exports:write',
+  'media:generate',
+  'mcp:tools',
+] as const;
+
+function formatTokenDate(value: string | null): string {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toISOString().slice(0, 10);
+}
 
 /** Free and Go accounts are guided to Plus; other plans, unknown billing and signed-out accounts are not. */
 export interface CloudWorkspaceSummary {
@@ -56,6 +90,7 @@ export interface CloudAccountSummary extends AccountSummary {
   authMode?: 'oidc' | 'dev';
   authMethod?: 'session_cookie' | 'pat' | 'oauth_bearer' | 'oidc_jwt' | 'dev_bypass';
   upgradeHandoffEnabled?: boolean;
+  patAuthEnabled?: boolean;
   activeWorkspace?: CloudWorkspaceSummary | null;
   workspaces?: CloudWorkspaceSummary[];
   mediaEntitlement?: 'included' | 'not-included' | 'unknown';
@@ -71,6 +106,7 @@ interface CloudSummaryApiResponse {
   authMode?: 'oidc' | 'dev';
   authMethod?: CloudAccountSummary['authMethod'];
   upgradeHandoffEnabled?: boolean;
+  patAuthEnabled?: boolean;
   consoleUrl?: string;
   user?: {
     id?: string;
@@ -128,6 +164,7 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
       authMode: raw.authMode,
       authMethod: raw.authMethod,
       upgradeHandoffEnabled: raw.upgradeHandoffEnabled,
+      patAuthEnabled: Boolean(raw.patAuthEnabled),
       activeWorkspace: raw.activeWorkspace,
       workspaces: raw.workspaces,
       modelGateway: raw.modelGateway,
@@ -153,6 +190,7 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
     authMode: raw.authMode ?? 'oidc',
     authMethod: raw.authMethod,
     upgradeHandoffEnabled: raw.upgradeHandoffEnabled,
+    patAuthEnabled: Boolean(raw.patAuthEnabled),
     activeWorkspace: raw.activeWorkspace ?? null,
     workspaces: Array.isArray(raw.workspaces) ? raw.workspaces : [],
     mediaEntitlement: raw.billing?.mediaEntitlement,
@@ -314,6 +352,7 @@ function publishHostedAccount(value: CloudAccountSummary | null) {
     resetOdSilentSignInAfterSignIn();
   }
   hostedAccountSummary = value;
+  setHostedSubscriptionAccount(value);
   for (const listener of hostedAccountListeners) listener();
 }
 function subscribeHostedAccount(listener: () => void) {
@@ -408,6 +447,23 @@ export function markHostedAccountSignedOut(): void {
 }
 
 /**
+ * Sign out of the hosted cloud session via `/auth/logout` and clear all client-side
+ * session, One Tap / silent sign-in, SWR cache, and tracking identity state.
+ */
+export async function signOutHostedAccount(options?: { skipProviderRefresh?: boolean }): Promise<CloudAccountSummary> {
+  const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Could not sign out');
+  suppressOneTapAfterConfirmedLogout();
+  markAuthenticatedSession(false);
+  markHostedAccountSignedOut();
+  clearPrivateSwrCache();
+  resetMotionTrackingIdentity();
+  if (!options?.skipProviderRefresh) notifyProvidersChanged();
+  dispatchCloudSignOutAccountChanged();
+  return DEFAULT_CLOUD_GUEST_ACCOUNT;
+}
+
+/**
  * Refresh the hosted cloud account state in place after a popup sign-in completes.
  * Updates identity scope, hosted summary store, and provider directory without
  * clearing SWR caches prematurely if the summary request fails transiently.
@@ -440,6 +496,35 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
   } catch {
     return null;
   }
+}
+
+/**
+ * Probe the guest-safe `/auth/session` endpoint before hitting `/motion-api/account/summary`
+ * so canceling an OIDC popup never emits a 401 in browser DevTools.
+ * Falls back to `syncHostedAccountAfterSignIn()` only when `/auth/session` is unavailable.
+ */
+export async function probeHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  const change = hostedAccountChange;
+  try {
+    const response = await fetch('/auth/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (change !== hostedAccountChange) return null;
+    if (response.ok) {
+      const data = (await response.json().catch(() => null)) as { authenticated?: unknown } | null;
+      if (change !== hostedAccountChange) return null;
+      if (typeof data?.authenticated === 'boolean') {
+        if (!data.authenticated) return null;
+        return syncHostedAccountAfterSignIn();
+      }
+    }
+  } catch {
+    if (change !== hostedAccountChange) return null;
+    // Fall back to direct summary sync when the lightweight probe cannot be reached.
+  }
+  return syncHostedAccountAfterSignIn();
 }
 
 export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean }) {
@@ -618,6 +703,14 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
     if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
     setBusy(true);
     try {
+      if (name === 'logout' && await resolvePendingCloudDisklessMode()) {
+        try {
+          await signOutHostedAccount({ skipProviderRefresh: inGenerator });
+        } catch {
+          showToast(t('Could not sign out'), 'error');
+        }
+        return;
+      }
       const updated = attribution ? await startAccountLogin(attribution)
         : await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', {});
       if (!updated) return;
@@ -696,6 +789,7 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
 
 export function AccountSettings({ subscription = false, openProviders }: { subscription?: boolean; openProviders: () => void }) {
   const { t } = useI18n(), toast = useToast(), { state, busy, action, subscription: subscriptionOpener, refreshBilling, trackBrowserSignIn } = useAccountSignIn('account', toast.showToast);
+  const cloud = useCloudDisklessMode();
   const visit = useMemo(() => createOfferVisit({ settingsSection: subscription ? 'subscription' : 'account' }), [subscription]);
   const [refreshing, setRefreshing] = useState(false);
   const signedIn = state.account?.state === 'signed-in';
@@ -704,10 +798,11 @@ export function AccountSettings({ subscription = false, openProviders }: { subsc
     setRefreshing(true);
     try { await refreshBilling(); } finally { setRefreshing(false); }
   }
-  const account = state.account;
+  const account = state.account as CloudAccountSummary | null;
   const plan = upgradePlan(account);
   const name = account?.user?.name?.trim(), email = account?.user?.email, named = Boolean(name) && name!.toLowerCase() !== email?.toLowerCase();
   const showGuestAvatar = !signedIn;
+  const accountKey = `${account?.userId ?? email ?? ''}:${account?.activeWorkspace?.id ?? ''}`;
   return <div className="om-settings-page">
     {state.error ? <SettingsError retry={() => void state.refresh(true)} /> : !account ? <SettingsLoading /> : <>
       <div className="om-account-identity">
@@ -730,14 +825,222 @@ export function AccountSettings({ subscription = false, openProviders }: { subsc
           {signedIn && account.billingUnavailable && <div className="om-settings-row"><p className="om-muted">{t(account.billingError?.status === 403 ? "The billing service declined this request. Open Manage subscription to check your plan in OpenDesign." : "Couldn't load your plan and balance. Account models are unaffected and can be used as usual.")}</p><Button variant="ghost" className="om-button h-auto" disabled={refreshing} aria-busy={refreshing} onClick={() => void refreshUsage()}><RemixIcon name={refreshing ? 'loader-4-line' : 'refresh-line'} size={15} className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} />{t('Refresh')}</Button></div>}
           {signedIn && plan !== 'free' && <>{subscriptionOpener.button('manage_subscription')}{!plan && subscriptionOpener.link}</>}
         </section>
-      </> : <section className="om-card om-settings-row">
-        <div className="om-account-models-copy">
-          <h2 className="om-subtitle">{t('Your models, your choice')}</h2>
-          <p className="om-muted" data-quiet>{t('Use account models or connect your own API keys. Choose a default for each capability.')}</p>
-        </div>
-        <Button variant="ghost" className="om-button h-auto" onClick={openProviders}>{t('Model providers')}<RemixIcon name="arrow-right-line" size={15} /></Button>
-      </section>}
+      </> : <>
+        <section className="om-card om-settings-row">
+          <div className="om-account-models-copy">
+            <h2 className="om-subtitle">{t('Your models, your choice')}</h2>
+            <p className="om-muted" data-quiet>{t('Use account models or connect your own API keys. Choose a default for each capability.')}</p>
+          </div>
+          <Button variant="ghost" className="om-button h-auto" onClick={openProviders}>{t('Model providers')}<RemixIcon name="arrow-right-line" size={15} /></Button>
+        </section>
+        {cloud && signedIn && Boolean(account?.patAuthEnabled) && <WorkspaceTokens key={accountKey} showToast={toast.showToast} />}
+      </>}
     </>}
     <StudioToastViewport {...toast} />
   </div>;
+}
+
+function WorkspaceTokens({ showToast }: { showToast: ShowToast }) {
+  const { t } = useI18n();
+  const mounted = useRef(true);
+  const latestRead = useRef(0);
+  const [tokens, setTokens] = useState<PersonalAccessTokenRecord[] | null>(null);
+  const [tokensError, setTokensError] = useState(false);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenExpiryDays, setTokenExpiryDays] = useState('90');
+  const [creatingToken, setCreatingToken] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [createdToken, setCreatedToken] = useState<{ token: string; name: string } | null>(null);
+
+  async function loadTokens() {
+    if (!mounted.current) return;
+    const request = ++latestRead.current;
+    try {
+      const response = await gatewayRequest<{ tokens: PersonalAccessTokenRecord[] }>('tokens');
+      if (request !== latestRead.current) return;
+      setTokens(Array.isArray(response.tokens) ? response.tokens : []);
+      setTokensError(false);
+    } catch {
+      if (request === latestRead.current) setTokensError(true);
+    }
+  }
+
+  useMountEffect(() => {
+    mounted.current = true;
+    void loadTokens();
+    return () => {
+      mounted.current = false;
+      latestRead.current++;
+    };
+  });
+
+  function notify(message: string, tone: 'info' | 'error') {
+    if (mounted.current) showToast(message, tone);
+  }
+
+  async function createToken(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = tokenName.trim();
+    if (!trimmed) {
+      notify(t('Enter a name for this token'), 'error');
+      return;
+    }
+    setCreatingToken(true);
+    try {
+      const expiresInDays = tokenExpiryDays === 'never' ? null : Number(tokenExpiryDays);
+      // Omit explicit `scopes` so `createPat()` intersects DEFAULT_PAT_SCOPES with the user's live workspace role.
+      const response = await gatewayRequest<{
+        id?: string;
+        name?: string;
+        token: string;
+        scopes?: string[];
+        record?: PersonalAccessTokenRecord;
+      }>('tokens', 'POST', {
+        name: trimmed,
+        expiresInDays,
+      });
+      if (!mounted.current) return;
+      setCreatedToken({ token: response.token, name: response.name ?? response.record?.name ?? trimmed });
+      setTokenName('');
+      await loadTokens();
+      notify(t('Personal access token created'), 'info');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : t('Could not create token'), 'error');
+    } finally {
+      setCreatingToken(false);
+    }
+  }
+
+  async function revokeToken(id: string) {
+    setRevokingId(id);
+    try {
+      await gatewayRequest(`tokens/${encodeURIComponent(id)}`, 'DELETE');
+      await loadTokens();
+      notify(t('Token revoked'), 'info');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : t('Could not revoke token'), 'error');
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  async function copyCreatedToken() {
+    if (!createdToken) return;
+    const copied = await copyTextToClipboard(createdToken.token);
+    if (copied) notify(t('Token copied'), 'info');
+    else notify(t('Could not copy token'), 'error');
+  }
+
+  const activeTokens = (tokens ?? []).filter(item => !item.revokedAt);
+
+  return (
+    <section id="account-tokens" className="om-settings-section" aria-label={t('Personal access tokens')}>
+      <div className="om-settings-row">
+        <div>
+          <h2 className="om-subtitle">{t('Personal access tokens')}</h2>
+          <p className="om-muted">{t('Use a Bearer token to connect external MCP Agents or evaluation runners when OAuth 2.1 is unavailable.')}</p>
+        </div>
+        <Tooltip label={t('Refresh tokens')} wrap>
+          <IconButton
+            variant="ghost"
+            className="motion-icon-button"
+            aria-label={t('Refresh tokens')}
+            onClick={() => void loadTokens()}
+            icon={<RemixIcon name="refresh-line" size={17} />}
+          />
+        </Tooltip>
+      </div>
+
+      {createdToken && (
+        <div className="om-card om-card-stack" role="status" data-pat-created="true">
+          <div className="om-settings-row">
+            <strong>{t('Copy your new token now')} · {createdToken.name}</strong>
+            <div className="om-settings-actions">
+              <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => void copyCreatedToken()}>
+                <RemixIcon name="file-copy-line" size={15} />{t('Copy token')}
+              </Button>
+              <IconButton
+                variant="ghost"
+                className="motion-icon-button"
+                aria-label={t('Dismiss')}
+                onClick={() => setCreatedToken(null)}
+                icon={<RemixIcon name="close-line" size={16} />}
+              />
+            </div>
+          </div>
+          <p className="om-muted">{t('For security, this token is shown once and cannot be retrieved later.')}</p>
+          <code className="om-inset">{createdToken.token}</code>
+        </div>
+      )}
+
+      <form className="om-card om-card-stack" onSubmit={event => void createToken(event)}>
+        <div className="om-settings-row">
+          <label className="om-label" style={{ flex: 1 }}>
+            {t('Token name')}
+            <span className="om-field">
+              <input
+                type="text"
+                value={tokenName}
+                onChange={event => setTokenName(event.target.value)}
+                placeholder={t('e.g. Cursor laptop or CI runner')}
+                aria-label={t('Token name')}
+                maxLength={80}
+              />
+            </span>
+          </label>
+          <div className="om-label">
+            {t('Expiration')}
+            <Select
+              label={t('Expiration')}
+              value={tokenExpiryDays}
+              onCommit={setTokenExpiryDays}
+              options={[
+                { value: '30', label: t('30 days') },
+                { value: '90', label: t('90 days') },
+                { value: '365', label: t('1 year') },
+                { value: 'never', label: t('No expiration') },
+              ]}
+            />
+          </div>
+        </div>
+        <div className="om-settings-row">
+          <span className="om-muted">{t('Scopes')}: {DEFAULT_PAT_SCOPES.join(', ')}</span>
+          <Button variant="ghost" className="om-button h-auto" data-primary type="submit" disabled={creatingToken || !tokenName.trim()}>
+            <RemixIcon name="lock-line" size={15} />
+            {t(creatingToken ? 'Creating token…' : 'Create token')}
+          </Button>
+        </div>
+      </form>
+
+      <div className="om-card om-card-stack">
+        {tokensError ? (
+          <p className="om-muted">{t('Could not load personal access tokens.')}</p>
+        ) : tokens === null ? (
+          <p className="om-muted">{t('Loading tokens…')}</p>
+        ) : activeTokens.length === 0 ? (
+          <p className="om-muted">{t('No active personal access tokens yet.')}</p>
+        ) : (
+          activeTokens.map(item => (
+            <div className="om-preference-row" key={item.id}>
+              <div>
+                <strong>{item.name}</strong>
+                <p className="om-muted">
+                  <code>{item.tokenPrefix}…</code> · {t('Created')} {formatTokenDate(item.createdAt)} · {t('Expires')} {item.expiresAt ? formatTokenDate(item.expiresAt) : t('Never')}
+                  {item.lastUsedAt ? ` · ${t('Last used')} ${formatTokenDate(item.lastUsedAt)}` : ''}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                className="om-button h-auto"
+                disabled={revokingId === item.id}
+                onClick={() => void revokeToken(item.id)}
+              >
+                {t(revokingId === item.id ? 'Revoking…' : 'Revoke')}
+              </Button>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
 }

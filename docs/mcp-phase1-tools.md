@@ -19,14 +19,78 @@ Both stdio and Streamable HTTP at `/mcp` support the `2026-07-28` stateless prot
 
 Local public connections default to the `opendesign` Kernel v2 profile. Clients can use `opendesign_discover` and `tools/list` to inspect their workspace. `OPENDESIGN_MCP_KERNEL=legacy` selects the local `phase1` compatibility tools described below. The OpenMotion cloud `/mcp` endpoint uses `phase1-cloud` with 22 registered domain names. Its four Design Studio tools return `FEATURE_DEFERRED_P2` in Phase 1. Game tools and the four local capability/asset meta-tools are available through local profiles. Cloud asset imports support upload tickets, public HTTPS URLs and pinned workspace library assets. See [the per-profile registration lists](../shared/mcp-profiles.json).
 
-Hosted OpenGame accepts external clients over Streamable HTTP at `/mcp`. Open the MCP connection page in Studio to configure the client and authorize it with OAuth. The public `/connect/integration` route provides connection metadata. The external OAuth scopes are `mcp:tools`, `assets:read` and `media:generate`. External clients discover two tools via `tools/list`:
+### Local gateway HTTP authorization
+
+Direct loopback connections to the default local gateway have Read access without a token. To edit over HTTP, attach a Write or Admin Bearer token. Non-loopback listeners, cloud and hybrid modes, public origins and requests with proxy headers require a Bearer token. Set `APP_MCP_REQUIRE_AUTH=1` whenever a reverse proxy fronts the gateway, including a proxy on the same host. Forwarding headers cannot establish local access. Create client tokens in the direct local Studio or use a management credential for a gateway that requires authentication.
+
+- **Read** discovers standalone read-only tools and mixed tools with callable read actions, such as Kernel v2 publish status and the legacy game tune query. Mixed tools advertise the risk of their most consequential action, and their mutations still require the appropriate token scope. Token creation defaults an omitted scope to Read and rejects explicit values outside `read`, `write` and `admin`. Stored tokens with invalid scopes are rejected.
+- **Write** adds ordinary workspace operations. Discovery excludes Admin-only tools. Mixed tools such as Publish remain visible for their allowed actions, and calls to their privileged actions are rejected.
+- **Admin** also permits publishing changes, permanent Design or Motion project or comment deletion, Design source restoration, explicit Design or Game source removal or replacement, Brand Kit removal and automation batches or triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
+
+The legacy profile still requires a Write token for asset library listing and reads, provider inspection, and job listing and polling through its mixed tools. Read clients can use the dedicated Kernel v2 asset and job read tools and its capability discovery tool. Legacy game tune and WeChat status, as well as Asset Manage model search, are available with Read.
+
+These scopes apply to the local gateway over HTTP in both supported protocol flows. Local stdio keeps the same tool names and operations.
+
+#### Provision tokens for an authenticated gateway
+
+Generate 32 random bytes as lowercase hex with `openssl rand -hex 32`, saving them to an owner-readable file outside the application checkout. Set `APP_MCP_MANAGEMENT_TOKEN_FILE` to the file path before starting the standalone gateway. For Docker, mount the file read-only and set the variable to its container path. The gateway reads the credential at startup and accepts it only on MCP token management routes. An operator can use it to list, issue or revoke client tokens. Restart after replacing the management file.
+
+Issue a client token from the gateway host or through its configured HTTPS origin. The output contains the new client credential and should stay in a private file.
+
+```sh
+umask 077
+mcp_origin=http://127.0.0.1:4173
+mcp_response=$(mktemp)
+{ printf 'Authorization: Bearer '; cat "$APP_MCP_MANAGEMENT_TOKEN_FILE"; } |
+  curl --fail --silent --show-error --header @- \
+    --header "Origin: $mcp_origin" --header 'Content-Type: application/json' \
+    --data '{"label":"Remote Agent","scope":"read"}' \
+    --output "$mcp_response" "$mcp_origin/motion-api/mcp/tokens"
+```
+
+Use the same management credential with `GET /motion-api/mcp/tokens` to list token metadata, or `DELETE /motion-api/mcp/tokens/<id>` to revoke a client token. Send the gateway origin header on write requests as shown above.
+
+### Hosted OpenGame
+
+Open **MCP · Connect Agent** in Studio to connect an external client to the hosted `/mcp` endpoint using Streamable HTTP. The public `/connect/integration` route provides connection metadata. Authorize the client in your workspace. OAuth uses `mcp:tools` for the connection, `projects:read` and `projects:write` for game access, and `assets:read` and `media:generate` for media. If you connected before game access was available, authorize again to grant the project scopes. Run `tools/list` to see the tools available to your client.
 
 | Tool | Supported actions |
 | --- | --- |
+| `opendesign_project_read` | `list` the games you own in this workspace or `get` one by `projectId` and read its current version |
+| `opendesign_project_write` | `create` a private game with a title and a stable `requestId` |
+| `opendesign_file_read` | `list` game files or `read` a UTF-8 file by relative `path`. Supply `versionId` to pin the read. |
+| `opendesign_file_write` | `write` up to 100 UTF-8 source files together as one version, up to 8 MiB per batch. Supply `expectedVersionId` and a stable `requestId`. |
+| `opendesign_present` | Use `studio="game"`, `target="share"`, and `projectId` to manage a public link. Supply `versionId` only for `action="publish"`. The other actions are `status`, `stop`, and `resume`. |
 | `openmotion_media_use` | `inspect`, `reference`, `models` |
 | `openmotion_assets_use` | `generate`, `jobs`, `status`, `get`, `read`, `cancel`, `retry_save`, `resume` |
 
-Download saved asset versions with the authorized bearer token. Pilot uses a separate, turn-scoped game tool contract on the same endpoint.
+For example, ask your Agent to **make a game where I catch falling stars, save it, and open its private preview in Game Studio**. Substitute the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
+
+```text
+opendesign_project_write({"studio":"game","action":"create","title":"Catch the Stars","requestId":"stars-create-1"})
+opendesign_project_read({"studio":"game","action":"get","projectId":"<projectId>"})
+opendesign_file_write({"studio":"game","action":"write","projectId":"<projectId>","expectedVersionId":"<currentVersionId>","requestId":"stars-edit-1","files":[{"path":"index.html","content":"<!doctype html><meta charset=utf-8><title>Catch the Stars</title><style>@keyframes fall{from{top:0}to{top:90vh}}button{position:absolute;left:50%;animation:fall 3s linear infinite;font-size:2rem}</style><p>Catch the stars! Score: <output id=score>0</output></p><button aria-label='Catch star' onclick='score.value=Number(score.value)+1;this.style.left=Math.random()*85+`vw`'>⭐</button>"}]})
+```
+
+For a preview, open the returned `studioUrl` in the user's browser. `opendesign_project_read` with `action="get"`, successful project creation, and a successful file save all return this URL. Its `/studios/game?game=<id>` route selects the owned project and shows the current saved game in the private preview on the right. If the client cannot open a browser, give the user a clickable `studioUrl`. Keep Studio open while editing. The visible project preview checks for newly delivered game versions, including when the tab regains focus. An untouched preview updates automatically. During play, use **New version ready · Refresh** when you are ready to restart. Previewing requires no share action.
+
+To continue an existing game, use `opendesign_project_read` with `action="list"`, then `get` the selected project. List and read its files at the returned version before editing. If the write reports a conflict, get the current version again, read the affected files at that version, and merge the requested changes with the intervening edits. Submit the merged batch with the new `expectedVersionId` and a fresh `requestId`.
+
+Saving alone does not publish a game. Publish only when the user asks to share the current saved version, for example **publish this saved version and give me a public link**. The version must include `index.html`. If the version has changed since the user selected it, read the project again and confirm which version they want to share. Anyone with the public link can play that version without signing in. Return the `url`, sharing `status`, and `versionId` from the tool. Later saves appear in Studio. The public link keeps serving the published version until the user publishes another one.
+
+```text
+opendesign_present({"studio":"game","target":"share","action":"publish","projectId":"<projectId>","versionId":"<savedVersionId>"})
+```
+
+Use `status` to check sharing. Before the first publication, `status` is `unshared` and both `url` and `versionId` are `null`. If the user asks to stop sharing, `stop` disables the public link and returns `status="stopped"`, a null `url`, and the last shared `versionId`. If they ask to share it again, `resume` restores the same link and version with `status="published"`. Studio’s private embedded preview stays available when sharing is stopped.
+
+```text
+opendesign_present({"studio":"game","target":"share","action":"status","projectId":"<projectId>"})
+opendesign_present({"studio":"game","target":"share","action":"stop","projectId":"<projectId>"})
+opendesign_present({"studio":"game","target":"share","action":"resume","projectId":"<projectId>"})
+```
+
+Media downloads from Assets require the authorized bearer token. Pilot uses its own turn-scoped game contract on this endpoint.
 
 ## Optional native template presentation
 
@@ -434,7 +498,7 @@ The remix accepts optional `genre`, `style`, `setting` and `orientation` overrid
 
 `openmotion_game_tune` inspects and live-tunes the numeric and boolean feel parameters declared in a game's `tuning.json` without reloading the preview or rewriting source JS. `action="get"` returns the parameter schema, current and saved values and presets, and is read-only. `action="apply_draft"` pushes `patch` values (clamped to each parameter's min/max) over the live bridge, optionally focusing 2–5 parameter ids with `focusIds` and explaining the change in `note`, and renders an inline tuning card in the conversation; supplying a stored `presetId` instead of `patch` applies that preset. `action="propose_presets"` offers 2–3 named feel presets with an optional `presetId` to apply one immediately. `action="commit"` writes `tuning.json` atomically for the applied values, and `action="reset"` restores the saved values. Draft values stay in memory until commit; built-in templates are read-only and must be remixed first. Live values reach the preview through the Studio bridge, so Agents and Studio share one state; actual gameplay feel and human acceptance remain separate.
 
-To edit a saved copy, call `opendesign_studio_action(studio="game", action="customize", projectId, params={subAction:"get"})`. The result includes the copy’s remix manifest, persisted selection and current Shelf revision. Send `params={subAction:"save", customization, shelfRevision}` with the complete selection and the returned `shelfRevision`. A conflicting edit returns HTTP 409. Read the copy again before choosing which changes to keep. A hosted Pilot turn must also be bound to that game and revision. The hosted phase-one dispatcher exposes `openmotion_game_customize` with `id`, `subAction` and the same save fields. On hosted OpenGame, game tools require a Pilot turn token bound to the game.
+To edit a saved copy, call `opendesign_studio_action(studio="game", action="customize", projectId, params={subAction:"get"})`. The result includes the copy’s remix manifest, persisted selection and current Shelf revision. Send `params={subAction:"save", customization, shelfRevision}` with the complete selection and the returned `shelfRevision`. A conflicting edit returns HTTP 409. Read the copy again before choosing which changes to keep. A hosted Pilot turn must also be bound to that game and revision. The hosted phase-one dispatcher exposes `openmotion_game_customize` with `id`, `subAction` and the same save fields. On hosted OpenGame, these customization tools require a Pilot turn token bound to the game. External clients use the [hosted game project tools](#hosted-opengame).
 
 Hosted template copies accept an optional `customization` object on `openmotion_game_create(action="remix")` and the remix HTTP endpoint. Its `skinId`, numeric `params` map and `images` map refer to choices, ranges and artwork slots in the selected publication’s `game.json.remix`. Images may be raster data URLs or a hero choice from that manifest. Supply the same publication, request ID and customization on retry. Play, export and Pilot read the confirmed settings and artwork from the resulting Shelf project.
 
@@ -446,7 +510,9 @@ When a game references a pinned workspace asset, ZIP and channel exports include
 
 
 
-`openmotion_game_community` is available through the hosted workspace dispatcher with the `projects:read` scope. External OpenGame clients use the two media tools listed above. The read-only tool searches the Community tab's index of public posts that people who make small games follow, so an Agent can look for ideas before `openmotion_game_create`. It reads through the server's Community loader (`gateway/game-community.ts`), the same list the Community tab shows: the feed at `APP_COMMUNITY_FEED_URL` when one is configured (HTTPS, cached five minutes), otherwise the snapshot shipped in `shared/game-community-feed.json`; `dataSource.kind` says which (`remote` or `bundled`). It never opens a source page, posts, likes or writes. Inputs are all optional: `query` (every word must match a title, summary, source, topic or tag name, in English or Chinese), `type` (`earnings`, `platform`, `howto`, `trend`), `gamePlatform`, `region`, `topicId`, `tags` (ids from the shared tag table in `shared/game-tags.ts`; a post must carry all of them), `since`/`until` (`publishedAt`, inclusive), `limit` (1–50) and `offset`, or `id` for one post. `view` selects `posts` (default, newest first with `total` and `nextOffset`), `hot_posts` and `hot_topics` (the same boards and heat formula as the Community tab, over `days`, default 30) or `tags` (the tag table, topics and filter values with post counts). Each post carries `id`, bilingual `title`, `summary` and `keyPoints` in our own wording (the quoted `excerpt` is left out so Agents read and cite the original), `sourceUrl`, `sourceName`, `publishedAt`, `type`, `gamePlatform`, `region`, `topicId`/`topic`, `tags`, `engagement` as read on the original, `heat` and `selfReported`. Tags follow from existing fields (type, platform, region, genre, topic, signal, self-reported) and are merged with the tags an editor added. Results are an index of external originals: cite `sourceUrl`; revenue and user numbers may be the author's own claim and are never a promise of earnings; use posts for ideas and build with original art, names and levels. Unknown tag or topic ids return `INVALID_ARGUMENT`, an unknown `id` returns `NOT_FOUND`. The OpenDesign kernel reaches the same query with `opendesign_catalog(kind="community", action="list"|"search"|"get", query?, filters?, limit?, cursor?)`.
+`openmotion_game_community` is available through the hosted workspace dispatcher with the `projects:read` scope. The read-only tool searches the same public posts shown in Game Studio’s News tab. The server caches `https://releases.open-design.ai/open-game/feeds/game-community-feed.json` for five minutes. Set `APP_COMMUNITY_FEED_URL` to use another public HTTPS feed, or `APP_FEEDS_OFFLINE=1` to use the bundled snapshot. If a refresh fails, the server serves the last successful response for that URL. When no such response is available, it uses `shared/game-community-feed.json`. Results identify the source in `dataSource.kind` (`remote` or `bundled`).
+
+Inputs are all optional: `query` (every word must match a title, summary, source, topic or tag name, in English or Chinese), `type` (`earnings`, `platform`, `howto`, `trend`), `gamePlatform`, `region`, `topicId`, `tags` (ids from the shared tag table in `shared/game-tags.ts`; a post must carry all of them), `since`/`until` (`publishedAt`, inclusive), `limit` (1–50) and `offset`, or `id` for one post. `view` selects `posts` (default, newest first with `total` and `nextOffset`), `hot_posts` and `hot_topics` (the same boards and heat formula as the Community tab, over `days`, default 30) or `tags` (the tag table, topics and filter values with post counts). Each post carries `id`, bilingual `title`, `summary` and `keyPoints` in our own wording (the quoted `excerpt` is left out so Agents read and cite the original), `sourceUrl`, `sourceName`, `publishedAt`, `type`, `gamePlatform`, `region`, `topicId`/`topic`, `tags`, `engagement` as read on the original, `heat` and `selfReported`. Tags follow from existing fields (type, platform, region, genre, topic, signal, self-reported) and are merged with the tags an editor added. Results are an index of external originals: cite `sourceUrl`; revenue and user numbers may be the author's own claim and are never a promise of earnings; use posts for ideas and build with original art, names and levels. Unknown tag or topic ids return `INVALID_ARGUMENT`, an unknown `id` returns `NOT_FOUND`. The OpenDesign kernel reaches the same query with `opendesign_catalog(kind="community", action="list"|"search"|"get", query?, filters?, limit?, cursor?)`.
 
 In the cloud workspace dispatcher, call `openmotion_assets_use` with `{"action":"search_game_props","query":"vehicle"}` to find bundled 3D models. Use the returned ID with `{"action":"import_game_prop","gameId":"<owned-game-id>","catalogId":"opengame-kits:vehicles/drift_coupe","palette":"glacier"}`. The supported palettes are `original` (default), `glacier`, and `ember`. Load the returned project-relative GLB path in the game. The same revision includes its attribution file. A game with the updated `vendor/VisualKit.js` can also restyle individual instances with `applySemanticPalette(scene, { primary: "#467bad" })`.
 
@@ -464,3 +530,11 @@ Files and HTTP/MCP share the same workspace. Client HTML is served unchanged; au
 Each copy from Studio home, the template library dialog, or Brand Story gets a fresh `copyAttemptId`. The copy result and any manual fallback text share that ID. A read can be linked to its originating copy only when the request carries that copy’s `copyAttemptId`. Examples of briefs without this ID include those copied from the workspace command palette, template guide, MCP connection page, and website gallery. The Recreate action on MCP Apps recommendation cards also omits the ID whether it copies the brief or sends it to the host.
 
 Instructions from the three attributed surfaces direct the agent to install and connect when needed, check the connected tool’s input schema, and retry once with only `templateId` if the tool rejects optional metadata. Attribution must never force an upgrade or block template use. Old servers may therefore read templates without copy attribution. Ship the receiving version before the paired website change when complete attribution is required.
+
+## Approve agent web publication
+
+Cloud Web deploy (including resume and new-link operations) and unpublish calls require a Studio approval. Status and list calls do not. Modern MCP clients with URL elicitation support receive an input-required result; other clients receive an approval link. Open the link, review the project and action, approve, then retry the original call with the returned approval ID. The server binds the approval to the current OpenDesign sign-in, target and parameters. Approvals expire after five minutes and are single use. Restarting the standalone backend clears pending approvals.
+
+On a local macOS desktop, approval opens a system confirmation. Linux desktop confirmation uses Zenity when installed. On Windows, headless or Docker installations, provision a separate operator-only approval credential (32 random bytes encoded as 64 lowercase hexadecimal characters) in an owner-readable file outside the checkout. Set `APP_PUBLISH_APPROVAL_TOKEN_FILE` to that file's path before starting the server; mount the file read-only for Docker. Enter the credential directly on the Studio approval page, never in the agent conversation. Keep this credential distinct from the MCP management and client credentials. When an operator credential is configured, the approval page requires it instead of a system dialog. When neither desktop confirmation nor the operator credential is available, agent publication remains pending. Studio's direct publish controls remain available. Hosted local development with the explicitly insecure `AUTH_MODE=dev` setting uses its dev tenant for browser approval and Studio controls; explicit Bearer and MCP calls still require approval. Do not expose a dev-mode instance to untrusted clients.
+
+The standalone runtime trusts its local OS and Studio browser. An agent with unrestricted access to that same OS, connector credentials or Studio browser has authority beyond MCP; isolate such agents from the publication operator.

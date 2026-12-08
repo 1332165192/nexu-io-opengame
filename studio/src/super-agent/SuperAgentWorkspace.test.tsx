@@ -4910,6 +4910,58 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
 const firstGamePublication = '55555555-5555-4555-8555-555555555555';
 const nextGamePublication = '66666666-6666-4666-8666-666666666666';
 
+it('follows the owned game opened by the Game Studio route only while its preview is active', async () => {
+  setCachedCloudDisklessMode(true);
+  setCloudAuthHint('authenticated');
+  const settings = window.happyDOM.settings;
+  const loadFrames = settings.enableIframePageLoading;
+  settings.enableIframePageLoading = false;
+  onTestFinished(() => {
+    settings.enableIframePageLoading = loadFrames;
+    setCloudAuthHint(null);
+    setCachedCloudDisklessMode(null);
+  });
+
+  const game = { ...communityGames[0], id: 'owned-preview', title: 'Owned preview', source: 'mine' as const,
+    external: undefined, multiplayer: false, status: 'ready', playUrl: '/motion-api/games/owned-preview/play/index.html' };
+  const fallback = globalThis.fetch;
+  let revision = 'opening';
+  let cardReads = 0;
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = new URL(String(input), location.href);
+    if (url.pathname === '/cloud-api/games') return Response.json({ games: [], counts: { all: 0 }, total: 0, nextOffset: null });
+    if (url.pathname === `/cloud-api/games/${game.id}/card`) {
+      cardReads++;
+      return Response.json({ ...game, deliveredShelfRevision: revision });
+    }
+    if (url.pathname === `/cloud-api/games/${game.id}/preview-url`) {
+      const pin = url.searchParams.get('revision');
+      return Response.json({ url: `/signed/${pin}/index.html`, revision: pin });
+    }
+    return fallback(input, init);
+  });
+  const render = (active: boolean) => act(async () => root.render(<I18nProvider initialLocale="en">
+    <SuperAgentWorkspace active={active} isGameStudioRoute chatId={null} requestedMode="game" requestedGameId={game.id}
+      onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+      onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
+  </I18nProvider>));
+  const frame = () => container.querySelector<HTMLIFrameElement>('.om-sa-viewer iframe');
+  await render(true);
+  await flush();
+  expect(frame()?.src).toContain('/signed/opening/index.html');
+
+  await render(false);
+  const before = cardReads;
+  revision = 'external-save';
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(cardReads).toBe(before);
+  expect(frame()).toBeNull();
+
+  await render(true);
+  await flush();
+  expect(frame()?.src).toContain('/signed/external-save/index.html');
+});
+
 it.each(['game route', 'reskin tile'] as const)('copies the opened Prism trial from the %s and sends later edits to that copy', async entry => {
   setCachedCloudDisklessMode(true);
   setCloudAuthHint('authenticated');
@@ -11409,4 +11461,61 @@ it('closes the private chat and its SSE stream when the visitor signs out in pla
   expect(container.textContent).not.toContain('Build me a playable neon game');
   expect(MockEventSource.instances.filter(instance => !instance.closed)).toEqual([]);
   expect(chatRequests.length).toBe(requestsBeforeSignOut);
+});
+
+it('syncs requestedGameId on feed Next switch and clears it when closing the game viewer', async () => {
+  const onRequestedGameIdChange = vi.fn();
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/motion-api/games') || url.includes('/cloud-api/games')) {
+      return jsonResponse({ games: [] });
+    }
+    return baseFetch(input, init);
+  });
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          requestedMode="game"
+          requestedGameId="community-little-prince"
+          onRequestedGameIdChange={onRequestedGameIdChange}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+  await flush();
+
+  const viewer = container.querySelector('.om-sa-viewer');
+  expect(viewer).toBeTruthy();
+
+  // Clicking Next game in the feed rail notifies the router callback with the newly active game id.
+  const nextBtn = viewer?.querySelector<HTMLButtonElement>('.om-gf-rail button[aria-label="Next game"]')!;
+  expect(nextBtn).toBeTruthy();
+  onRequestedGameIdChange.mockClear();
+  await act(async () => nextBtn.click());
+  await flush();
+  expect(onRequestedGameIdChange).toHaveBeenCalled();
+  const switchedId = onRequestedGameIdChange.mock.calls.at(-1)?.[0];
+  expect(typeof switchedId).toBe('string');
+  expect(switchedId).not.toBe('community-little-prince');
+
+  // Closing the viewer clears the `?game=` URL parameter cleanly.
+  const closeBtn = viewer?.querySelector<HTMLButtonElement>('button[aria-label="Close viewer"]')!;
+  expect(closeBtn).toBeTruthy();
+  onRequestedGameIdChange.mockClear();
+  await act(async () => closeBtn.click());
+  await flush();
+  expect(onRequestedGameIdChange).toHaveBeenCalledWith(null);
 });

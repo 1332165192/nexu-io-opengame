@@ -60,13 +60,17 @@ export interface AuthMiddlewareDeps {
   isPilotTurnActive?: (claims: PilotTurnClaims) => Promise<boolean>;
 }
 
-/** What the cloud Pilot Agent may do on `/mcp` during one turn: game and media tools, no admin or exports. */
+/**
+ * What the cloud Pilot Agent may do on `/mcp` during one turn: game, Motion project, media and export tools, no
+ * admin. Exports are allowed because the local Agent can export a Motion video too (OPEND-6350).
+ */
 export const PILOT_TURN_SCOPES: readonly PatScope[] = [
   'projects:read',
   'projects:write',
   'assets:read',
   'assets:write',
   'media:generate',
+  'exports:write',
   'mcp:tools',
 ];
 
@@ -83,7 +87,12 @@ function buildWwwAuthenticateHeader(resourceMetadataUrl: string, error?: string)
   return parts.join(', ');
 }
 
-function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string, product: AppConfig['APP_PRODUCT']) {
+function buildMcpAuthGuidance(
+  publicOrigin: string,
+  resourceMetadataUrl: string,
+  product: AppConfig['APP_PRODUCT'],
+  patAuthEnabled: boolean,
+) {
   const server = product === 'opengame' ? 'opengame' : 'openmotion';
   const origin = publicOrigin.replace(/\/+$/, '');
   return {
@@ -93,7 +102,7 @@ function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string,
     installGuideAudience: 'agent' as const,
     connectPageUrl: `${origin}/mcp-setup`,
     postAuthorizationInstructions: cloudMcpPostAuthorizationInstructions(origin),
-    patSettingsUrl: `${origin}/settings/account#tokens`,
+    ...(patAuthEnabled ? { patSettingsUrl: `${origin}/settings/account#account-tokens` } : {}),
     resourceMetadataUrl,
     cli: {
       codex: `codex mcp add ${server} --url '${origin}/mcp' && codex mcp login ${server}`,
@@ -120,6 +129,7 @@ async function resolveBearerAuth(
 
   // 2. Personal Access Token (`om_pat_<prefix>_<secret>`).
   if (isPatToken(token)) {
+    if (!deps.config.PAT_AUTH_ENABLED) return null;
     return verifyPat(deps.store, token, {
       authMode: deps.config.AUTH_MODE,
       cache: deps.cache,
@@ -190,7 +200,11 @@ async function resolvePilotTurnAuth(
     email: membership.user.email,
     displayName: membership.user.displayName,
     avatarUrl: membership.user.avatarUrl,
-    pilotTurn: { gameId: claims.gameId, chatId: claims.chatId, turnId: claims.turnId },
+    pilotTurn: {
+      ...(claims.gameId !== undefined ? { gameId: claims.gameId } : {}),
+      chatId: claims.chatId,
+      turnId: claims.turnId,
+    },
   };
 }
 
@@ -368,7 +382,12 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
     const authHeader = c.req.header('authorization');
     const cookies = parseCookies(c.req.header('cookie'));
     const hasSessionCookie = Boolean(readBrowserSessionToken(cookies));
-    const authGuidance = buildMcpAuthGuidance(deps.config.APP_PUBLIC_ORIGIN, oauthCfg.resourceMetadataUrl, deps.config.APP_PRODUCT);
+    const authGuidance = buildMcpAuthGuidance(
+      deps.config.APP_PUBLIC_ORIGIN,
+      oauthCfg.resourceMetadataUrl,
+      deps.config.APP_PRODUCT,
+      deps.config.PAT_AUTH_ENABLED,
+    );
 
     // If an Authorization header is present, verify Bearer token strictly.
     if (authHeader !== undefined) {

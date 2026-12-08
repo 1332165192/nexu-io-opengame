@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useI18n } from "../i18n/I18n";
+import { useArtifactViewActive } from "../motion/ArtifactViewState";
 import {
   EDITOR_ASSET_AUTO_RELEASE_MS,
   EDITOR_ASSET_ESCAPE_HATCH_MS,
@@ -129,6 +130,7 @@ export function useEditorAssetReadiness({
   unreachableProject,
   compositionMissing,
   showToast,
+  dismissToast,
   onReloadPreview,
 }: {
   projectId: string | null;
@@ -136,9 +138,13 @@ export function useEditorAssetReadiness({
   unreachableProject: boolean;
   compositionMissing: boolean;
   showToast: ShowToastFn;
+  dismissToast?: (id: number) => void;
   onReloadPreview?: () => void;
 }) {
   const { t } = useI18n();
+  const active = useArtifactViewActive();
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const assetPhase = usePlayerStore((s) => s.assetReadinessPhase);
   const failed = usePlayerStore((s) => s.assetReadinessFailed);
   const skipped = usePlayerStore((s) => s.assetReadinessSkipped);
@@ -161,8 +167,16 @@ export function useEditorAssetReadiness({
 
   const reportedGenRef = useRef<number>(-1);
   const retrySequenceRef = useRef(0);
+  const failureToastIdRef = useRef<number | null>(null);
   const onReloadPreviewRef = useRef(onReloadPreview);
   onReloadPreviewRef.current = onReloadPreview;
+
+  const dismissFailureToast = useCallback(() => {
+    if (failureToastIdRef.current !== null) {
+      dismissToast?.(failureToastIdRef.current);
+      failureToastIdRef.current = null;
+    }
+  }, [dismissToast]);
 
   const notifyFailuresRef = useRef<(failures: readonly PreviewAssetFailure[], generation: number) => void>(
     () => {},
@@ -184,10 +198,12 @@ export function useEditorAssetReadiness({
         }
         const remainingAfterDomRetry = usePlayerStore.getState().assetReadinessFailed;
         if (remainingAfterDomRetry.length === 0) {
-          showToast(t("Assets reloaded"), "info", "feedback");
+          dismissFailureToast();
+          if (activeRef.current) showToast(t("Assets reloaded"), "info", "feedback");
           return;
         }
         if (onReloadPreviewRef.current && hasNonDomRetryableFailure(remainingAfterDomRetry)) {
+          dismissFailureToast();
           onReloadPreviewRef.current();
           return;
         }
@@ -196,28 +212,40 @@ export function useEditorAssetReadiness({
       }
       const remaining = await retryFailedPreviewAssets();
       if (remaining.length === 0) {
-        showToast(t("Assets reloaded"), "info", "feedback");
+        dismissFailureToast();
+        if (activeRef.current) showToast(t("Assets reloaded"), "info", "feedback");
         return;
       }
       notifyFailuresRef.current(remaining, gen);
     } finally {
       usePlayerStore.getState().setAssetReadinessRetrying(false);
     }
-  }, [projectId, showToast, t]);
+  }, [dismissFailureToast, projectId, showToast, t]);
 
   const notifyFailures = useCallback(
     (failures: readonly PreviewAssetFailure[], generation: number) => {
-      if (failures.length === 0) return;
+      if (!activeRef.current || failures.length === 0) return;
+      dismissFailureToast();
       const attemptKey = `asset-retry-${generation}-${++retrySequenceRef.current}`;
-      showToast(formatAssetFailureMessage(failures, t), "error", "feedback", {
+      failureToastIdRef.current = showToast(formatAssetFailureMessage(failures, t), "error", "feedback", {
         key: attemptKey,
         label: t("Retry"),
         onClick: retryFailedAssets,
       });
     },
-    [retryFailedAssets, showToast, t],
+    [dismissFailureToast, retryFailedAssets, showToast, t],
   );
   notifyFailuresRef.current = notifyFailures;
+
+  useEffect(() => {
+    if (!active || suppress) {
+      dismissFailureToast();
+    }
+  }, [active, suppress, dismissFailureToast]);
+
+  useEffect(() => () => {
+    dismissFailureToast();
+  }, [projectId, dismissFailureToast]);
 
   useEffect(() => {
     activeRetryRunner = retryFailedAssets;
@@ -230,6 +258,7 @@ export function useEditorAssetReadiness({
 
   useEffect(() => {
     if (
+      !active ||
       suppress ||
       blocking ||
       assetPhase !== "ready" ||
@@ -240,7 +269,7 @@ export function useEditorAssetReadiness({
     }
     reportedGenRef.current = loadGeneration;
     notifyFailures(failed, loadGeneration);
-  }, [suppress, blocking, assetPhase, failed, loadGeneration, notifyFailures]);
+  }, [active, suppress, blocking, assetPhase, failed, loadGeneration, notifyFailures]);
 
   return {
     blocking,

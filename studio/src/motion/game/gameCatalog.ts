@@ -834,9 +834,11 @@ export const gameApi = {
       if (inflightGameCatalog === run) inflightGameCatalog = null;
     });
   },
+  cloudCard: (id: string, signal?: AbortSignal) =>
+    motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card`, { signal }),
   lookup: async (id: string, templatePublicationId?: string, playDetails = false) => {
     if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}${playDetails ? '&details=play' : ''}`);
-    if (getCachedCloudDisklessMode()) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card`);
+    if (getCachedCloudDisklessMode()) return gameApi.cloudCard(id);
     return (await gameApi.catalog()).games.find(game => game.id === id);
   },
   search: (

@@ -62,6 +62,18 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: APP_PUBLIC_ORIGIN
+            - name: APP_COMMUNITY_FEED_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_COMMUNITY_FEED_URL
+                  optional: true
+            - name: APP_FEEDS_OFFLINE
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_FEEDS_OFFLINE
+                  optional: true
             - name: PREVIEW_PUBLIC_ORIGIN
               valueFrom:
                 configMapKeyRef:

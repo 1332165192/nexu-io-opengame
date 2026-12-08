@@ -1207,6 +1207,7 @@ const LEGACY_HOOK_MAP: Readonly<Record<string, V2HookId>> = {
   bf_modal_image: 'campaign_cta',
   bf_modal_discount: 'campaign_cta',
   explore_bf_hero: 'campaign_cta',
+  explore_bf_grid: 'campaign_cta',
   model_hub_bf_pill: 'campaign_cta',
   model_hub_upgrade: 'plan_tier_gate',
   model_hub_signin: 'onboarding_signin',

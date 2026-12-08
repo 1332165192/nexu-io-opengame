@@ -163,7 +163,7 @@ export function buildOAuth21Config(
     resourceUrl,
     resourceMetadataUrl,
     product: config.APP_PRODUCT,
-    supportedScopes: config.APP_PRODUCT === 'opengame' ? ['mcp:tools', 'assets:read', 'media:generate'] : [...DEFAULT_PAT_SCOPES],
+    supportedScopes: config.APP_PRODUCT === 'opengame' ? ['mcp:tools', 'assets:read', 'media:generate', 'projects:read', 'projects:write'] : [...DEFAULT_PAT_SCOPES],
     verifiedHttpsHosts: parseAllowedHttpsHosts(config.OAUTH_DCR_ALLOWED_HTTPS_HOSTS),
     blockedHttpsHosts: parseHttpsHostList(config.OAUTH_DCR_BLOCKED_HTTPS_HOSTS),
     dcrRateLimitPerMin: config.OAUTH_DCR_RATE_LIMIT_PER_MIN ?? 30,
@@ -806,11 +806,15 @@ interface ConsentPermissionGroup {
   detail: string;
 }
 
-function summarizeConsentScopes(scopes: readonly string[]): ConsentPermissionGroup[] {
+function summarizeConsentScopes(scopes: readonly string[], productName: 'OpenGame' | 'OpenMotion'): ConsentPermissionGroup[] {
   const remaining = new Set(scopes);
   const groups: ConsentPermissionGroup[] = [];
 
-  if (remaining.has('projects:read') && remaining.has('projects:write')) {
+  if (productName === 'OpenGame') {
+    if (remaining.delete('projects:read')) groups.push({ title: '读取我的游戏', detail: '查看游戏源码、分享状态和已分享的版本' });
+    if (remaining.delete('projects:write')) groups.push({ title: '创建和修改我的游戏', detail: '保存游戏，创建任何人可打开的链接，或停止分享和恢复分享' });
+    if (remaining.delete('mcp:tools')) groups.push({ title: '通过 MCP 连接 OpenGame', detail: '在当前 Agent 中调用云端创作工具' });
+  } else if (remaining.has('projects:read') && remaining.has('projects:write')) {
     remaining.delete('projects:read');
     remaining.delete('projects:write');
     groups.push({
@@ -854,6 +858,7 @@ const MCP_CLIENT_GLYPH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 const CHECK_ICON_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`;
 
 export function renderOAuthConsentHtml(input: {
+  productName?: 'OpenGame' | 'OpenMotion';
   clientName: string;
   redirectUri?: string;
   /** True when the HTTPS redirect host is on the verified platform list. */
@@ -876,7 +881,8 @@ export function renderOAuthConsentHtml(input: {
     )
     .join('\n');
 
-  const permissionItems = summarizeConsentScopes(input.scopes)
+  const productName = input.productName ?? 'OpenMotion';
+  const permissionItems = summarizeConsentScopes(input.scopes, productName)
     .map(
       (item) => `<li class="perm-item">
           <span class="perm-check">${CHECK_ICON_SVG}</span>
@@ -936,7 +942,7 @@ export function renderOAuthConsentHtml(input: {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>授权 ${escapeHtml(input.clientName)} — OpenMotion</title>
+  <title>授权 ${escapeHtml(input.clientName)} — ${productName}</title>
   <link rel="icon" href="/design-system/brand/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/design-system/ui.css">
   <style>
@@ -1258,7 +1264,7 @@ export function renderOAuthConsentHtml(input: {
   <div class="shell">
     <div class="brand-bar">
       <span class="brand-bar-mark">${OPENDESIGN_MARK_SVG}</span>
-      <span>OpenMotion</span>
+      <span>${productName}</span>
     </div>
     <main>
       <div class="bridge" aria-hidden="true">
@@ -1270,7 +1276,7 @@ export function renderOAuthConsentHtml(input: {
         </span>
         <span class="bridge-tile bridge-tile-od">${OPENDESIGN_MARK_SVG}</span>
       </div>
-      <h1>授权 ${escapeHtml(input.clientName)} 连接 OpenMotion</h1>
+      <h1>授权 ${escapeHtml(input.clientName)} 连接 ${productName}</h1>
       <p class="client-sub">
         ${clientSubHtml}
       </p>

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import {
   WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
   isInitializeRequest,
   isJsonContentType,
   readRequestBody,
@@ -24,6 +25,7 @@ import {
 } from '../auth/oauth21.ts';
 import { PILOT_SHELF_REVISION_HEADER } from '../auth/pilot-turn-token.ts';
 import type { AuthContext } from '../contracts/auth.ts';
+import { hasMcpEnvelope, modernMcpVersion } from '../../shared/mcp-modern.ts';
 import type { AppConfig } from '../infra/config.ts';
 import {
   mcpEventsChannel,
@@ -37,6 +39,7 @@ import {
   loadOptionalTemplatePresentation,
   type McpSessionState,
 } from './server.ts';
+import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import type { McpToolDispatcher } from './tool-dispatcher.ts';
 
 export const DEFAULT_MCP_SESSION_TTL_SEC = 86_400; // 24 hours
@@ -268,6 +271,7 @@ function normalizeStreamableHttpRequest(request: Request): Request {
 export interface McpHttpTransportDeps {
   config: AppConfig;
   dispatcher: McpToolDispatcher;
+  externalGameTool?: ExternalGameProjectTool;
   sessionStore: McpSessionStore;
   eventBus?: McpEventBusPort;
   rateLimiter?: Pick<RateLimiter, 'consume'>;
@@ -414,6 +418,8 @@ export class McpStreamableHttpHandler {
     if (shelfRevision === null) {
       return jsonRpcErrorResponse(400, -32602, 'Invalid X-Shelf-Revision header');
     }
+    const protocolVersion = request.headers.get('mcp-protocol-version');
+    const modern = hasMcpEnvelope(parsedBody) || Boolean(protocolVersion && protocolVersion >= modernMcpVersion);
     const incomingSessionId = request.headers.get('mcp-session-id')?.trim() || null;
     const isInit = isInitializeRequest(parsedBody);
     let sessionState: McpSessionState | null = null;
@@ -462,12 +468,13 @@ export class McpStreamableHttpHandler {
         }
       : undefined;
 
-    const mediaOnly = this.deps.config.APP_PRODUCT === 'opengame' && auth.authMethod !== 'pilot_turn';
+    const hostedOpenGame = this.deps.config.APP_PRODUCT === 'opengame' && auth.authMethod !== 'pilot_turn';
     const templatePresentation =
-      !mediaOnly && sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
+      !hostedOpenGame && sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
 
     const server = createPerRequestMcpServer({
-      mediaOnly,
+      hostedOpenGame,
+      externalGameTool: this.deps.externalGameTool,
       auth,
       sessionState,
       dispatcher: this.deps.dispatcher,
@@ -477,6 +484,14 @@ export class McpStreamableHttpHandler {
       ...(shelfRevision ? { shelfRevision } : {}),
     });
 
+    if (modern) {
+      const handler = createMcpHandler(() => server, { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0 });
+      try {
+        return await handler.fetch(request, { parsedBody, authInfo: toSdkAuthInfo(auth) });
+      } finally {
+        await handler.close();
+      }
+    }
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

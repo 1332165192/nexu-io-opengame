@@ -54,6 +54,7 @@ import {
   SESSION_COOKIE_NAME,
   clearCookie,
   createBrowserSession,
+  hasActiveBrowserSessionToken,
   isHttpsOrigin,
   isSilentSessionCookieName,
   oidcEndSessionOnLogoutCacheKey,
@@ -86,6 +87,8 @@ const UPGRADE_ALLOWED_TARGET_PREFIXES = [
   '/zh/pricing',
 ] as const;
 const PUBLIC_PRICING_TARGET_PREFIXES = ['/pricing', '/plans', '/zh/pricing'] as const;
+// Attribution the upgrade handoff may forward to the console. Studio's cloud subscription and plan links emit
+// `od_placement_id`, so the allowlist must carry it or placement attribution survives the direct console URL only.
 const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'billing',
   'surface',
@@ -102,6 +105,7 @@ const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'od_ref_work',
   'ref',
   'test_run_id',
+  'od_placement_id',
   'game_id',
   'template_id',
   'utm_source',
@@ -422,6 +426,7 @@ export interface AuthRoutesDeps extends AuthMiddlewareDeps {
   oauth21?: OAuth21Config;
   cloudTracking?: CloudTrackingHandle;
   onBrowserLogout?: (sessionKey: string) => Promise<void>;
+  onPatRevoked?: (tokenId: string) => Promise<void>;
 }
 
 const AUTH_ATTR_COOKIE_NAME = 'om_auth_attr';
@@ -1230,6 +1235,27 @@ function renderAuthPopupCallbackResponse(options: {
       await deps.oidc.endSession(cachedIdToken);
     }
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+  });
+
+  /**
+   * Lightweight guest-safe browser session probe.
+   * Always returns HTTP 200 with a boolean `authenticated` flag so popup-close
+   * checks never generate console 401 noise when a visitor cancels sign-in.
+   */
+  app.get('/auth/session', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    c.header('Vary', 'Cookie, Authorization');
+    if (deps.config.AUTH_MODE === 'dev') {
+      return c.json({ authenticated: true, authMode: deps.config.AUTH_MODE }, 200);
+    }
+    const rawSession = readBrowserSessionToken(parseCookies(c.req.header('cookie')));
+    const authenticated = rawSession
+      ? await hasActiveBrowserSessionToken(deps.store, rawSession, {
+          authMode: deps.config.AUTH_MODE,
+          cache: deps.cache,
+        })
+      : false;
+    return c.json({ authenticated, authMode: deps.config.AUTH_MODE }, 200);
   });
 
   app.get('/auth/me', authMiddleware, async (c) => {
@@ -2162,6 +2188,7 @@ function renderAuthPopupCallbackResponse(options: {
     }
 
     const html = renderOAuthConsentHtml({
+      productName: deps.config.APP_PRODUCT === 'opengame' ? 'OpenGame' : 'OpenMotion',
       clientName: validated.client.clientName,
       redirectUri: validated.redirectUri,
       redirectHostVerified: isVerifiedOAuthRedirectUri(validated.redirectUri, oauthCfg.verifiedHttpsHosts),
@@ -2391,12 +2418,18 @@ function renderAuthPopupCallbackResponse(options: {
   // -------------------------------------------------------------------------
 
   app.get('/motion-api/tokens', authMiddleware, async (c) => {
+    if (!deps.config.PAT_AUTH_ENABLED) {
+      return c.json({ code: 'PAT_AUTH_DISABLED', error: 'Personal access tokens are disabled on this server.' }, 403);
+    }
     const auth = getAuthContext(c);
     const tokens = await listPats(deps.store, auth);
     return c.json({ tokens });
   });
 
   app.post('/motion-api/tokens', authMiddleware, async (c) => {
+    if (!deps.config.PAT_AUTH_ENABLED) {
+      return c.json({ code: 'PAT_AUTH_DISABLED', error: 'Personal access tokens are disabled on this server.' }, 403);
+    }
     const auth = getAuthContext(c);
     // Restrict PAT minting to browser sessions or dev bypass (prevent PAT-minting-PAT privilege loops).
     if (auth.authMethod !== 'session_cookie' && auth.authMethod !== 'dev_bypass') {
@@ -2430,6 +2463,9 @@ function renderAuthPopupCallbackResponse(options: {
   });
 
   app.delete('/motion-api/tokens/:id', authMiddleware, async (c) => {
+    if (!deps.config.PAT_AUTH_ENABLED) {
+      return c.json({ code: 'PAT_AUTH_DISABLED', error: 'Personal access tokens are disabled on this server.' }, 403);
+    }
     const auth = getAuthContext(c);
     if (auth.authMethod !== 'session_cookie' && auth.authMethod !== 'dev_bypass') {
       return c.json(
@@ -2444,6 +2480,9 @@ function renderAuthPopupCallbackResponse(options: {
     const revoked = await revokePat(deps.store, auth, tokenId);
     if (!revoked) {
       return c.json({ code: 'NOT_FOUND', error: 'Token not found or already revoked' }, 404);
+    }
+    if (deps.onPatRevoked) {
+      await deps.onPatRevoked(tokenId).catch(() => {});
     }
     return c.json({ ok: true, id: tokenId });
   });

@@ -430,7 +430,18 @@
     "Logo animation (motion scene)": "Logo 动画",
     "Sale promo (motion scene)": "大促宣传",
     "Kinetic type (motion scene)": "动态文字",
-    "Vertical short (motion scene)": "竖屏短片"
+    "Vertical short (motion scene)": "竖屏短片",
+    "List (generations view)": "列表",
+    "Large (generations view)": "大图",
+    "Pinned (sidebar)": "已置顶",
+    "Generate with a model": "直接用模型生成",
+    "High-fidelity images, up to 16 references": "高保真出图，最多 16 张参考图",
+    "Latest Seedream, low-cost 1K/2K images": "最新一代 Seedream，低价 1K/2K 出图",
+    "Up to 1080p video, 4–30s": "最高 1080p 视频，4–30 秒",
+    "Native 1080p video with references": "原生 1080p 视频，支持参考图",
+    "Fast, budget-friendly 720p video": "快速、低价的 720p 视频",
+    "Design scenarios": "设计场景",
+    "High-detail 1K/2K images and edits, up to 5 references": "高细节 1K/2K 出图与改图，最多 5 张参考图"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -863,7 +874,18 @@
     "Casual (game genre)": "ハイパーカジュアル",
     "Strategy (game genre)": "ストラテジー・タワーディフェンス",
     "Horror (game genre)": "ホラー",
-    "Platformer (game genre)": "プラットフォーマー"
+    "Platformer (game genre)": "プラットフォーマー",
+    "List (generations view)": "リスト",
+    "Large (generations view)": "大サイズ",
+    "Pinned (sidebar)": "ピン留め",
+    "Generate with a model": "モデルで直接生成",
+    "High-fidelity images, up to 16 references": "高精細な画像、参照画像は最大 16 枚",
+    "Latest Seedream, low-cost 1K/2K images": "最新 Seedream、低コストで 1K/2K 画像",
+    "Up to 1080p video, 4–30s": "最大 1080p の動画、4〜30 秒",
+    "Native 1080p video with references": "ネイティブ 1080p 動画、参照画像に対応",
+    "Fast, budget-friendly 720p video": "高速・低価格の 720p 動画",
+    "Design scenarios": "デザインシーン",
+    "High-detail 1K/2K images and edits, up to 5 references": "高精細な 1K/2K 画像生成と編集、参照画像は最大 5 枚"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1296,7 +1318,18 @@
     "Casual (game genre)": "하이퍼 캐주얼",
     "Strategy (game genre)": "전략·타워 디펜스",
     "Horror (game genre)": "호러",
-    "Platformer (game genre)": "플랫포머"
+    "Platformer (game genre)": "플랫포머",
+    "List (generations view)": "목록",
+    "Large (generations view)": "크게",
+    "Pinned (sidebar)": "고정됨",
+    "Generate with a model": "모델로 바로 생성",
+    "High-fidelity images, up to 16 references": "고품질 이미지, 참조 이미지 최대 16장",
+    "Latest Seedream, low-cost 1K/2K images": "최신 Seedream, 저렴한 1K/2K 이미지",
+    "Up to 1080p video, 4–30s": "최대 1080p 영상, 4–30초",
+    "Native 1080p video with references": "네이티브 1080p 영상, 참조 이미지 지원",
+    "Fast, budget-friendly 720p video": "빠르고 저렴한 720p 영상",
+    "Design scenarios": "디자인 시나리오",
+    "High-detail 1K/2K images and edits, up to 5 references": "고디테일 1K/2K 이미지 생성·편집, 참조 이미지 최대 5장"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1729,7 +1762,18 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategie & Tower Defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Plattformer"
+    "Platformer (game genre)": "Plattformer",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Groß",
+    "Pinned (sidebar)": "Angeheftet",
+    "Generate with a model": "Direkt mit einem Modell generieren",
+    "High-fidelity images, up to 16 references": "Bilder in hoher Wiedergabetreue, bis zu 16 Referenzen",
+    "Latest Seedream, low-cost 1K/2K images": "Neuestes Seedream, günstige 1K/2K-Bilder",
+    "Up to 1080p video, 4–30s": "Video bis 1080p, 4–30 s",
+    "Native 1080p video with references": "Natives 1080p-Video mit Referenzen",
+    "Fast, budget-friendly 720p video": "Schnelles, günstiges 720p-Video",
+    "Design scenarios": "Design-Szenarien",
+    "High-detail 1K/2K images and edits, up to 5 references": "Detailreiche 1K/2K-Bilder und -Bearbeitung, bis zu 5 Referenzen"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2162,7 +2206,18 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Stratégie et tower defense",
     "Horror (game genre)": "Horreur",
-    "Platformer (game genre)": "Plateforme"
+    "Platformer (game genre)": "Plateforme",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Grand",
+    "Pinned (sidebar)": "Épinglés",
+    "Generate with a model": "Générer directement avec un modèle",
+    "High-fidelity images, up to 16 references": "Images haute fidélité, jusqu’à 16 références",
+    "Latest Seedream, low-cost 1K/2K images": "Le dernier Seedream, images 1K/2K à petit prix",
+    "Up to 1080p video, 4–30s": "Vidéo jusqu’à 1080p, 4 à 30 s",
+    "Native 1080p video with references": "Vidéo 1080p native avec références",
+    "Fast, budget-friendly 720p video": "Vidéo 720p rapide et économique",
+    "Design scenarios": "Scénarios de design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Images et retouches 1K/2K très détaillées, jusqu’à 5 références"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2595,7 +2650,18 @@
     "Casual (game genre)": "Гиперказуальные",
     "Strategy (game genre)": "Стратегии и Tower Defense",
     "Horror (game genre)": "Хоррор",
-    "Platformer (game genre)": "Платформер"
+    "Platformer (game genre)": "Платформер",
+    "List (generations view)": "Список",
+    "Large (generations view)": "Крупно",
+    "Pinned (sidebar)": "Закреплённые",
+    "Generate with a model": "Создать с помощью модели",
+    "High-fidelity images, up to 16 references": "Изображения высокой точности, до 16 референсов",
+    "Latest Seedream, low-cost 1K/2K images": "Новейший Seedream, недорогие изображения 1K/2K",
+    "Up to 1080p video, 4–30s": "Видео до 1080p, 4–30 с",
+    "Native 1080p video with references": "Нативное видео 1080p с референсами",
+    "Fast, budget-friendly 720p video": "Быстрое и недорогое видео 720p",
+    "Design scenarios": "Сценарии дизайна",
+    "High-detail 1K/2K images and edits, up to 5 references": "Детальные изображения и правки 1K/2K, до 5 референсов"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3028,7 +3094,18 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estrategia y defensa de torres",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataformas"
+    "Platformer (game genre)": "Plataformas",
+    "List (generations view)": "Lista",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fijados",
+    "Generate with a model": "Genera directamente con un modelo",
+    "High-fidelity images, up to 16 references": "Imágenes de alta fidelidad, hasta 16 referencias",
+    "Latest Seedream, low-cost 1K/2K images": "El Seedream más reciente, imágenes 1K/2K de bajo coste",
+    "Up to 1080p video, 4–30s": "Vídeo de hasta 1080p, 4–30 s",
+    "Native 1080p video with references": "Vídeo 1080p nativo con referencias",
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido y económico",
+    "Design scenarios": "Escenarios de diseño",
+    "High-detail 1K/2K images and edits, up to 5 references": "Imágenes y ediciones 1K/2K muy detalladas, hasta 5 referencias"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3461,7 +3538,18 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estratégia e tower defense",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataforma"
+    "Platformer (game genre)": "Plataforma",
+    "List (generations view)": "Lista",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fixados",
+    "Generate with a model": "Gere direto com um modelo",
+    "High-fidelity images, up to 16 references": "Imagens de alta fidelidade, até 16 referências",
+    "Latest Seedream, low-cost 1K/2K images": "O Seedream mais recente, imagens 1K/2K de baixo custo",
+    "Up to 1080p video, 4–30s": "Vídeo de até 1080p, 4–30 s",
+    "Native 1080p video with references": "Vídeo 1080p nativo com referências",
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido e barato",
+    "Design scenarios": "Cenários de design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Imagens e edições 1K/2K com muitos detalhes, até 5 referências"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3894,7 +3982,18 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategia e tower defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "List (generations view)": "Elenco",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fissati",
+    "Generate with a model": "Genera direttamente con un modello",
+    "High-fidelity images, up to 16 references": "Immagini ad alta fedeltà, fino a 16 riferimenti",
+    "Latest Seedream, low-cost 1K/2K images": "L’ultimo Seedream, immagini 1K/2K a basso costo",
+    "Up to 1080p video, 4–30s": "Video fino a 1080p, 4–30 s",
+    "Native 1080p video with references": "Video 1080p nativo con riferimenti",
+    "Fast, budget-friendly 720p video": "Video 720p veloce ed economico",
+    "Design scenarios": "Scenari di design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Immagini e modifiche 1K/2K ricche di dettagli, fino a 5 riferimenti"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4327,6 +4426,17 @@
     "Casual (game genre)": "Hiper gündelik",
     "Strategy (game genre)": "Strateji ve kule savunması",
     "Horror (game genre)": "Korku",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Büyük",
+    "Pinned (sidebar)": "Sabitlenenler",
+    "Generate with a model": "Doğrudan bir modelle oluştur",
+    "High-fidelity images, up to 16 references": "Yüksek doğrulukta görseller, en fazla 16 referans",
+    "Latest Seedream, low-cost 1K/2K images": "En yeni Seedream, düşük maliyetli 1K/2K görseller",
+    "Up to 1080p video, 4–30s": "1080p’ye kadar video, 4–30 sn",
+    "Native 1080p video with references": "Referanslı yerel 1080p video",
+    "Fast, budget-friendly 720p video": "Hızlı, bütçe dostu 720p video",
+    "Design scenarios": "Tasarım senaryoları",
+    "High-detail 1K/2K images and edits, up to 5 references": "Yüksek detaylı 1K/2K görsel üretimi ve düzenleme, en fazla 5 referans"
   }
 }

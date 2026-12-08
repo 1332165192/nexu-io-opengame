@@ -10,7 +10,7 @@ import { memo, Suspense, useCallback, useMemo, useRef, useState, type ReactNode 
 import { exploreCommunities, findMediaStudio, findTechniqueStudio, type CreativeStudio, type ExploreCommunity, type MediaStudio } from '../../../shared/studio-catalog';
 import type { GalleryTemplate, TemplatePage } from '../../../shared/catalog';
 import type { ExploreFilters, TemplateCollection } from './workspacePageRouting';
-import { languages, useI18n, type Locale } from '../i18n/I18n';
+import { ensureActiveLocaleNamespaces, languages, useI18n, type Locale } from '../i18n/I18n';
 import { Select } from '../components/ui/Select';
 import { CoverPlaceholder } from '../components/ui/CoverPlaceholder';
 import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
@@ -34,7 +34,7 @@ import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import { NewsColumn } from './HomeNews';
 import { MotionTemplateShelf } from './MotionTemplateShelf';
 import { HomeGameShelf } from './HomeGameShelf';
-import { HOME_COMMUNITY_PATH } from './homeRoutes';
+import { HOME_COMMUNITY_I18N_NAMESPACES, HOME_COMMUNITY_PATH } from './homeRoutes';
 import { lazyWithChunkReload } from '../utils/chunkReload';
 import { useInRouterContext, useLocation } from 'react-router';
 import { ExploreBlackFridaySpotlight } from './ExploreBlackFridaySpotlight';
@@ -48,6 +48,7 @@ import { destinationTarget, reportCreativeClick, type CreativeTarget } from './e
 import { skillCategoryId } from './pageTracking';
 import { optionId, send, slugField } from './reporting';
 import { ExploreDesignSection } from '../design/scenes/ExploreDesignSection';
+import { HomeDesignShelf } from '../design/scenes/HomeDesignShelf';
 import type { DesignTabId } from '../design/scenes/DesignSceneTabs';
 import { scenarioDefinitions, type ScenarioId } from '../../../shared/scenarios';
 import { communityGames, coverUrl, genreLabels } from './game/gameCatalog';
@@ -57,7 +58,13 @@ import './sceneDiscovery.css';
 
 // Home-only blocks load with the page that shows them, keeping model-hub catalogs and the game feed out of Explore's static graph.
 const HomeLanding = lazyWithChunkReload(() => import('./HomeLanding').then(m => ({ default: m.HomeLanding })));
-const HomeCommunity = lazyWithChunkReload(() => import('./HomeCommunity').then(m => ({ default: m.HomeCommunity })));
+const HomeCommunity = lazyWithChunkReload(async () => {
+  const [page] = await Promise.all([
+    import('./HomeCommunity'),
+    ensureActiveLocaleNamespaces(HOME_COMMUNITY_I18N_NAMESPACES).catch(() => {}),
+  ]);
+  return { default: page.HomeCommunity };
+});
 
 type ExploreArea = Parameters<typeof reportCreativeClick>[1];
 const track = (area: ExploreArea, element: Parameters<typeof reportCreativeClick>[2], target: CreativeTarget = {}) => reportCreativeClick('explore', area, element, target);
@@ -128,6 +135,8 @@ type ExploreProps = {
   onOpenAgent?: () => void;
   /** Owner-provided checkout-return marker so the hero stays covered while Explore is inside `<Activity>`. */
   onMarkHeroCheckoutReturn?: (entryId: string) => void;
+  /** Same as onMarkHeroCheckoutReturn, for the Black Friday card beside the home model grid. */
+  onMarkGridCheckoutReturn?: (entryId: string) => void;
   active: boolean;
   filters: ExploreFilters;
 };
@@ -303,7 +312,7 @@ function FeaturedStudios({ onOpenGame, onSkill, onNavigate, onChooseStudio }: {
   const studios = featuredStudios.filter(([id]) => gamesEnabled || id !== 'game');
   const cards = {
     game: featuredGames.map(game => <StoryCard key={game.id}
-      title={localizedGameTitle(game, locale)} poster={coverUrl(game) ?? ''} labels={[t(genreLabels[game.genre])]} coverCaption tryGame
+      title={localizedGameTitle(game, locale)} poster={coverUrl(game) ?? ''} labels={[t(genreLabels[game.genre], undefined, 'game genre')]} coverCaption tryGame
       onClick={() => onOpenGame(game.id)} />),
     motion: featuredMotion.map(skill => <StoryCard key={skill.id}
       title={skill.title} poster={skill.cover?.poster ?? ''} labels={[t(skill.category)]} coverCaption onClick={() => {
@@ -704,13 +713,15 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
   }
   return <main className="om-explore" data-home-landing={isExploreHome || undefined}>
     {isExploreHome && <Suspense fallback={null}><HomeLanding showCampaignHero={showBlackFridayHero} active={props.active} onExpireCampaign={expireHeroCampaign}
-      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onOpenModelHub={props.onModelHub}
+      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onMarkGridCheckoutReturn={props.onMarkGridCheckoutReturn}
+      onOpenModelHub={props.onModelHub} onOpenModel={target => props.onNavigate(target)}
       onOpenAgent={() => props.onOpenAgent ? props.onOpenAgent() : props.onBuildGameInSuperAgent?.()} /></Suspense>}
     {showBlackFridayHero && !isExploreHome && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign}
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
       {gamesEnabled && <HomeGameShelf onOpenGame={id => openGame(id)} onOpenAll={() => openGame(undefined, 'templates')} />}
-      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} tracking={{ page: 'explore', area: 'explore_feed' }} />
+      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={8} tracking={{ page: 'explore', area: 'explore_feed' }} />
+      {props.onSelectDesignScene && props.onOpenDesignProject && <HomeDesignShelf active={props.active} onSelectDesignScene={props.onSelectDesignScene} onOpenProject={props.onOpenDesignProject} />}
       {gamesEnabled && <NewsColumn onOpen={() => openGame(undefined, 'templates')} />}
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>

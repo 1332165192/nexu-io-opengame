@@ -6,7 +6,13 @@ import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
 import { gameCustomizeFields } from '../game-tools.ts';
 import { canvasPresets } from '../composition-canvas.ts';
-import type { StudioOperationSpec, StudioSpec } from './types.ts';
+import type { StudioApprovalPolicy, StudioOperationSpec, StudioSpec } from './types.ts';
+import { webPublishReadOnlySubActions } from '../web-publish.ts';
+
+export const cloudWebPublishPolicy = {
+  approvalPolicy: 'external_action' satisfies StudioApprovalPolicy,
+  readOnlySubActions: webPublishReadOnlySubActions,
+} as const;
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], additionalProperties = false) => ({
   type: 'object',
@@ -103,6 +109,7 @@ const gameStudioSpec: StudioSpec = {
         room: { type: 'string', maxLength: 100 },
         movementThreshold: { type: 'number', minimum: 0, maximum: 100 },
         expectedPhase: { type: 'string', maxLength: 64 },
+        requireSelfTests: { type: 'boolean', description: 'Fail playtest when runSelfTests() is missing, invalid or failing. Studio-authored source also requires a passing result before ready.' },
         waitForReadyMs: { type: 'integer', minimum: 0, maximum: 30000 },
         query: { anyOf: [{ type: 'string', maxLength: 500 }, { type: 'object', additionalProperties: true }] },
         containerAudit: { type: 'boolean' },

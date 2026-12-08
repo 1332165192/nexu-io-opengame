@@ -12,7 +12,7 @@ import { APP_COMMIT, normalizeAppCommit, resolveAppCommit, resolveFullAppCommit 
 import { buildUnifiedAiGenerationEvent, deliverSessionEventsInChunks, loadSessionTrackingContext } from '../shared/session-trace-common.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentErrorSignature, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentErrorSignature, superAgentFailedStages, toolFailureFields, toolInputFields, webLoginStages } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, resolvePosthogConfig, resolveTracertConfig, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -23,6 +23,7 @@ import { phase1Tools, validateInput } from '../shared/phase1-tools.ts';
 import { toolNames } from '../tracking/events.ts';
 import { identifyHost } from '../tracking/host.ts';
 import { transport } from './http.ts';
+import { mcpHttpFor } from '../gateway/mcp-http.ts';
 import type { PendingEvent } from '../tracking/core.ts';
 
 function packet(): PendingEvent {
@@ -718,6 +719,7 @@ test('upgrade links track one result per stdio and HTTP MCP inspect, excluding W
   let plan = 'free';
   t.mock.method(gateway.account, 'summary', async () => ({ state: 'signed-in', plan, billingUnavailable: false }));
   const http = transport(store, { tracking, runtimeRoot: pluginRoot });
+  const { token } = await mcpHttpFor(store).tokenStore.create('MCP tracking fixture', 'write', 'http://localhost:4173/mcp');
   const callPhase1 = async (payload: unknown) => {
     const response = await http('/motion-api/phase1/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     assert.equal(response.status, 200);
@@ -751,7 +753,7 @@ test('upgrade links track one result per stdio and HTTP MCP inspect, excluding W
       await tracking.flush();
       assert.equal(upgradeEvents().length, before);
 
-      const remote = await http('/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      const remote = await http('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({
         jsonrpc: '2.0', id: tier, method: 'tools/call', params: { name: 'openmotion_media_use', arguments: { action: 'inspect' } },
       }) });
       assert.equal(remote.status, 200);
@@ -1884,3 +1886,48 @@ test('session trace delivery dual-writes $ai_generation to PostHog and Tracert a
   assert.equal(midTr[0].batch[0].properties.$ai_input[0].content.length, 4_096);
   assert(Buffer.byteLength(JSON.stringify(midTr[0].batch[0])) <= TRACERT_EVENT_BYTES);
 }, false)));
+
+test('account_sign_in_result admits api producer with closed web failure and silent_sync cancel attribution while remaining non-studio', () => {
+  assert.deepEqual(omEvents.account_sign_in_result.producers, ['mcp', 'api']);
+  assert.equal(Object.hasOwn(studioEvents, 'account_sign_in_result'), false);
+
+  const sent: PendingEvent[] = [];
+  const apiTracker = createTracker({
+    registry: omEvents,
+    entrypoint: 'api',
+    enabled: true,
+    flushIntervalMs: 0,
+    maxQueue: 16,
+    send: async (events) => {
+      sent.push(...events);
+      return 'accepted';
+    },
+  });
+
+  const base = {
+    attempt_id: crypto.randomUUID(),
+    source_product: 'opengame',
+    source_detail: 'silent_sync',
+    hook_id: 'silent_sync',
+    connector_version: 'web-oidc',
+    resumed: false,
+    duration_ms: 42,
+  } as const;
+
+  assert.equal(apiTracker.track('account_sign_in_result', { ...base, outcome: 'success', is_new_user: true }), 'queued');
+  assert.equal(apiTracker.track('account_sign_in_result', { ...base, outcome: 'cancelled', cancel_source: 'silent_sync' }), 'queued');
+  for (const stage of webLoginStages) {
+    assert.equal(validProperties(omEvents, 'account_sign_in_result', {
+      ...base,
+      outcome: 'failure',
+      web_failed_stage: stage,
+      error_code: 'credentials_rejected',
+      error_kind: 'invalid_state',
+      http_status: 401,
+    }), true, stage);
+  }
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'failure', web_failed_stage: 'RAW_STAGE' }), false);
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'cancelled', cancel_source: 'other' }), false);
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'success', is_new_user: 'yes' }), false);
+  assert.equal(sent.length, 0);
+});

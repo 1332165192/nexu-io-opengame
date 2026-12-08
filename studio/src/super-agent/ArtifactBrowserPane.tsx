@@ -114,6 +114,7 @@ import { GameTuningDrawer } from './GameTuningDrawer';
 import { gameTuningActions, useGameTuningSession } from './gameTuningStore';
 import { SlidersHorizontal } from '../icons/RemixIcons';
 import { GamePreviewAudioControl } from './GamePreviewAudioControl';
+import { readyShelfRevision, useGamePreviewDelivery } from './useGamePreviewDelivery';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -1263,6 +1264,7 @@ function getGamePreviewBuildState(
 
 function GameProjectArtifactView({
   artifact,
+  deliveryCard,
   bundledMatch,
   communityMatch,
   isTrial,
@@ -1306,6 +1308,7 @@ function GameProjectArtifactView({
   onPlayWhileBuilding,
 }: {
   artifact: SuperAgentArtifact;
+  deliveryCard?: GameCard;
   bundledMatch?: GameCard;
   communityMatch?: GameCard;
   isTrial: boolean;
@@ -1361,11 +1364,13 @@ function GameProjectArtifactView({
   const trialPublication = gameTrialPublication(artifact.url);
   const presentedKey = artifact.presentedAt ?? '';
   const revisionKey = `${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
-  const targetPlayableRevision = artifact.playableRevision || artifact.revision || '';
+  const deliveredRevision = readyShelfRevision(deliveryCard);
+  const targetPlayableRevision = deliveredRevision || artifact.playableRevision || artifact.revision || '';
 
-  const [mountedState, setMountedState] = useState<{ artifactId: string; revision: string; reloadKey: number }>(() => ({
+  const [mountedState, setMountedState] = useState(() => ({
     artifactId: artifact.id,
     revision: targetPlayableRevision,
+    shelfRevision: deliveredRevision,
     reloadKey,
   }));
   const hasInteractedRef = useRef(false);
@@ -1376,20 +1381,22 @@ function GameProjectArtifactView({
   }, []);
 
   useEffect(() => {
+    const next = { artifactId: artifact.id, revision: targetPlayableRevision, shelfRevision: deliveredRevision, reloadKey };
     if (mountedState.artifactId !== artifact.id || mountedState.reloadKey !== reloadKey) {
       hasInteractedRef.current = false;
-      setMountedState({ artifactId: artifact.id, revision: targetPlayableRevision, reloadKey });
+      setMountedState(next);
       return;
     }
     if (targetPlayableRevision && targetPlayableRevision !== mountedState.revision && !hasInteractedRef.current) {
-      setMountedState({ artifactId: artifact.id, revision: targetPlayableRevision, reloadKey });
+      setMountedState(next);
     }
-  }, [artifact.id, reloadKey, targetPlayableRevision, mountedState.artifactId, mountedState.revision, mountedState.reloadKey]);
+  }, [artifact.id, reloadKey, targetPlayableRevision, deliveredRevision, mountedState]);
 
-  const effectiveRevision =
-    mountedState.artifactId === artifact.id && mountedState.reloadKey === reloadKey
-      ? mountedState.revision
-      : targetPlayableRevision;
+  // A draft becoming ready should request its delivered files on the first playable render.
+  const useMountedRevision = mountedState.artifactId === artifact.id && mountedState.reloadKey === reloadKey
+    && (!deliveredRevision || hasInteractedRef.current);
+  const effectiveRevision = useMountedRevision ? mountedState.revision : targetPlayableRevision;
+  const mountedShelfRevision = useMountedRevision ? mountedState.shelfRevision : deliveredRevision;
 
   const [bundledBlobUrl, setBundledBlobUrl] = useState<string | null>(null);
   const [handoffText, setHandoffText] = useState<string | null>(() => (projectId ? storedInstruction(projectId) : null));
@@ -1398,7 +1405,7 @@ function GameProjectArtifactView({
   const lastMetaProjectIdRef = useRef(metaIdentity);
 
   useEffect(() => {
-    const instantMeta = matchCurrentFeedGame(artifact, gameFeed?.currentGame) ?? bundledMatch ?? communityMatch ?? null;
+    const instantMeta = deliveryCard ?? matchCurrentFeedGame(artifact, gameFeed?.currentGame) ?? bundledMatch ?? communityMatch ?? null;
     const switchedProject = lastMetaProjectIdRef.current !== metaIdentity;
     lastMetaProjectIdRef.current = metaIdentity;
     if (switchedProject) {
@@ -1432,6 +1439,7 @@ function GameProjectArtifactView({
         updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
+      if (deliveryCard) return;
       // A pinned gallery card and the detail route both represent the same published template.
       if (trialPublication && instantMeta.source === 'template' && instantMeta.templatePublicationId === trialPublication) return;
     }
@@ -1482,7 +1490,7 @@ function GameProjectArtifactView({
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [artifact.id, projectId, trialPublication, revisionKey, bundledMatch, communityMatch]);
+  }, [artifact.id, projectId, trialPublication, revisionKey, bundledMatch, communityMatch, deliveryCard]);
 
   const { hasPlayablePreview, isBuilding, stalledBuild, isDraftOrFailed } = previewBuild;
   const showEditProgress = Boolean(
@@ -1558,16 +1566,17 @@ function GameProjectArtifactView({
 
   const cloudPreview = useCloudDisklessMode() || Boolean(isolatedPreviewOrigin());
   const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
+  const previewRevision = selectedRevision ?? mountedShelfRevision;
   const previewPublication = trialPublication ?? (gameMeta?.id === projectId ? gameMeta.templatePublicationId : undefined);
   const defaultPreviewUrl = useMemo(() => {
     if (bundledBlobUrl) return bundledBlobUrl;
     if (projectId) {
-      const pinned = selectedRevision ? '&revision=' + encodeURIComponent(selectedRevision) : '';
+      const pinned = previewRevision ? '&revision=' + encodeURIComponent(previewRevision) : '';
       const presentedParam = artifact.presentedAt ? `&p=${artifact.presentedAt}` : '';
       return `${gameTrialPath(projectId, previewPublication)}${previewPublication ? '&' : '?'}${cloudPreview ? 'updatedAt' : 'rev'}=${encodeURIComponent(effectiveRevision || String(reloadKey))}${presentedParam}${pinned}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
     }
     return artifact.url || '';
-  }, [bundledBlobUrl, cloudPreview, projectId, previewPublication, artifact.url, effectiveRevision, selectedRevision, artifact.presentedAt, reloadKey]);
+  }, [bundledBlobUrl, cloudPreview, projectId, previewPublication, artifact.url, effectiveRevision, previewRevision, artifact.presentedAt, reloadKey]);
   const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string; error?: string }>();
   const resolveIsolatedPreview = Boolean(
     projectId
@@ -1575,7 +1584,7 @@ function GameProjectArtifactView({
     && !isDraftOrFailed
     && !isBuilding
     && !isMultiplayer
-    && (isTrial || cloudPreview || Boolean(selectedRevision))
+    && (isTrial || cloudPreview || Boolean(previewRevision))
     && !trialActionRail,
   );
   const lastResolvedReloadKeyRef = useRef(reloadKey);
@@ -1584,15 +1593,15 @@ function GameProjectArtifactView({
     lastResolvedReloadKeyRef.current = reloadKey;
     if (!resolveIsolatedPreview) return;
     let live = true;
-    const useCloudParams = cloudPreview || Boolean(selectedRevision);
+    const useCloudParams = cloudPreview || Boolean(previewRevision);
     void resolveGameFrameUrl(
       projectId,
       defaultPreviewUrl,
       useCloudParams
         ? {
-            // Artifact timestamps invalidate the preview cache. Only a selected file revision pins Shelf reads.
+            // Artifact timestamps invalidate the cache. Shelf pins select the actual playable files.
             ...(effectiveRevision && !previewPublication ? { cacheVersion: effectiveRevision } : {}),
-            ...(selectedRevision ? { revision: selectedRevision } : {}),
+            ...(previewRevision ? { revision: previewRevision } : {}),
             kind: previewPublication ? 'template' : (isTrial ? 'template' : 'project'),
             ...(previewPublication ? { templatePublicationId: previewPublication } : {}),
             ...(forceRefresh ? { forceRefresh: true } : {}),
@@ -1609,7 +1618,7 @@ function GameProjectArtifactView({
     defaultPreviewUrl,
     resolveIsolatedPreview,
     effectiveRevision,
-    selectedRevision,
+    previewRevision,
     previewPublication,
     cloudPreview,
     isTrial,
@@ -2628,6 +2637,7 @@ function mapCloudGameSearchToResources(
 
 export function ArtifactBrowserPane({
   active = true,
+  openedGame,
   studioMode = 'default',
   chatId,
   previewBrowserSessionId,
@@ -2673,6 +2683,8 @@ export function ArtifactBrowserPane({
   onPlayWhileBuilding,
 }: {
   active?: boolean;
+  /** The card used to open the game selected by the standalone cloud Game Studio route. */
+  openedGame?: GameCard;
   studioMode?: 'default' | 'game';
   chatId: string | null;
   previewBrowserSessionId?: string;
@@ -2845,6 +2857,11 @@ export function ArtifactBrowserPane({
   const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
+  const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
+  const openedOwnedGame = cloud && !chatId && studioMode === 'game' && !isGameTrial
+    && openedGame?.source === 'mine' && openedGame.id === activeGameProjectId && !openedGame.multiplayer
+    && !gameCloudTarget?.revision ? openedGame : undefined;
+  const deliveryCard = useGamePreviewDelivery(openedOwnedGame, active && viewMode === 'preview' && !publishPanelOpen);
   const tuningSession = useGameTuningSession(activeGameProjectId);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id
@@ -3607,7 +3624,7 @@ export function ArtifactBrowserPane({
     : undefined;
   const sourceCredit = communityMatch?.external;
   const matchingFeedGame = activeArtifact ? matchCurrentFeedGame(activeArtifact, gameFeed?.currentGame) : null;
-  const gameSnapshot = gameMeta?.game ?? bundledMatch ?? communityMatch ?? matchingFeedGame;
+  const gameSnapshot = deliveryCard ?? gameMeta?.game ?? bundledMatch ?? communityMatch ?? matchingFeedGame;
   const previewBuild = getGamePreviewBuildState(activeArtifact, gameSnapshot, chatId, chatRunning);
   const trialFeedGame = matchingFeedGame ?? gameSnapshot;
   const trialActionRail = activeArtifact && isGameTrial && gameFeed && trialFeedGame
@@ -3645,7 +3662,6 @@ export function ArtifactBrowserPane({
   const isGameStudio = studioMode === 'game';
   const sourceUpdateAnchor = useOptionalWorkspaceChrome()?.setSourceUpdateAnchor;
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
-  const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
   const canCloudShare = !showNewTab && (
     (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))
     || (!cloud && activeArtifact?.kind === 'design-project' && Boolean(activeArtifact.projectId))
@@ -5339,6 +5355,7 @@ export function ArtifactBrowserPane({
           >
           <GameProjectArtifactView
             artifact={activeArtifact}
+            deliveryCard={deliveryCard}
             bundledMatch={bundledMatch}
             communityMatch={communityMatch}
             isTrial={isGameTrial}

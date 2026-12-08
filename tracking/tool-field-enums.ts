@@ -322,7 +322,7 @@ export const invalidFields = [
   'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
   'actions[].selector', 'actions[].button', 'actions[].ms', 'actions[].label', 'actions[].count',
   'actions[].intervalMs', 'actions[].repeat', 'actions[].action',
-  'clients', 'durationMs', 'movementThreshold', 'expectedPhase',
+  'clients', 'durationMs', 'movementThreshold', 'expectedPhase', 'requireSelfTests',
   'scripts', 'scripts[]', 'scripts[][]',
   'scripts[][].type', 'scripts[][].key', 'scripts[][].event', 'scripts[][].x', 'scripts[][].y',
   'scripts[][].selector', 'scripts[][].button', 'scripts[][].ms', 'scripts[][].label', 'scripts[][].count',
@@ -338,7 +338,7 @@ export const invalidFields = [
   'skillId',
   // OpenDesign Kernel v2 input fields (kept in sync with shared/opendesign-kernel-tools.ts via unit test)
   'studio', 'kind', 'verifier', 'surface', 'kitId', 'catalogId', 'dimension', 'command', 'length',
-  'params', 'params.subAction', 'params.delayMs', 'params.waitForReadyMs', 'params.expectedRevision',
+  'params', 'params.subAction', 'params.delayMs', 'params.waitForReadyMs', 'params.requireSelfTests', 'params.expectedRevision',
   'params.expectedVersionId', 'params.versionId', 'params.commentId', 'params.expectedCommentRevision',
   'params.text', 'params.status', 'params.anchor', 'params.format', 'params.outputPath', 'params.actions',
   'params.actions[]', 'params.actions[].type', 'params.actions[].key', 'params.actions[].event',
@@ -395,6 +395,15 @@ export type VerifyFailureReason = typeof verifyFailureReasons[number];
 export const exportInterruptionReasons = ['queued_blocked_by_active_export', 'queued_never_claimed', 'worker_process_vanished', 'running_deadline_exceeded'] as const;
 export type ExportInterruptionReason = typeof exportInterruptionReasons[number];
 export const exportFailureStages = ['queued', 'lint', 'render', 'output', 'verification', 'finalize', 'unknown'] as const;
+export const webLoginStages = [
+  'authorization_start',
+  'provider_discovery',
+  'token_exchange',
+  'identity_verification',
+  'workspace_access',
+  'session_creation',
+] as const;
+export type WebLoginStage = (typeof webLoginStages)[number];
 export const exportFailureCodes = ['EXPORT_LINT_FAILED', 'EXPORT_RENDER_FAILED', 'EXPORT_RENDER_TIMEOUT',
   'EXPORT_OUTPUT_MISSING', 'EXPORT_OUTPUT_INVALID', 'EXPORT_VERIFICATION_FAILED', 'EXPORT_VERIFICATION_BLOCKED',
   'EXPORT_FINALIZE_FAILED', 'EXPORT_DEADLINE_EXCEEDED', 'EXPORT_WORKER_INTERRUPTED', 'EXPORT_FAILED'] as const;

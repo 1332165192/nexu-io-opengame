@@ -34,10 +34,18 @@ import {
   type RemoteServiceConnectionConfig,
 } from './agent-service-adapter.ts';
 import type { PilotAccess } from './cloud/pilot/authorization.ts';
-import { listGrantedCloudModels, listCloudModels, type CloudModel } from './cloud/pilot/models.ts';
+import {
+  CloudTurnError,
+  cloudRuntimeDirectory,
+  listCloudModels,
+  listGrantedCloudModels,
+  listPublicCloudModels,
+} from './cloud/pilot/models.ts';
 import { localAgentsFor } from './local-agents.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
+
+export { cloudRuntimeDirectory };
 
 const BRIDGE_ONLINE_TTL_MS = 45_000;
 const INSPECT_TIMEOUT_MS = 20_000;
@@ -216,43 +224,8 @@ function sanitizeSingleBridgeAgent(raw: unknown): LocalAgent | null {
   return list[0] ?? null;
 }
 
-/**
- * The cloud deployment offers exactly one runtime, Pilot, with one Agent whose models are the cloud models.
- * Local machines, bridges and user-configured services are not listed (their code stays for local builds).
- * `models === null` means the list could not be obtained; Pilot is then reported offline.
- */
-export function cloudRuntimeDirectory(models: CloudModel[] | null, publicOrigin: string): AgentRuntimeDirectory {
-  const online = Boolean(models?.length);
-  return {
-    deploymentMode: 'cloud',
-    publicOrigin,
-    localDirectAvailable: false,
-    runtimes: [{
-      id: PILOT_RUNTIME_ID,
-      kind: 'remote-service',
-      name: 'Cloud',
-      status: online ? 'online' : 'offline',
-      ...(online ? {} : { error: 'Cloud models are temporarily unavailable' }),
-      agents: [{
-        id: PILOT_AGENT_ID,
-        label: 'Cloud',
-        bin: PILOT_AGENT_ID,
-        icon: 'cloud',
-        website: '',
-        installed: true,
-        auth: 'signed-in',
-        models: (models ?? []).map(model => ({
-          id: model.value,
-          label: model.label,
-          source: 'cli' as const,
-          ...(model.isDefault ? { default: true } : {}),
-        })),
-      }],
-      runnableAgentIds: online ? [PILOT_AGENT_ID] : [],
-    }],
-    tokens: [],
-    defaultRuntimeId: PILOT_RUNTIME_ID,
-  };
+function hasStaticPilotTicket(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.PILOT_TICKET_FILE?.trim() || env.PILOT_TICKET?.trim());
 }
 
 export class AgentRuntimeRegistry {
@@ -373,8 +346,37 @@ export class AgentRuntimeRegistry {
 
   async directory(fallbackOrigin: string, pilotAccess?: PilotAccess): Promise<AgentRuntimeDirectory> {
     if (deploymentMode() === 'cloud') {
-      const { withPilotGrant } = await import('./cloud/pilot/authorization.ts');
-      const models = pilotAccess ? await withPilotGrant(pilotAccess, listGrantedCloudModels) : await listCloudModels();
+      if (pilotAccess) {
+        // Signed-in cloud users must read per-user entitled models through their AMR grant (never the shared
+        // public guest cache). Retry once on transient 503 and degrade cleanly to offline rather than throwing.
+        const { withPilotGrant } = await import('./cloud/pilot/authorization.ts');
+        const readGranted = () => withPilotGrant(pilotAccess, listGrantedCloudModels);
+        let models = null;
+        try {
+          models = await readGranted();
+        } catch (error) {
+          const transient = !(error instanceof CloudTurnError) || error.status >= 500;
+          if (transient) {
+            try {
+              models = await readGranted();
+            } catch (retryError) {
+              console.warn(
+                '[agent-runtimes] Granted cloud model list unavailable after retry; degrading cleanly:',
+                retryError instanceof Error ? retryError.message : retryError,
+              );
+            }
+          } else {
+            console.warn(
+              '[agent-runtimes] Granted cloud model list unavailable; degrading cleanly:',
+              error instanceof Error ? error.message : error,
+            );
+          }
+        }
+        return cloudRuntimeDirectory(models, resolvePublicOrigin(fallbackOrigin));
+      }
+      const models = hasStaticPilotTicket()
+        ? await listCloudModels()
+        : await listPublicCloudModels();
       return cloudRuntimeDirectory(models, resolvePublicOrigin(fallbackOrigin));
     }
     const state = await this.loadState();

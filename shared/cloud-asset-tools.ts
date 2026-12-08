@@ -1,3 +1,4 @@
+import { externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 import { gamePropPalettes } from './game-prop-palettes.ts';
 import { brandKitToolArguments } from './brand-kit-tool.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from './asset-limits.ts';
@@ -23,7 +24,7 @@ export const assetLibraryTool = {
     references: { type: 'array', items: reference, description: 'Pinned image versions in prompt order. The selected model limits the count: image edits up to its maxInputImages; video models with maxInputImages take one first frame.' }, conversationId: id,
     changes: object({ name: { type: 'string', minLength: 1, maxLength: 200 }, trashed: { type: 'boolean' }, currentVersionId: id }),
   }, ['action']),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
 export const assetUseTool = {
@@ -53,13 +54,14 @@ const workspaceActions = {
 export const workspaceAssetUseTool = {
   ...assetUseTool,
   description: assetUseTool.description + ' search_game_props lists bundled 3D game props by optional query with preview URLs. import_game_prop copies one catalogId and optional palette to an owned Shelf gameId and returns its relative path and revision. Use action=brand_kit with a brandKit command to browse, extract and manage style-only Brand Kits. Use get to read job status and expectedUpdatedAt for package or edits. Brand Kits never determine the film timeline.' + transcriptToolDescription + scenarioToolDescription + ' For Motion previews, use web_publish with targetKind=motion and command=status, publish or unpublish. For a workspace game, use web_publish with webPublish.targetKind=game, targetId and command=status, publish, unpublish, files, audit or export. Audit returns an originality summary. Export accepts a channel format and returns checks and an owner-authenticated download URL pinned to the revision. Publishing freezes the latest revision. Use deployMode=resume to reopen the same snapshot or new_link to rotate its URL. Files accepts an optional revision and returns an authenticated ZIP download URL. In cloud Studio, list_components searches motion effects by query (offset and limit paginate). install_component takes the selected name, projectId and requestId, preserves existing files, and returns project-relative paths. To install and place in one undo step, provide hostFile with the host path, observed baseVersion and edited content mounting the listed compositionFile. Omit hostFile to install for later use.',
-  annotations: { ...assetUseTool.annotations, destructiveHint: true },
+  annotations: externalDestructiveActionAnnotations,
   inputSchema: {
     ...assetUseTool.inputSchema, properties: { ...assetUseTool.inputSchema.properties,
       catalogId: { type: 'string', pattern: '^opengame-kits:[a-z0-9_-]+/[a-z0-9_-]+$' },
       gameId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
       palette: { enum: Object.keys(gamePropPalettes) },
       webPublish: object({
+        approvalId: { type: 'string', format: 'uuid' },
         command: { enum: ['status', 'publish', 'unpublish', 'files', 'audit', 'export'] }, targetKind: { enum: ['game', 'motion'] },
         targetId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
         format: { enum: ['playable', 'douyin_minigame', 'taptap', 'playgama', 'openpaas'] }, network: { type: 'string', maxLength: 40 },

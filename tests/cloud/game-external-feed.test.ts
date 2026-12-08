@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import {
   InMemoryAuthCache,
   InMemoryAuthStore,
@@ -24,6 +24,20 @@ import {
 import { parseConfig } from '../../src/infra/config.ts';
 import { GameCommunityService } from '../../src/services/game-community.ts';
 import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
+
+async function mockCommunityFeed(t: TestContext, name: string) {
+  const endpoint = `https://feed.example.test/${name}.json`;
+  const previous = process.env;
+  process.env = { ...previous, APP_COMMUNITY_FEED_URL: endpoint, APP_FEEDS_OFFLINE: '0' };
+  t.after(() => { process.env = previous; });
+  const [post] = JSON.parse(await readFile(new URL('../../shared/game-community-feed.json', import.meta.url), 'utf8'));
+  const state = { ids: [name] };
+  const upstream = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, endpoint);
+    return Response.json(state.ids.map(id => ({ ...post, id })));
+  });
+  return { state, upstream };
+}
 
 function createOidcTestApi(
   runtimeRoot: string,
@@ -116,6 +130,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
   it('persists account marks across two API instances and leaves guest reads public', {
     skip: !process.env.OPENMOTION_TEST_DATABASE_URL,
   }, async t => {
+    const { state, upstream } = await mockCommunityFeed(t, 'remote-account-post');
     const connectionString = process.env.OPENMOTION_TEST_DATABASE_URL!;
     await runMigrations({ connectionString });
     const handle = createDbHandle({ connectionString });
@@ -147,6 +162,8 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.equal(guest.status, 200);
     assert.match(guest.headers.get('cache-control') ?? '', /no-store/);
     const feed = await guest.json(), id = feed.items[0].id;
+    assert.equal(feed.source, 'remote');
+    assert.equal(id, 'remote-account-post');
     const base = feed.recorded[id]?.likes ?? 0;
     const mark = `community-feed/${id}/like`;
     const reaction = `community-feed/${id}/reactions`;
@@ -166,6 +183,63 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     const reloaded = await a.get();
     assert.deepEqual(reloaded.viewer.liked, []);
     assert.equal(reloaded.recorded[id].likes, base + 1);
+
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    state.ids = [];
+    t.mock.timers.tick(300_001);
+    const removed = await b.get();
+    assert.equal(removed.source, 'remote');
+    assert.deepEqual([removed.items, removed.viewer.liked, removed.totals, removed.recorded], [[], [], {}, {}]);
+    assert.deepEqual((await a.get()).viewer.follows.communities, ['steam']);
+    state.ids = [id];
+    t.mock.timers.tick(300_001);
+    const restored = await b.get();
+    assert.deepEqual(restored.viewer.liked, [id]);
+    assert.equal(restored.recorded[id].likes, base + 1);
+    assert.equal(upstream.mock.callCount(), 3);
+  });
+
+  it('shares remote replacements between guest feed routes and the authenticated Community MCP dispatcher', async t => {
+    const { state, upstream } = await mockCommunityFeed(t, 'remote-parity');
+    const handle = createDbHandle({ connectionString: 'postgres://localhost/unused' });
+    t.after(() => handle.close());
+    t.mock.method(handle.pool, 'query', async () => ({ rows: [] }));
+    const dir = await mkdtemp(path.join(tmpdir(), 'opengame-community-parity-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const { app, authStore } = createOidcTestApi(dir, {}, handle.db);
+    const { user, workspace } = authStore.seedWorkspace({ role: 'owner', name: 'Community reader' });
+    const session = await createBrowserSession(authStore, { userId: user.id, workspaceId: workspace.id });
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${session.token}`, origin: 'https://opengame.example.test', 'content-type': 'application/json' };
+    const query = (args: object) => app.request('/motion-api/phase1/call', {
+      method: 'POST', headers, body: JSON.stringify({ name: 'openmotion_game_community', arguments: args }),
+    });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    for (const prefix of ['/cloud-api', '/motion-api']) {
+      const res = await app.request(prefix + '/games/community-feed', { headers: { cookie: `${SESSION_COOKIE_NAME}=expired-session-token` } });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+      const feed = await res.json();
+      assert.equal(feed.authenticated, false);
+      assert.deepEqual(feed.items.map((entry: { id: string }) => entry.id), state.ids);
+      const result = await query({});
+      assert.equal(result.status, 200);
+      const mcp = await result.json();
+      assert.equal(mcp.dataSource.kind, 'remote');
+      assert.equal(mcp.dataSource.kind, feed.source);
+      assert.deepEqual(mcp.items.map((entry: { id: string }) => entry.id), state.ids);
+      if (prefix === '/cloud-api') {
+        state.ids = ['remote-replacement'];
+        t.mock.timers.tick(300_001);
+      }
+    }
+    assert.equal((await query({ id: 'remote-parity' })).status, 404);
+    const write = await app.request('/cloud-api/games/community-feed/remote-parity/like', {
+      method: 'PUT', headers, body: JSON.stringify({ liked: true }),
+    });
+    assert.equal(write.status, 404);
+    const invalidToken = await app.request('/cloud-api/games/community-feed', { headers: { authorization: 'Bearer invalid-token' } });
+    assert.equal(invalidToken.status, 401);
+    assert.equal(upstream.mock.callCount(), 2);
   });
 
   it('serves a sparse verified remote feed to guests and reuses it across both route prefixes', async t => {
@@ -269,7 +343,8 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
       ['GET', '/motion-api/project/status?view=summary'],
       ['GET', '/cloud-api/super-agent/chats'],
       ['GET', '/cloud-api/super-agent/resources?limit=48'],
-      ['GET', '/cloud-api/agent-runtimes'],
+      ['PUT', '/cloud-api/agent-runtimes/default'],
+      ['GET', '/cloud-api/agent-runtimes/bridge/script'],
       ['GET', '/cloud-api/settings/agents'],
       ['POST', '/motion-api/diagnostics/events'],
       ['POST', '/motion-api/phase1/call'],
@@ -277,14 +352,22 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     ] as const) {
       const res = await app.request(url, {
         method,
-        ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}),
+        ...(method === 'POST' || method === 'PUT' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}),
       });
       assert.equal(res.status, 401, `expected 401 for unauthenticated ${method} ${url}`);
     }
 
-    // Expired/revoked om_session cookies degrade cleanly to guest read on public model catalog/status,
-    // while explicit invalid Bearer headers remain strictly 401.
-    for (const url of ['/motion-api/models/catalog', '/motion-api/models/status']) {
+    // Expired/revoked om_session cookies degrade cleanly to guest read on public model catalog/status and
+    // public cloud runtime directory, while explicit invalid Bearer headers remain strictly 401.
+    for (const url of [
+      '/motion-api/models/catalog',
+      '/motion-api/models/status',
+      '/cloud-api/agent-runtimes',
+      '/motion-api/agent-runtimes',
+    ]) {
+      const guestRes = await app.request(url);
+      assert.equal(guestRes.status, 200, `expected guest 200 for ${url}`);
+
       const expiredCookieRes = await app.request(url, {
         headers: { cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
       });

@@ -161,10 +161,12 @@ was found to install the connector), `install_failed` (npm could not install it)
 or `start_failed` (the installed connector did not run). npm output stays local.
 These fields describe the local OM result; AMR handoff attribution is separate.
 Hosted Studio's background OpenDesign session sync (hidden-frame `prompt=none` sign-in on the first signed-out
-page load) reports `source_detail=silent_sync`: `success` when an existing OpenDesign session signed the user in
-(`duration_ms` is the sync time, `is_new_user` marks a first Studio account), `cancelled` when the browser had no
-usable OpenDesign session, and `failure` with `web_failed_stage` otherwise. Client-side 5-second timeouts are not
-reported by this server event.
+page load) and hosted interactive web OIDC sign-ins emit `account_sign_in_result` with `entrypoint=api`, carrying
+the browser `device_id` when tracking is enabled. `silent_sync` reports `source_detail=silent_sync`: `success` when
+an existing OpenDesign session signed the user in (`duration_ms` is the sync time, `is_new_user` marks a first
+Studio account), `cancelled` (`cancel_source=silent_sync`) when the browser had no usable OpenDesign session (interactive
+cancellations report `cancel_source=browser`), and `failure` with closed `web_failed_stage`, `error_code`, `error_kind`,
+and optional `http_status` otherwise. Client-side 5-second timeouts are not reported by this server event.
 
 `entitlement_refresh_result` reports Studio's automatic `account/summary?refresh=true` sync when the user returns to the window after opening an external Pricing/Upgrade/Black Friday flow (`outcome`: `success` | `failure`, optional `hook_id`, `entry_id`, `plan_before`, `plan_after`, plus optional monetization attribution fields `model_id`, `model_provider`, `modality`, `studio_id`, `scene_id`, `gate_reason`, `user_plan`). Unavailable billing responses and placeholder plans (`cloud`/`unknown`) report `outcome=failure` without `plan_after`. Inline monetization gates (`FreePlanGenerationGate`, `InsufficientBalanceFailureGate`) also report `surface_view` (`area=entitlement_gate`, `element=banner`) with a fresh `entry_id` and the same attribution fields, joining the impression, click, modal (`area=entitlement_modal`), Pricing handoff, and checkout-return refresh; subsequent clicks rotate `entry_id` so each Pricing visit keeps a unique `od_entry_id`.
 
@@ -839,7 +841,7 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   option id, never free text. A remix-aware game's first playable frame and cleared levels report
   `game_action_result` with `action=remix_ready` (`duration_ms`) and `action=level_clear`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
-  sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), OpenGame Black
+  sign-in (`header_signin`), Black Friday banner, Explore hero & the Black Friday card beside the home model grid (`bf_banner`, `explore_bf_hero`, `explore_bf_grid`), OpenGame Black
   Friday modal (`bf_modal_image`; `bf_modal_discount` only in 2026-12-01/02 test data; checkout keeps the registered
   `od_entry_source=bf_banner`), Model Hub header pill
   and cards (`model_hub_bf_pill`, `model_hub_signin`, `model_hub_upgrade`), Settings sign-in/subscription actions

@@ -26,7 +26,7 @@ import { parse as parseModule } from './shared/vendor/acorn.mjs';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
-import { browserExecutable, browserAutomation } from './browser.ts';
+import { browserExecutable, browserAutomation, requireLinuxChromiumSandbox } from './browser.ts';
 import type { Page, Browser, ElementHandle, HTTPRequest, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, type CommunityFeedQuery } from './shared/game-community-feed.ts';
@@ -37,6 +37,7 @@ import { optimizeGamePublishBundle, type GamePublishBundleMode } from './gateway
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
+import { withProcessLock } from './shared/process-lock.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
@@ -61,11 +62,12 @@ import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/ty
 import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
+import { readProjectZip } from './shared/project-zip.ts';
 import { zip } from './scripts/zip.mjs';
 import { classifyOriginalRemakeReport } from './shared/game-audit-summary.ts';
 import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
@@ -124,8 +126,6 @@ export class GameError extends Error {
   }
 }
 
-const LINUX_SANDBOX_ERROR_RE = /no usable sandbox|suid sandbox|zygote|sandbox_host_linux|running as root without --no-sandbox|namespace/i;
-
 export const GAME_BROWSER_BASE_ARGS = [
   '--mute-audio',
   '--use-gl=swiftshader',
@@ -182,21 +182,15 @@ export async function launchGameBrowser(
     args: baseArgs,
   };
   try {
-    return await puppeteer.launch(launchOpts);
+    const browser = await puppeteer.launch(launchOpts);
+    if (platform === 'linux') await requireLinuxChromiumSandbox(browser);
+    return browser;
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
-    if (platform === 'linux' && LINUX_SANDBOX_ERROR_RE.test(rawMessage)) {
-      try {
-        return await puppeteer.launch({
-          ...launchOpts,
-          args: [...baseArgs, '--no-sandbox', '--disable-setuid-sandbox'],
-        });
-      } catch (retryError) {
-        const retryMessage = retryError instanceof Error ? retryError.message : String(retryError);
-        throw new GameError(`Headless game browser failed to launch: ${retryMessage}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
-      }
-    }
-    throw new GameError(`Headless game browser failed to launch: ${rawMessage}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
+    const hint = platform === 'linux'
+      ? ' Chromium requires a working Linux sandbox. Run as a non-root user on a runtime that allows unprivileged user namespaces. For Docker Compose, check that deploy/chromium-seccomp.json is applied.'
+      : '';
+    throw new GameError(`Headless game browser failed to launch: ${rawMessage}${hint}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
   }
 }
 function idPart(value: unknown): string {
@@ -975,9 +969,9 @@ function templateOverrideSummary(
 /** Edit steps for a playable template copy: minimal in-place edits for source templates, clean replaceAll rebuild for compiled bundles. */
 export function remixCopyEditSteps(gameId: string, editableKind: GameEditableKind = 'source'): string {
   if (editableKind === 'compiled-bundle') {
-    return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read opendesign://workflow/game/start, call opendesign_project_write(action="set_status", studio="game", projectId="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...], params={replaceAll:true}) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with opendesign_verify(studio="game", projectId="${gameId}", verifier="validate") and verifier="playtest" (plus verifier="simulate" only when hasLogicModule=true), recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}"), and update metadata with opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}").`;
+    return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read opendesign://workflow/game/start, call opendesign_project_write(action="set_status", studio="game", projectId="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...], params={replaceAll:true}) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with opendesign_verify(studio="game", projectId="${gameId}", verifier="validate") and opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Then recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}"), and update metadata with opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}").`;
   }
-  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest") (plus verifier="simulate" only when logic.js changed and the game has a deterministic logic.js module, i.e. hasLogicModule=true). Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
+  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
 }
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
@@ -1000,7 +994,7 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
   const remakeDirective = remix && hasOriginalRemakeIntent(brief.prompt, { isTemplateContext: true })
     ? '\nClean-Room Original Remake intent detected on remix: ALSO read opendesign://workflow/game/remake, run opendesign_verify(studio="game", verifier="compliance", projectId=..., params={triage:true}) first before rewriting, and complete the detached clean-room workflow only if template/copyright risks are present.'
     : '';
-  return `Use the OpenDesign Game Studio workflow to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read opendesign://workflow/game/start and opendesign_project_read(action="get", studio="game", projectId="${game.id}"). Brief: ${summary ? summary + '. ' : ''}${prompt}${remakeDirective}\nBuild a single-player game. ${assetInstructions} Follow the workflow: opendesign_project_write(action="set_status", studio="game", projectId="${game.id}", status="building"), author files via opendesign_file_write(action="write", studio="game", projectId="${game.id}"), verify via opendesign_verify(studio="game", projectId="${game.id}", verifier="validate") and verifier="playtest" (only call verifier="simulate" when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${game.id}"), update metadata via opendesign_project_write(action="update_meta", studio="game", projectId="${game.id}"), then set ready (and call opendesign_publish(target="local_market", action="publish", studio="game", projectId="${game.id}") only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
+  return `Use the OpenDesign Game Studio workflow to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read opendesign://workflow/game/start and opendesign_project_read(action="get", studio="game", projectId="${game.id}"). Brief: ${summary ? summary + '. ' : ''}${prompt}${remakeDirective}\nBuild a single-player game. ${assetInstructions} Follow the workflow: opendesign_project_write(action="set_status", studio="game", projectId="${game.id}", status="building"), author files via opendesign_file_write(action="write", studio="game", projectId="${game.id}"), verify via opendesign_verify(studio="game", projectId="${game.id}", verifier="validate") and verifier="playtest" with params={requireSelfTests:true}. ${gameSelfTestInstructions} Then capture a game-only cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${game.id}"), update metadata via opendesign_project_write(action="update_meta", studio="game", projectId="${game.id}"), then set ready (and call opendesign_publish(target="local_market", action="publish", studio="game", projectId="${game.id}") only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
 }
 export const starterLogic = `export const meta = { minPlayers: 1, maxPlayers: 4, tickRate: 20, serverTick: true };
 export function setup(ctx, players) { return { scores: Object.fromEntries(players.map(id => [id, 0])) }; }
@@ -1502,16 +1496,21 @@ export function gameRoomEntryErrors(source:string):string[] {
 }
 function readsRoomQuery(source:string) {return /(?:URLSearchParams|searchParams)/.test(source)&&/(?:\.get\s*\(\s*["'`]room["'`]|\broom\s*[:},])/.test(source);}
 
-export function normalizeSelfTestAssertions(raw: unknown): Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> {
-  if (!raw || typeof raw !== 'object') return [];
-  const obj = raw as Record<string, unknown>;
-  if (typeof obj.__error === 'string') {
-    return [{ name: 'selfTest', passed: false, expected: 'window.__omGame.runSelfTests() succeeds', actual: obj.__error, reason: obj.__error }];
+export function normalizeSelfTestAssertions(raw: unknown, required = false): Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> {
+  const failure = (reason: string, actual: unknown = null) =>
+    [{ name: 'selfTest', passed: false, expected: '1–50 named checks from window.__omGame.runSelfTests()', actual, reason }];
+  if ((!raw || typeof raw !== 'object') && !required) return [];
+  if (!raw || typeof raw !== 'object') {
+    return failure('Define window.__omGame.runSelfTests() and return a non-empty map of named { pass, detail } checks.');
   }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.__error === 'string') return failure(obj.__error, obj.__error);
   const rows: Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> = [];
   const pushItem = (name: string, entry: unknown) => {
     const cleanName = String(name || 'check').slice(0, 80);
-    if (typeof entry === 'boolean') {
+    if (required && (!name.trim() || !entry || typeof entry !== 'object' || typeof (entry as Record<string, unknown>).pass !== 'boolean')) {
+      rows.push({ name: `selfTest:${cleanName}`, passed: false, expected: 'a named { pass: boolean } check', actual: entry, reason: 'Name this check and return a boolean pass value.' });
+    } else if (typeof entry === 'boolean') {
       rows.push({ name: `selfTest:${cleanName}`, passed: entry, expected: 'self-test passes', actual: entry, ...(entry ? {} : { reason: 'Self-test returned false' }) });
     } else if (entry && typeof entry === 'object') {
       const rec = entry as Record<string, unknown>;
@@ -1526,17 +1525,26 @@ export function normalizeSelfTestAssertions(raw: unknown): Array<{ name: string;
       });
     }
   };
-  if (Array.isArray(raw)) {
-    raw.forEach((entry, idx) => pushItem(String((entry as any)?.name ?? idx), entry));
-  } else if (Array.isArray(obj.checks)) {
-    obj.checks.forEach((entry, idx) => pushItem(String((entry as any)?.name ?? idx), entry));
+  const checks = Array.isArray(raw) ? raw : Array.isArray(obj.checks) ? obj.checks : null;
+  if (checks) {
+    checks.forEach((entry, index) => {
+      const name = required ? (typeof entry?.name === 'string' ? entry.name : '') : String(entry?.name ?? index);
+      pushItem(name, entry);
+    });
   } else {
     for (const [key, value] of Object.entries(obj)) {
-      if (key === 'passed' || key === 'pass') continue;
+      if ((key === 'passed' || key === 'pass') && (!required || typeof value === 'boolean')) continue;
       pushItem(key, value);
     }
   }
-  return rows.slice(0, 50);
+  if (!required) return rows.slice(0, 50);
+  if (!rows.length || rows.length > 50) {
+    return failure('Return between one and 50 named self-test checks.', rows.length);
+  }
+  if ((obj.passed === false || obj.pass === false) && rows.every(row => row.passed)) {
+    return failure('The suite reported failure without a failing check. Include the failed rule and its expected result.');
+  }
+  return rows;
 }
 
 export function normalizeKinematicsAssertions(raw: unknown): Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> {
@@ -1738,6 +1746,7 @@ export function gamePlaytestAssertions(input: {
   expectedPhase?:string;
   autoJoin?:{joined:boolean;elapsedMs:number|null};
   selfTests?:unknown;
+  requireSelfTests?:boolean;
   visualCheck?:PlaytestVisualCheck;
   criticalAssetFailures?:Array<{url:string;error:string;resourceType?:string}>;
   containerAudit?:PlaytestContainerAudit;
@@ -1848,7 +1857,7 @@ export function gamePlaytestAssertions(input: {
       ...(p.passed ? {} : { reason: p.detail }),
     })) : []),
     ...normalizeKinematicsAssertions(input.after?.stats?.kinematics),
-    ...normalizeSelfTestAssertions(input.selfTests),
+    ...normalizeSelfTestAssertions(input.selfTests, input.requireSelfTests),
   ];
 }
 
@@ -2143,7 +2152,7 @@ export async function startGameBrowserPage(
 }
 
 type TemplateBrief = Pick<GameCard, 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
-type StoredGame = GameCard & { originSurface?: 'studio' | 'external_mcp'; sidebarHidden?: boolean; rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string };
+type StoredGame = GameCard & { originSurface?: 'studio' | 'external_mcp'; sidebarHidden?: boolean; rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string; selfTestVerification?: { checkId: string; passed: boolean } };
 export type ShelfRemixWriter = (input: { requestId: string; title: string; files: ReadonlyMap<string, Buffer> }) => Promise<{ projectId: string; revision: string }>;
 type ShelfFileReader = (projectId: string, path: string, revision?: string) => Promise<Buffer>;
 type ShelfFileList = { revision: string; files: Array<{ path: string; bytes: number }> };
@@ -2231,6 +2240,13 @@ async function finishRecordedGame(root: string, receipt: GameCreationReceipt, ke
   }
   return receipt.result!;
 }
+
+function assertGameSelfTestsPassed(game: StoredGame) {
+  if (game.selfTestVerification?.passed === false) {
+    throw new GameError('Pass playtest with requireSelfTests=true on the changed game before delivering it. Fix any failed checks and rerun playtest.', 409, 'GAME_SELF_TEST_FAILED', false);
+  }
+}
+
 type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'> & { ads?: GameAdsManifest | null };
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
@@ -2286,11 +2302,12 @@ async function readGalleryCard(dir: string, id: string, source: 'template' | 'mi
   const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
   const urls = gameCardUrls(id, api, metadata.cover, cleanGamePath, templatePublicationId);
   const shelfProjectId = await verifyShelf?.(metadata);
-  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, selfTestVerification: _selfTestVerification, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, deliveredShelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
   const editableKind = shelfProjectId ? stored.editableKind : await detectGameEditableKindFromDir(dir);
   return { ...stored, editableKind: editableKind ?? stored.editableKind ?? 'source', id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
     ...(source === 'mine' && shelfProjectId && shelfRevision ? { shelfProjectId, shelfRevision } : {}), remixOf: stored.remixOf ?? null,
+    ...(source === 'mine' && shelfProjectId && deliveredShelfRevision ? { deliveredShelfRevision } : {}),
     ...urls, reaction: 0, favorite: false };
 }
 
@@ -2652,6 +2669,196 @@ export class GameProjects {
       return { game: createdCard, agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
     });
   }); }
+  /**
+   * Imports a playable single-player game archive (.zip) into the caller's workspace (and Shelf in cloud mode),
+   * enabling iterative evaluation and editing of frozen game snapshots without overwriting foreign IDs.
+   */
+  async importArchive(
+    zipBytes: Buffer,
+    options: { requestId?: string; title?: string } = {},
+  ): Promise<GameCreated> {
+    return this.mutate(async () => {
+      if (!Buffer.isBuffer(zipBytes) || zipBytes.length === 0) {
+        throw new GameError('A non-empty ZIP archive is required', 400);
+      }
+      const requestId = options.requestId?.trim() || undefined;
+      if (requestId !== undefined && !isClientRequestId(requestId)) {
+        throw new GameError('Invalid requestId', 400);
+      }
+      const requestedTitle = options.title?.trim() || undefined;
+      if (requestedTitle && requestedTitle.length > 200) {
+        throw new GameError('Invalid metadata title (1–200 characters)', 400);
+      }
+
+      const maxArchiveBytes = 64 * 1024 * 1024;
+      let rawEntries: Map<string, Buffer>;
+      try {
+        rawEntries = readProjectZip(zipBytes, maxArchiveBytes);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Invalid ZIP archive';
+        const tooLarge = message.startsWith('PROJECT_ARCHIVE_TOO_LARGE');
+        throw new GameError(message, tooLarge ? 413 : 400);
+      }
+
+      const exportedLauncherNames = new Set([
+        'serve.mjs',
+        'start-mac.command',
+        'start-windows.bat',
+        'play-readme.txt',
+      ]);
+      const cleaned = new Map<string, Buffer>();
+      for (const [name, data] of rawEntries) {
+        if (name.split('/').some(part => part === '__MACOSX' || part === '.DS_Store')) continue;
+        cleaned.set(name, data);
+      }
+      let prefix = '';
+      if (!cleaned.has('index.html')) {
+        const roots = new Set([...cleaned.keys()].map(name => name.split('/')[0]).filter(Boolean));
+        if (roots.size === 1) {
+          const candidate = `${[...roots][0]}/`;
+          if ([...cleaned.keys()].every(name => name.startsWith(candidate))) {
+            prefix = candidate;
+          }
+        }
+      }
+      const unpacked = new Map<string, Buffer>();
+      for (const [name, data] of cleaned) {
+        const rel = prefix ? name.slice(prefix.length) : name;
+        if (!rel) continue;
+        if (!rel.includes('/') && exportedLauncherNames.has(rel.toLowerCase())) continue;
+        unpacked.set(rel, data);
+      }
+      if (!unpacked.has('index.html')) {
+        throw new GameError('Game archive must contain index.html at the project root', 400);
+      }
+
+      let archiveMeta: Record<string, unknown> = {};
+      const rawGameJson = unpacked.get('game.json');
+      if (rawGameJson) {
+        try {
+          const parsed = JSON.parse(rawGameJson.toString('utf8'));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            archiveMeta = parsed as Record<string, unknown>;
+          }
+        } catch {
+          throw new GameError('Archived game.json is not valid JSON', 400);
+        }
+      }
+      if (archiveMeta.multiplayer === true) {
+        assertSinglePlayerAuthoring(true);
+      }
+
+      const playableFiles = new Map<string, Buffer>();
+      for (const [rel, data] of unpacked) {
+        if (rel === 'game.json') continue;
+        const safeRel = cleanGamePath(rel);
+        if (!exportableGamePath(safeRel)) continue;
+        playableFiles.set(safeRel, data);
+      }
+      if (!playableFiles.has('index.html')) {
+        throw new GameError('Game archive must contain a playable index.html', 400);
+      }
+
+      const archiveDigest = createHash('sha256').update(zipBytes).digest('hex');
+      const id = requestId ? uuidForRequest('og-game', requestId) : randomUUID();
+      const shelf = this.shelfClient;
+      const key = requestId || shelf ? receiptKey(requestId ?? id) : undefined;
+      const fingerprint = requestDigest(['import-archive', archiveDigest, requestedTitle ?? null]);
+      const replay = await this.replayGame(key, fingerprint);
+      if (replay) return replay;
+
+      const fallbackFolderTitle = prefix ? prefix.slice(0, -1) : '';
+      const resolvedTitle = (
+        requestedTitle
+        || (typeof archiveMeta.title === 'string' && archiveMeta.title.trim())
+        || fallbackFolderTitle
+        || 'Imported game'
+      ).slice(0, 200);
+      const description = (
+        (typeof archiveMeta.description === 'string' && archiveMeta.description.trim())
+        || resolvedTitle
+      ).slice(0, 2000);
+      const genre: GameGenre = typeof archiveMeta.genre === 'string' && (gameGenres as readonly string[]).includes(archiveMeta.genre)
+        ? (archiveMeta.genre as GameGenre)
+        : 'casual';
+      const style: GameStyle | null = typeof archiveMeta.style === 'string' && (gameStyles as readonly string[]).includes(archiveMeta.style)
+        ? (archiveMeta.style as GameStyle)
+        : null;
+      const setting: GameSetting | null = typeof archiveMeta.setting === 'string' && (gameSettings as readonly string[]).includes(archiveMeta.setting)
+        ? (archiveMeta.setting as GameSetting)
+        : null;
+      const orientation: 'landscape' | 'portrait' = archiveMeta.orientation === 'portrait' ? 'portrait' : 'landscape';
+      const playableAd = archiveMeta.playableAd === true;
+      const controls = typeof archiveMeta.controls === 'string' ? archiveMeta.controls.slice(0, 500) : '';
+      const coverCandidate = typeof archiveMeta.cover === 'string' && archiveMeta.cover.trim()
+        ? cleanGamePath(archiveMeta.cover.trim())
+        : ['cover.webp', 'assets/cover.webp', 'assets/cover.png', 'cover.png'].find(candidate => playableFiles.has(candidate)) ?? null;
+      const cover = coverCandidate && playableFiles.has(coverCandidate) ? coverCandidate : null;
+      const now = new Date().toISOString();
+      const rawPrompt = formatGameBriefPrompt(description, { orientation, playableAd });
+      const game: StoredGame = {
+        ...(requestId ? { createRequest: fingerprint } : {}),
+        rawPrompt,
+        orientation,
+        ...(playableAd ? { playableAd: true } : {}),
+        id,
+        title: resolvedTitle,
+        ...(requestedTitle ? { metadataEdited: true, titleCustomized: true } : {}),
+        description,
+        genre,
+        style,
+        setting,
+        multiplayer: false,
+        maxPlayers: 1,
+        status: 'ready',
+        cover,
+        playUrl: `/api/games/${id}/play/index.html`,
+        plays: 0,
+        likes: 0,
+        dislikes: 0,
+        reaction: 0,
+        favorite: false,
+        source: 'mine',
+        remixOf: null,
+        controls,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const shelfRequestId = shelf ? shelfProjectRequestId(this.shelfOwnerKey, id) : undefined;
+      const sortedFiles = [...playableFiles.entries()]
+        .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+        .map(([filePath, body]) => ({ path: filePath, body }));
+
+      return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
+        if (shelf && intent.shelfRequestId) {
+          const project = await shelf
+            .createProject({ requestId: intent.shelfRequestId, title: game.title, files: sortedFiles })
+            .catch(error => { throw shelfError(error); });
+          bindCreatedProject(game, key!, project);
+        } else {
+          for (const file of sortedFiles) {
+            const target = path.join(dir, file.path);
+            await mkdir(path.dirname(target), { recursive: true });
+            await writeFile(target, file.body);
+          }
+        }
+        const { reaction: _reaction, favorite: _favorite, ...stored } = game;
+        await saveJson(path.join(dir, 'game.json'), stored);
+        return {
+          game: await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId),
+          agentInstruction: instruction(game, {
+            prompt: rawPrompt,
+            genre,
+            style,
+            setting,
+            multiplayer: false,
+            orientation,
+            playableAd,
+          }),
+        };
+      });
+    });
+  }
   private async starterFiles(brief: Pick<GameBrief, 'multiplayer' | 'style' | 'genre'>) {
     // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
     // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
@@ -2688,16 +2895,22 @@ export class GameProjects {
     const projectId = await this.verifiedShelfProjectId(id, stored);
     return projectId ? { projectId, ...(stored.shelfFiles ? { filesDigest: stored.shelfFiles } : {}) } : undefined;
   }
-  /**
-   * Records what an Agent turn delivered to a cloud game: the new file-list digest, and when the game's page
-   * exists, the playable status. Returns the updated card.
-   */
-  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean): Promise<GameCard> { return this.mutate(async () => {
+  /** Shelf revisions are opaque. Serialize the latest listing and its write across workers for this game. */
+  async withShelfDeliveryLock<T>(id: string, check: () => Promise<T>): Promise<T> {
+    await this.ensureStorage();
+    return withProcessLock(path.join(this.root, `.delivery-${idPart(id)}.lock`), check);
+  }
+  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> { return this.mutate(async () => {
     const { dir } = await this.locateCard(id, true);
     const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
     if (!await this.verifiedShelfProjectId(id, stored)) throw new GameError('Game has no Shelf project', 409);
+    if (stored.shelfFiles === filesDigest) return;
+    if (playable && revision === stored.shelfRevision && (stored.status === 'draft' || stored.status === 'building')) return;
     stored.shelfFiles = filesDigest;
-    if (playable && stored.status !== 'published') stored.status = 'ready';
+    if (playable) {
+      stored.deliveredShelfRevision = revision;
+      if (stored.status !== 'published') stored.status = 'ready';
+    }
     stored.updatedAt = new Date().toISOString();
     await this.save(id, stored);
     return this.get(id);
@@ -3155,6 +3368,7 @@ export class GameProjects {
     delete game.remixOfPublicationId;
     delete game.shelfProjectId;
     delete game.shelfRevision;
+    delete game.deliveredShelfRevision;
     if (overrides.cleanScaffold) {
       game.remixOf = null;
       delete game.templateBrief;
@@ -3852,7 +4066,7 @@ server.listen(port, '127.0.0.1', () => {
   async write(
     id: string,
     files: { path: string; content: string }[],
-    options: { deletePaths?: string[]; replaceAll?: boolean } = {},
+    options: { deletePaths?: string[]; replaceAll?: boolean; requireSelfTests?: boolean } = {},
   ) {
     return this.mutate(async () => {
       const { dir } = await this.locate(id, true);
@@ -3895,7 +4109,7 @@ server.listen(port, '127.0.0.1', () => {
     dir: string,
     files: { path: string; content: string }[],
     title?: string,
-    options: { deletePaths?: string[]; replaceAll?: boolean } = {},
+    options: { deletePaths?: string[]; replaceAll?: boolean; requireSelfTests?: boolean } = {},
   ) {
     const replaceAll = options.replaceAll === true;
     if (options.replaceAll !== undefined && typeof options.replaceAll !== 'boolean') {
@@ -4005,6 +4219,9 @@ server.listen(port, '127.0.0.1', () => {
       })
       || removals.some(removal => !nonPlayableAuxiliaryPath.test(removal.rel) && !isGameTuningFilePath(removal.rel));
     if (title === undefined && modifiesPlayableSource) {
+      if (options.requireSelfTests || stored.selfTestVerification) {
+        stored.selfTestVerification = { checkId: randomUUID(), passed: false };
+      }
       delete stored.pristineTemplateCopy;
       delete stored.editableKind;
       if (replaceAll) {
@@ -4330,6 +4547,7 @@ server.listen(port, '127.0.0.1', () => {
   async status(id: string, status: unknown) { return this.mutate(async () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
     const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    if (status === 'ready') assertGameSelfTestsPassed(game);
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
     // Re-confirming the current status, or delivering a pristine template copy as-is (draft -> ready with its files
     // untouched), changes no content, so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player
@@ -4364,6 +4582,7 @@ server.listen(port, '127.0.0.1', () => {
     const { dir } = await this.locate(id, true), validation = await content.validate(id);
     if (!validation.passed) throw new GameError('Game validation failed: ' + JSON.stringify(validation.diagnostics), 409, 'GAME_VALIDATION_FAILED', false);
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    assertGameSelfTestsPassed(game);
     const warnings: string[] = [...validation.warnings];
     const prompt = game.rawPrompt ?? game.description;
     if (game.title === prompt || game.title === prompt.slice(0,80)) warnings.push('The title still matches the raw prompt; set a concise title with openmotion_game_update_meta.');
@@ -4426,7 +4645,9 @@ server.listen(port, '127.0.0.1', () => {
       }
       tick=Math.min(tick,maxTicks);
       if(timeline.at(-1)?.tick!==tick){if(timeline.length>=100)timeline.splice(1,1);timeline.push({tick,state:runtime.summary(ids[0])});}
-      return {id,players,maxTicks,result:{...runtime.over(),tick},timeline,scope:'Deterministic logic-only simulation with ordinary validated inputs; not browser, rendering or human acceptance.'};
+      return {id,players,maxTicks,result:{...runtime.over(),tick},timeline,scope:runtime.meta.simulationScope === 'rule-observations'
+        ? 'Deterministic replay of observations passed to production rules. Covers rule decisions; excludes the mechanics that produce those observations.'
+        : 'Deterministic logic-only simulation with ordinary validated inputs; not browser, rendering or human acceptance.'};
     } catch (error) {
       if (error instanceof GameError) throw error;
       throw new GameError(`logic.js simulation failed: ${error instanceof Error ? error.message : String(error)}`, 400, 'GAME_LOGIC_RUNTIME_ERROR', false);
@@ -4619,7 +4840,7 @@ server.listen(port, '127.0.0.1', () => {
     const game=await this.updateMeta(id,{cover:'assets/cover.png'});
     return {game,cover:'assets/cover.png',screenshotPath:result.clients[0].screenshotPath,width:viewport.width,height:viewport.height,diagnostics:result.clients[0]};
   }
-  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number;viewport?:Partial<GameViewport>;query?:string|Record<string,string|number|boolean>;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}) {
+  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;requireSelfTests?:boolean;waitForReadyMs?:number;viewport?:Partial<GameViewport>;query?:string|Record<string,string|number|boolean>;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}) {
     const clients=options.clients??1,duration=options.durationMs??3000;
     if(!Number.isInteger(clients)||clients<1||clients>4)throw new GameError('clients must be 1–4', 400, 'GAME_SCRIPT_INVALID', false);
     if(!Number.isInteger(duration)||duration<0||duration>60000)throw new GameError('durationMs must be 0–60000', 400, 'GAME_SCRIPT_INVALID', false);
@@ -4630,6 +4851,7 @@ server.listen(port, '127.0.0.1', () => {
     if(options.movementThreshold!==undefined&&(!Number.isFinite(options.movementThreshold)||options.movementThreshold<0||options.movementThreshold>100))throw new GameError('movementThreshold must be 0–100', 400, 'GAME_SCRIPT_INVALID', false);
     if(options.expectedPhase!==undefined&&(typeof options.expectedPhase!=='string'||!options.expectedPhase||options.expectedPhase.length>64))throw new GameError('Invalid expectedPhase', 400, 'GAME_SCRIPT_INVALID', false);
     if(options.waitForReadyMs!==undefined&&(!Number.isInteger(options.waitForReadyMs)||options.waitForReadyMs<0||options.waitForReadyMs>30000))throw new GameError('waitForReadyMs must be 0–30000', 400, 'GAME_SCRIPT_INVALID', false);
+    if (options.requireSelfTests !== undefined && typeof options.requireSelfTests !== 'boolean') throw new GameError('requireSelfTests must be a boolean', 400, 'GAME_SCRIPT_INVALID', false);
     const queryParams = normalizePlaytestQuery(options.query);
     const current = await this.get(id);
     const viewport = gameViewportFor(current, options.viewport);
@@ -4638,10 +4860,28 @@ server.listen(port, '127.0.0.1', () => {
     const explicitScriptInputs = Array.from({ length: clients }, (_, i) =>
       Boolean(normalizedScripts?.[i]?.some(a => a.type === 'key' || a.type === 'mouse' || a.type === 'action')),
     );
-    const report = await this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
+    const started = options.requireSelfTests && current.source === 'mine' ? await this.mutate(async () => {
+      const { dir } = await this.locate(id, true);
+      const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+      if (!game.selfTestVerification) return null;
+      const checkId = randomUUID();
+      game.selfTestVerification = { checkId, passed: false };
+      await this.save(id, game);
+      return { checkId, revision: game.updatedAt };
+    }) : null;
+    const result = await this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
+    if (started) await this.mutate(async () => {
+      const { dir } = await this.locate(id, true);
+      const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+      if (game.selfTestVerification?.checkId !== started.checkId || game.updatedAt !== started.revision) {
+        throw new GameError('The game changed or a newer playtest started. Pass playtest with requireSelfTests=true on the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
+      }
+      game.selfTestVerification.passed = true;
+      await this.save(id, game);
+    });
     const bridge = getCloudTrackingBridge(this.root);
-    if (bridge && Array.isArray(report.clients) && report.clients.length > 0) {
-      const allPassed = report.clients.every((client) => {
+    if (bridge && Array.isArray(result.clients) && result.clients.length > 0) {
+      const allPassed = result.clients.every((client) => {
         const assertionsPassed = (client as { assertions?: { passed?: boolean } }).assertions?.passed !== false;
         const consoleErrors = (client as { consoleErrors?: unknown[] }).consoleErrors ?? [];
         return assertionsPassed && consoleErrors.length === 0;
@@ -4657,7 +4897,7 @@ server.listen(port, '127.0.0.1', () => {
         })).catch(() => {});
       }
     }
-    return report;
+    return result;
   }
   private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]},viewport:GameViewport = LANDSCAPE_GAME_VIEWPORT, selectorTimeoutMs = GAME_RECORDING_READY_TIMEOUT_MS):Promise<boolean> {
     if(report.consoleErrors.length||report.failedRequests.length)throw new GameError('Game failed to load for recording: '+[...report.consoleErrors,...report.failedRequests.map(r=>r.error+' '+r.url)].join('; ').slice(0,1200));
@@ -4756,7 +4996,7 @@ server.listen(port, '127.0.0.1', () => {
     return anyAudioMuxed;
   }
 
-  private async runBrowser(id: string, clients: number, scripts: GameBrowserAction[][], durationMs: number, requestedRoom: string | undefined, cover: boolean, expectations: {movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number;viewport?:Partial<GameViewport>;explicitScriptInputs?:boolean[];queryParams?:URLSearchParams;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}, recording?:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'}) {
+  private async runBrowser(id: string, clients: number, scripts: GameBrowserAction[][], durationMs: number, requestedRoom: string | undefined, cover: boolean, expectations: {movementThreshold?:number;expectedPhase?:string;requireSelfTests?:boolean;waitForReadyMs?:number;viewport?:Partial<GameViewport>;explicitScriptInputs?:boolean[];queryParams?:URLSearchParams;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}, recording?:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'}) {
     const located=await this.locate(id,!recording),dir=recording?.root??located.dir,game=await this.get(id);
     if(clients>game.maxPlayers)throw new GameError('Requested clients exceed game capacity', 400, 'GAME_SCRIPT_INVALID', false);
     const viewport = gameViewportFor(game, expectations.viewport);
@@ -4965,21 +5205,27 @@ server.listen(port, '127.0.0.1', () => {
         catch(error){return {state:null,error:String(error)};}
       };
       const runSelfTests = async (page: Page) => {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
           return await Promise.race([
-            page.evaluate(async () => {
+            page.evaluate(async (required) => {
               const hook = (window as any).__omGame;
-              const fn = typeof hook?.runSelfTests === 'function' ? hook.runSelfTests : typeof hook?.runSelfTest === 'function' ? hook.runSelfTest : null;
+              const fn = typeof hook?.runSelfTests === 'function' ? hook.runSelfTests : !required && typeof hook?.runSelfTest === 'function' ? hook.runSelfTest : null;
               if (!fn) return null;
-              const raw = await fn();
+              const raw = await fn.call(hook);
               const json = JSON.stringify(raw);
-              if (!json || json.length > 65536) throw Error('Self-test result exceeds 64 KiB');
+              if (!json || json.length > 65536) throw Error('Return a serializable self-test result under 64 KiB');
+              if (required && json === 'null') throw Error('Return named self-test checks instead of null');
               return JSON.parse(json);
+            }, expectations.requireSelfTests === true),
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('window.__omGame.runSelfTests() timed out after 10000ms')), 10000);
             }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('window.__omGame.runSelfTests() timed out after 10000ms')), 10000)),
           ]);
         } catch (error) {
           return { __error: String(error) };
+        } finally {
+          clearTimeout(timeout);
         }
       };
       await Promise.all(pages.map(page=>page.waitForFunction(()=>{const hook=(window as any).__omGame;if(!hook)return true;const state=typeof hook.getState==='function'?hook.getState():typeof hook.state==='function'?hook.state():undefined;return state!==null;},{timeout:timeouts.hookStateTimeoutMs}).catch(()=>{})));
@@ -5372,8 +5618,15 @@ server.listen(port, '127.0.0.1', () => {
           await page.setViewport({width:390,height:844,deviceScaleFactor:1});
           await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
           const mobile=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scrollWidth:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),overflowElements:[...document.querySelectorAll('body > *')].filter(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&(r.left< -1||r.right>innerWidth+1);}).map(e=>e.id||e.tagName).slice(0,10)}));
-          assertions=gamePlaytestAssertions({before:before[i],after:authoritative,clients,script:scripts[i],mobile,movementThreshold:expectations.movementThreshold,expectedPhase:expectations.expectedPhase,autoJoin:game.multiplayer?reports[i].autoJoin:undefined,selfTests,visualCheck,criticalAssetFailures:reports[i].criticalAssetFailures,containerAudit:i===0?containerAuditResult:undefined,audioAudit,personaReport:i===0?personaReportResult:undefined});
+          assertions=gamePlaytestAssertions({before:before[i],after:authoritative,clients,script:scripts[i],mobile,movementThreshold:expectations.movementThreshold,expectedPhase:expectations.expectedPhase,autoJoin:game.multiplayer?reports[i].autoJoin:undefined,selfTests,requireSelfTests:expectations.requireSelfTests,visualCheck,criticalAssetFailures:reports[i].criticalAssetFailures,containerAudit:i===0?containerAuditResult:undefined,audioAudit,personaReport:i===0?personaReportResult:undefined});
           await page.setViewport(viewport);
+          if (expectations.requireSelfTests) {
+            const failed = assertions.filter(check => check.name.startsWith('selfTest') && !check.passed);
+            if (failed.length) {
+              const details = failed.map(check => `${check.name}: ${check.reason}`).join('; ').slice(0, 1600);
+              throw new GameError(`Client ${i + 1} self-tests failed. ${details} Fix the checks and rerun playtest with requireSelfTests=true.`, 422, 'GAME_SELF_TEST_FAILED', false);
+            }
+          }
         }
         let contactSheet: { path: string; legend: string; grid: { cols: number; rows: number } } | null = null;
         if (!cover && clientScreenshots[i].length >= 2) {
@@ -5505,7 +5758,7 @@ server.listen(port, '127.0.0.1', () => {
 export class GameRuntime {
   private context: vm.Context;
   private optionalExports = new Set<string>();
-  meta: { minPlayers: number; maxPlayers: number; tickRate: number };
+  meta: { minPlayers: number; maxPlayers: number; tickRate: number; simulationScope?: string };
   constructor(source: string, seed: string) {
     const ast = parseModule(source, { ecmaVersion: 'latest', sourceType: 'module' });
     const inspect = (node: any): void => {
@@ -5591,8 +5844,7 @@ function isRemixSourcePath(relative: string) {
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
- * the remote collection when `APP_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
- * check and cache, so the Agent and the Community tab see the same posts.
+ * the hosted feed, the last successful refresh for its URL, or the bundled offline snapshot.
  */
 async function loadCommunityFeedItems(): Promise<{ items: CommunityFeedItem[]; source: 'bundled' | 'remote' }> {
   try {
@@ -5615,7 +5867,7 @@ export async function queryGameCommunityFeed(query: CommunityFeedQuery) {
   }
 }
 
-export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string) {
+export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string, options?: { requireSelfTests?: boolean }) {
   // The community feed is workspace-independent: answer before any game service is created.
   if (/^(?:openmotion|motion)_game_community$/.test(name)) return queryGameCommunityFeed(args ?? {});
   const service = gameProjectsFor(workspace, runtimeRoot);
@@ -5640,6 +5892,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       return service.write(args.id, args.files, {
         ...(args.deletePaths !== undefined ? { deletePaths: args.deletePaths } : {}),
         ...(args.replaceAll !== undefined ? { replaceAll: args.replaceAll } : {}),
+        requireSelfTests: options?.requireSelfTests,
       });
     case 'customize':
       if (args.subAction === 'get') return service.getRemixState(args.id);
@@ -5709,6 +5962,42 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
     if (runtimeEnv.deploymentMode() === 'local' && await gameCommunityHttp(req, res, parts, workspace, input)) return true;
+    if (parts.length === 1 && parts[0] === 'import' && req.method === 'POST') {
+      if (runtimeEnv.deploymentMode() !== 'local' && !runtimeEnv.bool('gameArchiveImportEnabled', false)) {
+        return json(403, {
+          code: 'GAME_ARCHIVE_IMPORT_DISABLED',
+          error: 'Game archive import is disabled on this server.',
+        });
+      }
+      const maxArchiveBytes = 64 * 1024 * 1024;
+      const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+      let zipBytes: Buffer;
+      let requestId = url.searchParams.get('requestId') ?? (typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined);
+      let title = url.searchParams.get('title') ?? undefined;
+      if (contentType.includes('application/json')) {
+        const body = await input(req, Math.ceil(maxArchiveBytes * 1.4));
+        const rawB64 = typeof body?.archiveBase64 === 'string' ? body.archiveBase64.trim() : '';
+        if (!rawB64) return json(400, { error: 'archiveBase64 is required when importing JSON' });
+        zipBytes = Buffer.from(rawB64, 'base64');
+        if (zipBytes.length > maxArchiveBytes) return json(413, { error: 'Game archive exceeds 64 MB limit' });
+        if (typeof body?.requestId === 'string') requestId = body.requestId;
+        if (typeof body?.title === 'string') title = body.title;
+      } else {
+        let size = 0;
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          size += buf.length;
+          if (size > maxArchiveBytes) return json(413, { error: 'Game archive exceeds 64 MB limit' });
+          chunks.push(buf);
+        }
+        zipBytes = Buffer.concat(chunks);
+      }
+      const imported = await service.importArchive(zipBytes, { requestId, title });
+      await service.markStudioOrigin(imported.game.id);
+      const handoff = await service.handoff(imported.game.id);
+      return json(201, { ...imported, handoff });
+    }
     if (parts.length === 1 && parts[0] === 'random-trial' && req.method === 'POST') {
       const request = await input(req, 256 * 1024);
       if (!isGameTrialRequest(request)) return json(400, { error: 'Invalid trial request' });

@@ -1,3 +1,7 @@
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
+import { RedisPublishApprovalStore } from '../../src/services/publish-approval.ts';
+import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath } from '../../shared/publish-approval.ts';
+import { publishApprovalRoutes } from '../../src/routes/publish-approval.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -235,6 +239,7 @@ function makeMcpConfig(overrides: Record<string, string | undefined> = {}): AppC
     WORKER_ROLE: 'api',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
     AUTH_MODE: 'oidc',
+    PAT_AUTH_ENABLED: 'true',
     OIDC_ISSUER: 'https://idp.example.test',
     OIDC_CLIENT_ID: 'openmotion-cloud',
     SESSION_SECRET: '0'.repeat(32),
@@ -268,6 +273,157 @@ async function rpcPost(
 // ---------------------------------------------------------------------------
 
 describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 MiB Body Limit', () => {
+  it('offers hosted game tools to external callers and validates calls before forwarding the authenticated owner', async () => {
+    const config = makeMcpConfig({ APP_PRODUCT: 'opengame' });
+    const auth: AuthContext = { workspaceId: randomUUID(), userId: randomUUID(), role: 'editor',
+      authMode: 'oidc', authMethod: 'oauth_bearer', scopes: ['mcp:tools', 'projects:read', 'projects:write', 'assets:read'] };
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const publishApprovals = new PublishApprovals(new LocalPublishApprovalStore());
+    const handler = new McpStreamableHttpHandler({ config, sessionStore: new InMemoryMcpSessionStore(),
+      dispatcher: new McpToolDispatcher(config, { publishApprovals }), async externalGameTool(owner, name, args) {
+        assert.deepEqual(owner, auth);
+        calls.push({ name, args });
+        return { projectId: 'game-1', versionId: 'v1' };
+      } });
+    const rpc = async (method: string, params: unknown, actor = auth) => {
+      const response = await handler.handle(new Request(`${config.APP_PUBLIC_ORIGIN}/mcp`, { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }), actor);
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    };
+    const invoke = (name: string, args: Record<string, unknown>, actor = auth) => rpc('tools/call', { name, arguments: args }, actor);
+    const [projects, create, files, write, present] = ['opendesign_project_read', 'opendesign_project_write', 'opendesign_file_read',
+      'opendesign_file_write', 'opendesign_present'] as const;
+    const listed = (await rpc('tools/list', {})).tools;
+    assert.deepEqual(listed.map((tool: { name: string }) => tool.name), [
+      'openmotion_media_use', 'openmotion_assets_use', projects, create, files, write, present,
+    ]);
+    assert.equal(listed.find((tool: { name: string }) => tool.name === 'openmotion_media_use')?.annotations.readOnlyHint, true);
+    assert.equal(listed.find((tool: { name: string }) => tool.name === 'openmotion_assets_use')?.annotations.destructiveHint, true);
+    for (const name of [write, present]) {
+      assert.equal(listed.find((tool: { name: string }) => tool.name === name)?.annotations.destructiveHint, true);
+    }
+    const namesFor = async (actor: AuthContext) => (await rpc('tools/list', {}, actor)).tools.map((tool: { name: string }) => tool.name);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'projects:read'] }), [projects, files, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'projects:write'] }), [create, write, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['mcp:tools', 'media:generate'] }), ['openmotion_assets_use']);
+    assert.deepEqual(await namesFor({ ...auth, role: 'viewer' }), ['openmotion_media_use', 'openmotion_assets_use', projects, files, present]);
+    assert.deepEqual(await namesFor({ ...auth, scopes: ['projects:read'] }), []);
+
+    const list = { studio: 'game', action: 'list' };
+    const get = { studio: 'game', action: 'get', projectId: 'game-1' };
+    const createArgs = { studio: 'game', action: 'create', title: 'Orbit', requestId: 'create-1' };
+    const inventory = { ...list, projectId: 'game-1' };
+    const read = { ...inventory, action: 'read', path: 'index.html', versionId: 'v1' };
+    const edit = { ...inventory, action: 'write', expectedVersionId: 'v1', requestId: 'edit-1', files: [{ path: 'index.html', content: '' }] };
+    const share = { studio: 'game', target: 'share', projectId: 'game-1' };
+    const publish = { ...share, action: 'publish', versionId: 'v1' };
+    const stop = { ...share, action: 'stop' };
+    const resume = { ...share, action: 'resume' };
+    const status = { ...share, action: 'status' };
+    const valid: Array<[string, Record<string, unknown>]> = [[projects, list], [projects, get], [create, createArgs], [files, inventory],
+      [files, read], [write, edit], [present, publish], [present, status], [present, stop], [present, resume]];
+    const expected = [];
+    for (const [name, args] of valid) {
+      let input = args;
+      if (name === present && args.action !== 'status') {
+        const pending = await invoke(name, args);
+        assert.equal(pending.structuredContent.code, 'PUBLISH_APPROVAL_REQUIRED');
+        assert.equal(pending.structuredContent.applied, false);
+        const approvalId = pending.structuredContent.approvalId;
+        assert.equal(await publishApprovals.decide(approvalId, { workspace: auth.workspaceId, user: auth.userId }, true), true);
+        input = { ...args, approvalId };
+      }
+      assert.deepEqual((await invoke(name, input)).structuredContent, { projectId: 'game-1', versionId: 'v1' });
+      expected.push({ name, args: input });
+    }
+    assert.deepEqual(calls, expected);
+
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      [projects, { ...get, studio: 'design' }], [projects, { ...list, projectId: 'game-1' }], [projects, { ...list, action: 'get' }],
+      [create, { ...createArgs, action: 'remove' }], [files, { ...inventory, path: 'index.html' }], [files, { ...inventory, action: 'read' }],
+      [write, { ...edit, files: [] }], [write, { ...edit, expectedVersionId: '' }], [write, { ...edit, action: 'import_asset' }],
+      [write, { ...edit, files: [{ path: 'index.html', content: 123 }] }], [write, { ...edit, userId: 'another-user' }],
+      [present, share], [present, { ...share, action: 'publish' }], [present, { ...publish, projectId: undefined }],
+      [present, { ...publish, versionId: '' }], [present, { ...publish, studio: 'design' }], [present, { ...share, action: 'new_link' }],
+      [present, { ...status, versionId: 'v1' }], [present, { ...stop, versionId: 'v1' }], [present, { ...resume, versionId: 'v1' }],
+      [present, { ...publish, target: 'artifact' }], [present, { ...publish, target: 'workspace_surface' }],
+    ];
+    for (const [name, args] of invalid) assert.equal((await invoke(name, args)).structuredContent.error.status, 400, JSON.stringify(args));
+    const legacy = await invoke(present, { studio: 'game', target: 'artifact', projectId: 'game-1', versionId: 'v1' });
+    assert.equal(legacy.structuredContent.error.applied, false);
+    assert.match(legacy.structuredContent.error.message, /studioUrl/);
+    assert.equal((await invoke('opendesign_publish', publish)).structuredContent.error.status, 404);
+    for (const [name, args] of valid) {
+      assert.equal((await invoke(name, args, { ...auth, scopes: ['mcp:tools', 'assets:read', 'media:generate'] })).structuredContent.error.code, 'INSUFFICIENT_SCOPE');
+    }
+    assert.equal((await invoke(projects, list, { ...auth, scopes: ['projects:read'] })).structuredContent.error.details.requiredScope, 'mcp:tools');
+    for (const [name, args] of [[write, edit], [create, createArgs], [present, publish], [present, stop], [present, resume]] as const) {
+      assert.equal((await invoke(name, args, { ...auth, scopes: ['mcp:tools', 'projects:read'] })).structuredContent.error.details.requiredScope, 'projects:write');
+      for (const actor of [{ ...auth, role: 'viewer' as const }, { ...auth, effectiveWriteAccess: 'read_only' as const }]) {
+        assert.equal((await invoke(name, args, actor)).structuredContent.error.code, 'FORBIDDEN');
+      }
+    }
+    const pilot: AuthContext = { ...auth, authMethod: 'pilot_turn', pilotTurn: { gameId: 'game-1', chatId: 'chat', turnId: 'turn' } };
+    const pilotNames = (await rpc('tools/list', {}, pilot)).tools.map((tool: { name: string }) => tool.name);
+    assert.ok(pilotNames.includes('opendesign_verify'));
+    assert.ok(!pilotNames.includes(present));
+    for (const [name, args] of [[projects, list], [create, createArgs], [files, read], [write, edit], [present, publish]] as const) {
+      assert.equal((await invoke(name, args, pilot)).isError, true);
+    }
+    assert.equal(calls.length, valid.length);
+
+    const modern = async (extra: Record<string, unknown> = {}) => {
+      const revision = '2026-07-28';
+      const response = await handler.handle(new Request(config.APP_PUBLIC_ORIGIN + '/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+          'Mcp-Protocol-Version': revision, 'Mcp-Method': 'tools/call', 'Mcp-Name': present },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+          name: present, arguments: publish, ...extra, _meta: {
+            [PROTOCOL_VERSION_META_KEY]: revision, [CLIENT_INFO_META_KEY]: { name: 'hosted-approval-test', version: '1' },
+            [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { url: {} } },
+          },
+        } }),
+      }), auth);
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.ok(payload.result, JSON.stringify(payload));
+      return payload.result;
+    };
+    const pending = await modern();
+    assert.equal(pending.resultType, 'input_required');
+    for (const action of ['decline', 'cancel']) {
+      const cancelled = await modern({ requestState: pending.requestState, inputResponses: { publish_approval: { action } } });
+      assert.equal(cancelled.isError, true);
+      assert.match(cancelled.content[0].text, /cancelled/);
+    }
+    const retry = { requestState: pending.requestState, inputResponses: { publish_approval: { action: 'accept' } } };
+    assert.equal((await modern(retry)).requestState, pending.requestState);
+    const app = new Hono<AuthEnv>().route(publishApprovalPath, publishApprovalRoutes(publishApprovals, async (c, next) => {
+      const sameUser = c.req.header('X-Test-User') === 'same';
+      c.set('auth', {
+        ...auth, authMethod: c.req.header('Authorization') ? 'oauth_bearer' : 'session_cookie',
+        userId: sameUser ? auth.userId : randomUUID(),
+      });
+      await next();
+    }, config.APP_PUBLIC_ORIGIN));
+    const approvalUrl = pending.inputRequests.publish_approval.params.url;
+    const decide = (headers: Record<string, string> = {}) => app.request(approvalUrl, {
+      method: 'POST',
+      headers: { Origin: config.APP_PUBLIC_ORIGIN, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1', ...headers },
+      body: new URLSearchParams({ decision: 'approve' }),
+    });
+    assert.equal((await decide({ 'X-Test-User': 'same', Authorization: 'Bearer test-agent' })).status, 401);
+    assert.equal((await decide()).status, 404);
+    assert.equal((await decide({ 'X-Test-User': 'same' })).status, 200);
+    assert.equal((await modern(retry)).structuredContent.projectId, 'game-1');
+    assert.equal((await modern(retry)).resultType, 'input_required');
+    assert.equal(calls.length, valid.length + 1);
+  });
+
   it('charges each RPC message once before dispatch and counts one semantic batch as one tool call', async (t) => {
     const config = makeMcpConfig();
     const auth: AuthContext = { userId: randomUUID(), workspaceId: randomUUID(), role: 'owner',
@@ -304,6 +460,29 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     assert.equal(dispatch.mock.callCount(), 3);
     assert.equal((await handler.handle(new Request(url), auth)).status, 429);
     assert.deepEqual(costs, [2, 2, 1, 1]);
+  });
+
+  it('consumes publication approval once across Redis clients without extending its expiry', { skip: !process.env.OPENMOTION_TEST_REDIS_URL }, async () => {
+    const first = new Redis(process.env.OPENMOTION_TEST_REDIS_URL!);
+    const second = first.duplicate();
+    const a = new PublishApprovals(new RedisPublishApprovalStore(first));
+    const b = new PublishApprovals(new RedisPublishApprovalStore(second));
+    const intent = { user: randomUUID(), workspace: randomUUID(), project: 'fixture', kind: 'game' as const,
+      action: 'deploy' as const, parameters: { mode: 'publish', revision: 'r1' } };
+    try {
+      const pending = (await a.require('https://example.test', intent))!;
+      const key = 'om:publish-approval:' + pending.approvalId;
+      const ttl = await first.pttl(key);
+      const approvals = await Promise.all([a.decide(pending.approvalId, intent, true), b.decide(pending.approvalId, intent, true)]);
+      assert.equal(approvals.filter(Boolean).length, 1);
+      assert.ok(await first.pttl(key) <= ttl);
+      const consumed = await Promise.all([a.require('https://example.test', intent, pending.approvalId), b.require('https://example.test', intent, pending.approvalId)]);
+      assert.equal(consumed.filter(value => value === undefined).length, 1);
+      assert.equal(await first.get(key), null);
+      for (const replacement of consumed) if (replacement) await a.decide(replacement.approvalId, intent, false);
+    } finally {
+      await Promise.all([first.quit(), second.quit()]);
+    }
   });
 
   it('reserves a weighted allowance atomically across Redis clients', { skip: !process.env.OPENMOTION_TEST_REDIS_URL }, async () => {

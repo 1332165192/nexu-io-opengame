@@ -218,6 +218,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       const store = await storeFor(owner);
       const games = gameProjectsFor(store.directory);
       const gameId = claims.gameId;
+      if (!gameId) throw fail('This conversation has no game.', 404, 'unknown_tool');
       const args = { ...call.args, id: gameId };
       const tool = call.name.replace(/^openmotion_game_/, '');
 

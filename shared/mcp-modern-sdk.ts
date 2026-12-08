@@ -22,9 +22,15 @@ export function createModernMcpServer(discovery: Discovery, dispatch: Dispatch) 
     instructions: discovery.instructions,
   });
   const forward = async (request: McpRequest, { mcpReq }: ServerContext) => {
-    const params = { ...request.params, _meta: { ...mcpReq._meta, ...mcpReq.envelope } };
+    const params = {
+      ...request.params,
+      _meta: { ...mcpReq._meta, ...mcpReq.envelope },
+      requestState: mcpReq.requestState(),
+      inputResponses: mcpReq.inputResponses,
+      droppedInputResponseKeys: mcpReq.droppedInputResponseKeys,
+    };
     const reply = await dispatch({ jsonrpc: '2.0', id: mcpReq.id, method: request.method, params },
-      mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY]);
+      (mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY]);
     if (!reply) throw new ProtocolError(-32603, 'Missing MCP response');
     if (reply.error) {
       const data = request.method === 'resources/read' && reply.error.code === -32602

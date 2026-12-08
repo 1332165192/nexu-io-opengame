@@ -18,12 +18,14 @@ import { withProcessLock } from './shared/process-lock.ts';
 import { readProjectZip } from './shared/project-zip.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { zip } from './scripts/zip.mjs';
-import { browserExecutable } from './browser.ts';
+import { browserExecutable, requireLinuxChromiumSandbox } from './browser.ts';
+import { runtimeEnv } from './shared/runtime-env.ts';
 import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
 import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
+import { requireLocalPublishApproval, requireLocalPublishIdentity } from './gateway/publish-approval.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import {
   designEditorHref, designExportFormats, designRoutes, designScenarios, findDesignScenario, isDesignScenario,
@@ -582,10 +584,14 @@ export class DesignError extends Error {
 }
 
 function mapDeployError(error: unknown): never {
+  if ((error as { code?: string } | null)?.code === 'PUBLISH_ACCOUNT_CHANGED') throw error;
   if (error instanceof DesignError) throw error;
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.startsWith('OPENDESIGN_SIGN_IN_REQUIRED')) {
     throw new DesignError('AUTH_REQUIRED', raw.replace(/^OPENDESIGN_SIGN_IN_REQUIRED:\s*/, ''));
+  }
+  if (raw.startsWith('DEPLOY_CONFLICT:')) {
+    throw new DesignError('DEPLOY_CONFLICT', raw.replace(/^DEPLOY_CONFLICT:\s*/, ''));
   }
   if (raw.startsWith('SHARE_STOPPED_RESUME_REQUIRED')) {
     throw new DesignError('DEPLOY_CONFLICT', raw.replace(/^SHARE_STOPPED_RESUME_REQUIRED:\s*/, ''));
@@ -668,7 +674,21 @@ export function allowDesignExportNoSandbox(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  return platform === 'linux' && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1';
+  const mode = runtimeEnv.with(env).get('deploymentMode')?.toLowerCase() || 'local';
+  return platform === 'linux'
+    && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1'
+    && mode === 'local';
+}
+
+export function designExportSandboxWarning(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT !== '1') return;
+  if (!allowDesignExportNoSandbox(env, platform)) {
+    return 'WARNING: Ignoring OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1. Only local Linux design exports can opt out of the Chromium sandbox.';
+  }
+  return 'WARNING: Chromium sandbox disabled for local Design Studio visual exports. Export only trusted projects. Chromium runs alongside the server with access to its container resources.';
 }
 
 export type LaunchDesignHeadlessOptions =
@@ -714,12 +734,16 @@ export async function launchDesignHeadlessBrowser(
     args,
   };
   try {
-    return await puppeteer.launch(launchOpts);
+    const browser = await puppeteer.launch(launchOpts);
+    if (platform === 'linux' && !noSandboxAllowed) {
+      await requireLinuxChromiumSandbox(browser);
+    }
+    return browser;
   } catch (error) {
     if (options.mode === 'comment-preview') throw error;
     const message = error instanceof Error ? error.message : String(error);
     const hint = platform === 'linux' && !noSandboxAllowed
-      ? ' If running inside an isolated Linux container without Chromium sandbox support, set OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1 explicitly.'
+      ? ' Verify that the Linux host and container runtime allow Chromium to use unprivileged user namespaces. For Docker Compose, check that deploy/chromium-seccomp.json is applied.'
       : '';
     throw new DesignError('UNSUPPORTED', `Headless browser failed to launch for visual export: ${message}${hint}`, 503);
   }
@@ -4108,12 +4132,29 @@ export async function dispatchDesignTool(
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const project = await service.get(args.projectId, origin);
         const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
+        for (const key of ['filePath', 'workspaceId', 'title', 'deployMode']) {
+          if (args[key] !== undefined && typeof args[key] !== 'string') throw new DesignError('INVALID_ARGUMENT', key + ' must be a string');
+        }
+        if (args.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(args.deployMode)) throw new DesignError('INVALID_ARGUMENT', 'Unknown publish mode');
+        await requireLocalPublishIdentity(deployService.webPublish, 'design');
+        const selection = await deployService.webPublish.publishSelection({
+          kind: 'design', id: project.id, entryPath: project.entry,
+          title: project.title, sourceRevision: project.revision, sourcePath: project.path,
+        }, args.filePath);
+        const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
+          kind: 'design', project: project.id, action: 'deploy',
+          parameters: { filePath: selection.filePath, workspaceId: args.workspaceId,
+            mode: args.deployMode ?? 'publish', title: args.title, projectTitle: project.title, revision: selection.contentFingerprint,
+            publication: selection.publication, publicationDigest: selection.digest },
+        }, args.approvalId);
+        if (approval.required) return approval.required;
         try {
           return await deployService.deploy(project, project.path, {
             filePath: args.filePath,
             workspaceId: args.workspaceId,
             mode: args.deployMode,
             name: args.title,
+            authorization: { identity: approval.identity, publicationDigest: selection.digest, contentFingerprint: selection.contentFingerprint },
           });
         } catch (error) {
           const raw = error instanceof Error ? error.message : String(error);
@@ -4155,6 +4196,7 @@ export async function dispatchDesignTool(
         }
       }
       case 'unpublish': {
+        if (args.filePath !== undefined && typeof args.filePath !== 'string') throw new DesignError('INVALID_ARGUMENT', 'filePath must be a string');
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
         let project: { id: string; entry: string };
@@ -4172,9 +4214,16 @@ export async function dispatchDesignTool(
             throw error;
           }
         }
+        const selection = await deployService.webPublish.publicationSelection({ kind: 'design', id: project.id, entryPath: project.entry }, args.filePath);
+        const approval = await requireLocalPublishApproval(deployService.webPublish, origin, {
+          kind: 'design', project: project.id, action: 'unpublish',
+          parameters: { filePath: selection.filePath, publication: selection.publication, publicationDigest: selection.digest },
+        }, args.approvalId);
+        if (approval.required) return approval.required;
         try {
           return await deployService.unpublish(project, {
-            filePath: args.filePath,
+            filePath: selection.filePath,
+            authorization: { identity: approval.identity, publicationDigest: selection.digest },
           });
         } catch (error) {
           mapDeployError(error);

@@ -1,3 +1,4 @@
+import { publishApprovalMcpResult, publishApprovalRetry } from './shared/mcp-publish-approval.ts';
 import { readFile } from 'node:fs/promises';
 import { normalizeInlineResult } from './shared/inline-video-result.js';
 import { inlineVideoUri, legacyInlineVideoUri } from './shared/inline-video.ts';
@@ -139,13 +140,16 @@ const serverIcons = (['light', 'dark'] as const).map(theme => ({
   mimeType: 'image/svg+xml', sizes: ['any'], theme,
 }));
 
+export type McpScopedTool = { name: string; annotations?: { readOnlyHint?: boolean } };
+
 export type McpRpcOptions = {
   transport?: 'stdio' | 'http';
   callerSurface?: McpCallerSurface;
   previewOrigin?: string;
   stateless?: boolean;
   kernelMode?: 'legacy' | 'v2';
-  authorizeToolCall?: (tool: { name: string; annotations?: { readOnlyHint?: boolean } }, args: unknown) => void;
+  canListTool?: (tool: McpScopedTool) => boolean;
+  authorizeToolCall?: (tool: McpScopedTool, args: unknown) => void;
   callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
@@ -350,7 +354,7 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
     ...(mode === 'v2' ? { instructions: kernelInstructions() } : legacyInstructions ? { instructions: legacyInstructions } : {}),
   };
   let scheduledModernInitUpdate = false;
-  return sdk.createModernMcpServer(discovery, (message, capabilities) => {
+  return sdk.createModernMcpServer(discovery, async (message, capabilities) => {
     if (!scheduledModernInitUpdate && managed && !options.autoUpdate && (!options.callPhase1 || options.transport === 'http')) {
       scheduledModernInitUpdate = true;
       const restartBackend = !options.callPhase1 && options.transport !== 'http';
@@ -369,12 +373,52 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
       || (message.method === 'resources/read' && typeof message.params?.uri === 'string'
         && message.params.uri.startsWith(templatePresentationUriPrefix));
     configureClient(clientState, releaseRegistry.profile, capabilities, needsPresentation ? clientState : undefined);
-    return rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
+    const params = message.params;
+    const args = params?.arguments as Record<string, unknown> | undefined;
+    const name = typeof rawName === 'string' ? publicToolName(rawName) : undefined;
+    const container = name === 'opendesign_publish' && args?.target === 'cloud_web' ? 'params'
+      : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name ?? '') && args?.action === 'web_publish' ? 'webPublish' : undefined;
+    if (message.method === 'tools/call' && params && args && (container || name === 'openmotion_design_project')) {
+      const retry = publishApprovalRetry(params);
+      if (retry?.cancelled) {
+        return { result: { isError: true, content: [{ type: 'text', text: 'Publication approval was cancelled.' }] } };
+      }
+      if (retry?.approvalId) {
+        const nested = container ? args[container] as Record<string, unknown> | undefined : undefined;
+        if (!container || nested === undefined || (nested && typeof nested === 'object' && !Array.isArray(nested))) {
+          params.arguments = container
+            ? { ...args, [container]: { ...nested, approvalId: retry.approvalId } }
+            : { ...args, approvalId: retry.approvalId };
+        }
+      }
+    }
+    const reply = await rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
+    if (reply && 'result' in reply) {
+      const value = (reply.result as { structuredContent?: unknown })?.structuredContent;
+      const approval = publishApprovalMcpResult(value, capabilities);
+      if (approval) return { ...reply, result: approval };
+    }
+    return reply;
   });
 }
 
 function withPlayableUrl(value: any, origin: string | undefined) {
   return normalizePlayableUrls(value, origin);
+}
+
+export function requirePublishApprovalSupport(service: { mcp?: { webPublishApproval?: number } }, name: string, args: Record<string, any>) {
+  const cloudWeb = name === 'opendesign_publish' && args.target === 'cloud_web';
+  const action = cloudWeb ? args.action ?? args.params?.subAction ?? args.params?.action ?? args.params?.command ?? 'publish'
+    : name === 'openmotion_design_project' ? args.action
+    : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && args.action === 'web_publish'
+      ? args.webPublish?.command : undefined;
+  const automation = name === 'opendesign_automation'
+    || (['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && ['trigger', 'batch'].includes(args.action));
+  if ((automation || ['deploy', 'publish', 'unpublish'].includes(action)) && service.mcp?.webPublishApproval !== 1) {
+    throw Object.assign(new Error('EDITOR_RUNTIME_INCOMPATIBLE: Restart Studio on a backend that supports web publish approvals.'), {
+      code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false,
+    });
+  }
 }
 
 async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnType<typeof mcpRegistry>, connection?: { selection: Selection }, host: HostContext = unknownHost, trackingContext?: string, clientState?: McpClientState, options?: McpRpcOptions) {
@@ -453,7 +497,10 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
     }
     catch (error) { return { jsonrpc: '2.0', id: message.id, error: { code: -32602, message: (error as Error).message } }; }
   }
-  if (message.method === 'tools/list') return result({ tools: v2Tools ?? effectiveRegistry.tools });
+  if (message.method === 'tools/list') {
+    const tools = v2Tools ?? effectiveRegistry.tools;
+    return result({ tools: options?.canListTool ? tools.filter(options.canListTool) : tools });
+  }
   if (message.method === 'tools/call') {
     try {
       if (!managed) {
@@ -468,8 +515,10 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       if (isV2 && isKernelToolName(rawName)) {
         const exposed = v2Tools!.find(tool => tool.name === rawName);
         if (!exposed) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + String(rawName));
-        const actionAnnotations = kernelToolAnnotations(rawName, message.params?.arguments);
-        options?.authorizeToolCall?.(actionAnnotations ? { ...exposed, annotations: actionAnnotations } : exposed, message.params?.arguments ?? {});
+        const rawInput = normalizeGameKernelArgs(rawName, message.params?.arguments ?? {});
+        const input = normalizeToolInput(exposed.inputSchema, rawInput);
+        const actionAnnotations = kernelToolAnnotations(rawName, input);
+        options?.authorizeToolCall?.(actionAnnotations ? { ...exposed, annotations: actionAnnotations } : exposed, input);
 
         if (rawName === OPENDESIGN_TEMPLATE_APP_NAME && clientState?.presentation) {
           validateInput(exposed.inputSchema, message.params.arguments ?? {});
@@ -484,10 +533,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         }
 
         const isFinalVideo = rawName === opendesignShowVideoTool.name;
-        const definition = getKernelTool(rawName)!;
-        const rawInput = normalizeGameKernelArgs(rawName, message.params.arguments ?? {});
-        const input = normalizeToolInput(definition.inputSchema, rawInput);
-        validateInput(definition.inputSchema, input);
+        validateInput(exposed.inputSchema, input);
         const args = (input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input) as Record<string, any>;
 
         const transportName = isFinalVideo ? 'openmotion_get_project' : rawName;
@@ -505,6 +551,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
           const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const negotiatedName = phase1TransportTool(service, transportName);
@@ -541,6 +588,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
             ...(raw?.applied === false ? { applied: false } : {}),
           });
         }
+        const approval = publishApprovalMcpResult(raw, undefined);
+        if (approval) return result(approval);
         const normalized = isFinalVideo ? normalizeInlineResult(raw) : undefined;
         const tracking = await trackingFor(store);
         const enveloped = applyProtocolEnvelope(normalized?.structuredContent ?? raw, {
@@ -585,10 +634,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const name = publicToolName(rawName);
       const exposed = effectiveRegistry.tools.find(tool => tool.name === name);
       if (!exposed) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + String(rawName));
-      const actionAnnotations = name === 'openmotion_asset_manage' && message.params?.arguments?.action === 'search_models'
+      const rawInput = message.params?.arguments ?? {};
+      const input = normalizeToolInput(exposed.inputSchema, rawInput);
+      const actionAnnotations = name === 'openmotion_asset_manage' && (input as { action?: unknown })?.action === 'search_models'
         ? { readOnlyHint: true, openWorldHint: true }
-        : gameToolAnnotations(name, message.params?.arguments);
-      options?.authorizeToolCall?.(actionAnnotations ? { ...exposed, annotations: actionAnnotations } : exposed, message.params?.arguments ?? {});
+        : gameToolAnnotations(name, input);
+      options?.authorizeToolCall?.(actionAnnotations ? { ...exposed, annotations: actionAnnotations } : exposed, input);
       if (name === templatePresentationName && clientState?.presentation) {
         validateInput(exposed.inputSchema, message.params.arguments ?? {});
         const value = showTemplateRecommendations(clientState.presentation, message.params.arguments);
@@ -603,8 +654,6 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         const internalName = legacyToolName(name);
         const finalVideo = name === finalVideoTool.name;
         const definition = finalVideo ? finalVideoTool : phase1Tools.find(tool => tool.name === publicToolName(name))!;
-        const rawInput = message.params.arguments ?? {};
-        const input = normalizeToolInput(definition.inputSchema, rawInput);
         validateInput(definition.inputSchema, input);
         const args = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
         if (!options?.stateless && internalName === 'motion_open_preview' && args.target !== 'explore' && args.target !== 'templates' && args.target !== 'providers' && !args.projectId && !args.sessionId && args.action !== 'record_review') args.sessionId = selections.get(store)?.sessionId;
@@ -629,7 +678,9 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         if (options?.callPhase1) {
           raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
-          const service = await ensureService(store, undefined, transportName), origin = new URL(service.previewUrl).origin;
+          const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
+          const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
             body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
@@ -637,6 +688,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           raw = await response.json();
           responseOk = response.ok;
         }
+        const approval = responseOk && publishApprovalMcpResult(raw, undefined);
+        if (approval) return result(approval);
         const normalized = responseOk && transportName === 'openmotion_get_project' && transportArgs.workId ? normalizeInlineResult(raw) : undefined;
         const resultValue = publicToolResult(normalized?.structuredContent ?? raw);
         const value = responseOk && transportName.startsWith('openmotion_game_') ? withPlayableUrl(resultValue, previewOrigin) : resultValue;

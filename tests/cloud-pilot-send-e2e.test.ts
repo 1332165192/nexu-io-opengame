@@ -422,11 +422,22 @@ test('cloud bridge uses a fresh AMR grant for models and each turn, then revokes
     }
   };
   try {
-    assert.equal((await request('agent-runtimes')).status, 401);
+    // Signed-out request hitting the bridge directly degrades the read-only directory cleanly to offline
+    // without minting a grant or sending PILOT_TICKET (guests on the HTTP API use the public route instead).
+    const signedOutDir = await expectOk(await request('agent-runtimes'));
+    assert.equal(signedOutDir.runtimes[0]?.status, 'offline');
+    assert.equal(grants, 0);
+
+    // Starting a turn without an AMR session still rejects with 401 and issues zero grants.
+    const guestChat = await expectOk(await request('super-agent/chats', {}));
+    assert.equal((await request(`super-agent/chats/${guestChat.conversation.id}/turn`, { requestId: 'guest-blocked', text: 'Make a game' })).status, 401);
     assert.equal(grants, 0);
     signedIn = true;
 
-    await expectOk(await request('agent-runtimes'));
+    // Signed-in directory read mints a scoped AMR grant so Pilot filters models by user entitlement.
+    const signedInDir = await expectOk(await request('agent-runtimes'));
+    assert.equal(signedInDir.runtimes[0]?.status, 'online');
+    assert.equal(grants, 1);
     const createChat = async () => {
       const { conversation } = await expectOk(await request('super-agent/chats', {}));
       return `super-agent/chats/${conversation.id}`;
