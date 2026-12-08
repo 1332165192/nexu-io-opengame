@@ -1,3 +1,4 @@
+import { getStudioRandomInspirations, pickNextRandomInspiration, resolvePromptStarterStudio } from '../super-agent/studioPromptStarters';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useId, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -238,6 +239,18 @@ export function SoundComposer({
     }
   };
 
+  const lastRandomSoundPromptRef = useRef<string | null>(null);
+  const soundRandomInspirations = getStudioRandomInspirations(
+    resolvePromptStarterStudio(effectiveTab === 'voice-clone' ? 'speech' : effectiveTab) ?? 'music',
+    locale,
+  );
+  const handlePickRandomSoundStarter = () => {
+    const picked = pickNextRandomInspiration(soundRandomInspirations, draft.prompt, lastRandomSoundPromptRef.current);
+    if (!picked) return;
+    lastRandomSoundPromptRef.current = picked;
+    setDraft(current => ({ ...current, prompt: picked }));
+    promptRef.current?.focus();
+  };
   const handleParamChange = (model: Model, value: ParameterDraft) => {
     setParameterDrafts(current => ({ ...current, [model.id]: value }));
     try {
@@ -350,6 +363,15 @@ export function SoundComposer({
               {t(INPUT_LABEL[effectiveTab])}
             </label>
             <div className="om-sound-prompt-meta">
+              <Button
+                type="button"
+                variant="plain"
+                className="om-nav-item"
+                onClick={handlePickRandomSoundStarter}
+              >
+                <RemixIcon name="sparkling-line" size={14} />
+                <span>{t('Random inspiration')}</span>
+              </Button>
               {effectiveTab === 'speech' && estimatedSeconds > 0 && (
                 <span className="om-badge om-sound-estimate" title={t('Estimated speaking duration')}>
                   ~{estimatedSeconds}s
