@@ -10,7 +10,7 @@ import {
   MCP_TOKEN_PREFIX,
   buildRemoteMcpConfigs,
   normalizeMcpTokenLabel,
-  normalizeMcpTokenScope,
+  isMcpTokenScope,
   type CreatedMcpToken,
   type McpHttpStatus,
   type McpTokenScope,
@@ -155,6 +155,16 @@ function scopeAllowsTool(scope: McpTokenScope, tool: McpScopedTool, args?: unkno
     || (scope === 'write' && !requiresAdmin(tool, args));
 }
 
+// These tools have callable read actions even though their discovery hints describe
+// the most consequential action. Keep them discoverable without granting mutation.
+const toolsWithReadActions = new Set([
+  'opendesign_publish',
+  'opendesign_studio_action',
+  'openmotion_asset_manage',
+  'openmotion_game_tune',
+  'openmotion_game_wechat',
+]);
+
 function sendJson(res: ServerResponse, status: number, payload: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -214,12 +224,12 @@ export class McpTokenStore {
   async list(): Promise<McpTokenSummary[]> {
     const state = await this.load();
     return state.tokens
-      .filter(token => !token.revoked)
+      .filter(token => !token.revoked && isMcpTokenScope(token.scope))
       .map(token => ({
         id: token.id,
         label: token.label,
         prefix: token.prefix,
-        scope: normalizeMcpTokenScope(token.scope),
+        scope: token.scope,
         createdAt: token.createdAt,
         ...(token.lastUsedAt ? { lastUsedAt: token.lastUsedAt } : {}),
       }));
@@ -231,7 +241,8 @@ export class McpTokenStore {
     endpoint: string,
   ): Promise<CreatedMcpToken> {
     const label = normalizeMcpTokenLabel(labelInput);
-    const scope = normalizeMcpTokenScope(scopeInput);
+    const scope = scopeInput === undefined ? 'read' : scopeInput;
+    if (!isMcpTokenScope(scope)) throw new Error('MCP token scope must be read, write, or admin');
     const rawToken = `${MCP_TOKEN_PREFIX}${randomBytes(24).toString('hex')}`;
     const id = randomUUID();
     const createdAt = new Date().toISOString();
@@ -288,7 +299,7 @@ export class McpTokenStore {
         break;
       }
     }
-    if (!matched) {
+    if (!matched || !isMcpTokenScope(matched.scope)) {
       throw new Error('Invalid MCP Bearer token');
     }
 
@@ -302,7 +313,7 @@ export class McpTokenStore {
       }).catch(() => {});
     }
 
-    return { id: matched.id, label: matched.label, scope: normalizeMcpTokenScope(matched.scope) };
+    return { id: matched.id, label: matched.label, scope: matched.scope };
   }
 }
 
@@ -420,7 +431,7 @@ export class McpHttpGateway {
     if (this.isAuthRequired(env) || !isDirectLoopback(req)) {
       throw new Error('MCP Bearer token required');
     }
-    return { scope: 'write' };
+    return { scope: 'read' };
   }
 
   async handle(
@@ -462,7 +473,7 @@ export class McpHttpGateway {
     const callerSurfaceHeader = req.headers['x-opengame-caller-surface'];
     const callerSurface = normalizeMcpCallerSurface(Array.isArray(callerSurfaceHeader) ? callerSurfaceHeader[0] : callerSurfaceHeader);
     const rpcOptions: McpRpcOptions = {
-      canListTool: tool => scopeAllowsTool(auth.scope, tool),
+      canListTool: tool => scopeAllowsTool(auth.scope, tool) || toolsWithReadActions.has(tool.name),
       authorizeToolCall: (tool, args) => {
         if (!scopeAllowsTool(auth.scope, tool, args)) {
           throw Object.assign(
