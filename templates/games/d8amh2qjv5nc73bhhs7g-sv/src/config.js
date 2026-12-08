@@ -12,11 +12,11 @@ export const WORLD = {
 };
 
 export const SKINS = [
-  { name: 'Brian', color: '#a4eaff', src: './assets/runner-1.jpg' },
-  { name: 'Chris', color: '#ffdd68', src: './assets/runner-2.jpg' },
-  { name: 'Stewie', color: '#77e9dc', src: './assets/runner-3.jpg' },
-  { name: 'Lois', color: '#f7bcf2', src: './assets/runner-4.jpg' },
-  { name: 'Peter', color: '#ffaca0', src: './assets/runner-5.jpg' },
+  { name: 'Skyline', color: '#a4eaff' },
+  { name: 'Solar', color: '#ffdd68' },
+  { name: 'Mint', color: '#77e9dc' },
+  { name: 'Rose', color: '#f7bcf2' },
+  { name: 'Coral', color: '#ffaca0' },
 ];
 
 export const PALETTES = [

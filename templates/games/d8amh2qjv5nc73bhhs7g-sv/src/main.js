@@ -15,7 +15,7 @@ const elements = Object.fromEntries([
 ].map(name => [name, document.getElementById(name)]));
 
 const audio = createAudio();
-const art = SKINS.map(skin => loadArt(skin.src));
+const art = SKINS.map(() => ({ ready: false, failed: true }));
 const renderer = createRenderer(elements.track, art);
 let saved = 0;
 try {
@@ -73,19 +73,11 @@ const skinButtons = SKINS.map((skin, index) => {
   button.className = 'skin';
   button.title = skin.name;
   button.setAttribute('aria-label', skin.name);
-  const item = art[index];
-  item.image.alt = '';
-  item.image.draggable = false;
-  button.append(item.image);
-  function useFallback() {
-    const fallback = document.createElement('span');
-    fallback.className = 'skin-fallback';
-    fallback.style.setProperty('--skin-color', skin.color);
-    fallback.setAttribute('aria-hidden', 'true');
-    button.replaceChildren(fallback);
-  }
-  if (item.failed) useFallback();
-  else item.image.addEventListener('error', useFallback, { once: true });
+  const swatch = document.createElement('span');
+  swatch.className = 'skin-fallback';
+  swatch.style.setProperty('--skin-color', skin.color);
+  swatch.setAttribute('aria-hidden', 'true');
+  button.append(swatch);
   button.addEventListener('click', () => sendAction({ type: 'select_skin', value: index }));
   elements.skins.append(button);
   return button;

@@ -13,41 +13,6 @@
       "sha256": "22a20e8f091f652d3165edb1692a0976d68a79940145273f970ec66556439b10"
     },
     {
-      "path": "assets/runner-1.jpg",
-      "origin": "original-generated-ai",
-      "license": "MIT",
-      "category": "image",
-      "sha256": "295ae67c7fbad10ef7096a529560eb5e4c20ab3e524a0588106a5f7a38a5c8f1"
-    },
-    {
-      "path": "assets/runner-2.jpg",
-      "origin": "original-generated-ai",
-      "license": "MIT",
-      "category": "image",
-      "sha256": "73f68d6baee9a1c8a2d6b9e0efe65b01c4cdd89b91d3a35d8e820e58f26075ea"
-    },
-    {
-      "path": "assets/runner-3.jpg",
-      "origin": "original-generated-ai",
-      "license": "MIT",
-      "category": "image",
-      "sha256": "420cb2400a5658e7e6730d8c4ac67da3842455d8931c0bf16cae4c74c846016e"
-    },
-    {
-      "path": "assets/runner-4.jpg",
-      "origin": "original-generated-ai",
-      "license": "MIT",
-      "category": "image",
-      "sha256": "32a69f2a2db566c71f53e2c22fd093b443ac31c2a327825031cb81374adb8c58"
-    },
-    {
-      "path": "assets/runner-5.jpg",
-      "origin": "original-generated-ai",
-      "license": "MIT",
-      "category": "image",
-      "sha256": "f6555c6a493d97dc7c64147c160b9b3e03a859cd5cefd05fce7bec9f4a795d7a"
-    },
-    {
       "path": "index.html",
       "origin": "original-authored",
       "license": "MIT",
@@ -66,7 +31,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "8df27f70b2f6771463300b1a1b7579c566104fa96ad56be4dbccc8b2e4b8b359"
+      "sha256": "94d9bd701c4cc5010d7b6a259f50b77ef0d7eafa044cddcc465db76cc790c3af"
     },
     {
       "path": "src/game.js",
@@ -80,7 +45,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "ace64c9ca9c5c8a60cd8b5f4cfaa022031e5672d26ad34fa0bb78247d7374b41"
+      "sha256": "4a69c01488b5586c7d9c52b89a22f9e9c6bc3173297075b3de99572ed05a9912"
     },
     {
       "path": "src/renderer.js",
