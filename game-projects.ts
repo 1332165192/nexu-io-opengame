@@ -2954,6 +2954,14 @@ export class GameProjects {
     return this.games.withDeliveryLock(idPart(id), check);
   }
   async recordShelfDelivery(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> { return this.mutate(async () => {
+    // Recording a delivery is not the user's change: when another replica saved the game meanwhile, read it again.
+    try { return await this.recordShelfDeliveryOnce(id, filesDigest, playable, revision); }
+    catch (error) {
+      if ((error as GameError)?.code !== GAME_SAVE_CONFLICT) throw error;
+      return this.recordShelfDeliveryOnce(id, filesDigest, playable, revision);
+    }
+  }); }
+  private async recordShelfDeliveryOnce(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> {
     const { resolvedId } = await this.locateCard(id, true);
     const stored = await this.storedGame(resolvedId);
     if (!await this.verifiedShelfProjectId(id, stored)) throw new GameError('Game has no Shelf project', 409);
@@ -2967,7 +2975,7 @@ export class GameProjects {
     stored.updatedAt = new Date().toISOString();
     await this.save(id, stored);
     return this.get(id);
-  }); }
+  }
   private async isUntouchedDraftUnlocked(id: string): Promise<boolean> {
     let dir: string;
     try {
@@ -4300,7 +4308,8 @@ server.listen(port, '127.0.0.1', () => {
       }
       // Metadata is the final commit step; a failure restores the entire source batch.
       metadataAttempted = true;
-      await this.save(id, stored);
+      // A save refused because the game changed elsewhere wrote nothing, so there is nothing to restore.
+      await this.save(id, stored).catch(error => { if (error?.code === GAME_SAVE_CONFLICT) metadataAttempted = false; throw error; });
       return await result();
     } catch (error) {
       const failures: unknown[] = [];
