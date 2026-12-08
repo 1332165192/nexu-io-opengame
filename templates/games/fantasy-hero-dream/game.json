@@ -2,7 +2,7 @@
   "id": "fantasy-hero-dream",
   "title": "Fantasy Hero Quest",
   "description": "Assemble a fantasy party of mages and knights, clear enchanted stages, and awaken heroic ultimates in a classic adventure RPG.",
-  "genre": "casual",
+  "genre": "story",
   "style": "anime",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Jornada dos Heróis Fantásticos",
-      "description": "Monte um grupo de magos e cavaleiros, vença fases encantadas e desperte golpes supremos neste clássico RPG de aventura.",
-      "controls": "Toque para avançar nas fases, ative habilidades dos heróis quando prontas e melhore os equipamentos do grupo entre lutas."
+    "zh-CN": {
+      "title": "幻想英雄梦 RPG",
+      "description": "二次元奇幻冒险 RPG：集结骑士与魔法师小队闯荡奇幻大陆，强化角色装备释放华丽必杀技。",
+      "controls": "点击出战闯关，战斗中触发英雄大招并持续升级角色与装备。"
     },
     "ja": {
       "title": "ファンタジー英雄クエスト",
@@ -48,6 +48,11 @@
       "description": "Stelle eine Fantasy-Gruppe aus Magiern und Rittern zusammen, meistere verzauberte Stufen und erwecke heldenhafte Ultimates in diesem Abenteuer-RPG.",
       "controls": "Tippe, um Stufen voranzuschreiten, aktiviere bereite Heldenfähigkeiten und verbessere die Ausrüstung deiner Gruppe zwischen Kämpfen."
     },
+    "pt-br": {
+      "title": "Jornada dos Heróis Fantásticos",
+      "description": "Monte um grupo de magos e cavaleiros, vença fases encantadas e desperte golpes supremos neste clássico RPG de aventura.",
+      "controls": "Toque para avançar nas fases, ative habilidades dos heróis quando prontas e melhore os equipamentos do grupo entre lutas."
+    },
     "ru": {
       "title": "Квест Фэнтези-Героев",
       "description": "Соберите отряд магов и рыцарей, пройдите зачарованные этапы и пробудите героические ультимейты в классической приключенческой RPG.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-story",
     "mechanic-rpg-idle",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "story"
 }

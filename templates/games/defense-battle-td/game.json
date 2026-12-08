@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Batalha de Defesa TD",
-      "description": "Construa e melhore torres táticas ao longo de trilhas sinuosas para deter ondas implacáveis de invasores e chefes.",
-      "controls": "Toque nos terrenos para construir ou aprimorar torres e ative habilidades de herói quando as ondas apertarem."
+    "zh-CN": {
+      "title": "塔防保卫战",
+      "description": "经典策略塔防保卫战：沿蜿蜒防线修建并升级箭塔、炮塔与魔法塔，阻击一波波敌人与重甲 Boss 进攻。",
+      "controls": "点击防御点位建造与升级防御塔，在关键波次释放支援技能守卫终点。"
     },
     "ja": {
       "title": "ディフェンスバトル TD",
@@ -48,6 +48,11 @@
       "description": "Baue und verbessere taktische Wachtürme entlang verschlungener Pfade, um endlose Gegnerwellen und Belagerungsbosse aufzuhalten.",
       "controls": "Tippe auf Bauplätze, um Türme zu errichten oder auszubauen, und aktiviere Heldenfähigkeiten bei starken Wellen."
     },
+    "pt-br": {
+      "title": "Batalha de Defesa TD",
+      "description": "Construa e melhore torres táticas ao longo de trilhas sinuosas para deter ondas implacáveis de invasores e chefes.",
+      "controls": "Toque nos terrenos para construir ou aprimorar torres e ative habilidades de herói quando as ondas apertarem."
+    },
     "ru": {
       "title": "Оборона Башен TD",
       "description": "Стройте и улучшайте тактические башни вдоль извилистых троп, чтобы сокрушить волны врагов и тяжёлых осадных боссов.",
@@ -65,11 +70,12 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-strategy",
     "mechanic-roguelike-td",
-    "mechanic-shooting-fps",
     "mechanic-slg-sim",
-    "platform-web"
-  ]
+    "mechanic-shooting-fps",
+    "format-anime"
+  ],
+  "genreId": "strategy"
 }

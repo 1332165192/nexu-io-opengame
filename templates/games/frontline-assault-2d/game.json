@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Defesa de Linha de Frente TD",
-      "description": "Posicione fuzileiros, metralhadoras, granadas e ataques aéreos em uma grade de 5 faixas para conter 20 ondas inimigas.",
-      "controls": "Escolha cartas na barra inferior, toque nas casas para posicionar tropas e acione habilidades de apoio."
+    "zh-CN": {
+      "title": "前线阵地塔防",
+      "description": "五路阵地策略塔防：在战壕网格上灵活部署步枪手、冲锋枪与重炮火力，搭配空袭与手雷技能死守 20 波敌军进攻！",
+      "controls": "点击底部兵种卡牌再点击战场格子布防，关键时刻点击右下角空袭与支援技能扭转战局。"
     },
     "ja": {
       "title": "フロントライン防衛 TD",
@@ -48,6 +48,11 @@
       "description": "Platziere Schützen, Maschinengewehre, Granaten und Luftschläge auf einem 5-Bahnen-Raster, um 20 Gegnerwellen aufzuhalten.",
       "controls": "Wähle Einheitenkarten am unteren Rand, tippe auf Spielfelder zum Aufstellen und zünde Unterstützungsskills bei Bedarf."
     },
+    "pt-br": {
+      "title": "Defesa de Linha de Frente TD",
+      "description": "Posicione fuzileiros, metralhadoras, granadas e ataques aéreos em uma grade de 5 faixas para conter 20 ondas inimigas.",
+      "controls": "Escolha cartas na barra inferior, toque nas casas para posicionar tropas e acione habilidades de apoio."
+    },
     "ru": {
       "title": "Оборона Передовой TD",
       "description": "Расставляйте стрелков, пулемётчиков, гранаты и авиаудары на сетке из 5 линий, чтобы сдержать 20 волн наступающих врагов.",
@@ -65,11 +70,12 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-strategy",
     "mechanic-roguelike-td",
-    "mechanic-shooting-fps",
     "mechanic-slg-sim",
-    "platform-web"
-  ]
+    "mechanic-shooting-fps",
+    "format-anime"
+  ],
+  "genreId": "strategy"
 }

@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Caça aos Corvos Malucos",
-      "description": "Afie sua mira arcade enquanto corvos travessos cruzam o pomar: encadeie disparos rápidos para bônus em sequência.",
-      "controls": "Toque ou clique nos corvos em voo para derrubá-los e recarregue antes que escapem."
+    "zh-CN": {
+      "title": "疯狂打乌鸦射击",
+      "description": "经典街机打靶《疯狂打乌鸦》：快准狠狙击漫天飞舞的搞怪乌鸦，打出连击高分守护果园丰收！",
+      "controls": "快速点击瞄准空中飞过的乌鸦开火射击，连中可触发高倍加分。"
     },
     "ja": {
       "title": "クレイジーカラス射撃",
@@ -48,6 +48,11 @@
       "description": "Beweise flinke Reflexe, wenn freche Cartoon-Krähen über die Obstwiese fliegen – verkette schnelle Treffer für Bonusserien.",
       "controls": "Tippe oder klicke auf herabschießende Krähen, um sie vom Himmel zu holen, und lade rechtzeitig nach."
     },
+    "pt-br": {
+      "title": "Caça aos Corvos Malucos",
+      "description": "Afie sua mira arcade enquanto corvos travessos cruzam o pomar: encadeie disparos rápidos para bônus em sequência.",
+      "controls": "Toque ou clique nos corvos em voo para derrubá-los e recarregue antes que escapem."
+    },
     "ru": {
       "title": "Охота на Безумных Ворон",
       "description": "Отточите аркадную меткость, пока наглые вороны проносятся над полем: делайте серии быстрых попаданий ради бонусов.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-shooter",
     "mechanic-shooting-fps",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "shooter"
 }

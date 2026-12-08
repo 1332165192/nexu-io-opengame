@@ -2,7 +2,7 @@
   "id": "gourmet-piggy-feast",
   "title": "Gourmet Piggy Feast",
   "description": "Help a cheerful foodie piggy catch sizzling delicacies, upgrade street-food recipes, and run a joyful culinary festival.",
-  "genre": "simulation",
+  "genre": "casual",
   "style": "anime",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Banquete do Porquinho Gourmet",
-      "description": "Ajude um porquinho gourmet animado a servir pratos deliciosos, aprimorar receitas de rua e comandar um festival culinário.",
-      "controls": "Toque ou arraste para servir pratos, coletar delícias e liberar melhorias saborosas."
+    "zh-CN": {
+      "title": "旺旺食神猪",
+      "description": "萌趣美食经营《旺旺食神猪》：帮贪吃食神小猪烹制收集满汉美味、升级特色摊位，开启欢乐美食狂欢！",
+      "controls": "点击或滑动收集美食并升级餐品配方，赚取金币解锁更多美味菜肴。"
     },
     "ja": {
       "title": "グルメ子豚の満腹フェスタ",
@@ -48,6 +48,11 @@
       "description": "Hilf einem fröhlichen Feinschmecker-Schweinchen dabei, Köstlichkeiten zu servieren, Rezepte zu verbessern und ein Straßenfest zu feiern.",
       "controls": "Tippe oder ziehe, um Gerichte zu servieren, Leckereien einzusammeln und köstliche Upgrades freizuschalten."
     },
+    "pt-br": {
+      "title": "Banquete do Porquinho Gourmet",
+      "description": "Ajude um porquinho gourmet animado a servir pratos deliciosos, aprimorar receitas de rua e comandar um festival culinário.",
+      "controls": "Toque ou arraste para servir pratos, coletar delícias e liberar melhorias saborosas."
+    },
     "ru": {
       "title": "Пир Поросёнка-Гурмана",
       "description": "Помогите весёлому поросёнку-гурману подавать аппетитные угощения, улучшать рецепты и устроить настоящий кулинарный праздник.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-simulation",
     "mechanic-simulation",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "simulation"
 }

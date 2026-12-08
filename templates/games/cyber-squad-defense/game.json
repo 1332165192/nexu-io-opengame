@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Defesa do Esquadrão Cyber",
-      "description": "Comande um esquadrão futurista equipado com blasters de energia e escudos para deter ataques robóticos incessantes.",
-      "controls": "Mova o líder do esquadrão ou toque nos alvos para disparar ataques cibernéticos sincronizados e habilidades de escudo."
+    "zh-CN": {
+      "title": "超能防卫小队",
+      "description": "科幻未来英雄小队防卫战：率领超能战士协同释放能量炮与护盾技能，击退源源不断的机械敌潮。",
+      "controls": "滑动走位或点击目标释放小队合击技能，及时升级火力守住防线。"
     },
     "ja": {
       "title": "サイバー部隊ディフェンス",
@@ -48,6 +48,11 @@
       "description": "Befehlige eine futuristische Heldentruppe mit Energieblastern und Schilden, um unerbittliche Roboterangriffe abzuwehren.",
       "controls": "Bewege deinen Truppführer oder tippe auf Ziele, um synchronisierte Cyber-Angriffe und Schildfähigkeiten auszulösen."
     },
+    "pt-br": {
+      "title": "Defesa do Esquadrão Cyber",
+      "description": "Comande um esquadrão futurista equipado com blasters de energia e escudos para deter ataques robóticos incessantes.",
+      "controls": "Mova o líder do esquadrão ou toque nos alvos para disparar ataques cibernéticos sincronizados e habilidades de escudo."
+    },
     "ru": {
       "title": "Защита Киберотряда",
       "description": "Возглавьте футуристический отряд героев с энергетическими бластерами и щитами, чтобы отразить натиск боевых роботов.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-shooter",
     "mechanic-shooting-fps",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "shooter"
 }

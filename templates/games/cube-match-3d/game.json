@@ -2,7 +2,7 @@
   "id": "cube-match-3d",
   "title": "Cube Match 3D",
   "description": "Rotate a layered 3D cube stack and pick three matching tiles into your tray to clear every face before the slots fill up.",
-  "genre": "puzzle",
+  "genre": "casual",
   "style": "3d",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Cubo Match 3D",
-      "description": "Gire uma pilha de cubos 3D em camadas e junte três peças iguais na bandeja para limpar todas as faces antes de lotar os espaços.",
-      "controls": "Arraste para girar o cubo 3D e toque em peças livres iguais para formar trios e limpar o tabuleiro."
+    "zh-CN": {
+      "title": "3D 立体方块三消",
+      "description": "超上头 3D 立体羊了个羊方块消除：360 度旋转魔方堆叠体，精准找出三个相同立体方块凑消清盘！",
+      "controls": "拖动旋转 3D 方块堆，点击表面可拾取的相同方块凑齐三个自动消除。"
     },
     "ja": {
       "title": "キューブマッチ 3D",
@@ -48,6 +48,11 @@
       "description": "Drehe einen mehrschichtigen 3D-Würfelstapel und wähle drei gleiche Spielsteine in deine Ablage, um jede Seite rechtzeitig abzuräumen.",
       "controls": "Ziehe zum Drehen des 3D-Würfels und tippe auf freie gleiche Spielsteine, um Dreiergruppen aufzulösen."
     },
+    "pt-br": {
+      "title": "Cubo Match 3D",
+      "description": "Gire uma pilha de cubos 3D em camadas e junte três peças iguais na bandeja para limpar todas as faces antes de lotar os espaços.",
+      "controls": "Arraste para girar o cubo 3D e toque em peças livres iguais para formar trios e limpar o tabuleiro."
+    },
     "ru": {
       "title": "3D Куб: Три в Ряд",
       "description": "Вращайте объёмный 3D-куб из плиток и собирайте по три одинаковых элемента на панели, чтобы очистить все слои до заполнения ячеек.",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-3d",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
     "mechanic-puzzle-casual",
-    "platform-web"
-  ]
+    "format-3d"
+  ],
+  "genreId": "puzzle"
 }

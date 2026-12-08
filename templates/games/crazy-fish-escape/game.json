@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Fuga do Peixinho Maluco",
-      "description": "Nade em disparada por recifes profundos: desvie de predadores, contorne corais e pegue pérolas brilhantes.",
-      "controls": "Toque ou segure para mergulhar e subir pelas correntes marinhas coletando pérolas."
+    "zh-CN": {
+      "title": "疯狂小鱼大逃亡",
+      "description": "刺激深海冒险《疯狂小鱼逃亡》：操控灵巧小鱼穿梭海底暗礁与巨齿鲨追击，拾取珍珠一路极限逃生！",
+      "controls": "按住或点击屏幕控制小鱼上浮下潜，躲开天敌与水雷陷阱。"
     },
     "ja": {
       "title": "クレイジーフィッシュ大脱走",
@@ -48,6 +48,11 @@
       "description": "Schwimme rasend schnell durch Tiefseeriffe – weiche schnappenden Räubern und Korallenfallen aus und schnapp dir leuchtende Perlen.",
       "controls": "Tippe oder halte gedrückt, um sauber durch Unterwasserströmungen auf- und abzutauchen und Perlen zu sammeln."
     },
+    "pt-br": {
+      "title": "Fuga do Peixinho Maluco",
+      "description": "Nade em disparada por recifes profundos: desvie de predadores, contorne corais e pegue pérolas brilhantes.",
+      "controls": "Toque ou segure para mergulhar e subir pelas correntes marinhas coletando pérolas."
+    },
     "ru": {
       "title": "Безумный Побег Рыбки",
       "description": "Плывите во весь опор сквозь коралловые рифы: уходите от хищников и ловушек, собирая сияющие жемчужины.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-platformer",
     "mechanic-runner-parkour",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "platformer"
 }

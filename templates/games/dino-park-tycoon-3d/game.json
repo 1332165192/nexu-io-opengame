@@ -2,7 +2,7 @@
   "id": "dino-park-tycoon-3d",
   "title": "Dino Land 3D Tycoon",
   "description": "Build and expand a vibrant 3D prehistoric island park—hatch dinosaurs, gather resources, and upgrade habitats.",
-  "genre": "simulation",
+  "genre": "casual",
   "style": "3d",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Terra Dino 3D Tycoon",
-      "description": "Construa e expanda um parque pré-histórico 3D vibrante: choque dinossauros, colete recursos e melhore os habitats.",
-      "controls": "Arraste para mover seu explorador pela ilha 3D, coletar moedas e pisar nas plataformas de construção para liberar novas áreas."
+    "zh-CN": {
+      "title": "3D 恐龙大陆经营",
+      "description": "3D 卡通恐龙大陆模拟经营：自由探索史前岛屿、孵化培育各色恐龙、扩建园区收集金币打造传奇乐园。",
+      "controls": "滑动虚拟摇杆控制角色在 3D 岛屿移动，拾取资源并踩踏建筑圈解锁和升级恐龙园区。"
     },
     "ja": {
       "title": "3D 恐竜ランド経営",
@@ -48,6 +48,11 @@
       "description": "Errichte und erweitere einen farbenfrohen 3D-Dinosaurierpark – brüte Dinos aus, sammle Ressourcen und baue neue Gehege.",
       "controls": "Ziehe, um deinen Entdecker über die 3D-Insel zu bewegen, Münzen zu sammeln und auf Baufeldern neue Zonen freizuschalten."
     },
+    "pt-br": {
+      "title": "Terra Dino 3D Tycoon",
+      "description": "Construa e expanda um parque pré-histórico 3D vibrante: choque dinossauros, colete recursos e melhore os habitats.",
+      "controls": "Arraste para mover seu explorador pela ilha 3D, coletar moedas e pisar nas plataformas de construção para liberar novas áreas."
+    },
     "ru": {
       "title": "Парк Динозавров 3D",
       "description": "Постройте и расширьте яркий 3D-парк динозавров: выводите ящеров, собирайте ресурсы и улучшайте вольеры.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-3d",
+    "platform-web",
     "genre-simulation",
     "mechanic-simulation",
-    "platform-web"
-  ]
+    "format-3d"
+  ],
+  "genreId": "simulation"
 }

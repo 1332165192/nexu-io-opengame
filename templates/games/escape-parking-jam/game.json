@@ -2,7 +2,7 @@
   "id": "escape-parking-jam",
   "title": "Escape Parking Jam",
   "description": "Outsmart tight city parking jams across dozens of clever levels—slide sedans and trucks in sequence to reach the street.",
-  "genre": "simulation",
+  "genre": "casual",
   "style": "anime",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Fuga do Estacionamento Lotado",
-      "description": "Supere congestionamentos apertados em dezenas de fases criativas: deslize carros e caminhões na ordem certa até a saída.",
-      "controls": "Arraste os veículos para frente ou para trás no próprio eixo até abrir caminho livre para a rua."
+    "zh-CN": {
+      "title": "逃出拥堵停车场",
+      "description": "烧脑益智《逃出停车场》：巧妙腾挪横竖交错的轿车与卡车，为你的座驾开辟一条通向出口的畅通大道！",
+      "controls": "按住车辆前后拖动腾出空位，将目标车辆顺利驶出停车场。"
     },
     "ja": {
       "title": "大渋滞パーキング脱出",
@@ -48,6 +48,11 @@
       "description": "Meistere enge Parkplatz-Staus in Dutzenden cleveren Levels – verschiebe Autos und Lkw in der richtigen Reihenfolge bis zur Ausfahrt.",
       "controls": "Ziehe Fahrzeuge entlang ihrer Fahrtrichtung vor oder zurück, um einen freien Fluchtweg zur Ausfahrt zu schaffen."
     },
+    "pt-br": {
+      "title": "Fuga do Estacionamento Lotado",
+      "description": "Supere congestionamentos apertados em dezenas de fases criativas: deslize carros e caminhões na ordem certa até a saída.",
+      "controls": "Arraste os veículos para frente ou para trás no próprio eixo até abrir caminho livre para a rua."
+    },
     "ru": {
       "title": "Побег с Забитой Парковки",
       "description": "Решите десятки хитрых парковочных пробок: раздвигайте седаны и грузовики в нужном порядке, чтобы выехать на улицу.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-simulation",
     "mechanic-parking-sort",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "simulation"
 }

@@ -2,7 +2,7 @@
   "id": "cute-critter-match3",
   "title": "Cute Critter Match",
   "description": "Swap adorable pastel critters to trigger sparkling cascades, stripe boosters, and rainbow bombs across sunny levels.",
-  "genre": "puzzle",
+  "genre": "casual",
   "style": "anime",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Match de Bichinhos Fofos",
-      "description": "Troque bichinhos pastéis adoráveis para ativar cascatas brilhantes, bombas arco-íris e combos em fases ensolaradas.",
-      "controls": "Deslize duas peças vizinhas para alinhar três ou mais iguais e cumprir a meta da fase."
+    "zh-CN": {
+      "title": "萌宠可爱三消",
+      "description": "软萌治愈《可爱三消》：交换相邻Q萌小动物触发连锁炸裂消除，合成直线特效与彩虹魔球轻松过关！",
+      "controls": "滑动交换相邻两个萌宠方块，连成三个及以上同款即可消除。"
     },
     "ja": {
       "title": "キュートアニマル三消",
@@ -48,6 +48,11 @@
       "description": "Tausche niedliche Pastell-Tierchen für funkelnde Kaskaden, Streifen-Booster und Regenbogenbomben in sonnigen Levels.",
       "controls": "Wische zwei benachbarte Tierkacheln, um drei oder mehr in einer Reihe zu kombinieren und das Ziel zu erreichen."
     },
+    "pt-br": {
+      "title": "Match de Bichinhos Fofos",
+      "description": "Troque bichinhos pastéis adoráveis para ativar cascatas brilhantes, bombas arco-íris e combos em fases ensolaradas.",
+      "controls": "Deslize duas peças vizinhas para alinhar três ou mais iguais e cumprir a meta da fase."
+    },
     "ru": {
       "title": "Милые Зверята: Три в Ряд",
       "description": "Меняйте местами очаровательных пастельных зверят ради ярких каскадов, полосатых бустеров и радужных бомб.",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
     "mechanic-sports-ball",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "puzzle"
 }

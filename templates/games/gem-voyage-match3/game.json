@@ -2,8 +2,8 @@
   "id": "gem-voyage-match3",
   "title": "Gem Voyage Match",
   "description": "Journey across glittering treasure maps—swap faceted gems to unleash prism beams and shatter ancient crystal seals.",
-  "genre": "puzzle",
-  "style": "anime",
+  "genre": "casual",
+  "style": "minimal",
   "setting": "modern",
   "multiplayer": false,
   "maxPlayers": 1,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Viagem das Gemas Match",
-      "description": "Navegue por mapas do tesouro brilhantes: troque joias lapidadas para disparar feixes prismáticos e quebrar selos de cristal.",
-      "controls": "Deslize joias vizinhas para combinar 3, 4 ou 5 peças e ativar reforços reluzentes."
+    "zh-CN": {
+      "title": "璀璨宝石之旅",
+      "description": "华丽珠宝三消《宝石之旅》：踏上神秘寻宝航线，交换璀璨宝石激发十字光束与彩钻狂爆，爽感拉满！",
+      "controls": "滑动相邻宝石凑齐三消或多消合成特效宝石，达成每关收集目标。"
     },
     "ja": {
       "title": "宝石ボヤージュ三消",
@@ -48,6 +48,11 @@
       "description": "Reise über funkelnde Schatzkarten – tausche geschliffene Edelsteine für Prismenstrahlen und durchbreche uralte Kristallsiegel.",
       "controls": "Wische benachbarte Juwelen zu 3er-, 4er- oder 5er-Reihen, um mächtige Edelstein-Booster zu zünden."
     },
+    "pt-br": {
+      "title": "Viagem das Gemas Match",
+      "description": "Navegue por mapas do tesouro brilhantes: troque joias lapidadas para disparar feixes prismáticos e quebrar selos de cristal.",
+      "controls": "Deslize joias vizinhas para combinar 3, 4 ou 5 peças e ativar reforços reluzentes."
+    },
     "ru": {
       "title": "Путешествие за Самоцветами",
       "description": "Отправляйтесь по сверкающим картам сокровищ: меняйте огранённые камни ради призматических лучей и крушите печати.",
@@ -65,9 +70,10 @@
     }
   },
   "tagIds": [
-    "format-2d",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
-    "platform-web"
-  ]
+    "format-2d"
+  ],
+  "genreId": "puzzle"
 }

@@ -2,7 +2,7 @@
   "id": "cubic-sheep-match",
   "title": "Blocky Sheep Match",
   "description": "Playful block-styled sheep matching challenge—peel away towering tile stacks and join the elite few who beat stage two!",
-  "genre": "puzzle",
+  "genre": "casual",
   "style": "anime",
   "setting": "modern",
   "multiplayer": false,
@@ -18,10 +18,10 @@
   "updatedAt": "2026-12-08T00:00:00.000Z",
   "orientation": "portrait",
   "i18n": {
-    "pt-BR": {
-      "title": "Ovelha em Blocos Match",
-      "description": "Desafio divertido de empilhamento de peças: desmonte torres de blocos e entre para a elite que vence a famosa fase dois!",
-      "controls": "Toque em peças acessíveis para juntar três blocos iguais antes de preencher os sete espaços."
+    "zh-CN": {
+      "title": "方块羊了个羊",
+      "description": "魔性挑战《方块羊了个羊》：简约明快方块风叠层消除，越到深层越烧脑，看看你能闯到第几关！",
+      "controls": "点击可选方块放入卡槽凑齐三个相同自动消除，善用底部道具破局。"
     },
     "ja": {
       "title": "ブロッキー羊マッチ",
@@ -48,6 +48,11 @@
       "description": "Verspielte Kachel-Stapel-Challenge im Blockstil – trage hohe Stapel Stück für Stück ab und bezwinge die legendäre zweite Stufe!",
       "controls": "Tippe helle freie Kacheln an, um Drillinge in der Ablage zu sammeln, bevor alle sieben Felder belegt sind."
     },
+    "pt-br": {
+      "title": "Ovelha em Blocos Match",
+      "description": "Desafio divertido de empilhamento de peças: desmonte torres de blocos e entre para a elite que vence a famosa fase dois!",
+      "controls": "Toque em peças acessíveis para juntar três blocos iguais antes de preencher os sete espaços."
+    },
     "ru": {
       "title": "Блочные Овечки: Три в Ряд",
       "description": "Озорное испытание с башнями плиток в блочном стиле: разбирайте высокие стопки и покорите легендарный второй уровень!",
@@ -65,10 +70,11 @@
     }
   },
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-puzzle",
     "mechanic-match-merge",
     "mechanic-puzzle-casual",
-    "platform-web"
-  ]
+    "format-anime"
+  ],
+  "genreId": "puzzle"
 }
