@@ -156,6 +156,14 @@
   padding-block-end: var(--motion-space-4);
   background: var(--motion-bg);
 }
+.om-video-sidebar-submit {
+  position: static;
+  margin-block-start: 0;
+  padding-block-start: var(--motion-space-10);
+  padding-block-end: 0;
+  background: transparent;
+  border-top: 1px solid var(--ea-border, var(--motion-border-subtle));
+}
 .om-asset-references .om-badge { max-width: 100%; }
 .om-asset-references .om-badge > span { overflow: hidden; text-overflow: ellipsis; }
 .om-creation-agent-intro { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--motion-space-12); flex: 1; text-align: center; padding-block: var(--motion-space-12); }
@@ -2904,6 +2912,13 @@ video.om-step-output-art {
 .om-gen-view-scale .om-gen-scale-step {
   width: 24px;
   min-width: 24px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+.om-gen-view-scale .om-gen-scale-glyph {
+  width: 28px;
+  min-width: 28px;
   padding: 0;
   display: inline-grid;
   place-items: center;

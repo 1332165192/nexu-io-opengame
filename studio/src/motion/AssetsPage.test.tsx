@@ -818,11 +818,11 @@ it('renders justified equal-height Generations flows for both Image and Video wi
   await act(async () => generationsTab.click()); await flush();
   const history = container.querySelector('.om-gen-history')!;
   expect(history.getAttribute('data-density')).toBe('compact');
-  await act(async () => { button('L')!.click(); });
+  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Large preview"]')!.click(); });
   expect(history.getAttribute('data-density')).toBe('large');
-  await act(async () => { button('M')!.click(); });
+  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Medium grid"]')!.click(); });
   expect(history.getAttribute('data-density')).toBe('comfortable');
-  await act(async () => { button('S')!.click(); });
+  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Compact grid"]')!.click(); });
   expect(history.getAttribute('data-density')).toBe('compact');
   // Clicking an image card opens the zoomable lightbox right inside the Image tab.
   await act(async () => { container.querySelector<HTMLButtonElement>('.om-gen-open')!.click(); });

@@ -358,6 +358,39 @@ function GenerationLightbox({
   );
 }
 
+function GridDensityGlyph({ density }: { density: 'compact' | 'comfortable' | 'large' }) {
+  if (density === 'large') {
+    return (
+      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="2" y="2" width="10" height="10" rx="2" />
+      </svg>
+    );
+  }
+  if (density === 'comfortable') {
+    return (
+      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+        <rect x="1.75" y="1.75" width="4.25" height="4.25" rx="1" />
+        <rect x="8" y="1.75" width="4.25" height="4.25" rx="1" />
+        <rect x="1.75" y="8" width="4.25" height="4.25" rx="1" />
+        <rect x="8" y="8" width="4.25" height="4.25" rx="1" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="2.8" height="2.8" rx="0.7" />
+      <rect x="5.6" y="1.5" width="2.8" height="2.8" rx="0.7" />
+      <rect x="9.7" y="1.5" width="2.8" height="2.8" rx="0.7" />
+      <rect x="1.5" y="5.6" width="2.8" height="2.8" rx="0.7" />
+      <rect x="5.6" y="5.6" width="2.8" height="2.8" rx="0.7" />
+      <rect x="9.7" y="5.6" width="2.8" height="2.8" rx="0.7" />
+      <rect x="1.5" y="9.7" width="2.8" height="2.8" rx="0.7" />
+      <rect x="5.6" y="9.7" width="2.8" height="2.8" rx="0.7" />
+      <rect x="9.7" y="9.7" width="2.8" height="2.8" rx="0.7" />
+    </svg>
+  );
+}
+
 /**
  * Modality-native "Generations" feed for Image & Video editors:
  * - Justified equal-height rows grouped by day so every aspect ratio (9:16, 1:1, 16:9, 21:9)
@@ -1088,20 +1121,21 @@ export function MediaGenerationHistory({
                 icon={<span aria-hidden="true">−</span>}
               />
               {([
-                ['compact', 'S', 'Compact grid'],
-                ['comfortable', 'M', 'Medium grid'],
-                ['large', 'L', 'Large preview'],
-              ] as const).map(([value, labelKey, ariaKey]) => (
-                <Button
-                  key={value}
-                  variant="plain"
-                  className="om-nav-item"
-                  aria-pressed={density === value}
-                  aria-label={t(ariaKey)}
-                  onClick={() => setDensity(value)}
-                >
-                  {t(labelKey)}
-                </Button>
+                ['compact', 'Compact grid'],
+                ['comfortable', 'Medium grid'],
+                ['large', 'Large preview'],
+              ] as const).map(([value, ariaKey]) => (
+                <Tooltip key={value} label={t(ariaKey)} wrap>
+                  <Button
+                    variant="plain"
+                    className="om-nav-item om-gen-scale-glyph"
+                    aria-pressed={density === value}
+                    aria-label={t(ariaKey)}
+                    onClick={() => setDensity(value)}
+                  >
+                    <GridDensityGlyph density={value} />
+                  </Button>
+                </Tooltip>
               ))}
               <IconButton
                 variant="plain"
