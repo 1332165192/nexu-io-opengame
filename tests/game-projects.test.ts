@@ -1115,6 +1115,7 @@ test('continuous zero-motion/no-fire input remains an idle loss rather than an a
 import { inspectProject, pluginRoot as trailerRuntimeRoot } from '../hyperframes.ts';
 import { gameTrailerComposition, trailerTransition } from '../game-projects.ts';
 import type { GameCard, GameTrailer } from '../shared/game-contract.ts';
+import type { GameMediaStore, GameTrailerStore, StoredGameTrailer } from '../src/contracts/game-media.ts';
 
 async function waitTrailer(service:GameProjects,id:string) {
   const deadline=Date.now()+5000;
@@ -1187,6 +1188,94 @@ test('live trailer owners in another service process are coalesced and private o
   await writeFile(path.join(service.root,game.id,'trailer/job.json'),JSON.stringify(stored));
   const result=await service.startTrailer(game.id);assert.equal(result.status,'recording');assert.equal((result as any).ownerPid,undefined);assert.equal((result as any).runId,undefined);assert.deepEqual(service.stages,[]);
   assert.equal(JSON.parse(await readFile(path.join(service.root,game.id,'trailer/job.json'),'utf8')).runId,'another-service');
+}));
+
+/** Trailer and media stores shared by two servers, as PostgreSQL and Shelf are in the cloud (OPEND-6399). */
+function sharedTrailerStores(){
+  const trailers=new Map<string,StoredGameTrailer>(),media=new Map<string,Buffer>(),alive=new Set<string>();
+  const trailerStore:GameTrailerStore={
+    read:async gameId=>trailers.get(gameId)??null,
+    begin:async(gameId,trailer)=>{const current=trailers.get(gameId);if(current&&['recording','composing','rendering'].includes(current.status)&&alive.has(current.runId))return current;trailers.set(gameId,trailer);return trailer;},
+    save:async(gameId,trailer)=>{trailers.set(gameId,trailer);},
+    ownerAlive:async(_gameId,trailer)=>alive.has(trailer.runId),
+    keepAlive:(_gameId,runId)=>{alive.add(runId);return()=>alive.delete(runId);},
+    remove:async gameId=>{trailers.delete(gameId);},
+  };
+  const mediaStore:GameMediaStore={
+    keep:async(gameId,name,file)=>{media.set(`${gameId}/${name}`,await readFile(file));},
+    read:async(gameId,name)=>media.get(`${gameId}/${name}`)??null,
+    remove:async(gameId,which)=>{for(const key of [...media.keys()])if(key.startsWith(`${gameId}/`)&&(!which||which(key.slice(gameId.length+1))))media.delete(key);},
+  };
+  return {trailers,media,alive,trailerStore,mediaStore};
+}
+
+test('cloud trailers are recorded in the trailer store and their files kept in the media store, so another server serves them',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores();
+  const service=new StubTrailerProjects(workspace,path.join(workspace,'templates'));service.setTrailerStore(shared.trailerStore);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);await service.status(game.id,'ready');
+  let release!:()=>void;service.hold=new Promise(resolve=>release=resolve);
+  await service.startTrailer(game.id);assert.equal(shared.alive.size,1,'the running server marks its run alive');
+  release();service.hold=undefined;const finished=await waitTrailer(service,game.id);assert.equal(finished.status,'ready');
+  assert.equal(shared.alive.size,0,'a finished run is no longer marked');
+  assert.equal(shared.trailers.get(game.id)?.status,'ready');
+  await assert.rejects(readFile(path.join(service.root,game.id,'trailer/job.json')),{code:'ENOENT'},'no job file is written beside the game');
+  assert.deepEqual([...shared.media.keys()].sort(),[...finished.clips!.map(url=>`${game.id}/${url.slice(`/api/games/${game.id}/play/`.length)}`),`${game.id}/trailer/trailer.mp4`].sort());
+  // A second run replaces the first run's clips.
+  const firstClips=[...shared.media.keys()].filter(key=>key.includes('/trailer/clips/'));
+  await service.startTrailer(game.id);const again=await waitTrailer(service,game.id);assert.equal(again.status,'ready');
+  const clips=[...shared.media.keys()].filter(key=>key.includes('/trailer/clips/'));
+  assert.equal(clips.length,3);assert(clips.every(key=>!firstClips.includes(key)),'earlier clips are removed');
+  // Another server whose disk never held the trailer serves the same state and video.
+  await rm(path.join(service.root,game.id,'trailer'),{recursive:true,force:true});
+  const other=new GameProjects(workspace);other.setTrailerStore(shared.trailerStore);other.setMediaStore(shared.mediaStore);
+  assert.equal((await other.trailer(game.id)).status,'ready');
+  assert.equal((await other.staticFile(game.id,'trailer/trailer.mp4')).data.toString(),'test-only rendered bytes');
+  await assert.rejects(other.staticFile(game.id,'trailer/missing.mp4'),/not found/);
+  // A run whose server stopped is reported as interrupted by the next reader.
+  shared.trailers.set(game.id,{...shared.trailers.get(game.id)!,runId:'stopped-server',status:'rendering'});
+  const recovered=await other.trailer(game.id);assert.equal(recovered.status,'failed');assert.match(recovered.error!,/service restart/);
+  await other.delete(game.id);assert.equal(shared.trailers.has(game.id),false);assert.equal(shared.media.size,0,'deleting the game removes its kept files');
+}));
+
+test('playtest screenshots are served from the media store',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores(),service=new GameProjects(workspace);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);
+  shared.media.set(`${game.id}/playtests/shot-1.png`,Buffer.from('png bytes'));
+  const file=await service.playtestDiagnosticFile(game.id,'shot-1.png');assert.equal(file.data.toString(),'png bytes');assert.equal(file.mime,'image/png');
+  assert.equal((await service.staticFile(game.id,'assets/playtests/shot-1.png')).data.toString(),'png bytes');
+  await assert.rejects(service.playtestDiagnosticFile(game.id,'missing.png'),/not found/);
+  await assert.rejects(service.playtestDiagnosticFile(game.id,'../escape.png'),/Unsafe game file path/);
+}));
+
+test('a playtest keeps the screenshots it wrote in the media store, and a failed copy does not fail the playtest',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores(),service=new GameProjects(workspace);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);
+  const dir=service.playtestDiagnosticsDir(game.id);await mkdir(path.join(dir,'burst'),{recursive:true});
+  for(const name of ['shot.png','burst/frame-1.webp','sheet.jpg'])await writeFile(path.join(dir,name),name);
+  const outside=path.join(workspace,'outside.png');await writeFile(outside,'outside');
+  const keep=(clients:unknown[])=>(service as unknown as {keepPlaytestFiles(id:string,clients:unknown[]):Promise<void>}).keepPlaytestFiles(game.id,clients);
+  await keep([{screenshotPath:path.join(dir,'shot.png'),screenshots:[{path:path.join(dir,'burst/frame-1.webp')},{path:outside}],contactSheetPath:path.join(dir,'sheet.jpg')},{}]);
+  assert.deepEqual([...shared.media.keys()].sort(),[`${game.id}/playtests/burst/frame-1.webp`,`${game.id}/playtests/sheet.jpg`,`${game.id}/playtests/shot.png`],'files outside the playtest folder are not kept');
+  shared.mediaStore.keep=async()=>{throw new Error('Shelf project is full');};
+  await writeFile(path.join(dir,'late.png'),'late');
+  await keep([{screenshotPath:path.join(dir,'late.png')}]);
+  assert.equal((await service.playtestDiagnosticFile(game.id,'late.png')).data.toString(),'late','this server still serves a screenshot it could not keep');
+}));
+
+test('a trailer run another server replaced keeps none of its files',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores();
+  const service=new StubTrailerProjects(workspace,path.join(workspace,'templates'));service.setTrailerStore(shared.trailerStore);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);await service.status(game.id,'ready');
+  let release!:()=>void;service.hold=new Promise(resolve=>release=resolve);
+  await service.startTrailer(game.id);
+  // Another server took over the game's trailer while this run was stalled.
+  const replaced={...shared.trailers.get(game.id)!,runId:'other-server'};shared.trailers.set(game.id,replaced);
+  shared.media.set(`${game.id}/trailer/clips/other-server-1.mp4`,Buffer.from('their clip'));
+  release();service.hold=undefined;
+  for(let i=0;i<200&&shared.alive.size;i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(shared.alive.size,0,'the replaced run ended');
+  assert.deepEqual([...shared.media.keys()],[`${game.id}/trailer/clips/other-server-1.mp4`],'it neither kept files nor removed the other run\'s clips');
+  assert.equal(shared.trailers.get(game.id)?.runId,'other-server');
 }));
 
 test('template trailer jobs use a writable workspace overlay without modifying the bundled game',()=>fixture(async(_,workspace)=>{
