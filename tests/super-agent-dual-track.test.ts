@@ -245,6 +245,50 @@ test('choice card parsing strips fenced JSON, caps 3 groups, normalizes defaults
     ),
     undefined,
   );
+
+  // Duplicate option IDs and group IDs (including pre-existing suffix collisions and 60-char IDs) stay unique.
+  const longId = 'x'.repeat(60);
+  const deduped = sanitizeSuperAgentChoiceCard(
+    {
+      title: 'Dedup test',
+      groups: [
+        {
+          id: 'g',
+          label: 'Group 1',
+          options: [
+            { id: 'a', label: 'First A' },
+            { id: 'a-3', label: 'Explicit A-3' },
+            { id: 'a', label: 'Second A' },
+            { id: longId, label: 'Long 1' },
+            { id: longId, label: 'Long 2' },
+          ],
+        },
+        {
+          id: 'g-3',
+          label: 'Group 2',
+          options: [
+            { id: 'b', label: 'B1' },
+            { id: 'c', label: 'C1' },
+          ],
+        },
+        {
+          id: 'g',
+          label: 'Group 3',
+          options: [
+            { id: 'd', label: 'D1' },
+            { id: 'e', label: 'E1' },
+          ],
+        },
+      ],
+    },
+    { allowConceptArt: false },
+  );
+  assert.ok(deduped);
+  assert.deepEqual(deduped.groups.map(g => g.id), ['g', 'g-3', 'g-4']);
+  const group1OptionIds = deduped.groups[0].options.map(o => o.id);
+  assert.equal(new Set(group1OptionIds).size, group1OptionIds.length);
+  assert.deepEqual(group1OptionIds.slice(0, 3), ['a', 'a-3', 'a-4']);
+  assert.ok(group1OptionIds.every(id => id.length <= 60));
 });
 
 test('SuperAgentConversations runs stateless 2-turn Choice Card flow, enforces concept-art policy, and locks direct tracks', () => fixture(async store => {

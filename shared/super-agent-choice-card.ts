@@ -225,6 +225,18 @@ function cleanId(value: unknown, fallback: string, maxLen = 64): string {
   return fallback;
 }
 
+function allocateUniqueId(baseId: string, used: Set<string>, startSuffix: number, maxLen = 60): string {
+  let candidate = baseId;
+  let suffix = startSuffix;
+  while (used.has(candidate)) {
+    const tail = `-${suffix}`;
+    candidate = `${baseId.slice(0, Math.max(1, maxLen - tail.length))}${tail}`;
+    suffix += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
 export function sanitizeSuperAgentChoiceCard(
   raw: unknown,
   options: { allowConceptArt: boolean; fallbackId?: string },
@@ -266,9 +278,7 @@ export function sanitizeSuperAgentChoiceCard(
       }
       const optLabel = cleanText(optLabelRaw, 80);
       if (!optLabel) continue;
-      let optId = cleanId(optIdRaw, `opt-${oi + 1}`, 60);
-      if (usedOptionIds.has(optId)) optId = `${optId}-${oi + 1}`.slice(0, 60);
-      usedOptionIds.add(optId);
+      const optId = allocateUniqueId(cleanId(optIdRaw, `opt-${oi + 1}`, 60), usedOptionIds, oi + 1, 60);
       const description = cleanText(optDescRaw, 140);
       optionsList.push({
         id: optId,
@@ -279,9 +289,7 @@ export function sanitizeSuperAgentChoiceCard(
 
     if (optionsList.length < 2) continue;
 
-    let groupId = cleanId(g.id, `group-${groups.length + 1}`, 60);
-    if (usedGroupIds.has(groupId)) groupId = `${groupId}-${groups.length + 1}`.slice(0, 60);
-    usedGroupIds.add(groupId);
+    const groupId = allocateUniqueId(cleanId(g.id, `group-${groups.length + 1}`, 60), usedGroupIds, groups.length + 1, 60);
 
     const selectionMode: 'single' | 'multi' =
       g.selectionMode === 'multi' || g.multi === true || g.multiple === true ? 'multi' : 'single';
