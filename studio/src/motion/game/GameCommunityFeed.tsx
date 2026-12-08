@@ -40,6 +40,7 @@ import {
 } from './gameCommunityFeedData';
 import {
   reportCommunityCreateClick,
+  reportCommunityFeedViewed,
   reportCommunityFilter,
   reportCommunityLike,
   reportCommunityPostOpen,
@@ -51,6 +52,7 @@ import {
   type CommunityPage,
 } from './gameTracking';
 import { CommunityTrackingPageContext } from './communityTrackingPage';
+import { onTrackingV2Activated } from '../trackingV2';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { canChangeCommunityMarks, saveFollow, communityServerLikes, loadCommunityServer, reloadCommunityForAccountChange, saveLike, useCommunityServer } from './gameCommunityServer';
@@ -104,7 +106,7 @@ export type CommunityCreateRequest = { item: CommunityFeedItem; prompt: string }
  * new game from it.
  */
 export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn, trackingPage = 'explore' }: {
-  /** The page the feed sits on, for Tracking v2 (`explore` on /explore/community, `home` in the home composer's game tab). */
+  /** The page the feed sits on, for Tracking v2: `explore` on /explore/community, `home` in the home composer's game tab, `studio` on the Game Studio route. */
   trackingPage?: CommunityPage;
   /** Whether the reader is signed in; `false` sends a like or reaction to sign-in first. Unknown is treated as signed in. */
   signedIn?: boolean;
@@ -177,9 +179,15 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source, server.version]);
 
   useEffect(() => {
-    reportCommunityShown(typeCounts.all, newIds.size, trackingPage);
+    reportCommunityShown(typeCounts.all, newIds.size);
     writeCommunitySeenIds(source);
   }, [typeCounts.all, newIds.size, source, server.version]);
+
+  // v2 exposure: now, and again if the tracking config turns v2 on after the feed is already showing.
+  useEffect(() => {
+    reportCommunityFeedViewed(trackingPage);
+    return onTrackingV2Activated(() => reportCommunityFeedViewed(trackingPage));
+  }, [trackingPage]);
 
   // Likes brought back from the server (or rolled back after a 4xx rejection) replace this browser's copy.
   useEffect(() => {

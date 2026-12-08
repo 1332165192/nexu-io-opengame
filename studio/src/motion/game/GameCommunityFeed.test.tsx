@@ -17,7 +17,12 @@ vi.mock('../trackingV2', async importOriginal => ({
   ...await importOriginal<typeof import('../trackingV2')>(),
   trackV2ElementClicked: vi.fn(() => 'queued'),
   trackV2ElementViewed: vi.fn(() => 'queued'),
+  onTrackingV2Activated: vi.fn((listener: () => void) => {
+    v2ActivationListeners.add(listener);
+    return () => { v2ActivationListeners.delete(listener); };
+  }),
 }));
+const v2ActivationListeners = vi.hoisted(() => new Set<() => void>());
 vi.mock('../../i18n/I18n', () => ({
   useI18n: () => ({
     t: (text: string, vars?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? '')),
@@ -449,7 +454,26 @@ it('reports the home tab as page home, and a filter reset as filter_clear', asyn
   root = createRoot(container);
   await act(async () => { root.render(<GameCommunityFeed items={items} trackingPage="home" onCreate={request => created.push(request)} />); });
   expect(v2()[0]).toMatchObject({ event: 'element_viewed', props: { page: 'home', area: 'community_feed', element: 'feed' }, ctx: { studio: 'super_agent' } });
+  expect(v2ActivationListeners.size).toBe(1);
   click(document.querySelector('[data-community-item="newest"] .om-game-community-hashtag')!);
   expect(v2Clicks()).toEqual([{ page: 'home', area: 'community_feed', element: 'open_topic', position: 1 }]);
   for (const row of v2()) expectV2Valid(row);
+});
+
+it('reports the Game Studio route as page studio with studio game', async () => {
+  act(() => root.unmount());
+  vi.mocked(trackV2ElementViewed).mockClear();
+  root = createRoot(container);
+  await act(async () => { root.render(<GameCommunityFeed items={items} trackingPage="studio" />); });
+  expect(v2()[0]).toMatchObject({ event: 'element_viewed', props: { page: 'studio', area: 'community_feed', element: 'feed' }, ctx: { studio: 'game', workType: 'none' } });
+});
+
+it('reports the feed exposure again once Tracking v2 turns on after the feed is showing, and stops listening when it unmounts', () => {
+  vi.mocked(trackV2ElementViewed).mockClear();
+  expect(v2ActivationListeners.size).toBe(1);
+  act(() => { for (const listener of [...v2ActivationListeners]) listener(); });
+  expect(vi.mocked(trackV2ElementViewed).mock.calls.map(([props]) => props)).toEqual([{ page: 'explore', area: 'community_feed', element: 'feed' }]);
+  act(() => root.unmount());
+  expect(v2ActivationListeners.size).toBe(0);
+  root = createRoot(container);
 });

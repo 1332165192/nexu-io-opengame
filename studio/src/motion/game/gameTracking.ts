@@ -313,14 +313,15 @@ export function reportGameNewsSourceClick(game: GameCard, item: { id: string; so
 
 type CommunityItem = { id: string; type: NonNullable<Click['news_type']>; sourceType: 'primary' | 'official' | 'reported' };
 
-/** Where the Community feed is mounted: the general Community page (/explore/community) or the game tab of the home composer.
+/** Where the Community feed is mounted: the general Community page (/explore/community), the game tab of the home composer, or the Game Studio route.
  * Tracking v2 events carry it as `page`, with the same `studio` as that page's own `page_viewed`. */
-export type CommunityPage = Extract<V2Page, 'explore' | 'home'>;
+export type CommunityPage = Extract<V2Page, 'explore' | 'home' | 'studio'>;
 type CommunityArea = Extract<V2Area, 'community_feed' | 'community_hot_board' | 'community_detail'>;
 /** Where a post was opened from: the feed, the hot board, or the related posts under an open post. */
 export type CommunityOpenPlace = 'feed' | 'hot_board' | 'related';
 const COMMUNITY_OPEN_AREA: Record<CommunityOpenPlace, CommunityArea> = { feed: 'community_feed', hot_board: 'community_hot_board', related: 'community_detail' };
-const communityCtx = (page: CommunityPage, workType: 'game' | 'none' = 'none') => ({ studio: page === 'home' ? 'super_agent' : 'none', workType } as const);
+const COMMUNITY_STUDIO = { explore: 'none', home: 'super_agent', studio: 'game' } as const;
+const communityCtx = (page: CommunityPage, workType: 'game' | 'none' = 'none') => ({ studio: COMMUNITY_STUDIO[page], workType } as const);
 type CommunityClickExtra = { position?: number; option_value?: V2OptionValue; nav_target?: V2NavTarget; work_id?: string };
 function communityClick(page: CommunityPage, area: CommunityArea, element: V2Element, extra: CommunityClickExtra = {}, workType: 'game' | 'none' = 'none') {
   try {
@@ -343,8 +344,12 @@ export function communityFilterOption(kind: 'type' | 'platform' | 'region' | 'to
 
 /** The Community feed was shown; reported once each time the tab is shown, with how many items it holds
  * and how many of them arrived since this browser last opened the tab (0 on a first visit). */
-export function reportCommunityShown(itemCount: number, newCount: number, page: CommunityPage = 'explore') {
+export function reportCommunityShown(itemCount: number, newCount: number) {
   send('surface_view', { ...studio, area: 'game_community', element: 'library', news_item_count: itemCount, news_new_count: newCount });
+}
+
+/** Tracking v2 exposure of the feed; the SDK keeps one per visit, so the feed may call it on every show and again once v2 turns on. */
+export function reportCommunityFeedViewed(page: CommunityPage = 'explore') {
   try {
     trackV2ElementViewed({ page, area: 'community_feed', element: 'feed' }, communityCtx(page));
   } catch { /* reporting never interrupts the page */ }
