@@ -16,8 +16,8 @@ import { ProviderError, readCappedBytes } from '../gateway/network.ts';
 import { createTracker } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
 import { cloudSpatialCatalog, productionApi } from '../gateway/opendesign.ts';
-import { gatewayFor } from '../gateway/service.ts';
-import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
+import { DEFAULT_MODALITY_TIMEOUT_MS, gatewayFor } from '../gateway/service.ts';
+import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, normalizeTripoAnimation, resolveSpatialTaskTimeoutMs } from '../gateway/opendesign-3d.ts';
 import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import {
   capabilityRun,
@@ -4735,6 +4735,245 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
       assert.equal(legacySplitResumedWorld.result.taskId, 'dual_world_cache_split');
       assert.equal(polledAuthByTask.get('dual_world_cache_split'), 'Bearer acct-paid-control');
       assert.equal(submittedWorld.length, 1, 'cache-split world resume must not re-submit');
+    } finally {
+      clearOpenDesign3dDiscoveryCache();
+      await gateway.close();
+    }
+  }));
+
+test('resolveSpatialTaskTimeoutMs aligns with 3D timeout SSOT and ignores global image/audio timeout env', () => {
+  assert.equal(resolveSpatialTaskTimeoutMs({}), DEFAULT_MODALITY_TIMEOUT_MS['3d']);
+  assert.equal(resolveSpatialTaskTimeoutMs({}, undefined, 'world'), DEFAULT_MODALITY_TIMEOUT_MS.world);
+  assert.equal(DEFAULT_MODALITY_TIMEOUT_MS['3d'], 15 * 60_000);
+
+  // Global OPENMOTION_GENERATION_TIMEOUT_MS must NOT silently shrink 3D/World scripts.
+  assert.equal(
+    resolveSpatialTaskTimeoutMs({ OPENMOTION_GENERATION_TIMEOUT_MS: '45000' }),
+    DEFAULT_MODALITY_TIMEOUT_MS['3d'],
+  );
+
+  // Modality-specific 3D env applies (>= 30s), while values below 30s are ignored.
+  assert.equal(
+    resolveSpatialTaskTimeoutMs({ OPENMOTION_GENERATION_TIMEOUT_3D_MS: '10000' }),
+    DEFAULT_MODALITY_TIMEOUT_MS['3d'],
+  );
+  assert.equal(
+    resolveSpatialTaskTimeoutMs({ OPENMOTION_GENERATION_TIMEOUT_3D_MS: '1020000' }),
+    1_020_000,
+  );
+
+  // Legacy OPENMOTION_TRIPO_TIMEOUT_MS takes precedence over OPENMOTION_GENERATION_TIMEOUT_3D_MS.
+  assert.equal(
+    resolveSpatialTaskTimeoutMs({
+      OPENMOTION_TRIPO_TIMEOUT_MS: '1080000',
+      OPENMOTION_GENERATION_TIMEOUT_3D_MS: '1020000',
+    }),
+    1_080_000,
+  );
+  // Invalid (< 30s) TRIPO override falls through to 3D modality env.
+  assert.equal(
+    resolveSpatialTaskTimeoutMs({
+      OPENMOTION_TRIPO_TIMEOUT_MS: '5000',
+      OPENMOTION_GENERATION_TIMEOUT_3D_MS: '1020000',
+    }),
+    1_020_000,
+  );
+
+  // Explicit programmatic override wins (supports fast deterministic timeout tests).
+  assert.equal(
+    resolveSpatialTaskTimeoutMs(
+      { OPENMOTION_TRIPO_TIMEOUT_MS: '1080000' },
+      { modalityTimeoutsMs: { '3d': 75 } },
+    ),
+    75,
+  );
+});
+
+test('3D timeout returns structured GENERATION_TIMED_OUT with retrySafe=true and resumes same requestId without duplicate billing', () =>
+  fixture(async store => {
+    clearOpenDesign3dDiscoveryCache();
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+    gateway.options.pollMs = 10;
+    gateway.options.modalityTimeoutsMs = { '3d': 45 };
+    const glbBytes = makeTinyGlb();
+    const submitted: any[] = [];
+    let taskReady = false;
+
+    gateway.options.fetcher = (async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/api/v1/media/models')) {
+        return new Response(JSON.stringify({
+          models: [{ model: 'hy-3d-3.6', kind: '3d_generations', capabilities: {} }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (target.endsWith('/api/v1/media/3d/tasks') && init?.method === 'POST') {
+        submitted.push(JSON.parse(String(init.body || '{}')));
+        return new Response(JSON.stringify({ task_id: 'hy-3d-3.6~slow-task-1' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/hy-3d-3.6~slow-task-1/content')) {
+        return new Response(new Uint8Array(glbBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'model/gltf-binary' },
+        });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/hy-3d-3.6~slow-task-1')) {
+        return new Response(JSON.stringify(taskReady
+          ? {
+              task_id: 'hy-3d-3.6~slow-task-1',
+              status: 'succeeded',
+              artifacts: [{ name: 'glb', format: 'glb', content_path: '/api/v1/media/3d/tasks/hy-3d-3.6~slow-task-1/content?artifact=glb' }],
+            }
+          : { task_id: 'hy-3d-3.6~slow-task-1', status: 'running' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as Fetcher;
+
+    try {
+      await gateway.configureProvider('opendesign', { apiKey: 'od_slow_hy3d', baseUrl: productionApi });
+
+      let caught: any;
+      try {
+        await api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'slow-hy3d-timeout-resume',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Wooden crate',
+          parameters: { slim: false },
+        });
+      } catch (err) {
+        caught = err;
+      }
+      assert.ok(caught instanceof Error, 'expected slow 3D run to time out');
+      assert.equal(caught.code, 'GENERATION_TIMED_OUT');
+      assert.equal(caught.retrySafe, true);
+      assert.equal(caught.retryable, true);
+      assert.match(caught.message, /same requestId.*checkpoint.*without duplicate billing/i);
+      assert.equal(submitted.length, 1);
+
+      // Remote finishes later; retrying with identical requestId resumes checkpoint without re-submitting.
+      taskReady = true;
+      gateway.options.modalityTimeoutsMs = { '3d': 5_000 };
+      const resumed = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'slow-hy3d-timeout-resume',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        prompt: 'Wooden crate',
+        parameters: { slim: false },
+      });
+      assert.equal(resumed.result.taskId, 'hy-3d-3.6~slow-task-1');
+      assert.equal(submitted.length, 1, 'checkpoint resume after timeout must never submit a duplicate task');
+    } finally {
+      clearOpenDesign3dDiscoveryCache();
+      await gateway.close();
+    }
+  }));
+
+test('multi-step 3D rig_retarget shares one pipeline deadline and resumes cleanly at the next unsubmitted step', () =>
+  fixture(async store => {
+    clearOpenDesign3dDiscoveryCache();
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+    gateway.options.pollMs = 10;
+    gateway.options.modalityTimeoutsMs = { '3d': 50 };
+    const glbBytes = makeTinyGlb(['Idle']);
+    const submittedOps: string[] = [];
+    let basePolls = 0;
+
+    gateway.options.fetcher = (async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/api/v1/media/models')) {
+        return new Response(JSON.stringify({
+          models: [{ model: 'tripo-3.0', kind: '3d_generations', capabilities: {} }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (target.endsWith('/api/v1/media/3d/tasks') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}'));
+        submittedOps.push(body.operation);
+        return new Response(JSON.stringify({ task_id: `tripo_${body.operation}_1` }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (target.includes('/content')) {
+        return new Response(new Uint8Array(glbBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'model/gltf-binary' },
+        });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/tripo_text_to_model_1')) {
+        basePolls++;
+        // Hold base slightly past the 50ms total pipeline budget before succeeding so the shared deadline
+        // is exhausted before rig can start.
+        if (basePolls === 1) await new Promise(r => setTimeout(r, 70));
+        return new Response(JSON.stringify({
+          task_id: 'tripo_text_to_model_1',
+          status: 'succeeded',
+          artifacts: [{ name: 'pbr_model', format: 'glb', content_path: '/api/v1/media/3d/tasks/tripo_text_to_model_1/content?artifact=pbr_model' }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/tripo_rig_1')) {
+        return new Response(JSON.stringify({
+          task_id: 'tripo_rig_1',
+          status: 'succeeded',
+          artifacts: [{ name: 'model', format: 'glb', content_path: '/api/v1/media/3d/tasks/tripo_rig_1/content?artifact=model' }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/tripo_retarget_1')) {
+        return new Response(JSON.stringify({
+          task_id: 'tripo_retarget_1',
+          status: 'succeeded',
+          artifacts: [{ name: 'model', format: 'glb', content_path: '/api/v1/media/3d/tasks/tripo_retarget_1/content?artifact=model' }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as Fetcher;
+
+    try {
+      await gateway.configureProvider('opendesign', { apiKey: 'od_pipeline_deadline', baseUrl: productionApi });
+
+      let caught: any;
+      try {
+        await api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'tripo-shared-deadline-1',
+          capabilityId: '3d-asset',
+          model: 'opendesign:tripo-3.0',
+          prompt: 'Armored knight',
+          options: { rigPreset: 'mixamo-idle' },
+          parameters: { slim: false },
+        });
+      } catch (err) {
+        caught = err;
+      }
+      assert.ok(caught instanceof Error, 'expected pipeline deadline to halt before submitting rig');
+      assert.equal(caught.code, 'GENERATION_TIMED_OUT');
+      assert.equal(caught.retrySafe, true);
+      assert.deepEqual(submittedOps, ['text_to_model'], 'must checkpoint completed base and stop before submitting rig once shared deadline expires');
+
+      // Resuming with the same requestId skips base and finishes rig -> retarget cleanly.
+      gateway.options.modalityTimeoutsMs = { '3d': 5_000 };
+      const resumed = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'tripo-shared-deadline-1',
+        capabilityId: '3d-asset',
+        model: 'opendesign:tripo-3.0',
+        prompt: 'Armored knight',
+        options: { rigPreset: 'mixamo-idle' },
+        parameters: { slim: false },
+      });
+      assert.equal(resumed.result.taskId, 'tripo_retarget_1');
+      assert.deepEqual(submittedOps, ['text_to_model', 'rig', 'retarget'], 'resume must skip already-completed base step');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

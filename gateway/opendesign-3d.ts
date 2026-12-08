@@ -14,7 +14,7 @@ import { boundedUpstreamCode, parseRetryAfterMs, ProviderError, publicProviderFe
 import { isExplicitSafetyRejectionText, resolveRemoteTaskUpstreamCode, type MediaGenerationMode, type MediaGenerationPipelineStep } from '../tracking/tool-fields.ts';
 import { cloud3dModels, cloudSpatialCatalog, cloudWorldModels, mediaSubmitHeaders, productionApi, type Cloud3dModelEntry } from './opendesign.ts';
 import { detectReferenceImageMime, uploadOpenDesignReference } from './reference-upload.ts';
-import { gatewayFor } from './service.ts';
+import { DEFAULT_MODALITY_TIMEOUT_MS, gatewayFor } from './service.ts';
 
 const DEFAULT_TRIPO_MODEL = 'tripo-3.0';
 const DEFAULT_WORLD_MODEL = 'worldlabs-atlas';
@@ -22,7 +22,7 @@ const DEFAULT_RIG_MODEL_VERSION = 'v1.0-20240301';
 const POLL_INTERVAL_MS = 2500;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SUBMIT_TIMEOUT_MS = 90_000;
-const DEFAULT_TASK_TIMEOUT_MS = 300_000;
+const MIN_SPATIAL_ENV_TIMEOUT_MS = 30_000;
 const DISCOVERY_CACHE_TTL_MS = 60_000;
 const MAX_REFERENCE_IMAGE_BYTES = OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES;
 const MAX_SPATIAL_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MiB hard streaming cap
@@ -142,9 +142,38 @@ function readEnvConfig(
   return { baseUrl, apiKey };
 }
 
-function resolveTaskTimeoutMs(): number {
-  const rawTimeout = Number(process.env.OPENMOTION_TRIPO_TIMEOUT_MS);
-  return Number.isFinite(rawTimeout) && rawTimeout >= 30_000 ? rawTimeout : DEFAULT_TASK_TIMEOUT_MS;
+/**
+ * Resolve the total spatial (3D / World) pipeline wait budget.
+ * Precedence:
+ *   1. Explicit gateway modality override (used by tests / programmatic callers)
+ *   2. `OPENMOTION_TRIPO_TIMEOUT_MS` (>= 30s, legacy override)
+ *   3. `OPENMOTION_GENERATION_TIMEOUT_3D_MS` (>= 30s, modality-specific override)
+ *   4. `DEFAULT_MODALITY_TIMEOUT_MS['3d']` (15m single source of truth)
+ * Intentionally skips global `OPENMOTION_GENERATION_TIMEOUT_MS` so short image/audio
+ * timeout overrides cannot silently truncate long 3D/World generations.
+ */
+export function resolveSpatialTaskTimeoutMs(
+  env: NodeJS.ProcessEnv = process.env,
+  overrides?: { modalityTimeoutsMs?: Partial<Record<string, number>> },
+  domain: '3d' | 'world' = '3d',
+): number {
+  const explicitOverride = overrides?.modalityTimeoutsMs?.[domain] ?? overrides?.modalityTimeoutsMs?.['3d'];
+  if (typeof explicitOverride === 'number' && Number.isFinite(explicitOverride) && explicitOverride > 0) {
+    return Math.floor(explicitOverride);
+  }
+  const tripoTimeout = Number(env.OPENMOTION_TRIPO_TIMEOUT_MS);
+  if (Number.isFinite(tripoTimeout) && tripoTimeout >= MIN_SPATIAL_ENV_TIMEOUT_MS) {
+    return Math.floor(tripoTimeout);
+  }
+  const modality3dTimeout = Number(env.OPENMOTION_GENERATION_TIMEOUT_3D_MS);
+  if (Number.isFinite(modality3dTimeout) && modality3dTimeout >= MIN_SPATIAL_ENV_TIMEOUT_MS) {
+    return Math.floor(modality3dTimeout);
+  }
+  return DEFAULT_MODALITY_TIMEOUT_MS[domain] ?? DEFAULT_MODALITY_TIMEOUT_MS['3d'];
+}
+
+function resolveTaskTimeoutMs(store?: WorkspaceStore, domain: '3d' | 'world' = '3d'): number {
+  return resolveSpatialTaskTimeoutMs(process.env, store ? gatewayFor(store).options : undefined, domain);
 }
 
 function resolveFetcher(store: WorkspaceStore): Fetcher {
@@ -267,7 +296,7 @@ async function resolveSpatialEndpoint(
   refresh = false,
   requestedProvider?: string,
 ): Promise<Resolved3dEndpoint | null> {
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, domain);
   const envCfg = domain === 'world'
     ? readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL')
     : readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
@@ -384,7 +413,8 @@ export async function discoverOpenDesignSpatial(
   }
 
   const candidates = await filterAvailableCandidates(store, rawCandidates);
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, '3d');
+  const worldTaskTimeoutMs = resolveTaskTimeoutMs(store, 'world');
   const fetcher = resolveFetcher(store);
 
   let resolved3d: Resolved3dEndpoint | null = null;
@@ -397,7 +427,7 @@ export async function discoverOpenDesignSpatial(
         resolved3d = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs, models: models3d };
       }
       if (!envWorld && !resolvedWorld && modelsWorld.length > 0) {
-        resolvedWorld = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs, models: modelsWorld };
+        resolvedWorld = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs: worldTaskTimeoutMs, models: modelsWorld };
       }
     } catch {
       // Keep probing remaining configured OpenDesign credentials.
@@ -761,6 +791,7 @@ async function submitAndWaitTask(
   options: {
     taskBasePath?: string;
     existingTaskId?: string;
+    deadlineMs?: number;
     onSubmitted?: (taskId: string) => Promise<void>;
     onTerminalFailure?: (failure: SpatialTerminalFailure) => Promise<void>;
     onAssetNotFound?: () => Promise<void>;
@@ -769,11 +800,26 @@ async function submitAndWaitTask(
 ): Promise<TripoTaskResult> {
   const taskBasePath = options.taskBasePath ?? '/api/v1/media/3d/tasks';
   const isWorld = taskBasePath.includes('/worlds/');
+  const domainLabel = isWorld ? '3D world' : '3D';
   const pipelineStep = spatialPipelineStepFor(payload.operation, isWorld);
   const mode = spatialModeFor(payload.operation, isWorld);
   const retryBaseDelayMs = pollMs < 100 ? pollMs : undefined;
+  const deadline = options.deadlineMs ?? (Date.now() + config.taskTimeoutMs);
+  const createTimeoutError = (activeTaskId?: string) => {
+    const timeoutSeconds = Math.max(1, Math.round(config.taskTimeoutMs / 1000));
+    const summary = activeTaskId
+      ? `${domainLabel} task ${activeTaskId} timed out after ${timeoutSeconds}s while still running remotely`
+      : `${domainLabel} pipeline timed out after ${timeoutSeconds}s before submitting the next step (${String(payload.operation ?? 'unknown')})`;
+    return Object.assign(
+      new Error(`GENERATION_TIMED_OUT: ${summary}; retry with the exact same requestId and identical inputs to resume from the saved checkpoint without duplicate billing.`),
+      { code: 'GENERATION_TIMED_OUT' as const, retrySafe: true, retryable: true },
+    );
+  };
   let taskId = options.existingTaskId;
   if (!taskId) {
+    if (options.deadlineMs !== undefined && Date.now() >= deadline) {
+      throw createTimeoutError();
+    }
     config.telemetry?.report('submitting', { pipelineStep, mode });
     const submissionJobId = deterministicAttributionUuid(idempotencyKey);
     const submitController = new AbortController();
@@ -820,10 +866,9 @@ async function submitAndWaitTask(
   }
 
   config.telemetry?.report('polling', { pipelineStep, mode, remoteId: taskId });
-  const deadline = Date.now() + config.taskTimeoutMs;
   const pollController = new AbortController();
   let lastReportedProgress: number | undefined;
-  while (Date.now() < deadline) {
+  for (;;) {
     const polled = await retryRead(
       () => tripoJson<any>(fetcher, config, `${taskBasePath}/${encodeURIComponent(taskId)}`),
       pollController.signal,
@@ -865,9 +910,11 @@ async function submitAndWaitTask(
         { ...(upstreamCode ? { upstreamCode } : {}), errorSource: 'api' },
       );
     }
-    await sleep(pollMs);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await sleep(Math.min(pollMs, remainingMs));
   }
-  throw new Error(`3D task ${taskId} timed out after ${Math.round(config.taskTimeoutMs / 1000)}s`);
+  throw createTimeoutError(taskId);
 }
 
 function hasExplicitGlbSignal(artifact: TripoArtifact): boolean {
@@ -1644,7 +1691,7 @@ async function resolveEndpointForSpatialRun(
   requestedProvider?: string,
   matchLegacyModelForProvider?: LegacySpatialModelMatcher,
 ): Promise<ResolvedSpatialRunTarget | null> {
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, domain);
   let resumeCandidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> | undefined;
 
   if (hasSubmittedTask) {
@@ -1830,9 +1877,11 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const accountPlan = resolvedConfig.provider === 'account'
     ? (await gateway.status().catch(() => undefined))?.providers.find(p => p.id === 'account')?.plan
     : undefined;
+  const taskTimeoutMs = resolveTaskTimeoutMs(ctx.store, '3d');
   const config: Resolved3dEndpoint = ctx.reportStage
     ? {
         ...resolvedConfig,
+        taskTimeoutMs,
         telemetry: {
           report: (stage, meta) => ctx.reportStage?.(stage, {
             provider: resolvedConfig.provider,
@@ -1845,7 +1894,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           }),
         },
       }
-    : resolvedConfig;
+    : { ...resolvedConfig, taskTimeoutMs };
 
   const plan = resolve3dOperationPlan({
     modelId,
@@ -1940,6 +1989,10 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   let rigTaskId = checkpoint.rigTaskId;
   let retargetRan = false;
   let finalTask: TripoTaskResult;
+  // Share one total deadline across all steps of a single invocation (e.g. base -> rig -> retarget)
+  // so multi-step pipelines stay bounded under the local MCP bridge timeout; completed steps are
+  // checkpointed so retrying the same requestId cleanly resumes the remaining steps.
+  const pipelineDeadlineMs = Date.now() + config.taskTimeoutMs;
 
   if (effectiveOp === 'text_to_model') {
     if (ctx.references.length > 0) {
@@ -1959,6 +2012,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: meshParams,
     }, `${ctx.requestId}-t2m`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -1977,6 +2031,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: meshParams,
     }, `${ctx.requestId}-i2m`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2004,6 +2059,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           parameters: meshParams,
         }, `${ctx.requestId}-base`, pollMs, {
           existingTaskId: checkpoint.baseTaskId,
+          deadlineMs: pipelineDeadlineMs,
           onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
           onTerminalFailure: recordTerminalFailure,
           onAssetNotFound: invalidateUploadedAssets,
@@ -2021,6 +2077,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           parameters: meshParams,
         }, `${ctx.requestId}-base`, pollMs, {
           existingTaskId: checkpoint.baseTaskId,
+          deadlineMs: pipelineDeadlineMs,
           onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
           onTerminalFailure: recordTerminalFailure,
           verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2056,6 +2113,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
         },
       }, `${ctx.requestId}-rig`, pollMs, {
         existingTaskId: checkpoint.rigTaskId,
+        deadlineMs: pipelineDeadlineMs,
         onSubmitted: async id => { checkpoint.rigTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
         onTerminalFailure: recordTerminalFailure,
         verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2080,6 +2138,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
         },
       }, `${ctx.requestId}-retarget`, pollMs, {
         existingTaskId: checkpoint.retargetTaskId,
+        deadlineMs: pipelineDeadlineMs,
         onSubmitted: async id => { checkpoint.retargetTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
         onTerminalFailure: recordTerminalFailure,
         verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2133,6 +2192,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: passthrough,
     }, `${ctx.requestId}-${effectiveOp}`, pollMs, {
       existingTaskId: checkpoint.retargetTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.retargetTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2163,6 +2223,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ...(Object.keys(passthrough).length ? { parameters: passthrough } : {}),
     }, `${ctx.requestId}-${effectiveOp.replace(/[^a-zA-Z0-9_-]/g, '_')}`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2189,6 +2250,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ...(Object.keys(passthrough).length ? { parameters: passthrough } : {}),
     }, `${ctx.requestId}-${effectiveOp.replace(/[^a-zA-Z0-9_-]/g, '_')}`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2457,9 +2519,11 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   const accountPlan = resolvedConfig.provider === 'account'
     ? (await gateway.status().catch(() => undefined))?.providers.find(p => p.id === 'account')?.plan
     : undefined;
+  const taskTimeoutMs = resolveTaskTimeoutMs(ctx.store, 'world');
   const config: Resolved3dEndpoint = ctx.reportStage
     ? {
         ...resolvedConfig,
+        taskTimeoutMs,
         telemetry: {
           report: (stage, meta) => ctx.reportStage?.(stage, {
             provider: resolvedConfig.provider,
@@ -2473,7 +2537,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
           }),
         },
       }
-    : resolvedConfig;
+    : { ...resolvedConfig, taskTimeoutMs };
 
   const preferredArtifact = typeof params.artifact === 'string' && params.artifact.trim() ? params.artifact.trim() : undefined;
   const passthrough: Record<string, unknown> = { ...params };
@@ -2563,6 +2627,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     await saveCheckpoint(checkpointPath, checkpoint);
   }
 
+  const pipelineDeadlineMs = Date.now() + config.taskTimeoutMs;
   const task = await submitAndWaitTask(
     fetcher,
     config,
@@ -2578,6 +2643,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     {
       taskBasePath: '/api/v1/media/worlds/tasks',
       existingTaskId: checkpoint.worldTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.worldTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: async failure => { checkpoint.terminalFailure = failure; await saveCheckpoint(checkpointPath, checkpoint); },
       onAssetNotFound: async () => {
