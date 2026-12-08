@@ -1046,7 +1046,6 @@ export function ConversationStream({
         returnTo: currentReturnToPath(),
         preferPopup: true,
         ...(studioId ? { attribution: { studioId } } : {}),
-        autoSendDraft: hasSavedDraft,
         onBeforeAuthRedirect: () => {
           if (isCurrentDraft()) saveRedirectDraft();
         },
