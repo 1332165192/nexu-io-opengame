@@ -788,7 +788,7 @@ export function isChromiumDegradedError(error: unknown): boolean {
   const code = typeof record.code === 'string' ? record.code : '';
   if (code === 'GAME_BROWSER_UNAVAILABLE' || code === 'GAME_BROWSER_LAUNCH_FAILED') return true;
   const msg = error instanceof Error ? error.message : String(record.message ?? error);
-  return /GAME_BROWSER_UNAVAILABLE|GAME_BROWSER_LAUNCH_FAILED|Headless game browser failed to launch|Local Chrome, Chromium, or Microsoft Edge was not found|Chrome\/Chromium executable not found|Failed to launch the browser process|No usable sandbox|Could not verify active Chromium|unprivileged user namespaces/i.test(msg);
+  return /GAME_BROWSER_UNAVAILABLE|GAME_BROWSER_LAUNCH_FAILED|Headless(?: game)? browser failed to launch|Local Chrome, Chromium, or Microsoft Edge was not found|Chrome\/Chromium executable not found|Failed to launch the browser process|No usable sandbox|Could not verify active Chromium|unprivileged user namespaces/i.test(msg);
 }
 
 export function buildDegradedVisualReview(reason: string): VisualReviewGuidance {
@@ -803,7 +803,7 @@ export function buildDegradedVisualReview(reason: string): VisualReviewGuidance 
 }
 
 export function normalizeVisualToolName(toolName: string): string {
-  return toolName.replace(/^mcp_+openmotion_+/, '');
+  return toolName.replace(/^mcp_+(?:openmotion|opengame|opendesign)_+/, '');
 }
 
 /** Determine whether a tool invocation is a visual verification tool whose output carries visual review evidence. */
@@ -915,7 +915,12 @@ async function isAllowedRegularFile(filePath: string, allowedRoots?: readonly st
 async function loadBoundedInlineImage(
   contactSheetPath: string | undefined,
   contactSheetPreviewPath: string | undefined,
-  options: { maxWidth?: number; maxBytes?: number; allowedRoots?: readonly string[] } = {},
+  options: {
+    maxWidth?: number;
+    maxBytes?: number;
+    allowedRoots?: readonly string[];
+    fallbackKeyframePath?: string;
+  } = {},
 ): Promise<
   | { ok: true; mimeType: 'image/jpeg' | 'image/webp' | 'image/png'; data: string; bytes: number; width: number; height: number }
   | { ok: false; reason: string }
@@ -928,7 +933,11 @@ async function loadBoundedInlineImage(
     const stem = contactSheetPath.slice(0, -4);
     candidates.push(`${stem}.jpg`, `${stem}.webp`);
   }
-  if (contactSheetPath) candidates.push(contactSheetPath);
+  if (contactSheetPath) {
+    candidates.push(contactSheetPath);
+  } else if (options.fallbackKeyframePath) {
+    candidates.push(options.fallbackKeyframePath);
+  }
 
   const uniqueCandidates = [...new Set(candidates)];
   if (uniqueCandidates.length === 0) {
@@ -1062,6 +1071,7 @@ export async function buildVisualVerifyToolResult(
       maxWidth: options.maxWidth,
       maxBytes: options.maxBytes,
       allowedRoots: options.allowedRoots,
+      fallbackKeyframePath: evidence.keyframes[0]?.path,
     },
   );
 

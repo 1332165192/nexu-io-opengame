@@ -30,8 +30,11 @@ import {
   VISUAL_CONTACT_SHEET_MAX_WIDTH,
   VISUAL_FIX_PASS_LIMIT,
   buildVisualVerifyToolResult,
+  decodePngPixels,
   downscalePngBufferToFit,
   encodeRgbaPng,
+  isChromiumDegradedError,
+  isVisualVerifyTool,
   readImageMeta,
   toMcpContentBlocks,
 } from '../shared/visual-verification.ts';
@@ -220,13 +223,18 @@ test('Default playtest() persists initial, post-input, and end-state keyframes a
       assert.match(client.contactSheetLegend ?? '', /r1c1=initial/);
       assert.match(client.contactSheetLegend ?? '', /r1c2=post-input/);
 
-      // 2. Game that reaches end-state during default playtest() persists initial + post-input + end-state
-      const { game: endGame } = await service.create({ prompt: 'Quick win game', multiplayer: false });
+      // 2. Game that reaches end-state with an HTML Game Over overlay preserves full-page HTML overlays in end-state
+      //    and keeps post-input as active gameplay (not canvas-only or inverted end-state).
+      const { game: endGame } = await service.create({ prompt: 'Quick end-state overlay game', multiplayer: false });
       await service.write(endGame.id, [{
         path: 'index.html',
         content: `<!doctype html><html><body style="margin:0;overflow:hidden;background:#111827">
           <div id="title" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1e1b4b;color:#fff">
             <button id="start" style="padding:14px 28px;font-size:20px">Start</button>
+          </div>
+          <div id="gameover" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:#dc2626;color:#fff;font-family:sans-serif;z-index:20">
+            <h1>Game Over</h1>
+            <button id="restart" style="padding:14px 28px;font-size:20px;background:#fef08a;color:#111;border:0">Restart</button>
           </div>
           <canvas id="game" width="1280" height="720" style="display:block;width:100vw;height:100vh"></canvas>
           <script>
@@ -241,18 +249,32 @@ test('Default playtest() persists initial, post-input, and end-state keyframes a
             });
             addEventListener('keydown', e => {
               if (phase === 'playing' && (e.key === 'd' || e.key === 'D')) {
-                phase = 'win';
-                draw('#451a03', '#fbbf24');
+                phase = 'gameover';
+                document.getElementById('gameover').style.display = 'flex';
               }
             });
-            window.__omGame = { getState: () => ({ phase, result: phase === 'win' ? 'win' : null }) };
+            window.__omGame = { getState: () => ({ phase, result: phase === 'gameover' ? 'loss' : null }) };
           </script>
         </body></html>`,
       }]);
       const endRun = await service.playtest(endGame.id, { durationMs: 400 });
-      assert.deepEqual(endRun.clients[0].screenshots?.map(s => s.label), ['initial', 'post-input', 'end-state']);
+      const endShots = endRun.clients[0].screenshots ?? [];
+      assert.deepEqual(endShots.map(s => s.label), ['initial', 'post-input', 'end-state']);
       assert.ok(endRun.contactSheetPath && existsSync(endRun.contactSheetPath));
       assert.match(endRun.contactSheetLegend ?? '', /r2c1=end-state/);
+
+      // Verify end-state captured the full-page red HTML Game Over overlay (#dc2626),
+      // while post-input captured the green active gameplay canvas (#064e3b).
+      const sampleCornerRgb = async (shotPath: string) => {
+        const decoded = decodePngPixels(await readFile(shotPath));
+        assert.ok(decoded, `Failed to decode PNG ${shotPath}`);
+        const idx = (16 * decoded.width + 16) * 4;
+        return [decoded.rgba[idx], decoded.rgba[idx + 1], decoded.rgba[idx + 2]] as const;
+      };
+      const [postR, postG, postB] = await sampleCornerRgb(endShots[1].path);
+      assert.ok(postG > postR && postG > postB, `Expected post-input corner to be green gameplay, got rgb(${postR},${postG},${postB})`);
+      const [endR, endG, endB] = await sampleCornerRgb(endShots[2].path);
+      assert.ok(endR > 180 && endG < 80 && endB < 80, `Expected end-state corner to capture red HTML Game Over overlay, got rgb(${endR},${endG},${endB})`);
     } catch (error) {
       if (/EPERM|EACCES|Operation not permitted|Failed to launch|sandbox|MachPortRendezvous|bootstrap_check_in/i.test(String(error))) {
         t.skip('Sandbox blocks local Chrome or loopback: ' + String(error).slice(0, 300));
@@ -329,6 +351,40 @@ test('All 4 tool return channels emit prefix-immutable bounded visual payloads (
     assert.equal(overBudgetResult.mcpContent.filter(b => b.type === 'image').length, 0);
     assert.equal(overBudgetResult.visualReview.imageAttached, false);
     assert.equal(overBudgetResult.visualReview.imageOmittedReason, 'exceeds_size_budget');
+
+    // Single-screenshot scripts and keyframes_only runs (no contactSheetPath) still attach 1 bounded fallback image in inline_image mode.
+    const singleShotPngPath = path.join(diagDir, 'single-script-shot.png');
+    await writeFile(singleShotPngPath, makePatternPng(1280, 720, 11));
+    const singleShotResult = await buildVisualVerifyToolResult(
+      {
+        room: 'single-shot-room',
+        visualVerification: 'verified',
+        contactSheetFallback: 'keyframes_only',
+        clients: [{
+          consoleErrors: [],
+          failedRequests: [],
+          screenshotPath: singleShotPngPath,
+          screenshots: [{ label: 'only_shot', path: singleShotPngPath }],
+          assertions: [],
+        }],
+      },
+      { mode: 'inline_image', allowedRoots: [dir] },
+    );
+    assert.equal(singleShotResult.visualReview.status, 'keyframes_only');
+    assert.equal(singleShotResult.visualReview.imageAttached, true);
+    const singleShotImgs = singleShotResult.mcpContent.filter(b => b.type === 'image');
+    assert.equal(singleShotImgs.length, 1, 'inline_image mode must attach 1 bounded fallback keyframe when contactSheetPath is absent');
+    assert.equal(singleShotResult.codexContentItems.filter(b => b.type === 'inputImage').length, 1);
+    const singleShotDecoded = Buffer.from(singleShotImgs[0].data, 'base64');
+    assert.ok(singleShotDecoded.length <= VISUAL_CONTACT_SHEET_MAX_BYTES);
+    const singleShotMeta = readImageMeta(singleShotDecoded);
+    assert.ok(singleShotMeta && singleShotMeta.width <= VISUAL_CONTACT_SHEET_MAX_WIDTH);
+    assert.equal(JSON.stringify(singleShotResult.structuredContent).includes(singleShotImgs[0].data), false);
+
+    // Tool name normalization handles mcp__openmotion__, mcp__opengame__, and mcp__opendesign__ prefixes.
+    assert.equal(isVisualVerifyTool('mcp__openmotion__opendesign_verify', { studio: 'game', verifier: 'playtest' }), true);
+    assert.equal(isVisualVerifyTool('mcp__opengame__opendesign_verify', { studio: 'game', verifier: 'playtest' }), true);
+    assert.equal(isVisualVerifyTool('mcp__opendesign__opendesign_verify', { studio: 'design', verifier: 'verify' }), true);
 
     // Channel 1: Local direct Codex (SuperAgentConversations) -> compact hint + checklist, ZERO base64, prefix immutable.
     const superAgent = new SuperAgentConversations(store, () => phase1, {
@@ -766,19 +822,25 @@ test('Design Studio opendesign_present emits non-blocking soft unverified/degrad
       await superAgent.close();
     }
 
-    // 2. Chromium degraded failure on Design verify records degraded status honestly
+    // 2. Chromium degraded failure on Design verify (real launchDesignHeadlessBrowser DesignError) records degraded status honestly
+    const realLaunchError = new DesignError(
+      'UNSUPPORTED',
+      'Headless browser failed to launch for visual export: spawn EPERM',
+      503,
+    );
+    assert.equal(isChromiumDegradedError(realLaunchError), true);
     const launchMock = t.mock.method(design as any, 'launchHeadless', async () => {
-      throw Object.assign(
-        new Error('GAME_BROWSER_UNAVAILABLE: Local Chrome, Chromium, or Microsoft Edge was not found.'),
-        { code: 'GAME_BROWSER_UNAVAILABLE', applied: false },
-      );
+      throw realLaunchError;
     });
     await assert.rejects(
       design.verify(created.id),
       (err: unknown) => {
         assert.ok(err instanceof DesignError);
+        assert.equal(err.code, 'UNSUPPORTED');
+        assert.equal(err.status, 503);
         assert.equal(err.visualVerification, 'degraded');
-        assert.match(err.visualVerificationReason ?? '', /GAME_BROWSER_UNAVAILABLE/);
+        assert.match(err.visualVerificationReason ?? '', /Headless browser failed to launch for visual export/);
+        assert.equal(err.message.includes('UNSUPPORTED: UNSUPPORTED:'), false);
         assert.match(err.message, /NEVER claim visual verification passed/);
         return true;
       },
@@ -792,10 +854,32 @@ test('Design Studio opendesign_present emits non-blocking soft unverified/degrad
     });
     assert.ok(presentDegraded.previewUrl, 'Design present stays non-blocking even when Chromium is degraded');
     assert.equal(presentDegraded.visualVerification.status, 'degraded');
+    assert.equal(presentDegraded.visualVerification.ok, false);
     assert.equal(presentDegraded.visualVerification.verifiedForCurrentRevision, false);
     assert.match(presentDegraded.visualVerification.hint, /NEVER claim visual verification passed/);
 
-    // 3. After recording verification for the current revision, present reports verified; editing files resets to unverified
+    // 3. Failed Design verify (ok=false) MUST report verifiedForCurrentRevision=false with non-blocking fix hint
+    const failedSheetPath = path.join(dir, 'failed-contact-sheet.png');
+    await (design as any).recordVisualVerification(created.id, {
+      revision: created.revision,
+      verifiedAt: Date.now(),
+      status: 'verified',
+      ok: false,
+      contactSheetPath: failedSheetPath,
+    });
+    const presentFailed: any = await phase1.callKernel('opendesign_present', {
+      target: 'artifact',
+      studio: 'design',
+      projectId: created.id,
+    });
+    assert.ok(presentFailed.previewUrl, 'Design present stays non-blocking even when latest verify failed');
+    assert.equal(presentFailed.visualVerification.status, 'failed');
+    assert.equal(presentFailed.visualVerification.ok, false);
+    assert.equal(presentFailed.visualVerification.verifiedForCurrentRevision, false);
+    assert.equal(presentFailed.visualVerification.contactSheetPath, failedSheetPath);
+    assert.match(presentFailed.visualVerification.hint, /opendesign_verify/);
+
+    // 4. After recording passing verification (ok=true) for the current revision, present reports verified; editing files resets to unverified
     await (design as any).recordVisualVerification(created.id, {
       revision: created.revision,
       verifiedAt: Date.now(),
@@ -808,6 +892,7 @@ test('Design Studio opendesign_present emits non-blocking soft unverified/degrad
       projectId: created.id,
     });
     assert.equal(presentVerified.visualVerification.status, 'verified');
+    assert.equal(presentVerified.visualVerification.ok, true);
     assert.equal(presentVerified.visualVerification.verifiedForCurrentRevision, true);
 
     const edited = await design.write(created.id, {

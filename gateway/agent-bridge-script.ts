@@ -1236,7 +1236,7 @@ async function runMcpRelay() {
     } else if (msg.method === 'tools/list') {
       reply({ jsonrpc: '2.0', id: msg.id, result: { tools: tools.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) } });
     } else if (msg.method === 'tools/call') {
-      const toolName = String(msg.params?.name || '').replace(/^mcp__openmotion__/, '');
+      const toolName = String(msg.params?.name || '').replace(/^mcp_+(?:openmotion|opengame|opendesign)_+/, '');
       const toolArgs = msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {};
       try {
         const res = await fetch(\`\${serverUrl}\${API_PREFIX}/bridge/tool-call\`, {

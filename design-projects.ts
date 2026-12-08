@@ -229,7 +229,8 @@ export type DesignVisualVerificationRecord = {
 };
 
 export type DesignVisualVerificationHint = {
-  status: 'verified' | 'unverified' | 'degraded';
+  status: 'verified' | 'failed' | 'unverified' | 'degraded';
+  ok?: boolean;
   verifiedForCurrentRevision: boolean;
   currentRevision: string;
   lastVerifiedRevision?: string;
@@ -2699,6 +2700,7 @@ export class DesignProjects {
     if (record.status === 'degraded') {
       return {
         status: 'degraded',
+        ok: false,
         verifiedForCurrentRevision: false,
         currentRevision: revision,
         verifiedAt: record.verifiedAt,
@@ -2706,8 +2708,20 @@ export class DesignProjects {
         hint: DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
       };
     }
+    if (record.ok === false) {
+      return {
+        status: 'failed',
+        ok: false,
+        verifiedForCurrentRevision: false,
+        currentRevision: revision,
+        verifiedAt: record.verifiedAt,
+        ...(record.contactSheetPath ? { contactSheetPath: record.contactSheetPath } : {}),
+        hint: `Visual verification for the current revision reported issues (ok=false). Fix the issues and re-run opendesign_verify(studio="design", projectId="${pid}", verifier="verify").`,
+      };
+    }
     return {
       status: 'verified',
+      ok: true,
       verifiedForCurrentRevision: true,
       currentRevision: revision,
       verifiedAt: record.verifiedAt,
@@ -2885,9 +2899,10 @@ export class DesignProjects {
       try {
         browser = await this.launchHeadless('export', { allowedOrigin: baseUrl });
       } catch (error) {
-        if (isChromiumDegradedError(error)) {
+        if (isChromiumDegradedError(error) || (error instanceof DesignError && error.code === 'UNSUPPORTED')) {
           const rawMessage = error instanceof Error ? error.message : String(error);
-          const reason = rawMessage.slice(0, 400);
+          const cleanMessage = rawMessage.replace(/^UNSUPPORTED:\s*/, '');
+          const reason = cleanMessage.slice(0, 400);
           await this.recordVisualVerification(pid, {
             revision,
             verifiedAt: Date.now(),
@@ -2897,8 +2912,8 @@ export class DesignProjects {
           }).catch(() => {});
           const degraded = new DesignError(
             'UNSUPPORTED',
-            `${rawMessage} [visualVerification=degraded] ${DEGRADED_VISUAL_VERIFICATION_INSTRUCTION}`,
-            503,
+            `${cleanMessage} [visualVerification=degraded] ${DEGRADED_VISUAL_VERIFICATION_INSTRUCTION}`,
+            error instanceof DesignError ? error.status : 503,
           );
           degraded.visualVerification = 'degraded';
           degraded.visualVerificationReason = reason;
@@ -3308,8 +3323,10 @@ export class DesignProjects {
               alsoWriteJpegPath: jpegPreviewCandidate,
             },
           );
-          if (renderedSheet?.jpegPath) {
-            contactSheetPreviewPath = renderedSheet.jpegPath;
+          if (renderedSheet) {
+            if (renderedSheet.jpegPath) {
+              contactSheetPreviewPath = renderedSheet.jpegPath;
+            }
           } else {
             const sheet = buildContactSheetHtml(
               contactTiles.map(tile => ({

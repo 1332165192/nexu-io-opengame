@@ -268,7 +268,7 @@ export async function runMcpRelayFromEnv(): Promise<void> {
         },
       });
     } else if (msg.method === 'tools/call') {
-      const toolName = String(msg.params?.name || '').replace(/^mcp_+openmotion_+/, '');
+      const toolName = String(msg.params?.name || '').replace(/^mcp_+(?:openmotion|opengame|opendesign)_+/, '');
       const toolArgs = msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {};
       try {
         const response = await fetch(`${serverUrl}${AGENT_RUNTIMES_API}/bridge/tool-call`, {

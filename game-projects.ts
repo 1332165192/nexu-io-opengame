@@ -5316,6 +5316,9 @@ server.listen(port, '127.0.0.1', () => {
           }).catch(() => undefined)
           : undefined;
         const authoritative=await readHook(page);
+        const finalPageFrame: Buffer | null = !cover && !recording
+          ? await page.screenshot({ type: 'png' }).then(buf => Buffer.from(buf)).catch(() => null)
+          : null;
         const selfTests = cover ? null : await runSelfTests(page);
         const selected = await selectVisibleCaptureTarget(page);
         if (!selected) throw new GameError('Game has no visible canvas or root container to capture', 422, 'GAME_ROOT_NOT_FOUND', false);
@@ -5438,18 +5441,19 @@ server.listen(port, '127.0.0.1', () => {
             await writeFile(shotPath, bytes);
             clientScreenshots[i].push({ label, path: shotPath });
           };
+          const endStateFrame = finalPageFrame ?? finalBytes;
           const preStart = preStartFrames[i];
           const preStartNonBlank = preStart && !analyzePngFrame(preStart)?.isBlank ? preStart : null;
-          const initialFrame = preStartNonBlank ?? initialFrames[i] ?? finalBytes;
+          const initialFrame = preStartNonBlank ?? initialFrames[i] ?? endStateFrame;
           const reachedEndState = isPlaytestEndState(authoritative?.state);
-          let activeFrame = postInputFrames[i] ?? finalBytes;
+          let activeFrame = postInputFrames[i] ?? endStateFrame;
           if (
             reachedEndState
             && preStartNonBlank
             && initialFrames[i]
             && !analyzePngFrame(initialFrames[i]!)?.isBlank
             && postInputFrames[i]
-            && !comparePngFrames(postInputFrames[i]!, finalBytes)?.hasVisualChange
+            && !comparePngFrames(postInputFrames[i]!, endStateFrame)?.hasVisualChange
             && comparePngFrames(preStartNonBlank, initialFrames[i]!)?.hasVisualChange
           ) {
             // Game already reached end-state by postInputFrames[i]; use the active post-start gameplay frame.
@@ -5458,7 +5462,7 @@ server.listen(port, '127.0.0.1', () => {
           await persistDefaultFrame('initial', initialFrame);
           await persistDefaultFrame('post-input', activeFrame);
           if (reachedEndState) {
-            await persistDefaultFrame('end-state', finalBytes);
+            await persistDefaultFrame('end-state', endStateFrame);
           }
         }
         let contactSheet: Awaited<ReturnType<typeof buildPlaytestContactSheet>> = null;
