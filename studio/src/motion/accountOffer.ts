@@ -37,14 +37,21 @@ export function buildSubscriptionUrl(
     targetPath?: string;
     requireAuth?: boolean;
     expectedAppUserId?: string | null;
+    persistAuthContext?: boolean;
   },
 ): string {
+  const entryId = crypto.randomUUID();
   const params = new URLSearchParams({
     billing: 'plan',
     od_origin: 'openmotion',
     od_entry_source: entrySource,
-    od_entry_id: crypto.randomUUID(),
+    od_entry_id: entryId,
     od_entry_at: new Date().toISOString(),
+  });
+  appendV2CheckoutParams(params, {
+    hookId: entrySource,
+    entryId,
+    persistAuthContext: options?.persistAuthContext,
   });
   if (options?.useUpgradeHandoff) {
     const baseOrigin =
@@ -100,7 +107,7 @@ export function getHostedSubscriptionAccount(): HostedSubscriptionAccount | null
 export function buildCloudSubscriptionUrl(
   attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
   account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
-  options?: { requireAuth?: boolean },
+  options?: { requireAuth?: boolean; persistAuthContext?: boolean },
 ): string {
   const params = new URLSearchParams({
     billing: 'plan',
@@ -121,7 +128,8 @@ export function buildCloudSubscriptionUrl(
     hookId: attribution.hookId,
     entryId: attribution.entryId,
     studio: attribution.studioId,
-    workType: attribution.gameId ? 'game' : attribution.templateId || attribution.modality === 'video' ? 'motion' : undefined,
+    workType: attribution.gameId ? 'game' : attribution.templateId || attribution.modality === 'video' ? 'motion' : attribution.studioId === 'game' ? 'game' : undefined,
+    persistAuthContext: options?.persistAuthContext ?? true,
   });
   const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';
   if (useUpgradeHandoff) {

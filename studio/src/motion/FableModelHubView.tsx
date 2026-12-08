@@ -312,6 +312,7 @@ export function FableModelHubView({
     event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId, {
       studioId: 'game',
       modality: 'all',
+      persistAuthContext: true,
     });
     routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, {
       context: { studioId: 'game', modality: 'all' },

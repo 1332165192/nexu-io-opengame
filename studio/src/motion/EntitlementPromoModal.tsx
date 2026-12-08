@@ -340,6 +340,7 @@ export function EntitlementPromoModal({
       studioId: attribution?.studioId,
       modality: attribution?.modality,
       hookId,
+      persistAuthContext: true,
     });
     const page = window.open(pricingUrl, '_blank');
     if (page) page.opener = null;

@@ -179,7 +179,8 @@
         "cloud_web",
         "desktop",
         "external_mcp",
-        "cli"
+        "cli",
+        "other"
       ]
     },
     "test_run_id": {

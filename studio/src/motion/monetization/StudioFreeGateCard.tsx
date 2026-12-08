@@ -114,6 +114,12 @@ export function StudioFreeGateCard({
       ...(validGameId ? { game_id: validGameId } : {}),
     });
     if (cloudCheckout) {
+      event.currentTarget.href = campaignPricingUrl(locale, 'opengame_studio_free_gate', clickedId, {
+        studioId: effectiveStudioId,
+        modality: modality ?? 'all',
+        ...(validGameId ? { gameId: validGameId } : {}),
+        persistAuthContext: true,
+      });
       markExternalCheckoutPending('studio_free_gate', clickedId, { ...cloudCheckout, studioId: effectiveStudioId });
       report('landing_pricing');
     } else {

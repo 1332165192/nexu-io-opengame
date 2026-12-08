@@ -1,4 +1,6 @@
 import { publishApprovalMcpResult, publishApprovalRetry } from './shared/mcp-publish-approval.ts';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { normalizeInlineResult } from './shared/inline-video-result.js';
 import { inlineVideoUri, legacyInlineVideoUri } from './shared/inline-video.ts';
@@ -12,6 +14,7 @@ import { WorkspaceStore } from './workspace.ts';
 import { ensureService, VERSION } from './preview.ts';
 import { tools, callTool } from './mcp-tools.ts';
 export { tools, callTool } from './mcp-tools.ts';
+import { resolveSpatialTaskTimeoutMs } from './gateway/opendesign-3d.ts';
 import { createToolRegistry, releaseProfile } from './shared/mcp-registry.ts';
 import { phase1Tools, finalVideoTool, validateInput, normalizeToolInput, phase1TransportTool } from './shared/phase1-tools.ts';
 import { workflowResources, readWorkflowResource, workflowEntryGuide } from './shared/workflow.ts';
@@ -58,6 +61,133 @@ import {
   type SourceUpdateApplyResult,
   type SourceUpdateCheckResult,
 } from './shared/source-update.ts';
+
+const MIN_PHASE1_BRIDGE_TIMEOUT_MS = 900_000;
+const PHASE1_BRIDGE_HEADROOM_MS = 120_000;
+
+/**
+ * Resolve the stdio MCP -> local backend HTTP bridge timeout.
+ * Always exceeds the backend's 3D/World spatial pipeline timeout so structured server errors
+ * reach the MCP caller instead of being preempted by a premature local client timeout.
+ */
+export function resolvePhase1BridgeTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const spatialTimeoutMs = Math.max(
+    resolveSpatialTaskTimeoutMs(env, undefined, '3d'),
+    resolveSpatialTaskTimeoutMs(env, undefined, 'world'),
+  );
+  return Math.max(MIN_PHASE1_BRIDGE_TIMEOUT_MS, spatialTimeoutMs + PHASE1_BRIDGE_HEADROOM_MS);
+}
+
+function extractStableRequestId(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined;
+  const raw = (args as { requestId?: unknown }).requestId;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+/**
+ * Post a JSON payload to the local backend `/motion-api/phase1/call` bridge via Node's native
+ * `http`/`https` client instead of global `fetch`, avoiding undici's implicit 300s `headersTimeout`
+ * that otherwise drops long-running sync tools (e.g. 3D/World generation or exports) with a bare
+ * `"fetch failed"` error before the backend replies.
+ */
+export async function postLocalPhase1Call(
+  origin: string,
+  headers: Record<string, string>,
+  payload: Record<string, unknown>,
+  options: { timeoutMs?: number; requestId?: string } = {},
+): Promise<{ ok: boolean; status: number; body: any }> {
+  const target = new URL('/motion-api/phase1/call', origin);
+  const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+    ? Math.floor(options.timeoutMs)
+    : resolvePhase1BridgeTimeoutMs();
+  const requestId = typeof options.requestId === 'string' && options.requestId.trim() ? options.requestId.trim() : undefined;
+  const bodyBuffer = Buffer.from(JSON.stringify(payload), 'utf8');
+  const transport = target.protocol === 'https:' ? httpsRequest : httpRequest;
+
+  const makeBridgeError = (reason: string, timedOut: boolean) => {
+    const resumeHint = requestId
+      ? ` Retry with the exact same requestId ("${requestId}") and identical inputs to check or resume the in-progress work without duplicate billing.`
+      : ' Check the backend status before retrying non-idempotent work.';
+    const detail = timedOut
+      ? `Local backend bridge timed out after ${Math.max(1, Math.round(timeoutMs / 1000))}s while waiting for /motion-api/phase1/call.`
+      : `Local backend bridge connection interrupted while waiting for /motion-api/phase1/call (${reason}).`;
+    return Object.assign(new Error(`REQUEST_STATE_UNKNOWN: ${detail}${resumeHint}`), {
+      code: 'REQUEST_STATE_UNKNOWN' as const,
+      ...(requestId ? { retrySafe: true, retryable: true } : {}),
+    });
+  };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timedOut = false;
+    const finishResolve = (value: { ok: boolean; status: number; body: any }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const finishReject = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
+
+    const req = transport(target, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+        'Content-Length': String(bodyBuffer.length),
+      },
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+      });
+      res.on('error', err => {
+        finishReject(makeBridgeError(err.message || 'response stream error', timedOut));
+      });
+      res.on('aborted', () => {
+        finishReject(makeBridgeError('response aborted', timedOut));
+      });
+      res.on('end', () => {
+        if (!res.complete) {
+          finishReject(makeBridgeError('incomplete response', timedOut));
+          return;
+        }
+        const status = res.statusCode ?? 500;
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed: any;
+        try {
+          parsed = text ? JSON.parse(text) : {};
+        } catch {
+          parsed = { error: text.trim() || `Local backend returned HTTP ${status}` };
+        }
+        finishResolve({ ok: status >= 200 && status < 300, status, body: parsed });
+      });
+    });
+
+    req.setTimeout(0);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const timeoutError = makeBridgeError('timeout', true);
+      req.destroy(timeoutError);
+      finishReject(timeoutError);
+    }, timeoutMs);
+    timer.unref?.();
+
+    req.on('error', err => {
+      if (timedOut) {
+        finishReject(makeBridgeError('timeout', true));
+        return;
+      }
+      finishReject(makeBridgeError(err.message || 'connection error', false));
+    });
+
+    req.end(bodyBuffer);
+  });
+}
 
 export function mcpRegistry(profile = releaseProfile) {
   if (profile === 'opendesign') {
@@ -561,13 +691,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
               { code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false },
             );
           }
-          const response = await fetch(origin + '/motion-api/phase1/call', {
-            method: 'POST',
-            headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }),
-            signal: AbortSignal.timeout(600_000),
-          });
-          raw = await response.json();
+          const response = await postLocalPhase1Call(
+            origin,
+            await editorHeaders(store, origin),
+            { name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface },
+            { requestId: extractStableRequestId(transportArgs) },
+          );
+          raw = response.body;
           responseOk = response.ok;
         }
         if (!responseOk) {
@@ -682,10 +812,14 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           requirePublishApprovalSupport(service, transportName, transportArgs);
           const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
-          const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
-              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }), signal: AbortSignal.timeout(600_000) });
-          raw = await response.json();
+          const response = await postLocalPhase1Call(
+            origin,
+            await editorHeaders(store, origin),
+            { name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
+              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface },
+            { requestId: extractStableRequestId(transportArgs) },
+          );
+          raw = response.body;
           responseOk = response.ok;
         }
         const approval = responseOk && publishApprovalMcpResult(raw, undefined);
