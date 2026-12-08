@@ -938,6 +938,17 @@ export function AppSidebar({
     specialty?.id === 'game' || Boolean(motionActive) || Boolean(designActive)
   );
   const isNewTaskActive = (currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive) || onStudioHome;
+  const workspaceTitle = (() => {
+    if (activeStudioContext === 'game') return t('Game Studio');
+    if (activeStudioContext === 'motion') return t('Motion Studio');
+    if (activeStudioContext === 'design') return t('Design Studio');
+    if (destination?.scene.modality === 'image') return t('Image');
+    if (destination?.scene.modality === 'video' || cinemaActive) return t('Video');
+    if (Boolean(soundTab) || destination?.scene.modality === 'audio') return t('Audio');
+    if (assetsOpen || settings === 'brand-kit') return t('Library');
+    if (settings) return t('Settings');
+    return t('Workspace');
+  })();
   const openContextNewTask = () => {
     if (workspaceOnly && activeStudioContext) {
       const targetStudio = creativeStudios.find(entry => entry.id === activeStudioContext);
@@ -1192,9 +1203,9 @@ export function AppSidebar({
             </Tooltip>
           </div>
         </div>
-      ) : inDrawer ? (
+      ) : (
         <div className="om-app-sidebar-head om-app-sidebar-head-workspace" onPointerEnter={() => scheduleCloseFlyout(70)}>
-          <span className="om-app-sidebar-drawer-title">{t('Workspace')}</span>
+          <span className="om-app-sidebar-drawer-title">{workspaceTitle}</span>
           <div className="om-app-sidebar-head-actions">
             <Tooltip label={t('Collapse sidebar')} side="bottom">
               <IconButton
@@ -1211,42 +1222,25 @@ export function AppSidebar({
             </Tooltip>
           </div>
         </div>
-      ) : null}
+      )}
 
       <div className="om-app-sidebar-primary">
         {workspaceOnly ? (
-          <div className="om-app-sidebar-primary-row">
-            <Button
-              variant="plain"
-              type="button"
-              className="om-app-sidebar-item om-app-sidebar-new-task"
-              data-active={isNewTaskActive || undefined}
-              aria-current={isNewTaskActive ? 'page' : undefined}
-              onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
-              onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
-              onClick={() => navigateAndClose(openContextNewTask)}
-            >
-              <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                <RemixIcon name="edit-line" size={16} />
-              </span>
-              <span className="om-app-sidebar-item-label">{t('New task')}</span>
-            </Button>
-            {!inDrawer && (
-              <Tooltip label={t('Collapse sidebar')} side="bottom">
-                <IconButton
-                  variant="ghost"
-                  type="button"
-                  className="motion-icon-button om-app-sidebar-collapse-btn"
-                  aria-label={t('Collapse sidebar')}
-                  onClick={() => {
-                    closeFlyoutNow();
-                    onCollapse();
-                  }}
-                  icon={<RemixIcon name="side-bar-line" size={16} />}
-                />
-              </Tooltip>
-            )}
-          </div>
+          <Button
+            variant="plain"
+            type="button"
+            className="om-app-sidebar-item om-app-sidebar-new-task"
+            data-active={isNewTaskActive || undefined}
+            aria-current={isNewTaskActive ? 'page' : undefined}
+            onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+            onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+            onClick={() => navigateAndClose(openContextNewTask)}
+          >
+            <span className="om-app-sidebar-item-icon" aria-hidden="true">
+              <RemixIcon name="edit-line" size={16} />
+            </span>
+            <span className="om-app-sidebar-item-label">{t('New task')}</span>
+          </Button>
         ) : (
           <div
             className="om-app-sidebar-split om-app-sidebar-new-task-wrap"
