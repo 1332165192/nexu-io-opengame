@@ -25,8 +25,11 @@ services:
       - "127.0.0.1:${OPENMOTION_PORT:-4173}:${OPENMOTION_PORT:-4173}"
     volumes:
       - openmotion_data:/data
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+      - seccomp:./chromium-seccomp.json
     mem_limit: ${OPENMOTION_MEM_LIMIT:-4g}
     pids_limit: 1024
     shm_size: 1g

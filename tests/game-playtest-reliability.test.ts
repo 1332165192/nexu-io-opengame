@@ -129,6 +129,33 @@ test('launchGameBrowser fails closed on Linux and keeps the launch diagnostic', 
   assert.equal(macCalls.length, 1);
 });
 
+test('launchGameBrowser closes Chromium when Linux sandbox verification fails', async () => {
+  let launches = 0;
+  let closed = false;
+  await assert.rejects(
+    launchGameBrowser({
+      async launch() {
+        launches++;
+        return {
+          async newPage() {
+            return {
+              async goto(url: string) { assert.equal(url, 'chrome://sandbox/'); },
+              async waitForFunction() { return { async jsonValue() { return { active: false }; } }; },
+            };
+          },
+          async close() { closed = true; },
+        } as any;
+      },
+    }, { executablePath: '/usr/bin/chromium', userDataDir: '/tmp/profile' }, 'linux'),
+    (error: unknown) => error instanceof GameError
+      && error.code === 'GAME_BROWSER_LAUNCH_FAILED'
+      && error.applied === false
+      && error.message.includes('Could not verify active Chromium PID and network namespaces and Seccomp-BPF sandboxing'),
+  );
+  assert.equal(launches, 1);
+  assert.equal(closed, true);
+});
+
 test('GameProjects browser slot queue serializes concurrent runs and rejects overflow/timeout with GAME_BROWSER_BUSY', async () => {
   await withWorkspace(async (service) => {
     service.browserQueueMaxWaiting = 1;

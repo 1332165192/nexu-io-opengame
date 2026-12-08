@@ -92,22 +92,37 @@ and the Studio has no sign-in.
 interface address is rejected, because the readiness probe and the URLs returned
 to Agents use `127.0.0.1`.
 
-## Known limits
+## Chromium sandbox
 
-- Design Studio visual export (PDF, PNG, PPTX), the Studio browser tab and
-  headless game playtests require a working Chromium sandbox. Some Linux
-  container runtimes block the unprivileged user namespaces Chromium needs.
-  In that case, visual export returns `503 UNSUPPORTED` and playtest returns
-  `GAME_BROWSER_LAUNCH_FAILED` with the browser startup diagnostic. Other
-  server requests and non-visual design exports remain available. For
-  visual export, use a host with a working Chromium sandbox. A separate
-  export runner with per-job data and its own network is the intended
-  isolation boundary for a shared deployment.
+Both Compose files run the server as the image's non-root user, drop all Linux
+capabilities, and set `no-new-privileges`. They load the adjacent
+[`chromium-seccomp.json`](chromium-seccomp.json) to let Chromium create user,
+PID and network namespaces and restrict the zygote's root directory. Keep the
+profile beside the Compose files when moving a deployment.
+
+The profile uses the [Docker Engine 29.8.2 default profile](https://github.com/moby/moby/blob/docker-v29.8.2/vendor/github.com/moby/profiles/seccomp/default.json)
+under the [Apache 2.0 license](chromium-seccomp.LICENSE). The added rules cover
+the namespace combinations used by Chromium's `clone`, the user namespace
+probe via `unshare`, and `chroot`, which still requires a kernel capability
+check. When updating the base profile, keep the namespace allowances scoped
+and run the Compose sandbox smoke test against the replacement.
+
+Design Studio visual export (PDF, PNG, PPTX) and game playtests verify the
+browser's Linux sandbox before opening project content. The host kernel and
+its security policies must allow unprivileged user namespaces. If the browser
+cannot launch or the sandbox check fails, visual export returns `503 UNSUPPORTED`
+and playtest returns `GAME_BROWSER_LAUNCH_FAILED` with a diagnostic. Other
+server requests and non-visual design exports remain available. Check the
+profile and use a Docker host whose security policy supports the sandbox.
+
 - The legacy opt-out applies only to local Linux visual exports. With the
   opt-out enabled, a browser compromise can reach the same persistent
   `/data` volume and container resources as the server. Use only trusted
   projects. Replace any `1` copied from an older example environment with
   `0` to restore the sandbox requirement.
+
+## Known limits
+
 - Linux is not a pinned native runtime target; the image uses Debian's Chromium
   and FFmpeg instead of the versions in `scripts/runtime-lock.json`.
 
