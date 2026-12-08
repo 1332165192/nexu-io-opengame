@@ -1724,38 +1724,42 @@ export function AppCollapsedTopBar({
                 icon={<RemixIcon name="side-bar-line" size={16} />}
               />
             </Tooltip>
-            <Tooltip label={t('New task')} side="bottom">
-              <IconButton
-                variant="ghost"
-                type="button"
-                className="motion-icon-button"
-                aria-label={t('New task')}
-                onClick={handleNewTask}
-                icon={<RemixIcon name="edit-line" size={16} />}
-              />
-            </Tooltip>
-            <WorkspaceSearchTrigger
-              onSkill={onSkill}
-              destination={destination}
-              onLibrary={openAssets}
-              onAccount={() => openSettings('account')}
-              onAsset={openAsset}
-              onScene={onNavigate}
-              onStudio={onChooseStudio}
-              onCommunity={onCommunity}
-              onNewAgentChat={handleNewTask}
-              onAgentChat={onSelectChat}
-              onOpenDesignScene={onOpenDesignScene}
-              onOpenDesignProject={onOpenDesignProject}
-              onOpenMotionProject={onOpenMotionProject}
-              onOpenGame={onOpenGame}
-              onOpenBrandKit={onOpenBrandKit}
-              onOpenMcp={onOpenMcp}
-              onOpenSettings={openSettings}
-              onOpenScenario={id => onOpenScenario?.(id)}
-              onOpenScenarioHub={onOpenScenarioHub}
-              onNotify={onNotify}
-            />
+            {!underTopNav && (
+              <>
+                <Tooltip label={t('New task')} side="bottom">
+                  <IconButton
+                    variant="ghost"
+                    type="button"
+                    className="motion-icon-button"
+                    aria-label={t('New task')}
+                    onClick={handleNewTask}
+                    icon={<RemixIcon name="edit-line" size={16} />}
+                  />
+                </Tooltip>
+                <WorkspaceSearchTrigger
+                  onSkill={onSkill}
+                  destination={destination}
+                  onLibrary={openAssets}
+                  onAccount={() => openSettings('account')}
+                  onAsset={openAsset}
+                  onScene={onNavigate}
+                  onStudio={onChooseStudio}
+                  onCommunity={onCommunity}
+                  onNewAgentChat={handleNewTask}
+                  onAgentChat={onSelectChat}
+                  onOpenDesignScene={onOpenDesignScene}
+                  onOpenDesignProject={onOpenDesignProject}
+                  onOpenMotionProject={onOpenMotionProject}
+                  onOpenGame={onOpenGame}
+                  onOpenBrandKit={onOpenBrandKit}
+                  onOpenMcp={onOpenMcp}
+                  onOpenSettings={openSettings}
+                  onOpenScenario={id => onOpenScenario?.(id)}
+                  onOpenScenarioHub={onOpenScenarioHub}
+                  onNotify={onNotify}
+                />
+              </>
+            )}
           </div>
         )}
         {!isOverlay && sidebarCollapsed && <span className="om-app-collapsed-divider" aria-hidden="true" />}
