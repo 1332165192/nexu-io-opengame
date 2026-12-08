@@ -91,6 +91,15 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)!.expiresAt.getTime(), startMs + 90 * 60_000);
   });
 
+  it('caps the access token at the 24 hours Pilot accepts, even with the longest turn limit', async () => {
+    const store = new InMemoryAuthStore();
+    const nowMs = Date.now();
+    const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS, pilotTurnGrantTtlSec(24 * 60), nowMs);
+    assert.equal(tokens.expiresIn, 24 * 60 * 60);
+    assert.equal(verifyPilotTurnToken(tokens.accessToken, SECRET, { nowMs: nowMs + 24 * 60 * 60_000 }), null);
+    assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)!.expiresAt.getTime(), nowMs + (24 * 60 + 30) * 60_000);
+  });
+
   it('refuses to issue tokens for a grant that has already expired', async () => {
     const store = new InMemoryAuthStore();
     await issuePilotTurnTokens(store, SECRET, CLAIMS, undefined, Date.now() - 91 * 60_000);

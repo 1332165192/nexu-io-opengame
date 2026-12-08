@@ -24,8 +24,8 @@ import { resolvePreviewTokenSecret } from './preview-token.ts';
 import { randomBase64Url, sha256Hex, timingSafeStringEqual, type AuthStore, type PilotTurnGrantRecord } from './store.ts';
 
 /**
- * How long a turn's tokens can be refreshed: the turn limit (`PILOT_TURN_TIMEOUT_MINUTES`, which also holds for a turn
- * picked up after a restart) plus 30 minutes. The turn check normally ends the grant much earlier.
+ * How long a turn's grant, and so its access tokens, last: the turn limit (`PILOT_TURN_TIMEOUT_MINUTES`, which also
+ * holds for a turn picked up after a restart) plus 30 minutes. The turn check normally ends the grant much earlier.
  */
 export function pilotTurnGrantTtlSec(turnLimitMinutes: number): number {
   return (turnLimitMinutes + 30) * 60;
@@ -51,7 +51,13 @@ function turnClaims(claims: PilotTurnClaims): PilotTurnClaims {
   return { workspaceId, userId, ...(gameId !== undefined ? { gameId } : {}), chatId, turnId };
 }
 
-/** Mints the turn's tokens; the access token expires with the grant, a whole second before it. */
+/** The longest `mcpTokenExpiresIn` Pilot's `sendInput` accepts; a longer grant is refreshed once a day. */
+const PILOT_MAX_TOKEN_TTL_SEC = 24 * 60 * 60;
+
+/**
+ * Mints the turn's tokens. The access token expires with the grant, rounded down to a whole second, and no
+ * later than Pilot accepts.
+ */
 function mintTokens(
   claims: PilotTurnClaims,
   generation: number,
@@ -60,8 +66,9 @@ function mintTokens(
   grantExpiresAt: Date,
   nowMs = Date.now(),
 ): PilotTurnTokens {
-  const expiresIn = Math.floor((grantExpiresAt.getTime() - nowMs) / 1000);
-  if (expiresIn <= 0) throw invalidGrant('the turn grant has expired');
+  const grantLeftSec = Math.floor((grantExpiresAt.getTime() - nowMs) / 1000);
+  if (grantLeftSec <= 0) throw invalidGrant('the turn grant has expired');
+  const expiresIn = Math.min(grantLeftSec, PILOT_MAX_TOKEN_TTL_SEC);
   return {
     accessToken: signPilotTurnToken(claims, secret, { ttlSec: expiresIn, nowMs }),
     refreshToken: signPilotTurnRefreshToken({ ...claims, generation, nonce }, secret),
