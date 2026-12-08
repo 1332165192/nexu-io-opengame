@@ -2044,6 +2044,7 @@ export function ModeResourceShowcase({
   function renderGameNews() {
     return (
       <GameCommunityFeed
+        trackingPage="home"
         signedIn={cloud ? !cloudGuest : getMotionSignedIn()}
         onRequireSignIn={communityChrome?.openAccountSettings}
         games={publishedGameTemplates}

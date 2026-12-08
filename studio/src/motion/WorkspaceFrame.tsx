@@ -79,6 +79,7 @@ import { clickMethod, searchStarted, trackStudioClick } from './editorTracking';
 import { reportCreativePageView } from './exploreTracking';
 import type { ScenarioId } from '../../../shared/scenarios';
 import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, resolveV2PageArrival, routeArrivalTarget } from '../router/routeRegistry';
+import { HOME_COMMUNITY_PATH } from './homeRoutes';
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
@@ -912,7 +913,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // - Single route-level emitter for the entire Studio SPA (Section 7.1 Rule 2).
   // - Embedded hostChrome sub-views NEVER emit `page_viewed`.
   // - In-page tab/filter changes keep `v2RouteArrival.arrivalKey` stable and never duplicate.
-  const v2RouteArrival = resolveV2PageArrival(page, { templatesPage, standaloneMcp }, projectId);
+  const communityPage = routerLocation.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH;
+  const v2RouteArrival = resolveV2PageArrival(page, { templatesPage, standaloneMcp, communityPage }, projectId);
   const v2InitialLoadReportedRef = useRef(false);
   const v2RouteArrivalRef = useRef(v2RouteArrival);
   v2RouteArrivalRef.current = v2RouteArrival;
