@@ -125,8 +125,6 @@ export class GameError extends Error {
   }
 }
 
-const LINUX_SANDBOX_ERROR_RE = /no usable sandbox|(?:suid|setuid) sandbox|sandbox_host_linux|running as root without --no-sandbox|failed to move to new namespace|failed to unshare/i;
-
 export const GAME_BROWSER_BASE_ARGS = [
   '--mute-audio',
   '--use-gl=swiftshader',
@@ -186,7 +184,7 @@ export async function launchGameBrowser(
     return await puppeteer.launch(launchOpts);
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
-    const hint = platform === 'linux' && LINUX_SANDBOX_ERROR_RE.test(rawMessage)
+    const hint = platform === 'linux'
       ? ' Chromium requires a working Linux sandbox. Run as a non-root user on a runtime that supports Chromium sandboxing.'
       : '';
     throw new GameError(`Headless game browser failed to launch: ${rawMessage}${hint}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);

@@ -669,9 +669,10 @@ export function allowDesignExportNoSandbox(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
+  const mode = runtimeEnv.with(env).get('deploymentMode')?.toLowerCase() || 'local';
   return platform === 'linux'
     && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1'
-    && runtimeEnv.with(env).deploymentMode() === 'local';
+    && mode === 'local';
 }
 
 export function designExportSandboxWarning(
