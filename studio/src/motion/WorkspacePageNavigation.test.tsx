@@ -863,10 +863,12 @@ it('reports Explore once per arrival and its home blocks, index links and top na
   expect(location.pathname).toBe('/model-hub/seedance-2-5');
   await traverse(-1);
   expect(page().explore).toBe(true);
-  await waitForMount(() => inside('.om-capability-index', 'Cinema Studio'), 'capability index');
-  await act(async () => inside('.om-capability-index', 'Cinema Studio').click());
-  expect(clicks().at(-1)).toMatchObject({ page_name: 'explore', area: 'capability_index', element: 'open_studio', studio_id: 'cinema' });
-  await act(async () => inside('.om-cinema-home', 'Create video').click());
+  await waitForMount(() => inside('.om-capability-index', 'Game Studio'), 'capability index');
+  await act(async () => inside('.om-capability-index', 'Game Studio').click());
+  expect(clicks().at(-1)).toMatchObject({ page_name: 'explore', area: 'capability_index', element: 'open_studio', studio_id: 'game' });
+  await traverse(-1);
+  await waitForMount(() => inside('.om-capability-index', 'Create video'), 'capability index generation');
+  await act(async () => inside('.om-capability-index', 'Create video').click());
   expect(location.pathname).toBe('/create/text-to-video');
   await waitForMount(() => container.querySelector('.om-home-topnav'), 'home top bar');
   await click('Design Studio');

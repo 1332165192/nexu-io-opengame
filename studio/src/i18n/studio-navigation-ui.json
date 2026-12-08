@@ -425,7 +425,15 @@
     "Logo animation (motion scene)": "Logo 动画",
     "Sale promo (motion scene)": "大促宣传",
     "Kinetic type (motion scene)": "动态文字",
-    "Vertical short (motion scene)": "竖屏短片"
+    "Vertical short (motion scene)": "竖屏短片",
+    "Ad Studio": "广告工作室",
+    "Image models": "图片模型",
+    "Video models": "视频模型",
+    "Generation": "生成功能",
+    "Company": "公司",
+    "Careers": "招聘",
+    "FAQ": "常见问题",
+    "Documentation": "文档"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -853,7 +861,15 @@
     "Casual (game genre)": "ハイパーカジュアル",
     "Strategy (game genre)": "ストラテジー・タワーディフェンス",
     "Horror (game genre)": "ホラー",
-    "Platformer (game genre)": "プラットフォーマー"
+    "Platformer (game genre)": "プラットフォーマー",
+    "Ad Studio": "広告スタジオ",
+    "Image models": "画像モデル",
+    "Video models": "動画モデル",
+    "Generation": "生成機能",
+    "Company": "会社",
+    "Careers": "採用情報",
+    "FAQ": "よくある質問",
+    "Documentation": "ドキュメント"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1281,7 +1297,15 @@
     "Casual (game genre)": "하이퍼 캐주얼",
     "Strategy (game genre)": "전략·타워 디펜스",
     "Horror (game genre)": "호러",
-    "Platformer (game genre)": "플랫포머"
+    "Platformer (game genre)": "플랫포머",
+    "Ad Studio": "광고 스튜디오",
+    "Image models": "이미지 모델",
+    "Video models": "비디오 모델",
+    "Generation": "생성 기능",
+    "Company": "회사",
+    "Careers": "채용",
+    "FAQ": "자주 묻는 질문",
+    "Documentation": "문서"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1709,7 +1733,15 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategie & Tower Defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Plattformer"
+    "Platformer (game genre)": "Plattformer",
+    "Ad Studio": "Werbestudio",
+    "Image models": "Bildmodelle",
+    "Video models": "Videomodelle",
+    "Generation": "Generierung",
+    "Company": "Unternehmen",
+    "Careers": "Karriere",
+    "FAQ": "Häufige Fragen",
+    "Documentation": "Dokumentation"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2137,7 +2169,15 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Stratégie et tower defense",
     "Horror (game genre)": "Horreur",
-    "Platformer (game genre)": "Plateforme"
+    "Platformer (game genre)": "Plateforme",
+    "Ad Studio": "Studio Pub",
+    "Image models": "Modèles d’image",
+    "Video models": "Modèles vidéo",
+    "Generation": "Génération",
+    "Company": "Entreprise",
+    "Careers": "Carrières",
+    "FAQ": "FAQ",
+    "Documentation": "Documentation"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2565,7 +2605,15 @@
     "Casual (game genre)": "Гиперказуальные",
     "Strategy (game genre)": "Стратегии и Tower Defense",
     "Horror (game genre)": "Хоррор",
-    "Platformer (game genre)": "Платформер"
+    "Platformer (game genre)": "Платформер",
+    "Ad Studio": "Рекламная студия",
+    "Image models": "Модели изображений",
+    "Video models": "Видеомодели",
+    "Generation": "Генерация",
+    "Company": "Компания",
+    "Careers": "Карьера",
+    "FAQ": "Частые вопросы",
+    "Documentation": "Документация"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -2993,7 +3041,15 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estrategia y defensa de torres",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataformas"
+    "Platformer (game genre)": "Plataformas",
+    "Ad Studio": "Estudio de anuncios",
+    "Image models": "Modelos de imagen",
+    "Video models": "Modelos de video",
+    "Generation": "Generación",
+    "Company": "Empresa",
+    "Careers": "Empleo",
+    "FAQ": "Preguntas frecuentes",
+    "Documentation": "Documentación"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3421,7 +3477,15 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estratégia e tower defense",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataforma"
+    "Platformer (game genre)": "Plataforma",
+    "Ad Studio": "Estúdio de anúncios",
+    "Image models": "Modelos de imagem",
+    "Video models": "Modelos de vídeo",
+    "Generation": "Geração",
+    "Company": "Empresa",
+    "Careers": "Carreiras",
+    "FAQ": "Perguntas frequentes",
+    "Documentation": "Documentação"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3849,7 +3913,15 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategia e tower defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "Ad Studio": "Studio pubblicitario",
+    "Image models": "Modelli immagine",
+    "Video models": "Modelli video",
+    "Generation": "Generazione",
+    "Company": "Azienda",
+    "Careers": "Lavora con noi",
+    "FAQ": "Domande frequenti",
+    "Documentation": "Documentazione"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4277,6 +4349,14 @@
     "Casual (game genre)": "Hiper gündelik",
     "Strategy (game genre)": "Strateji ve kule savunması",
     "Horror (game genre)": "Korku",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "Ad Studio": "Reklam Stüdyosu",
+    "Image models": "Görsel modelleri",
+    "Video models": "Video modelleri",
+    "Generation": "Üretim",
+    "Company": "Şirket",
+    "Careers": "Kariyer",
+    "FAQ": "SSS",
+    "Documentation": "Belgeler"
   }
 }
