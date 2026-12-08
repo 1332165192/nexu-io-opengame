@@ -141,10 +141,12 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stopAudio = () => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = '';
-      audioRef.current = null;
+    const el = audioRef.current;
+    audioRef.current = null;
+    if (el) {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
     }
     setPlayingAudioId(null);
   };
@@ -161,11 +163,15 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
     setPlayingAudioId(model.id);
     el.addEventListener('ended', () => { if (audioRef.current === el) setPlayingAudioId(null); });
     el.addEventListener('error', () => {
-      if (audioRef.current === el) setPlayingAudioId(null);
+      if (audioRef.current !== el) return;
+      audioRef.current = null;
+      setPlayingAudioId(null);
       notify?.(t('Could not play audio preview'), 'error');
     });
     void el.play().catch(() => {
-      if (audioRef.current === el) setPlayingAudioId(null);
+      if (audioRef.current !== el) return;
+      audioRef.current = null;
+      setPlayingAudioId(null);
       notify?.(t('Could not play audio preview'), 'error');
     });
   };

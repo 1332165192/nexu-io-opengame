@@ -220,9 +220,7 @@ export function HomeHeroBanner() {
             />
             <span className="od-hero__sep" aria-hidden="true" />
             <span className="od-hero__product">Game SDK</span>
-            <span className="od-hero__ver">
-              v{ledger.meta.displayVersion ?? ledger.meta.version}
-            </span>
+            <span className="od-hero__ver">v{ledger.meta.version}</span>
           </div>
 
           <p className="od-hero__title">
