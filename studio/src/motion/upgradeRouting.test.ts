@@ -33,7 +33,7 @@ const plans = { url: 'https://open-design.ai/dashboard?billing=plan', opened: tr
 /** Answers each local service path from a queue; the last answer of a path repeats. */
 function serve(answers: Record<string, unknown[]>) {
   request.mockImplementation(async (path: string) => {
-    const queue = answers[path] ?? answers[path.split('?')[0]!];
+    const queue = answers[path] ?? (path.startsWith('settings/account?pricing_hook_id=') ? answers['settings/account'] : undefined);
     if (!queue?.length) throw new Error('unexpected ' + path);
     const next = queue.length > 1 ? queue.shift() : queue[0];
     if (next instanceof Error) throw next;

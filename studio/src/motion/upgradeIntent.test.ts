@@ -21,7 +21,7 @@ const plans = { url: 'https://open-design.ai/dashboard?billing=plan', opened: tr
 const account = (plan?: string, extra: Record<string, unknown> = {}) => ({ state: 'signed-in', consoleUrl: 'https://open-design.ai', ...(plan ? { plan } : {}), ...extra });
 function serve(answers: Record<string, unknown[]>) {
   request.mockImplementation(async (path: string) => {
-    const queue = answers[path];
+    const queue = answers[path] ?? (path.startsWith('settings/account?pricing_hook_id=') ? answers['settings/account'] : undefined);
     if (!queue?.length) throw new Error('unexpected ' + path);
     const next = queue.length > 1 ? queue.shift() : queue[0];
     if (next instanceof Error) throw next;
