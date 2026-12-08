@@ -56,16 +56,17 @@ test('PostgreSQL turn store: one replica holds a turn, another takes it over onl
       assert.equal((await row('chat-1'))?.holder, 'replica-a', 'releasing leaves a hold another replica has');
 
       // Grants: sealed at rest, bound to the person and conversation, removed only when they still match.
-      await a.saveGrant('chat-1', storedGrant('grant-1'));
+      assert.equal(await b.saveGrant('chat-1', storedGrant('grant-x')), false, 'only the holder keeps a grant');
+      assert.equal(await a.saveGrant('chat-1', storedGrant('grant-1')), true);
       const sealed = (await row('chat-1'))?.grant_sealed ?? '';
       assert.ok(sealed && !sealed.includes('amr-grant-'), 'the bearer token is not stored in the clear');
       assert.deepEqual(await b.readGrant('chat-1'), storedGrant('grant-1'), 'every replica reads the grant');
       assert.equal(await replicaB.forOwner(other).readGrant('chat-1'), null, 'another person cannot read it');
       await pool.query('UPDATE agent_turns SET user_id = $1 WHERE workspace_id = $2 AND user_id = $3', [other.userId, owner.workspaceId, owner.userId]);
-      assert.equal(await replicaB.forOwner(other).readGrant('chat-1'), null, 'a sealed grant moved to another person does not open');
+      await assert.rejects(replicaB.forOwner(other).readGrant('chat-1'), /PILOT_GRANT_UNREADABLE/, 'a sealed grant moved to another person does not open');
       await pool.query('UPDATE agent_turns SET user_id = $1 WHERE workspace_id = $2 AND user_id = $3', [owner.userId, owner.workspaceId, other.userId]);
       const otherKey = createPgPilotTurnStores(handle.db, { ...keyConfig, PILOT_GRANT_ENCRYPTION_KEY: 'z'.repeat(32) }).forOwner(owner);
-      assert.equal(await otherKey.readGrant('chat-1'), null, 'a grant sealed with another key reads as missing');
+      await assert.rejects(otherKey.readGrant('chat-1'), /PILOT_GRANT_UNREADABLE/, 'a grant sealed with another key is reported, not read as missing');
       assert.deepEqual(await a.listGrants(), ['chat-1']);
       assert.deepEqual(await detached(), [], 'a held turn is not detached');
 
@@ -91,8 +92,10 @@ test('PostgreSQL turn store: one replica holds a turn, another takes it over onl
       await replicaB.listDetached();
       assert.equal(await row('chat-3'), undefined);
 
-      // A grant saved by a turn no replica holds is detached.
-      await a.saveGrant('chat-2', storedGrant('grant-2'));
+      // A grant saved by a turn no replica holds any more is detached.
+      assert.equal(await a.hold('chat-2'), true);
+      assert.equal(await a.saveGrant('chat-2', storedGrant('grant-2')), true);
+      await a.release('chat-2');
       assert.deepEqual(await detached(), [owner]);
       assert.equal(await a.hold('chat-2'), true);
       assert.deepEqual(await detached(), []);

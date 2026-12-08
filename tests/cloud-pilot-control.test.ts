@@ -770,7 +770,11 @@ function sharedTurns() {
     release: async chatId => { if (holds.get(chatId)?.holder === holder) holds.delete(chatId); },
     heldElsewhere: async chatId => live(chatId, holder),
     readGrant: async chatId => grants.get(chatId) ?? null,
-    saveGrant: async (chatId, stored) => { grants.set(chatId, stored); },
+    saveGrant: async (chatId, stored) => {
+      if (holds.get(chatId)?.holder !== holder) return false;
+      grants.set(chatId, stored);
+      return true;
+    },
     removeGrant: async (chatId, grantId) => { if (grants.get(chatId)?.grant.id === grantId) grants.delete(chatId); },
     listGrants: async () => [...grants.keys()],
   });
@@ -880,6 +884,108 @@ test('cloud turn: deleting a conversation whose turn no process follows revokes 
   });
 }));
 
+test('cloud turn: deleting a conversation without Pilot access keeps its grant for the scan to revoke', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await restart();
+
+    await service().remove(chat.id);
+    assert.deepEqual(grants.discarded, []);
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1', 'the grant stays until it can be revoked');
+  });
+}));
+
+test('cloud turn: a kept grant this process cannot open is neither replaced nor revoked when the turn is picked up', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const replica = turns.replica('replica-a');
+  let unreadable = false;
+  setPilotTurnStore(store.directory, {
+    ...replica,
+    readGrant: async chatId => {
+      if (unreadable) throw new Error('PILOT_GRANT_UNREADABLE');
+      return replica.readGrant(chatId);
+    },
+  });
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await restart();
+
+    unreadable = true;
+    await service().resumePilot(chat.id, runtime);
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.equal(service().active.has(chat.id), false);
+    assert.deepEqual({ opened: grants.opened, discarded: grants.discarded, adopted: grants.adopted }, { opened: 1, discarded: [], adopted: [] });
+    assert.equal(turns.grants.get(chat.id)?.grant.id, 'grant-1', 'the grant stays for a process that can open it');
+  });
+}));
+
+test('cloud turn: a replica whose disk does not have the conversation leaves its grant to the replica that does', () => fixture(async storeA => fixture(async storeB => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  setPilotTurnStore(storeA.directory, turns.replica('replica-a'));
+  setPilotTurnStore(storeB.directory, turns.replica('replica-b'));
+  await cloudService(storeA, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(first), 'Pilot holds the input');
+    await restart();
+    assert.equal(turns.holds.has(chat.id), false, 'shutting down lets the turn go');
+
+    // Replica B keeps its conversations on its own disk, so it finds the grant but not the conversation.
+    const replicaB = new SuperAgentConversations(storeB, { pilotStopConfirmMs: 60 });
+    try {
+      await replicaB.resumeDetachedPilotTurns(() => runtime);
+      assert.equal(replicaB.active.has(chat.id), false);
+      assert.deepEqual({ discarded: grants.discarded, revoked: grants.revoked }, { discarded: [], revoked: 0 });
+      assert.equal(turns.grants.get(chat.id)?.grant.id, 'grant-1', 'the grant Pilot uses is kept');
+    } finally {
+      await replicaB.close();
+    }
+
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.adopted, ['grant-1'], 'the replica that has the conversation picks the turn up');
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(first, 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+  });
+})));
+
+test('cloud turn: a turn whose hold another process took before its grant was kept leaves that process\'s grant alone', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  const replica = turns.replica('replica-a');
+  const theirs: StoredPilotGrant = {
+    requestId: 'og-turn:other:req-9',
+    sessionKey: 'session-b',
+    grant: { id: 'grant-b', token: `amr-grant-${'b'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' },
+    savedAt: Date.now(),
+  };
+  setPilotTurnStore(store.directory, {
+    ...replica,
+    // Another process takes the turn over and keeps its own grant just before this one keeps its grant.
+    saveGrant: async (chatId, stored) => {
+      turns.holds.set(chatId, { holder: 'replica-b', heartbeatAt: Date.now() });
+      turns.grants.set(chatId, theirs);
+      return replica.saveGrant(chatId, stored);
+    },
+  });
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await assert.rejects(service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime), /running in another window/);
+    assert.equal(pilot.sent.length, 0, 'nothing is sent');
+    assert.equal(turns.grants.get(chat.id)?.grant.id, 'grant-b', 'the grant the other process keeps stays');
+    assert.deepEqual(grants.discarded, [], 'the other process\'s grant is not revoked');
+    assert.deepEqual({ opened: grants.opened, revoked: grants.revoked }, { opened: 1, revoked: 1 }, 'this turn\'s own grant is revoked once');
+  });
+}));
+
 test('cloud turn: a turn whose hold another process took while it was being prepared does not start', () => fixture(async store => {
   const pilot = new FakePilot();
   const turns = sharedTurns();
@@ -904,7 +1010,7 @@ test('cloud turn: a turn whose hold another process took while it was being prep
   });
 }));
 
-test('cloud turn: a turn whose hold cannot be renewed for as long as a hold lasts is let go', () => fixture(async store => {
+test('cloud turn: a turn whose hold cannot be renewed is let go before the hold lapses', () => fixture(async store => {
   const pilot = new FakePilot();
   const turns = sharedTurns();
   const replica = turns.replica('replica-a');
@@ -924,9 +1030,10 @@ test('cloud turn: a turn whose hold cannot be renewed for as long as a hold last
     failing = true;
     await (service() as any).renewHold(chat.id, active);
     assert.ok(service().active.has(chat.id), 'one failed renewal keeps the turn');
-    (service() as any).holdFailingSince.set(active, Date.now() - PILOT_TURN_HOLD_TTL_MS - 1);
+    // Last confirmed so long ago that the hold lapses before the next heartbeat.
+    (service() as any).holdRenewedAt.set(active, Date.now() - PILOT_TURN_HOLD_TTL_MS + 15_000);
     await (service() as any).renewHold(chat.id, active);
-    assert.equal(service().active.has(chat.id), false, 'the turn is let go once its hold would have lapsed');
+    assert.equal(service().active.has(chat.id), false, 'the turn is let go before its hold lapses');
     assert.deepEqual({ revoked: grants.revoked, cancels: pilot.cancels }, { revoked: 0, cancels: 0 });
   });
 }));

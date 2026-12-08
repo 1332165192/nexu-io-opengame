@@ -89,22 +89,23 @@ export function createPgPilotTurnStores(
           try {
             return parseStoredPilotGrant(JSON.parse(openSecret(key, found.sealed, aad(chatId)).toString('utf8')));
           } catch {
-            // Sealed with another key: this process cannot use the grant. The row is kept, since a replica with the
-            // right key may still need it; the warning names a key that differs between replicas or was replaced.
+            // Sealed with another key: this process cannot use the grant, and callers leave the row to a replica
+            // with the right key. The warning names a key that differs between replicas or was replaced.
             console.warn('[agent-turns] A stored Pilot grant could not be opened; check PILOT_GRANT_ENCRYPTION_KEY', { chatId });
-            return null;
+            throw new Error('PILOT_GRANT_UNREADABLE');
           }
         },
 
         async saveGrant(chatId, stored: StoredPilotGrant) {
+          // Only the process holding the turn keeps its grant: one that lost the hold must not replace the grant
+          // the turn's new holder uses.
           const grant = { grantId: stored.grant.id, grantSealed: sealSecret(key, JSON.stringify(stored), aad(chatId)) };
-          await db
-            .insert(agentTurns)
-            .values(asInsert(agentTurns, { ...owner, chatId, ...grant, updatedAt: sql`now()` }))
-            .onConflictDoUpdate({
-              target: [agentTurns.workspaceId, agentTurns.userId, agentTurns.chatId],
-              set: asUpdate(agentTurns, { ...grant, updatedAt: sql`now()` }),
-            });
+          const saved = await db
+            .update(agentTurns)
+            .set(asUpdate(agentTurns, { ...grant, updatedAt: sql`now()` }))
+            .where(and(row(chatId), eq(agentTurns.holder, holder)))
+            .returning({ chatId: agentTurns.chatId });
+          return saved.length > 0;
         },
 
         async removeGrant(chatId, grantId) {

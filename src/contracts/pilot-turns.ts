@@ -43,8 +43,13 @@ export interface PilotTurnStore {
   release(chatId: string): Promise<void>;
   /** True while another process holds the conversation's turn. */
   heldElsewhere(chatId: string): Promise<boolean>;
+  /**
+   * The conversation's stored grant, or null when none is kept. Throws `PILOT_GRANT_UNREADABLE` when a grant is
+   * kept but cannot be opened here (sealed with another key), so a caller leaves it alone instead of replacing it.
+   */
   readGrant(chatId: string): Promise<StoredPilotGrant | null>;
-  saveGrant(chatId: string, stored: StoredPilotGrant): Promise<void>;
+  /** Keeps the grant while this process holds the turn; false, and nothing kept, when another process holds it. */
+  saveGrant(chatId: string, stored: StoredPilotGrant): Promise<boolean>;
   /** Removes the conversation's grant if it is still this one; a later turn may have saved its own. */
   removeGrant(chatId: string, grantId: string): Promise<void>;
   /** The conversations with a saved grant. */

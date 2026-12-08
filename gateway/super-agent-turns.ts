@@ -74,8 +74,10 @@ export class DiskPilotTurnStore implements PilotTurnStore {
     }
   }
 
-  async saveGrant(chatId: string, stored: StoredPilotGrant): Promise<void> {
+  async saveGrant(chatId: string, stored: StoredPilotGrant): Promise<boolean> {
+    if (await this.heldElsewhere(chatId)) return false;
     await atomicAssetJson(await this.file('pilot-grants', chatId), stored);
+    return true;
   }
 
   async removeGrant(chatId: string, grantId: string): Promise<void> {
