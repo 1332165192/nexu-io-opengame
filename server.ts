@@ -665,6 +665,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const record = await localPublishApprovals.read(id, identity);
       if (!record) return respond(404, 'unavailable');
       if (req.method === 'GET') return respond(200, record.approved ? 'approved' : 'pending', record);
+      if (record.approved) return respond(409, 'unavailable');
       if (!isPublishApprovalSubmission({
         origin: req.headers.origin,
         site: String(req.headers['sec-fetch-site'] ?? ''),
