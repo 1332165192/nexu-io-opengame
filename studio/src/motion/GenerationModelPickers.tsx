@@ -200,7 +200,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       className: cn(
         'om-picker-trigger',
         isVideoHero && (kind === 'model' ? 'om-hero-model-trigger' : 'om-hero-provider-trigger'),
-        isDock && (kind === 'model' ? 'om-dock-pill' : 'om-dock-pill om-dock-provider-pill'),
+        isDock && (kind === 'model' ? 'om-dock-pill om-dock-model-pill' : 'om-dock-pill om-dock-provider-pill'),
       ),
       disabled,
       'aria-label': label,
@@ -357,15 +357,6 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   </Popover>;
 
   if (isVideoHero) {
-    const durField = selected?.generationOptions?.fields.find(f => f.key === 'duration');
-    const resField = selected?.generationOptions?.fields.find(f => f.key === 'resolution');
-    const durRange = durField?.min !== undefined && durField?.max !== undefined
-      ? `${durField.min}–${durField.max}s`
-      : durField?.choices?.length
-        ? `${durField.choices[0].value}–${durField.choices[durField.choices.length - 1].value}s`
-        : undefined;
-    const maxRes = resField?.choices?.length ? resField.choices[resField.choices.length - 1].label : undefined;
-
     const heroModelTrigger = <Button variant="plain" className="om-picker-trigger om-hero-model-trigger" disabled={disabled}
       aria-label={t('Generation model')} aria-description={accountLabel} data-form-control={boxed ? 'boxed' : undefined}>
       {selected ? <>
@@ -397,7 +388,6 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <RemixIcon name="arrow-right-s-line" size={14} />
     </Button>;
 
-    const heroSpecs = [durRange, maxRes, !hideProvider && currentProvider ? providerName(currentProvider) : undefined].filter((spec): spec is string => Boolean(spec));
     const heroVisual = videoHeroVisual(selected);
     return <div className="om-hero-model-wrap" data-account-guide={accountLabel ? true : undefined}>
       <div className="om-hero-model-card">
@@ -407,21 +397,11 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
           <span className="om-hero-model-corner" data-corner="tl" />
           <span className="om-hero-model-corner" data-corner="tr" />
           <span className="om-hero-model-corner" data-corner="br" />
-          <div className="om-hero-model-hud">
-            <span className="om-hero-model-tag">
-              <span className="om-hero-model-dot" />
-              <span>{heroVisual.tag}</span>
-            </span>
-          </div>
           <div className="om-hero-model-caption">
             <div className="om-hero-model-headline">
+              <span className="om-hero-model-dot" />
               <span className="om-hero-model-title">{selected ? label(selected) : t('Choose model')}</span>
             </div>
-            {heroSpecs.length > 0 && (
-              <div className="om-hero-model-specs">
-                {heroSpecs.map(spec => <span key={spec} className="om-hero-model-spec">{spec}</span>)}
-              </div>
-            )}
           </div>
           <div className="om-hero-model-glow" />
         </div>

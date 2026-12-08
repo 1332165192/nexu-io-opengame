@@ -2573,7 +2573,7 @@ it('shows Auto/Transparent vertical background menu, hides unsupported resolutio
   expect(container.querySelector('button[aria-label="Resolution"]')).toBeNull();
   const bgTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="Background"]')!;
   expect(bgTrigger.textContent).toBe('Auto');
-  expect(container.querySelector('.om-dock-ref-tile')).not.toBeNull();
+  expect(container.querySelector('.om-dock-ref-tile')).toBeNull();
   await act(async () => bgTrigger.click());
   const bgOptions = [...document.querySelectorAll<HTMLButtonElement>('.om-vertical-option')];
   expect(bgOptions.map(node => node.querySelector('.om-vertical-option-label')?.textContent)).toEqual(['Auto', 'Transparent']);

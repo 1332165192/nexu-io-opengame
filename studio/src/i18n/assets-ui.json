@@ -471,7 +471,11 @@
     "Case 1": "案例 1",
     "Case 2": "案例 2",
     "Case 3": "案例 3",
-    "Batch size": "批量大小"
+    "Batch size": "批量大小",
+    "Try Case 1 · Bullet Time": "试拍案例 1 · 子弹时间",
+    "Try Case 2 · Liquid VFX": "试拍案例 2 · 液态爆破",
+    "Try Case 3 · FPV Drift": "试拍案例 3 · 夜景漂移",
+    "Try": "试拍"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -614,7 +618,11 @@
     "Case 1": "事例 1",
     "Case 2": "事例 2",
     "Case 3": "事例 3",
-    "Batch size": "生成数"
+    "Batch size": "生成数",
+    "Try Case 1 · Bullet Time": "事例 1 を試す · バレットタイム",
+    "Try Case 2 · Liquid VFX": "事例 2 を試す · リキッド VFX",
+    "Try Case 3 · FPV Drift": "事例 3 を試す · FPV ドリフト",
+    "Try": "試す"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -757,7 +765,11 @@
     "Case 1": "사례 1",
     "Case 2": "사례 2",
     "Case 3": "사례 3",
-    "Batch size": "배치 크기"
+    "Batch size": "배치 크기",
+    "Try Case 1 · Bullet Time": "사례 1 체험 · 불릿 타임",
+    "Try Case 2 · Liquid VFX": "사례 2 체험 · 리퀴드 VFX",
+    "Try Case 3 · FPV Drift": "사례 3 체험 · FPV 드리프트",
+    "Try": "체험"
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -900,7 +912,11 @@
     "Case 1": "Beispiel 1",
     "Case 2": "Beispiel 2",
     "Case 3": "Beispiel 3",
-    "Batch size": "Anzahl"
+    "Batch size": "Anzahl",
+    "Try Case 1 · Bullet Time": "Beispiel 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Beispiel 2 · Liquid VFX",
+    "Try Case 3 · FPV Drift": "Beispiel 3 · FPV Drift",
+    "Try": "Testen"
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -1043,7 +1059,11 @@
     "Case 1": "Cas 1",
     "Case 2": "Cas 2",
     "Case 3": "Cas 3",
-    "Batch size": "Quantité"
+    "Batch size": "Quantité",
+    "Try Case 1 · Bullet Time": "Essayer Cas 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Essayer Cas 2 · Effet Liquide",
+    "Try Case 3 · FPV Drift": "Essayer Cas 3 · Drift FPV",
+    "Try": "Essayer"
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -1186,7 +1206,11 @@
     "Case 1": "Пример 1",
     "Case 2": "Пример 2",
     "Case 3": "Пример 3",
-    "Batch size": "Количество"
+    "Batch size": "Количество",
+    "Try Case 1 · Bullet Time": "Пример 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Пример 2 · Жидкий VFX",
+    "Try Case 3 · FPV Drift": "Пример 3 · FPV-дрифт",
+    "Try": "Пробовать"
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -1329,7 +1353,11 @@
     "Case 1": "Caso 1",
     "Case 2": "Caso 2",
     "Case 3": "Caso 3",
-    "Batch size": "Cantidad"
+    "Batch size": "Cantidad",
+    "Try Case 1 · Bullet Time": "Probar Caso 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Probar Caso 2 · VFX Líquido",
+    "Try Case 3 · FPV Drift": "Probar Caso 3 · Drift FPV",
+    "Try": "Probar"
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -1484,7 +1512,11 @@
     "Case 1": "Caso 1",
     "Case 2": "Caso 2",
     "Case 3": "Caso 3",
-    "Batch size": "Quantidade"
+    "Batch size": "Quantidade",
+    "Try Case 1 · Bullet Time": "Testar Caso 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Testar Caso 2 · VFX Líquido",
+    "Try Case 3 · FPV Drift": "Testar Caso 3 · Drift FPV",
+    "Try": "Testar"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1627,7 +1659,11 @@
     "Case 1": "Caso 1",
     "Case 2": "Caso 2",
     "Case 3": "Caso 3",
-    "Batch size": "Quantità"
+    "Batch size": "Quantità",
+    "Try Case 1 · Bullet Time": "Prova Caso 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Prova Caso 2 · VFX Liquido",
+    "Try Case 3 · FPV Drift": "Prova Caso 3 · Drift FPV",
+    "Try": "Prova"
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1770,6 +1806,10 @@
     "Case 1": "Örnek 1",
     "Case 2": "Örnek 2",
     "Case 3": "Örnek 3",
-    "Batch size": "Toplu adet"
+    "Batch size": "Toplu adet",
+    "Try Case 1 · Bullet Time": "Örnek 1 · Bullet Time",
+    "Try Case 2 · Liquid VFX": "Örnek 2 · Sıvı VFX",
+    "Try Case 3 · FPV Drift": "Örnek 3 · FPV Drift",
+    "Try": "Dene"
   }
 }

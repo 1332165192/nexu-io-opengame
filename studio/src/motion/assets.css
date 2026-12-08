@@ -1262,14 +1262,13 @@
   background: var(--ea-canvas);
 }
 
-/* Monochrome muted model & provider marks inside Media Studio */
+/* True-color crisp model & provider marks inside Media Studio (keeps Nano Banana, ByteDance, Alibaba recognizable!) */
 .om-mono-avatar .om-avatar,
 .om-mono-popup .om-avatar {
-  filter: grayscale(1) contrast(0.92);
-  opacity: 0.84;
+  opacity: 0.94;
 }
 .om-mono-popup .om-picker-option[aria-selected="true"] .om-avatar {
-  opacity: 0.96;
+  opacity: 1;
 }
 
 /* Sculpted Emerald Atelier dimensional CTA */
@@ -2292,6 +2291,7 @@ video.om-hero-model-art {
   gap: var(--motion-space-14);
 }
 .om-video-step-card {
+  position: relative;
   display: grid;
   grid-template-rows: 244px auto;
   gap: var(--motion-space-12);
@@ -2299,29 +2299,49 @@ video.om-hero-model-art {
   border-radius: var(--motion-radius-step-18);
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--motion-overlay-ink) 5%, var(--ea-surface, var(--motion-panel))) 0%,
-    color-mix(in srgb, var(--motion-neutral-n11) 82%, var(--ea-surface, var(--motion-panel))) 36%,
-    color-mix(in srgb, var(--motion-neutral-n11) 94%, var(--ea-canvas, var(--motion-bg))) 100%
+    color-mix(in srgb, var(--ea-surface, var(--motion-panel)) 36%, transparent) 0%,
+    color-mix(in srgb, var(--motion-neutral-n11) 66%, var(--ea-surface, var(--motion-panel))) 42%,
+    color-mix(in srgb, var(--motion-neutral-n11) 90%, var(--ea-canvas, var(--motion-bg))) 100%
   );
-  border: 1px solid color-mix(in srgb, var(--motion-overlay-ink) 10%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent),
-    inset 1px 0 0 color-mix(in srgb, var(--motion-overlay-ink) 5%, transparent),
-    var(--motion-shadow-md);
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+  border: 1px solid transparent;
+  box-shadow: var(--motion-shadow-md);
+  transition: box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+}
+/* Softly blurred gradient border halo so cards never compete sharply with the left sidebar */
+.om-video-step-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--motion-overlay-ink) 5%, transparent) 0%,
+    color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent) 58%,
+    color-mix(in srgb, var(--motion-overlay-ink) 22%, transparent) 100%
+  );
+  -webkit-mask: linear-gradient(var(--motion-overlay-ink) 0 0) content-box, linear-gradient(var(--motion-overlay-ink) 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: blur(1.4px);
+  opacity: 0.78;
+  pointer-events: none;
+  transition: filter var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+.om-video-step-card:hover::before {
+  filter: blur(0.4px);
+  opacity: 1;
 }
 .om-video-step-card:hover {
-  border-color: color-mix(in srgb, var(--motion-overlay-ink) 18%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 20%, transparent),
-    inset 1px 0 0 color-mix(in srgb, var(--motion-overlay-ink) 8%, transparent),
-    var(--motion-shadow-lg);
+  box-shadow: var(--motion-shadow-lg);
 }
 [data-theme="paper"] .om-video-step-card {
   background: var(--motion-panel);
   border-color: var(--motion-border-subtle);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 60%, transparent), var(--motion-shadow-xs);
+  box-shadow: var(--motion-shadow-xs);
+}
+[data-theme="paper"] .om-video-step-card::before {
+  display: none;
 }
 .om-video-step-card[data-glass="true"] {
   background: linear-gradient(
@@ -2383,7 +2403,7 @@ video.om-hero-model-art {
   display: grid;
   place-items: center;
 }
-/* Delicate Top-to-Bottom Glass Clarity Gradient across all 3 cards (Softer top -> clearer bottom, eases on hover) */
+/* Subtle Top-to-Bottom Clarity Gradient (Legible at First Glance, Not Heavy) */
 .om-video-step-visual::after {
   content: '';
   position: absolute;
@@ -2392,15 +2412,15 @@ video.om-hero-model-art {
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--motion-overlay-ink) 8%, color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 68%, transparent)) 0%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 42%, transparent) 30%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 12%, transparent) 56%,
-    transparent 78%
+    color-mix(in srgb, var(--motion-overlay-ink) 5%, color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 42%, transparent)) 0%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 22%, transparent) 28%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 6%, transparent) 50%,
+    transparent 68%
   );
   transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
 }
 .om-video-step-card:hover .om-video-step-visual::after {
-  opacity: 0.22;
+  opacity: 0.16;
 }
 [data-theme="paper"] .om-video-step-visual {
   border-color: var(--motion-border-subtle);
@@ -2846,17 +2866,17 @@ video.om-step-output-art {
   line-height: var(--motion-leading-body);
 }
 
-/* Elongated Bottom Template Remix CTA Bar (Subordinate to Primary Generate CTA) */
+/* Compact Single-Line Template Remix Pill */
 [data-motion-studio] .om-video-remix-bar {
-  width: min(100%, 548px);
-  min-height: 68px;
-  padding: var(--motion-space-10) var(--motion-space-16);
-  border-radius: var(--motion-radius-step-18);
+  width: min(100%, 400px);
+  min-height: 52px;
+  padding: var(--motion-space-8) var(--motion-space-14);
+  border-radius: var(--motion-radius-step-16);
   border: 1px solid var(--ea-border, var(--motion-border));
   background: var(--ea-card, var(--motion-raised));
   display: flex;
   align-items: center;
-  gap: var(--motion-space-14);
+  gap: var(--motion-space-12);
   text-align: start;
   box-shadow: var(--motion-shadow-md);
   transition: border-color var(--motion-duration-fast) ease, background-color var(--motion-duration-fast) ease, transform var(--motion-duration-fast) ease;
@@ -2868,28 +2888,28 @@ video.om-step-output-art {
 }
 .om-video-remix-fan {
   position: relative;
-  width: 68px;
-  height: 44px;
+  width: 56px;
+  height: 36px;
   flex: none;
 }
 .om-video-remix-fan img {
   position: absolute;
   top: 2px;
-  width: 34px;
-  height: 40px;
+  width: 28px;
+  height: 32px;
   object-fit: cover;
   border-radius: var(--motion-radius-sm);
   border: 1px solid var(--ea-border-strong, var(--motion-border));
   box-shadow: var(--motion-shadow-sm);
-  filter: brightness(0.82) saturate(0.9);
+  filter: brightness(0.84) saturate(0.92);
   transition: filter var(--motion-duration-fast) var(--motion-ease-out);
 }
 [data-motion-studio] .om-video-remix-bar:hover .om-video-remix-fan img {
   filter: brightness(1) saturate(1);
 }
 .om-video-remix-fan img:nth-child(1) { left: 0; transform: rotate(-9deg); }
-.om-video-remix-fan img:nth-child(2) { left: 16px; top: 0; z-index: 2; }
-.om-video-remix-fan img:nth-child(3) { left: 32px; transform: rotate(9deg); }
+.om-video-remix-fan img:nth-child(2) { left: 14px; top: 0; z-index: 2; }
+.om-video-remix-fan img:nth-child(3) { left: 28px; transform: rotate(9deg); }
 .om-video-remix-copy {
   flex: 1;
   min-width: 0;
@@ -3364,6 +3384,21 @@ video.om-step-output-art {
   background: var(--ea-card-hover, var(--motion-hover));
   border-color: transparent;
 }
+/* Slightly solid elevated Model button floating cleanly above the dock parameter bar */
+:root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill,
+:root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill[data-form-control="boxed"] {
+  background: var(--ea-card-hover, var(--motion-hover));
+  border: 1px solid var(--ea-border-strong, var(--motion-border));
+  color: var(--motion-strong);
+  font-weight: var(--motion-weight-semibold);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 12%, transparent), var(--motion-shadow-sm);
+}
+:root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill:hover:not(:disabled),
+:root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-model-pill[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--motion-overlay-ink) 6%, var(--ea-card-hover, var(--motion-hover)));
+  border-color: var(--ea-border-strong, var(--motion-border-strong));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 16%, transparent), var(--motion-shadow-md);
+}
 :root[data-motion-ui][data-motion-studio] .om-dock-controls-row .om-dock-pill[data-active="true"] {
   border-color: var(--ea-border-strong, var(--motion-border));
   background: var(--ea-card-hover, var(--motion-hover));
@@ -3421,7 +3456,6 @@ video.om-step-output-art {
   background: transparent;
   padding: 0 var(--motion-space-2);
   gap: var(--motion-space-2);
-  margin-inline-start: auto;
 }
 [data-motion-studio] .om-dock-stepper-btn {
   width: 22px;

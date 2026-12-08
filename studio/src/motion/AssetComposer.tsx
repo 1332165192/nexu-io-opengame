@@ -963,9 +963,8 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   </>;
 
   if (isDock) {
-    const primaryDockRef = draft.references[0];
     const showDockReferenceStrip = Boolean(showReferenceSection && scene && (draft.references.length > 0 || feature === 'image-blend'));
-    const showDockRefTile = Boolean(showReferenceSection && attachableReferences > 0);
+    const showDockAddButton = Boolean(showReferenceSection && attachableReferences > 0);
     const hasDockCapabilityControls = Boolean(feature === 'relight' || (!feature && !videoFeatureRule && capabilityControls.length > 0));
     const hasDockNotices = Boolean(providerNotice || unconfiguredPreferred || accountNotIncluded || (studio && gateway && !available.length && compatible.length > 0) || (gateway && modelId && !selected) || unknownReferences || cloudModelMissing || (accountGuide === 'upgrade'));
     const hasDockAboveTray = Boolean(hasDockNotices || hasDockCapabilityControls || showDockReferenceStrip);
@@ -986,7 +985,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
         <div className="om-dock-body">
           <div className="om-dock-main">
             <div className="om-dock-prompt-row">
-              {showDockRefTile && (
+              {showDockAddButton && (
                 <Tooltip label={t('Choose an asset')} wrap>
                   <IconButton
                     variant="plain"
@@ -1024,45 +1023,6 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
             </div>
           </div>
           <div className="om-dock-actions">
-            {showDockRefTile && (
-              <div className="om-dock-ref-tile" data-filled={Boolean(primaryDockRef) || undefined}>
-                <Button
-                  variant="plain"
-                  className="om-dock-ref-tile-btn"
-                  aria-label={t('Reference media')}
-                  disabled={uploadingReferences}
-                  onClick={() => onReference()}
-                >
-                  {primaryDockRef ? (
-                    <>
-                      <img src={assetMediaUrl(primaryDockRef.reference.assetId, primaryDockRef.reference.versionId)} alt="" />
-                      <span className="om-dock-ref-scrim" aria-hidden="true" />
-                      <span className="om-dock-ref-change">{t('Change')}</span>
-                      <span className="om-dock-ref-caption">
-                        {t('Reference image')}{draft.references.length > 1 ? ` ×${draft.references.length}` : ''}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={16} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
-                      <span>{t('Reference media')}</span>
-                    </>
-                  )}
-                </Button>
-                {primaryDockRef && (
-                  <IconButton
-                    variant="plain"
-                    className="om-dock-ref-remove"
-                    aria-label={t('Remove reference: {name}', { name: primaryDockRef.name })}
-                    icon={<RemixIcon name="close-line" size={11} />}
-                    onClick={() => setDraft(current => ({
-                      ...current,
-                      references: current.references.filter(reference => reference !== primaryDockRef),
-                    }))}
-                  />
-                )}
-              </div>
-            )}
             {generate}
           </div>
         </div>

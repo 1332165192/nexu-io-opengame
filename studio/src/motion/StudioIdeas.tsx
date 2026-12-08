@@ -74,7 +74,7 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
     fullPrompt: 'Dramatic 360-degree high-speed bullet-time camera orbit around @Nova on @Helipad as glowing emerald crystal shards and liquid-silver ribbons spiral outward mid-air, wind sweeping hair, IMAX anamorphic lens flares and cinematic sound.',
     clip: videoVfxBulletClip,
     poster: videoVfxBullet,
-    ctaTitle: 'Remix “360° Bullet Time · Liquid Silver”',
+    ctaTitle: 'Try Case 1 · Bullet Time',
     ctaSub: 'Loads the director prompt and 1080p cinema presets in one click',
   },
   {
@@ -98,7 +98,7 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
     fullPrompt: 'Explosive commercial macro push-in and roll around the floating emerald crystal and gold @Core with @Caustics as liquid mercury waves and glowing emerald filaments detonate outward in zero-gravity slow motion, studio rim lights.',
     clip: videoVfxLiquidClip,
     poster: videoVfxLiquid,
-    ctaTitle: 'Remix “Zero-G Emerald Liquid Shatter”',
+    ctaTitle: 'Try Case 2 · Liquid VFX',
     ctaSub: 'Loads the macro commercial physics script and lighting setup',
   },
   {
@@ -122,7 +122,7 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
     fullPrompt: 'Blistering low-angle FPV drone chase diving behind @Hypercar drifting sideways across rain-lit @Bridge at night, blinding golden headlights, emerald plasma light trails, orange tire sparks and rain spray tearing past the IMAX lens.',
     clip: videoVfxFpvClip,
     poster: videoVfxFpv,
-    ctaTitle: 'Remix “Neon Rain Bridge · FPV Drift”',
+    ctaTitle: 'Try Case 3 · FPV Drift',
     ctaSub: 'Loads the blockbuster FPV chase camera prompt and specs',
   },
 ];
@@ -560,10 +560,9 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
         </span>
         <span className="om-video-remix-copy">
           <strong>{t(preset.ctaTitle)}</strong>
-          <span className="om-video-remix-kicker">{t(preset.ctaSub)}</span>
         </span>
         <span className="om-video-remix-cta" aria-hidden="true">
-          <span>{t('Try this shot')}</span>
+          <span>{t('Try')}</span>
           <RemixIcon name="arrow-right-line" size={14} />
         </span>
       </Button>
