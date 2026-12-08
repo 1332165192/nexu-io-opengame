@@ -26,7 +26,7 @@ const stages = [
   ['Twist & Tuck', 178, 215, 143, 'a m o r a l u m o r p a u m l'],
   ['Jam Session', 206, 225, 158, 'r u r p o u r a p m u o r p a'],
   ['Narrow Escape', 162, 225, 160, 'u o m a r o p u b a m r p u a p'],
-  ['Pantry Tetris', 195, 233, 159, 'o r m u a o p u m r p a o u r l'],
+  ['Pantry Pack', 195, 233, 159, 'o r m u a o p u m r p a o u r l'],
   ['Full to the Rim', 179, 226, 158, 'u o r a u m o l r a u p m p b u l'],
 ];
 

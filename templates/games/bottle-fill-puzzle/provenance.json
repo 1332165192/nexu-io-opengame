@@ -38,7 +38,7 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "8e9e57a05a94043029a2b547de6f91d5f36a1040b383531d58bc4c22fb503890"
+      "sha256": "3271d1f4c9703cba2e7d8d62c8f0bd1d9b1a5b90d7024051d983d420a3bf0250"
     },
     {
       "path": "src/game.js",
