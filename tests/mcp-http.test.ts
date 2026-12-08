@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createServer } from 'node:http';
 import { handler, startServer } from '../server.ts';
 import { pluginRoot } from '../hyperframes.ts';
+import { AssetLibrary } from '../gateway/asset-library.ts';
 import { mcpHttpFor } from '../gateway/mcp-http.ts';
 import { gameProjectsFor } from '../game-projects.ts';
 import { MCP_HTTP_PATH, MCP_STATUS_API, MCP_TOKENS_API } from '../shared/mcp-http.ts';
@@ -12,7 +13,7 @@ import { fixture } from './fixtures.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 
-test('HTTP and MCP game reads stay within their local workspace', () => fixture(async storeA => fixture(async storeB => {
+test('HTTP game reads and MCP project, asset, and job reads stay within their local workspace', () => fixture(async storeA => fixture(async storeB => {
   const workspaces = await Promise.all([storeA, storeB].map(async (store, index) => {
     const service = gameProjectsFor(store.directory);
     const label = index === 0 ? 'Workspace A' : 'Workspace B';
@@ -20,42 +21,57 @@ test('HTTP and MCP game reads stay within their local workspace', () => fixture(
       prompt: label, multiplayer: false, genre: 'casual', style: 'minimal', setting: 'modern',
     });
     await writeFile(path.join(store.directory, 'games', game.id, 'ownership.txt'), label);
-    return { store, game, label };
+    const source = path.join(pluginRoot, 'templates/game-kits/props/glb/pickups', index === 0 ? 'field_medkit.glb' : 'relic_gem.glb');
+    const asset = await new AssetLibrary(store).importFile(source, { name: `Ownership fixture ${label}`, requestId: crypto.randomUUID() });
+    const jobId = crypto.randomUUID();
+    const now = Date.now();
+    await store.saveJob({
+      id: jobId, projectId: store.projectId, revision: (await store.get()).revision,
+      state: 'cancelled', createdAt: now, expiresAt: now + 60_000,
+    });
+    return { store, game, label, asset, jobId };
   }));
   const [a, b] = workspaces;
   const running = await startServer(a.store, 0, { editor: false });
   const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
-  const url = origin + MCP_HTTP_PATH;
   const version = '2026-07-28';
+  let peer: Awaited<ReturnType<typeof startServer>> | undefined;
   try {
-    const { token } = await mcpHttpFor(a.store).tokenStore.create('Ownership test', 'read', url);
-    let id = 0;
-    const call = async (name: string, args: Record<string, unknown>) => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-          Authorization: `Bearer ${token}`,
-          'Mcp-Protocol-Version': version,
-          'Mcp-Method': 'tools/call',
-          'Mcp-Name': name,
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: {
-          name, arguments: { studio: 'game', ...args }, _meta: {
-            [PROTOCOL_VERSION_META_KEY]: version,
-            [CLIENT_INFO_META_KEY]: { name: 'Read ownership test', version: '1.0.0' },
-            [CLIENT_CAPABILITIES_META_KEY]: {},
+    peer = await startServer(b.store, 0, { editor: false });
+    const peerOrigin = `http://127.0.0.1:${(peer.server.address() as { port: number }).port}`;
+    async function connect(owner: typeof a, ownerOrigin: string) {
+      const url = ownerOrigin + MCP_HTTP_PATH;
+      const { token } = await mcpHttpFor(owner.store).tokenStore.create('Ownership test', 'read', url);
+      let id = 0;
+      return async (name: string, args: Record<string, unknown>) => {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+            Authorization: `Bearer ${token}`,
+            'Mcp-Protocol-Version': version,
+            'Mcp-Method': 'tools/call',
+            'Mcp-Name': name,
           },
-        } }),
-      });
-      assert.equal(response.status, 200);
-      const payload = await response.json();
-      assert.ok(payload.result, name);
-      return payload.result;
-    };
+          body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: {
+            name, arguments: args, _meta: {
+              [PROTOCOL_VERSION_META_KEY]: version,
+              [CLIENT_INFO_META_KEY]: { name: 'Read ownership test', version: '1.0.0' },
+              [CLIENT_CAPABILITIES_META_KEY]: {},
+            },
+          } }),
+        });
+        assert.equal(response.status, 200);
+        const payload = await response.json();
+        assert.ok(payload.result, name);
+        return payload.result;
+      };
+    }
+    const call = await connect(a, origin);
+    const callPeer = await connect(b, peerOrigin);
 
-    const visible = await call('opendesign_project_read', { action: 'list' });
+    const visible = await call('opendesign_project_read', { studio: 'game', action: 'list' });
     assert.equal(visible.isError, undefined);
     assert.deepEqual(visible.structuredContent.games.filter((game: { source: string }) => game.source === 'mine')
       .map((game: { id: string }) => game.id), [a.game.id]);
@@ -63,16 +79,20 @@ test('HTTP and MCP game reads stay within their local workspace', () => fixture(
     assert.equal(catalog.status, 200);
     assert.deepEqual((await catalog.json()).games.filter((game: { source: string }) => game.source === 'mine')
       .map((game: { id: string }) => game.id), [a.game.id]);
-    assert.equal((await gameProjectsFor(b.store.directory).read(b.game.id, 'ownership.txt')).content, b.label);
     for (const [tool, args] of [
       ['opendesign_project_read', { action: 'get' }],
       ['opendesign_file_read', {}],
       ['opendesign_file_read', { path: 'ownership.txt' }],
+      ['opendesign_verify', { verifier: 'validate' }],
+      ['opendesign_present', { target: 'artifact' }],
     ] as const) {
-      const own = await call(tool, { ...args, projectId: a.game.id });
+      const own = await call(tool, { studio: 'game', ...args, projectId: a.game.id });
       assert.equal(Boolean(own.isError), false, tool);
       if ('path' in args) assert.equal(own.structuredContent.content, a.label);
-      const foreign = await call(tool, { ...args, projectId: b.game.id });
+      const ownedByPeer = await callPeer(tool, { studio: 'game', ...args, projectId: b.game.id });
+      assert.equal(Boolean(ownedByPeer.isError), false, tool);
+      if ('path' in args) assert.equal(ownedByPeer.structuredContent.content, b.label);
+      const foreign = await call(tool, { studio: 'game', ...args, projectId: b.game.id });
       assert.equal(foreign.isError, true, tool);
       assert.ok(!JSON.stringify(foreign).includes(b.label), tool);
     }
@@ -81,11 +101,37 @@ test('HTTP and MCP game reads stay within their local workspace', () => fixture(
       const own = await fetch(`${origin}/api/games/${a.game.id}${suffix}`);
       assert.equal(own.status, 200, suffix);
       await own.body?.cancel();
+      const ownedByPeer = await fetch(`${peerOrigin}/api/games/${b.game.id}${suffix}`);
+      assert.equal(ownedByPeer.status, 200, suffix);
+      await ownedByPeer.body?.cancel();
       const foreign = await fetch(`${origin}/api/games/${b.game.id}${suffix}`);
       assert.equal(foreign.status, 404, suffix);
     }
+
+    const assetList = await call('opendesign_asset_read', { action: 'list', query: 'Ownership fixture' });
+    assert.equal(assetList.isError, undefined);
+    assert.deepEqual(assetList.structuredContent.assets.map((asset: { id: string }) => asset.id), [a.asset.id]);
+    for (const action of ['get', 'read']) {
+      const params = { action, assetId: b.asset.id, versionId: b.asset.currentVersionId };
+      const positive = await callPeer('opendesign_asset_read', params);
+      assert.equal(positive.isError, undefined, action);
+      for (const assetId of [b.asset.id, a.asset.id]) {
+        const foreign = await call('opendesign_asset_read', { ...params, assetId });
+        assert.equal(foreign.isError, true, action);
+      }
+    }
+
+    const jobs = await call('opendesign_job_read', { studio: 'motion', action: 'list', projectId: a.store.projectId });
+    assert.equal(jobs.isError, undefined);
+    assert.deepEqual(jobs.structuredContent.jobs.map((job: { id: string }) => job.id), [a.jobId]);
+    const status = { studio: 'motion', action: 'status', projectId: b.store.projectId, jobId: b.jobId };
+    const ownedJob = await callPeer('opendesign_job_read', status);
+    assert.equal(ownedJob.isError, undefined);
+    assert.equal(ownedJob.structuredContent.job.id, b.jobId);
+    const foreignJob = await call('opendesign_job_read', status);
+    assert.equal(foreignJob.isError, true);
   } finally {
-    await running.close();
+    await Promise.all([running.close(), peer?.close()]);
   }
 })));
 
