@@ -2320,6 +2320,8 @@ export class SuperAgentConversations {
   private readonly holdRenewedAt = new WeakMap<ActiveSuperAgentChat, number>();
   readonly active = new Map<string, ActiveSuperAgentChat>();
   private starting = new Set<string>();
+  /** Turns a start or pick-up holds while it prepares them; the heartbeat renews these holds until the turn runs. */
+  private readonly preparing = new Set<string>();
   private startingPilot = new Map<string, { access: PilotAccess; abort: AbortController }>();
   private queuedPilot = new Map<string, { chatId: string; access: PilotAccess }>();
   private steering = new Set<string>();
@@ -2363,9 +2365,7 @@ export class SuperAgentConversations {
     this.turns = pilotTurnStoreFor(this.store, this.root);
     this.options = options;
     this.heartbeatTimer = setInterval(() => {
-      for (const [id, active] of this.active) {
-        if (!active.stopped && !active.deleted) void this.renewHold(id, active);
-      }
+      void this.renewHolds();
       for (const [id, set] of this.listeners) {
         for (const res of set) {
           if (res.destroyed) {
@@ -2378,6 +2378,19 @@ export class SuperAgentConversations {
       }
     }, PILOT_TURN_HEARTBEAT_MS);
     this.heartbeatTimer.unref();
+  }
+
+  /** Renews this process's holds on the turns it runs and on those it is still preparing. */
+  private async renewHolds(): Promise<void> {
+    const renewals: Promise<unknown>[] = [];
+    for (const [id, active] of this.active) {
+      if (!active.stopped && !active.deleted) renewals.push(this.renewHold(id, active));
+    }
+    // A hold lost while preparing is found when the turn's grant is saved or the turn is created, which then fail.
+    for (const id of this.preparing) {
+      if (!this.active.has(id)) renewals.push(this.turns.hold(id).catch(() => false));
+    }
+    await Promise.all(renewals);
   }
 
   /**
@@ -3921,6 +3934,7 @@ export class SuperAgentConversations {
       if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
       if (!(await this.turns.hold(id))) throw new Error(TURN_HELD_ELSEWHERE);
       holding = true;
+      this.preparing.add(id);
       const chat = await this.get(id);
       if (isReplay(chat, input.requestId, requestHash)) return this.get(id);
       if (this.pending > 4) throw new Error('Finish an active conversation before starting another');
@@ -4214,6 +4228,7 @@ export class SuperAgentConversations {
       await pilotGrant?.revoke();
       throw error;
     } finally {
+      this.preparing.delete(id);
       if (holding) await this.turns.release(id).catch(() => {});
       this.startingPilot.delete(id);
       this.starting.delete(id);
@@ -5797,6 +5812,7 @@ export class SuperAgentConversations {
       // conversation and grant again, since the turn may have ended before it took the hold.
       if (!(await this.turns.hold(id))) return;
       holding = true;
+      this.preparing.add(id);
       const current = await this.readChat(id, false).catch(() => null);
       if (!current || current.remote?.activeInput?.requestId !== record.requestId || !pilotTurnResumable(current)) return;
       chat = current;
@@ -5846,6 +5862,7 @@ export class SuperAgentConversations {
       this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
       console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
     } finally {
+      this.preparing.delete(id);
       if (holding) await this.turns.release(id).catch(() => {});
       this.starting.delete(id);
       if (signedOut) await this.stopDetachedPilot(id);

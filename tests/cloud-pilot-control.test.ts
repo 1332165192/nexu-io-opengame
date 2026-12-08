@@ -1010,6 +1010,44 @@ test('cloud turn: a turn whose hold another process took while it was being prep
   });
 }));
 
+test('cloud turn: a send whose preparation outlasts the hold keeps it renewed and starts', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    let opening!: () => void;
+    const opened = new Promise<void>(resolve => { opening = resolve; });
+    let preparing = false;
+    const slow = {
+      ...runtime,
+      pilotAccess: {
+        ...runtime.pilotAccess,
+        open: async () => {
+          preparing = true;
+          await opened;
+          return runtime.pilotAccess.open();
+        },
+      },
+    };
+    const started = service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, slow);
+    await until(() => preparing, 'the send is waiting for its grant');
+
+    // The heartbeat renews the hold while the send is prepared, so the cleanup of stale grant-less holds leaves it.
+    turns.holds.set(chat.id, { holder: 'replica-a', heartbeatAt: Date.now() - PILOT_TURN_HOLD_TTL_MS - 1 });
+    await (service() as any).renewHolds();
+    for (const [id, hold] of turns.holds) {
+      if (!turns.grants.has(id) && Date.now() - hold.heartbeatAt > PILOT_TURN_HOLD_TTL_MS) turns.holds.delete(id);
+    }
+    assert.equal(turns.holds.get(chat.id)?.holder, 'replica-a', 'the hold survives the cleanup');
+
+    opening();
+    await started;
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    assert.equal(turns.grants.get(chat.id)?.grant.id, 'grant-1', 'the grant is kept');
+  });
+}));
+
 test('cloud turn: a turn whose hold cannot be renewed is let go before the hold lapses', () => fixture(async store => {
   const pilot = new FakePilot();
   const turns = sharedTurns();
