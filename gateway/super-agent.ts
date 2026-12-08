@@ -6,7 +6,7 @@ import {
   type SuperAgentExternalTaskSummary,
 } from '../shared/external-mcp-origin.ts';
 import { spawn } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -30,7 +30,7 @@ import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } f
 import { scheduleBackgroundSourceUpdate } from '../shared/source-update.ts';
 import { getCloudTrackingBridge } from './cloud-tracking-context.ts';
 import type { CloudTrackingBridgeActor } from '../shared/cloud-tracking-bridge.ts';
-import { normalizeToolName } from '../tracking/v2/contract.ts';
+import { canonicalV2TurnId, normalizeToolName } from '../tracking/v2/contract.ts';
 import type {
   V2AttachmentKind,
   V2CanonicalToolName,
@@ -373,6 +373,7 @@ interface ActiveSuperAgentChat {
   /** Deduplication set for compaction events carrying an explicit item/event ID. */
   seenCompactionIds?: Set<string>;
   /** Tracking v2 metadata captured at turn start for `turn_finished` & `lost` reconciliation. */
+  v2TurnId?: string;
   v2AttachmentCount?: number;
   v2AttachmentKinds?: V2AttachmentKind[];
   v2IsWorkUsableBeforeTurn?: boolean;
@@ -4209,6 +4210,12 @@ export class SuperAgentConversations {
       }
       const userMessageId = randomUUID();
       active.turnUserMessageId = userMessageId;
+      const pilotReqId = resolvedRuntimeId === PILOT_RUNTIME_ID
+        ? pilotInputRequestId(chat.id, input.requestId)
+        : undefined;
+      if (pilotReqId) active.pilotRequestId = pilotReqId;
+      const canonicalTurnId = (pilotReqId ? canonicalV2TurnId(pilotReqId) : undefined) ?? userMessageId;
+      active.v2TurnId = canonicalTurnId;
       const priorUserTurns = Math.max(
         typeof chat.turnCount === 'number' && Number.isFinite(chat.turnCount) && chat.turnCount >= 0
           ? Math.trunc(chat.turnCount)
@@ -4248,7 +4255,7 @@ export class SuperAgentConversations {
           startWorkType === 'game' ? 'game' : startWorkType === 'motion' ? 'motion' : startWorkType === 'design' ? 'design' : 'super_agent';
         const beforeResult = await startBridge.hooks
           .onTurnStarted(startBridge.actor, {
-            turnId: userMessageId,
+            turnId: canonicalTurnId,
             chatId: chat.id,
             ...(startWorkId ? { workId: startWorkId } : {}),
             workType: startWorkType,
@@ -5917,6 +5924,7 @@ export class SuperAgentConversations {
         limitMs: pilotTurnLimitMs(),
       });
       active.pilotRequestId = record.requestId;
+      active.v2TurnId = canonicalV2TurnId(record.requestId);
       active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
       this.active.set(id, active);
       holding = false;
@@ -9331,7 +9339,11 @@ export class SuperAgentConversations {
     const turnHost = superAgentHostContext(active.chat.engine);
     const finishBridge = getCloudTrackingBridge(this.store.directory);
     if (finishBridge) {
-      const turnId = active.turnUserMessageId || randomUUID();
+      const turnId =
+        active.v2TurnId ||
+        (active.pilotRequestId ? canonicalV2TurnId(active.pilotRequestId) : undefined) ||
+        active.turnUserMessageId ||
+        randomUUID();
       const latestGameId = [...(active.touchedGameIds ?? [])].at(-1);
       const latestMotionId = [...(active.touchedMotionIds ?? [])].at(-1);
       const latestDesignId = [...(active.touchedDesignIds ?? [])].at(-1);
@@ -9843,9 +9855,14 @@ export class SuperAgentConversations {
           const fbStudio: V2Studio =
             fbWorkType === 'game' ? 'game' : fbWorkType === 'motion' ? 'motion' : fbWorkType === 'design' ? 'design' : 'super_agent';
           const v2Action = resolvedAction === 'update_reason' ? 'update' : resolvedAction;
+          const scopedFeedbackRaw = `turn:${fbBridge.actor.accountId}:${chatId ?? 'draft'}:${turnId}`;
+          const scopedFeedbackId =
+            scopedFeedbackRaw.length <= 128
+              ? scopedFeedbackRaw
+              : `turn:${createHash('sha256').update(scopedFeedbackRaw).digest('hex').slice(0, 48)}`;
           void Promise.resolve(fbBridge.hooks.onFeedbackSubmitted(fbBridge.actor, {
             submissionId: id,
-            feedbackId: `${chatId ?? 'draft'}:${turnId}`,
+            feedbackId: scopedFeedbackId,
             feedbackScene: 'turn',
             action: v2Action,
             rating: nextRating,

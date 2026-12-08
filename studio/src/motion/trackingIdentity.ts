@@ -8,6 +8,7 @@ import {
   syncTracertIdentity,
   type TrackingUserIdentity,
 } from './tracertClient.ts';
+import { clearTrackingV2Queue } from './trackingV2.ts';
 
 export type { TrackingUserIdentity };
 
@@ -16,6 +17,7 @@ interface TrackingIdentityHooks {
   readonly onReset?: () => void;
 }
 
+let hasSyncedIdentity = false;
 let lastSyncedIdentityKey: string | null = null;
 let hooks: TrackingIdentityHooks = {};
 
@@ -32,15 +34,26 @@ function identityKeyFor(identity: TrackingUserIdentity): string | null {
 export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void {
   hooks.onBeforeSync?.();
   const nextIdentityKey = identityKeyFor(identity);
+  const signedInAfterGuest = hasSyncedIdentity && nextIdentityKey !== null && lastSyncedIdentityKey === null;
   const signedOutAfterSignIn = nextIdentityKey === null && lastSyncedIdentityKey !== null;
   const switchedAccount =
     nextIdentityKey !== null &&
     lastSyncedIdentityKey !== null &&
     nextIdentityKey !== lastSyncedIdentityKey;
+  hasSyncedIdentity = true;
   lastSyncedIdentityKey = nextIdentityKey;
 
+  if (signedInAfterGuest || signedOutAfterSignIn || switchedAccount) {
+    // Clear queued browser v2 events and abort in-flight flushes so events queued under one
+    // session cannot be flushed under a different account's session cookie.
+    clearTrackingV2Queue();
+  }
+
   if (isDeviceIdRotationDisabled()) {
-    // Cloud Web v2: keep od_device_id persistent across sign-out / account switch.
+    // Cloud Web v2: keep od_device_id persistent across sign-in / sign-out / account switch.
+    if (signedInAfterGuest || signedOutAfterSignIn || switchedAccount) {
+      hooks.onReset?.();
+    }
     return;
   }
 
@@ -56,9 +69,12 @@ export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void
 }
 
 export function resetMotionTrackingIdentity(): void {
+  hasSyncedIdentity = true;
   lastSyncedIdentityKey = null;
+  clearTrackingV2Queue();
   if (isDeviceIdRotationDisabled()) {
-    // Cloud Web v2: do NOT rotate od_device_id on sign-out.
+    // Cloud Web v2: clear pending queue, but do NOT rotate od_device_id on sign-out.
+    hooks.onReset?.();
     return;
   }
   hooks.onReset?.();
@@ -66,5 +82,6 @@ export function resetMotionTrackingIdentity(): void {
 }
 
 export function resetMotionTrackingIdentityStateForTests(): void {
+  hasSyncedIdentity = false;
   lastSyncedIdentityKey = null;
 }

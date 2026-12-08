@@ -384,7 +384,7 @@ export function publicPreviewRoutes(
       {
         host: resolvedHost,
         userAgent: c.req.header('user-agent') ?? null,
-        doNotTrack: c.req.header('dnt') === '1',
+        doNotTrack: c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1',
         traceId: c.req.header('x-od-trace-id') ?? c.req.header('x-request-id') ?? null,
         headers: geoHeaders,
       },
@@ -408,7 +408,12 @@ export function publicPreviewRoutes(
     let data = await service.readShare(slug, name);
     const assets = service.origin + prefix;
     if (name === 'index.html' && options?.cloudTracking?.isEnabled()) {
-      const meta = (await service.getShareTrackingMeta?.(slug)) ?? null;
+      let meta: { workId: string; ownerId: string } | null = null;
+      try {
+        meta = (await service.getShareTrackingMeta?.(slug)) ?? null;
+      } catch {
+        meta = null;
+      }
       if (meta) {
         data = injectShareTrackingIntoHtml(
           data,

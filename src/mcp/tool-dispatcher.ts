@@ -24,6 +24,7 @@ import { ToolInputError } from '../../shared/tool-input-error.ts';
 import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
+  canonicalV2TurnId,
   normalizeToolName,
   normalizeClientApp,
   sanitizeV2EntityId,
@@ -469,7 +470,7 @@ export class McpToolDispatcher {
           tool_call_id: callId,
           ...(pilotTurn
             ? {
-                turn_id: pilotTurn.turnId,
+                ...(canonicalV2TurnId(pilotTurn.turnId) ? { turn_id: canonicalV2TurnId(pilotTurn.turnId) } : {}),
                 chat_id: pilotTurn.chatId,
               }
             : {}),

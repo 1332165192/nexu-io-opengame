@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { PILOT_TURN_HOLD_TTL_MS } from '../contracts/pilot-turns.ts';
 import type { Database } from '../db/client.ts';
 import { asUpdate } from '../db/helpers.ts';
@@ -24,6 +24,8 @@ export const DEFAULT_TURN_LOST_TIMEOUT_MS = 90 * 60_000;
 export const TURN_LOST_GRACE_MS = 15 * 60_000;
 export const DEFAULT_TURN_RUNS_RETENTION_DAYS = 30;
 export const DEFAULT_TURN_RUNS_RETENTION_MS = DEFAULT_TURN_RUNS_RETENTION_DAYS * 24 * 60 * 60_000;
+export const DEFAULT_JOB_LOST_LOOKBACK_MS = 24 * 60 * 60_000;
+export const DEFAULT_RECONCILE_BATCH_LIMIT = 500;
 
 /**
  * Derives the turn lost-reconciliation cutoff so it always exceeds the configured
@@ -49,6 +51,10 @@ export interface ReconcileLostTasksOptions {
   readonly generationLostTimeoutMs?: number;
   /** Default 60 minutes for stuck queued/running export_render jobs. */
   readonly exportLostTimeoutMs?: number;
+  /** Default 24 hours lookback floor for read-only media/export job scans. */
+  readonly jobLostLookbackMs?: number;
+  /** Default 500 rows per pass to bound lock scope and scan size. */
+  readonly batchLimit?: number;
   /** Default 30 days retention for settled/lost rows in `tracking_turn_runs` to bound table size. */
   readonly turnRunsRetentionMs?: number;
   readonly now?: Date;
@@ -110,27 +116,33 @@ function normalizeExportFormat(raw: string | undefined): V2ExportFormat {
  * - `export_finished`
  *
  * NEVER reconciles `signin_finished`, `checkout_finished`, or client `work_load_finished`.
- * Uses atomic conditional DB updates (`WHERE state IN (...) RETURNING`) plus deterministic
- * `event_id` so concurrent pods never double-emit.
+ * NEVER mutates business `jobs.state`: media and export scans are strictly read-only and rely
+ * on distinct deterministic `'lost'` `event_id`s so repeated passes deduplicate while a
+ * legitimately delayed job that later succeeds still emits its real completion event.
  */
 export async function reconcileLostCloudTasks(
   options: ReconcileLostTasksOptions,
 ): Promise<ReconcileLostTasksResult> {
   const now = options.now ?? new Date();
+  const batchLimit = Math.max(1, Math.min(5000, Math.trunc(options.batchLimit ?? DEFAULT_RECONCILE_BATCH_LIMIT)));
   const turnCutoff = new Date(now.getTime() - (options.turnLostTimeoutMs ?? DEFAULT_TURN_LOST_TIMEOUT_MS));
   const activeLeaseCutoff = new Date(now.getTime() - PILOT_TURN_HOLD_TTL_MS);
   const generationCutoff = new Date(now.getTime() - (options.generationLostTimeoutMs ?? 60 * 60_000));
   const exportCutoff = new Date(now.getTime() - (options.exportLostTimeoutMs ?? 60 * 60_000));
+  const lookbackMs = Math.max(60_000, options.jobLostLookbackMs ?? DEFAULT_JOB_LOST_LOOKBACK_MS);
+  const generationLookbackFloor = new Date(Math.min(now.getTime() - lookbackMs, generationCutoff.getTime() - 60_000));
+  const exportLookbackFloor = new Date(Math.min(now.getTime() - lookbackMs, exportCutoff.getTime() - 60_000));
 
   let turnsLost = 0;
   let generationsLost = 0;
   let exportsLost = 0;
 
   // 1. Reconcile orphaned in-flight turns -> turn_finished(outcome='lost')
-  //    Skip any turn whose conversation currently holds a live heartbeat lease in `agent_turns`.
-  const lostTurns = await options.db
-    .update(trackingTurnRuns)
-    .set(asUpdate(trackingTurnRuns, { status: 'lost', settledAt: now }))
+  //    Bounded to `batchLimit` rows per pass so large backlogs never hold long locks,
+  //    and skip any turn whose conversation currently holds a live heartbeat lease in `agent_turns`.
+  const staleTurnCandidates = await options.db
+    .select({ turnId: trackingTurnRuns.turnId })
+    .from(trackingTurnRuns)
     .where(
       and(
         eq(trackingTurnRuns.status, 'running'),
@@ -144,7 +156,30 @@ export async function reconcileLostCloudTasks(
         )`,
       ),
     )
-    .returning();
+    .limit(batchLimit);
+
+  const candidateTurnIds = staleTurnCandidates.map((row) => row.turnId);
+  const lostTurns =
+    candidateTurnIds.length > 0
+      ? await options.db
+          .update(trackingTurnRuns)
+          .set(asUpdate(trackingTurnRuns, { status: 'lost', settledAt: now }))
+          .where(
+            and(
+              inArray(trackingTurnRuns.turnId, candidateTurnIds),
+              eq(trackingTurnRuns.status, 'running'),
+              lt(trackingTurnRuns.heartbeatAt, turnCutoff),
+              sql`NOT EXISTS (
+                SELECT 1
+                FROM agent_turns AS at
+                WHERE at.chat_id = tracking_turn_runs.chat_id
+                  AND at.holder IS NOT NULL
+                  AND at.heartbeat_at >= ${activeLeaseCutoff}
+              )`,
+            ),
+          )
+          .returning()
+      : [];
 
   for (const row of lostTurns) {
     const durationMs = Math.max(0, Math.round(now.getTime() - row.startedAt.getTime()));
@@ -181,35 +216,65 @@ export async function reconcileLostCloudTasks(
     if (ok) turnsLost += 1;
   }
 
-  // 2. Reconcile orphaned media_generate jobs -> generation_finished(outcome='lost')
+  // 2. Read-only bounded scan for stuck media_generate jobs -> generation_finished(outcome='lost')
   const lostMediaJobs = await options.db
-    .update(jobs)
-    .set(asUpdate(jobs, {
-      state: 'failed',
-      errorCode: 'RECONCILED_LOST',
-      errorMessage: 'Media generation job timed out without terminal settlement',
-      terminalAt: now,
-      updatedAt: now,
-    }))
+    .select()
+    .from(jobs)
     .where(
       and(
         eq(jobs.kind, 'media_generate'),
         inArray(jobs.state, ['queued', 'running']),
+        isNull(jobs.deletedAt),
         lt(jobs.updatedAt, generationCutoff),
+        gte(jobs.updatedAt, generationLookbackFloor),
       ),
     )
-    .returning();
+    .limit(batchLimit);
 
-  for (const job of lostMediaJobs) {
-    const payload = (job.inputPayload ?? {}) as Record<string, unknown>;
-    const [ws] = await options.db
+  // 3. Read-only bounded scan for stuck export_render jobs -> export_finished(outcome='lost')
+  const lostExportJobs = await options.db
+    .select()
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.kind, 'export_render'),
+        inArray(jobs.state, ['queued', 'running']),
+        isNull(jobs.deletedAt),
+        lt(jobs.updatedAt, exportCutoff),
+        gte(jobs.updatedAt, exportLookbackFloor),
+      ),
+    )
+    .limit(batchLimit);
+
+  // Batch-fetch workspaces with a single IN lookup to avoid N+1 queries.
+  const workspaceIds = [
+    ...new Set(
+      [...lostMediaJobs, ...lostExportJobs]
+        .map((job) => job.workspaceId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ];
+  const workspaceById = new Map<string, { externalWorkspaceId: string | null; workspaceType: string }>();
+  if (workspaceIds.length > 0) {
+    const wsRows = await options.db
       .select({
+        id: workspaces.id,
         externalWorkspaceId: workspaces.externalWorkspaceId,
         workspaceType: workspaces.workspaceType,
       })
       .from(workspaces)
-      .where(eq(workspaces.id, job.workspaceId))
-      .limit(1);
+      .where(inArray(workspaces.id, workspaceIds));
+    for (const wsRow of wsRows) {
+      workspaceById.set(wsRow.id, {
+        externalWorkspaceId: wsRow.externalWorkspaceId ?? null,
+        workspaceType: wsRow.workspaceType,
+      });
+    }
+  }
+
+  for (const job of lostMediaJobs) {
+    const payload = (job.inputPayload ?? {}) as Record<string, unknown>;
+    const ws = workspaceById.get(job.workspaceId);
 
     const caller = normalizeCaller(readString(payload, 'caller'));
     const rawClientApp = readString(payload, 'clientApp');
@@ -252,35 +317,9 @@ export async function reconcileLostCloudTasks(
     if (ok) generationsLost += 1;
   }
 
-  // 3. Reconcile orphaned export_render jobs -> export_finished(outcome='lost')
-  const lostExportJobs = await options.db
-    .update(jobs)
-    .set(asUpdate(jobs, {
-      state: 'failed',
-      errorCode: 'RECONCILED_LOST',
-      errorMessage: 'Export job timed out without terminal settlement',
-      terminalAt: now,
-      updatedAt: now,
-    }))
-    .where(
-      and(
-        eq(jobs.kind, 'export_render'),
-        inArray(jobs.state, ['queued', 'running']),
-        lt(jobs.updatedAt, exportCutoff),
-      ),
-    )
-    .returning();
-
   for (const job of lostExportJobs) {
     const payload = (job.inputPayload ?? {}) as Record<string, unknown>;
-    const [ws] = await options.db
-      .select({
-        externalWorkspaceId: workspaces.externalWorkspaceId,
-        workspaceType: workspaces.workspaceType,
-      })
-      .from(workspaces)
-      .where(eq(workspaces.id, job.workspaceId))
-      .limit(1);
+    const ws = workspaceById.get(job.workspaceId);
 
     const caller = normalizeCaller(readString(payload, 'caller'));
     const rawClientApp = readString(payload, 'clientApp');
@@ -323,21 +362,35 @@ export async function reconcileLostCloudTasks(
     if (ok) exportsLost += 1;
   }
 
-  // 4. Prune terminal `tracking_turn_runs` rows older than retention TTL (default 30d) so the table stays bounded.
+  // 4. Prune terminal `tracking_turn_runs` rows older than retention TTL (default 30d) in bounded batches.
   const retentionMs = options.turnRunsRetentionMs ?? DEFAULT_TURN_RUNS_RETENTION_MS;
   let turnsPruned = 0;
   if (retentionMs > 0 && typeof options.db.delete === 'function') {
     const retentionCutoff = new Date(now.getTime() - retentionMs);
-    const prunedRows = await options.db
-      .delete(trackingTurnRuns)
+    const expiredCandidates = await options.db
+      .select({ turnId: trackingTurnRuns.turnId })
+      .from(trackingTurnRuns)
       .where(
         and(
           inArray(trackingTurnRuns.status, ['settled', 'lost']),
           lt(trackingTurnRuns.settledAt, retentionCutoff),
         ),
       )
-      .returning({ turnId: trackingTurnRuns.turnId });
-    turnsPruned = prunedRows.length;
+      .limit(batchLimit);
+    const expiredTurnIds = expiredCandidates.map((row) => row.turnId);
+    if (expiredTurnIds.length > 0) {
+      const prunedRows = await options.db
+        .delete(trackingTurnRuns)
+        .where(
+          and(
+            inArray(trackingTurnRuns.turnId, expiredTurnIds),
+            inArray(trackingTurnRuns.status, ['settled', 'lost']),
+            lt(trackingTurnRuns.settledAt, retentionCutoff),
+          ),
+        )
+        .returning({ turnId: trackingTurnRuns.turnId });
+      turnsPruned = prunedRows.length;
+    }
   }
 
   return { turnsLost, generationsLost, exportsLost, turnsPruned };

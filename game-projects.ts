@@ -2,6 +2,8 @@ import { pickGameTrials } from './gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from './shared/game-trial-request.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
 import { getCloudTrackingBridge } from './gateway/cloud-tracking-context.ts';
+import { didPlaytestClientsPass } from './tracking/v2/contract.ts';
+export { didPlaytestClientsPass };
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
@@ -4895,12 +4897,7 @@ server.listen(port, '127.0.0.1', () => {
     });
     const bridge = getCloudTrackingBridge(this.root);
     if (bridge && Array.isArray(result.clients) && result.clients.length > 0) {
-      const allPassed = result.clients.every((client) => {
-        const assertionsPassed = (client as { assertions?: { passed?: boolean } }).assertions?.passed !== false;
-        const consoleErrors = (client as { consoleErrors?: unknown[] }).consoleErrors ?? [];
-        return assertionsPassed && consoleErrors.length === 0;
-      });
-      if (allPassed) {
+      if (didPlaytestClientsPass(result.clients)) {
         void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
           workId: id,
           workType: 'game',

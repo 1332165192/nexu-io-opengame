@@ -817,10 +817,12 @@ function renderAuthPopupCallbackResponse(options: {
       (hookId ? randomUUID() : undefined);
     const traceId =
       sanitizeV2EntityId(c.req.query('trace_id') ?? c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id'));
-    const deviceId =
-      sanitizeBrowserDeviceId(c.req.query('device_id')) ??
-      sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
-      sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]);
+    const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
+    const deviceId = dntSuppressed
+      ? undefined
+      : (sanitizeBrowserDeviceId(c.req.query('device_id')) ??
+        sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+        sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]));
     const switchAccount = c.req.query('switch') === '1';
     const prompt = c.req.query('prompt') ?? (switchAccount ? 'login' : null);
     const popup = c.req.query('popup') === '1' && !parseDesktopStartReturnTo(returnTo);
@@ -1466,13 +1468,18 @@ function renderAuthPopupCallbackResponse(options: {
         );
       }
 
+      const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
       const baseAttribution = sanitizeOneTapAttribution(rawBody.attribution);
+      if (dntSuppressed && baseAttribution) {
+        delete (baseAttribution as { deviceId?: string }).deviceId;
+      }
       const referralCode = sanitizeOptionalShortString(rawBody.referralCode, 128);
-      const v2DeviceId =
-        baseAttribution?.deviceId ??
-        sanitizeBrowserDeviceId(rawBody.deviceId) ??
-        sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
-        sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]);
+      const v2DeviceId = dntSuppressed
+        ? undefined
+        : (baseAttribution?.deviceId ??
+          sanitizeBrowserDeviceId(rawBody.deviceId) ??
+          sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+          sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]));
       const explicitV2HookId =
         baseAttribution?.hookId ??
         sanitizeHookId(typeof rawBody.hookId === 'string' ? rawBody.hookId : undefined) ??
@@ -1542,7 +1549,7 @@ function renderAuthPopupCallbackResponse(options: {
           challengeId,
           idToken,
           expectedOrigin,
-          surface: 'cloud_web',
+          surface: 'motion_web',
           browserBindingHash,
           attribution,
           ...(referralCode ? { referralCode } : {}),

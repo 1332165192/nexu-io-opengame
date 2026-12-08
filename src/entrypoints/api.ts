@@ -156,11 +156,14 @@ import type {
   V2FeedbackRating,
   V2FeedbackReasonTag,
   V2FeedbackScene,
+  V2Modality,
 } from '../../tracking/v2/enums.ts';
 import {
+  canonicalV2TurnId,
   normalizeClientApp,
   normalizeStudio,
   normalizeWorkType,
+  normalizeWorkspaceType,
   sanitizeV2EntityId,
 } from '../../tracking/v2/contract.ts';
 import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
@@ -1231,7 +1234,7 @@ function createCloudMediaJobsPort(deps: {
       auth.pilotTurn?.chatId;
     const turnId =
       sanitizeV2EntityId(typeof input.turnId === 'string' ? input.turnId : undefined) ??
-      auth.pilotTurn?.turnId;
+      canonicalV2TurnId(auth.pilotTurn?.turnId);
     const v2Studio = normalizeStudio(
       typeof input.studio === 'string' ? input.studio : auth.pilotTurn ? 'game' : 'motion',
     );
@@ -1498,6 +1501,95 @@ function createCloudMediaJobsPort(deps: {
         .returning();
 
       if (updated) {
+        if (nextState === 'cancelled') {
+          // Job was cancelled while still queued, so worker-media will never claim or emit it.
+          const payload =
+            updated.inputPayload && typeof updated.inputPayload === 'object' && !Array.isArray(updated.inputPayload)
+              ? (updated.inputPayload as Record<string, unknown>)
+              : {};
+          const rawModality = payload.modality;
+          const modality: V2Modality | null =
+            rawModality === 'image' || rawModality === 'video' || rawModality === 'audio' || rawModality === '3d'
+              ? rawModality
+              : null;
+          if (modality) {
+            const rawCaller = payload.caller;
+            const caller: V2Caller =
+              rawCaller === 'user' || rawCaller === 'own_agent' || rawCaller === 'external_client'
+                ? rawCaller
+                : 'user';
+            const clientApp =
+              caller === 'external_client' && typeof payload.clientApp === 'string'
+                ? normalizeClientApp(payload.clientApp).clientApp
+                : undefined;
+            const attemptNo =
+              typeof payload.attemptNo === 'number' && Number.isInteger(payload.attemptNo) && payload.attemptNo >= 1
+                ? payload.attemptNo
+                : 1;
+            const durationMs = Math.max(0, Math.round(Date.now() - updated.createdAt.getTime()));
+            const chatId = sanitizeV2EntityId(typeof payload.chatId === 'string' ? payload.chatId : undefined);
+            const turnId = canonicalV2TurnId(typeof payload.turnId === 'string' ? payload.turnId : undefined);
+            const capabilityId =
+              typeof payload.capabilityId === 'string' && payload.capabilityId.trim()
+                ? payload.capabilityId.trim()
+                : undefined;
+            const modelId =
+              typeof payload.modelId === 'string' && payload.modelId.trim()
+                ? payload.modelId.trim()
+                : 'unknown';
+            const modelProvider =
+              typeof payload.modelProvider === 'string' && payload.modelProvider.trim()
+                ? payload.modelProvider.trim()
+                : 'opendesign_gateway';
+            const billingRoute = payload.billingRoute === 'byok' ? 'byok' : 'platform';
+            deps.cloudTracking?.trackGenerationFinished(
+              {
+                accountId:
+                  (typeof payload.accountId === 'string' && payload.accountId.trim()) ||
+                  auth.appUserId ||
+                  auth.userId,
+                workspaceId:
+                  (typeof payload.externalWorkspaceId === 'string' && payload.externalWorkspaceId.trim()) ||
+                  auth.externalWorkspaceId ||
+                  null,
+                workspaceType: normalizeWorkspaceType(
+                  typeof payload.workspaceType === 'string' ? payload.workspaceType : auth.workspaceType,
+                ),
+                email: auth.email ?? null,
+                studio: normalizeStudio(typeof payload.studio === 'string' ? payload.studio : 'motion'),
+                workType: normalizeWorkType(
+                  typeof payload.workType === 'string'
+                    ? payload.workType
+                    : updated.projectId
+                      ? 'motion'
+                      : 'none',
+                ),
+                surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+                traceId:
+                  (typeof payload.traceId === 'string' && payload.traceId.trim()) ||
+                  updated.requestId ||
+                  updated.id,
+              },
+              {
+                generation_id: updated.id,
+                attempt_no: attemptNo,
+                modality,
+                model_id: modelId,
+                model_provider: modelProvider,
+                ...(capabilityId ? { capability_id: capabilityId } : {}),
+                billing_route: billingRoute,
+                caller,
+                ...(clientApp ? { client_app: clientApp } : {}),
+                outcome: 'cancelled',
+                duration_ms: durationMs,
+                queue_ms: durationMs,
+                ...(updated.projectId ? { work_id: updated.projectId } : {}),
+                ...(chatId ? { chat_id: chatId } : {}),
+                ...(turnId ? { turn_id: turnId } : {}),
+              },
+            );
+          }
+        }
         await deps.eventBus.publish(cancelChannel(jobId), {
           jobId,
           workspaceId: auth.workspaceId,
@@ -1545,6 +1637,16 @@ function createCloudMediaJobsPort(deps: {
       );
     }
 
+    const existingInput =
+      existing.inputPayload && typeof existing.inputPayload === 'object' && !Array.isArray(existing.inputPayload)
+        ? (existing.inputPayload as Record<string, unknown>)
+        : {};
+    const currentAttemptNo =
+      typeof existingInput.attemptNo === 'number' && Number.isInteger(existingInput.attemptNo) && existingInput.attemptNo >= 1
+        ? existingInput.attemptNo
+        : 1;
+    const nextAttemptNo = currentAttemptNo + 1;
+
     const [updated] = await deps.db
       .update(jobs)
       .set(
@@ -1554,6 +1656,7 @@ function createCloudMediaJobsPort(deps: {
           failureStage: null,
           errorCode: null,
           errorMessage: null,
+          inputPayload: { ...existingInput, attemptNo: nextAttemptNo },
           terminalAt: null,
           updatedAt: sql`now()`,
         }),
@@ -1639,6 +1742,15 @@ function createCloudMediaJobsPort(deps: {
       existing.resultJson && typeof existing.resultJson === 'object' && !Array.isArray(existing.resultJson)
         ? (existing.resultJson as Record<string, unknown>)
         : {};
+    const existingInput =
+      existing.inputPayload && typeof existing.inputPayload === 'object' && !Array.isArray(existing.inputPayload)
+        ? (existing.inputPayload as Record<string, unknown>)
+        : {};
+    const currentAttemptNo =
+      typeof existingInput.attemptNo === 'number' && Number.isInteger(existingInput.attemptNo) && existingInput.attemptNo >= 1
+        ? existingInput.attemptNo
+        : 1;
+    const nextAttemptNo = currentAttemptNo + 1;
     const [updated] = await deps.db
       .update(jobs)
       .set(
@@ -1648,6 +1760,7 @@ function createCloudMediaJobsPort(deps: {
           failureStage: null,
           errorCode: null,
           errorMessage: null,
+          inputPayload: { ...existingInput, attemptNo: nextAttemptNo },
           resultJson: { ...existingResultJson, retrySaveRequestId: requestId },
           terminalAt: null,
           updatedAt: sql`now()`,
@@ -2591,6 +2704,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app: Hono<AuthEnv>;
   services: ApiAppServices;
   cloudTracking: CloudTrackingHandle;
+  cloudTrackingHooks: CloudTrackingBridgeHooks;
 } {
   const { config, db, storage, queues, eventBus } = deps;
   const logger = deps.logger ?? createLogger({ level: config.LOG_LEVEL, bindings: { service: 'api', role: 'api' } });
@@ -2763,12 +2877,29 @@ export function createApiApp(deps: CreateApiAppDeps): {
       );
     },
     async onTurnStarted(actor, event) {
+      if (!cloudTracking.isEnabled()) {
+        return { isWorkUsableBeforeTurn: false };
+      }
       const isWorkUsableBeforeTurn = event.workId
-        ? await workUsableMilestones.isWorkUsable(event.workId).catch(() => false)
+        ? await new Promise<boolean>((resolve) => {
+            let settled = false;
+            const finish = (value: boolean) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve(value);
+            };
+            const timer = setTimeout(() => finish(false), 150);
+            timer.unref?.();
+            void workUsableMilestones
+              .isWorkUsable(event.workId!)
+              .then((usable) => finish(Boolean(usable)))
+              .catch(() => finish(false));
+          })
         : false;
       const now = new Date();
-      try {
-        await db
+      void Promise.resolve(
+        db
           .insert(trackingTurnRuns)
           .values(asInsert(trackingTurnRuns, {
             turnId: event.turnId,
@@ -2788,10 +2919,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
             startedAt: now,
             heartbeatAt: now,
           }))
-          .onConflictDoNothing({ target: trackingTurnRuns.turnId });
-      } catch {
+          .onConflictDoNothing({ target: trackingTurnRuns.turnId }),
+      ).catch(() => {
         // Best-effort turn run ledger persistence; never block turn execution.
-      }
+      });
       return { isWorkUsableBeforeTurn };
     },
     async onTurnFinished(actor, event) {
@@ -2904,44 +3035,49 @@ export function createApiApp(deps: CreateApiAppDeps): {
     async onFeedbackSubmitted(actor, event) {
       const now = new Date();
       const noteText = event.note?.trim() || null;
-      try {
-        await db
-          .insert(workFeedback)
-          .values(asInsert(workFeedback, {
-            feedbackId: event.feedbackId,
+      const persisted = await db
+        .insert(workFeedback)
+        .values(asInsert(workFeedback, {
+          feedbackId: event.feedbackId,
+          latestSubmissionId: event.submissionId,
+          feedbackScene: event.feedbackScene,
+          action: event.action,
+          rating: event.rating ?? null,
+          score: event.score ?? null,
+          reasonTags: event.reasonTags && event.reasonTags.length > 0 ? [...event.reasonTags] : null,
+          hasNote: Boolean(noteText),
+          note: noteText,
+          workId: event.workId ?? null,
+          workType: event.workType,
+          chatId: event.chatId ?? null,
+          turnId: event.turnId ?? null,
+          exportId: event.exportId ?? null,
+          accountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          createdAt: now,
+          updatedAt: now,
+        }))
+        .onConflictDoUpdate({
+          target: workFeedback.feedbackId,
+          set: asUpdate(workFeedback, {
             latestSubmissionId: event.submissionId,
-            feedbackScene: event.feedbackScene,
             action: event.action,
             rating: event.rating ?? null,
             score: event.score ?? null,
             reasonTags: event.reasonTags && event.reasonTags.length > 0 ? [...event.reasonTags] : null,
             hasNote: Boolean(noteText),
             note: noteText,
-            workId: event.workId ?? null,
-            workType: event.workType,
-            chatId: event.chatId ?? null,
-            turnId: event.turnId ?? null,
-            exportId: event.exportId ?? null,
-            accountId: actor.accountId,
-            workspaceId: actor.externalWorkspaceId,
-            createdAt: now,
             updatedAt: now,
-          }))
-          .onConflictDoUpdate({
-            target: workFeedback.feedbackId,
-            set: asUpdate(workFeedback, {
-              latestSubmissionId: event.submissionId,
-              action: event.action,
-              rating: event.rating ?? null,
-              score: event.score ?? null,
-              reasonTags: event.reasonTags && event.reasonTags.length > 0 ? [...event.reasonTags] : null,
-              hasNote: Boolean(noteText),
-              note: noteText,
-              updatedAt: now,
-            }),
-          });
-      } catch {
-        // Best-effort PG persistence; analytics emission below still proceeds without free-text note.
+          }),
+          setWhere: eq(workFeedback.accountId, actor.accountId),
+        })
+        .returning({ feedbackId: workFeedback.feedbackId });
+
+      if (persisted.length === 0) {
+        throw new CloudError('FORBIDDEN', 'Feedback item belongs to another account.', {
+          status: 403,
+          applied: false,
+        });
       }
 
       cloudTracking.trackFeedbackSubmitted(
@@ -3675,8 +3811,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('/motion-api/templates/:id/clone', authWithWelcome);
   app.use('/motion-api/templates/:id/open', authWithWelcome);
 
-  app.route('/api', createCatalogRoutes({ catalog, logger, basePath: '' }));
-  app.route('/motion-api', createCatalogRoutes({ catalog, logger, basePath: '' }));
+  app.route('/api', createCatalogRoutes({ catalog, logger, basePath: '', cloudTracking, workUsableMilestones }));
+  app.route('/motion-api', createCatalogRoutes({ catalog, logger, basePath: '', cloudTracking, workUsableMilestones }));
 
   // -------------------------------------------------------------------------
   // 6. Authenticated Cloud Integration, Runtime, Connect & Telemetry Endpoints
@@ -3862,7 +3998,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       headers: geoHeaders,
       traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id') ?? null,
       surface: 'cloud_web',
-      doNotTrack: c.req.header('dnt') === '1',
+      doNotTrack: c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1',
     });
     return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);
   });
@@ -3931,13 +4067,20 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : undefined;
 
     const submissionId = randomUUID();
+    const actorAccountId = auth.appUserId ?? auth.userId;
+    const rawDefaultFeedbackId =
+      feedbackScene === 'turn'
+        ? `turn:${actorAccountId}:${chatId}:${turnId}`
+        : feedbackScene === 'export'
+          ? `export:${actorAccountId}:${exportId}`
+          : `work:${actorAccountId}:${workId ?? submissionId}`;
+    const defaultFeedbackId =
+      rawDefaultFeedbackId.length <= 128
+        ? rawDefaultFeedbackId
+        : `${feedbackScene}:${createHash('sha256').update(rawDefaultFeedbackId).digest('hex').slice(0, 48)}`;
     const feedbackId =
       sanitizeV2EntityId(typeof raw.feedbackId === 'string' ? raw.feedbackId : undefined) ??
-      (feedbackScene === 'turn'
-        ? `turn:${chatId}:${turnId}`
-        : feedbackScene === 'export'
-          ? `export:${exportId}`
-          : `work:${workId ?? submissionId}`);
+      defaultFeedbackId;
     const workType = normalizeWorkType(
       typeof raw.workType === 'string'
         ? raw.workType
@@ -3955,9 +4098,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
             : 'none',
     );
 
-    await activeCloudBridgeTrackingHooks?.onFeedbackSubmitted(
+    if (!activeCloudBridgeTrackingHooks) {
+      return c.json({ code: 'SERVICE_UNAVAILABLE', error: 'Feedback service unavailable' }, 503);
+    }
+
+    await activeCloudBridgeTrackingHooks.onFeedbackSubmitted(
       {
-        accountId: auth.appUserId ?? auth.userId,
+        accountId: actorAccountId,
         externalWorkspaceId: auth.externalWorkspaceId ?? null,
         workspaceType: auth.workspaceType ?? 'personal',
         email: auth.email ?? null,
@@ -4884,7 +5031,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   });
 
-  return { app, services, cloudTracking };
+  return { app, services, cloudTracking, cloudTrackingHooks: activeCloudBridgeTrackingHooks };
 }
 
 // ---------------------------------------------------------------------------

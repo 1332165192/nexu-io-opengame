@@ -1046,12 +1046,81 @@ export function sanitizeAppCommit(raw: string | null | undefined): string {
   return '0000000';
 }
 
+const CREDENTIAL_TOKEN_RE =
+  /(?:^|[\s:=,;'"(/])(?:(?:sk|pk|rk|SK|PK|RK)[_-][A-Za-z0-9_-]{6,}|(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|xox[baprs]-[A-Za-z0-9-]{6,}|AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,})/;
+const BEARER_TOKEN_RE = /(?:^|[\s,;'"(])bearer\s+\S+/i;
+
+function passesLuhnCheck(digits: string): boolean {
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = digits.charCodeAt(i) - 48;
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+function containsLuhnCreditCard(value: string): boolean {
+  if (V2_UUID_RE.test(value.trim())) return false;
+  const matches = value.match(/(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g);
+  if (!matches) return false;
+  for (const candidate of matches) {
+    const digits = candidate.replace(/\D/g, '');
+    if (digits.length >= 13 && digits.length <= 19 && passesLuhnCheck(digits)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function containsSensitiveCredentialOrCard(value: string): boolean {
+  return CREDENTIAL_TOKEN_RE.test(value) || BEARER_TOKEN_RE.test(value) || containsLuhnCreditCard(value);
+}
+
 export function sanitizeV2EntityId(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 128) return undefined;
   if (!V2_ENTITY_ID_RE.test(trimmed)) return undefined;
+  if (/https?:\/\//i.test(trimmed)) return undefined;
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(trimmed)) return undefined;
+  if (containsSensitiveCredentialOrCard(trimmed)) return undefined;
   return trimmed;
+}
+
+export function canonicalV2TurnId(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const direct = sanitizeV2EntityId(trimmed);
+  if (direct) return direct;
+  if (trimmed.length > 128 && V2_ENTITY_ID_RE.test(trimmed) && !/https?:\/\//i.test(trimmed)) {
+    return `turn_${deterministicV2EventId('turn_finished', 'turn_id', trimmed)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Evaluates whether all playtest client reports passed assertions and had zero console errors.
+ * `assertions` is an array of per-check objects (`{ name, passed, ... }`), so every element must pass.
+ */
+export function didPlaytestClientsPass(
+  clients: ReadonlyArray<{ assertions?: unknown; consoleErrors?: readonly unknown[] }>,
+): boolean {
+  if (!Array.isArray(clients) || clients.length === 0) return false;
+  return clients.every((client) => {
+    const assertions = client.assertions;
+    const assertionsPassed = Array.isArray(assertions)
+      ? assertions.every((a) => (a as { passed?: boolean } | null | undefined)?.passed !== false)
+      : true;
+    const consoleErrors = Array.isArray(client.consoleErrors) ? client.consoleErrors : [];
+    return assertionsPassed && consoleErrors.length === 0;
+  });
 }
 
 export function sanitizeV2Uuid(raw: string | null | undefined): string | undefined {
@@ -1068,7 +1137,8 @@ export function sanitizeV2ShortText(raw: string | null | undefined, maxLength = 
     const code = trimmed.charCodeAt(i);
     if (code < 0x20 || code === 0x7f) return undefined;
   }
-  if (trimmed.includes('@') || /^https?:\/\//i.test(trimmed)) return undefined;
+  if (trimmed.includes('@') || /https?:\/\//i.test(trimmed)) return undefined;
+  if (containsSensitiveCredentialOrCard(trimmed)) return undefined;
   return trimmed;
 }
 
@@ -1339,6 +1409,7 @@ export interface V2ValidationResult {
 function containsDisallowedPiiOrUrl(value: string): boolean {
   if (/https?:\/\//i.test(value)) return true;
   if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(value)) return true;
+  if (containsSensitiveCredentialOrCard(value)) return true;
   return false;
 }
 

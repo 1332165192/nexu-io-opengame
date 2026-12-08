@@ -8,7 +8,7 @@ import {
   projectPath,
   validateStableRequestId,
 } from '../../shared/project-validation.ts';
-import { normalizeClientApp } from '../../tracking/v2/contract.ts';
+import { normalizeClientApp, normalizeWorkspaceType, sanitizeV2EntityId } from '../../tracking/v2/contract.ts';
 import { trackingWorks } from '../db/schema/tracking-v2.ts';
 import type { V2Caller, V2ClientApp, V2ExportFormat } from '../../tracking/v2/enums.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
@@ -829,6 +829,66 @@ export class ExportService {
         .getJob(jobId)
         .then((queuedJob) => queuedJob?.remove())
         .catch(() => {});
+
+      const payload =
+        outcome.row.inputPayload && typeof outcome.row.inputPayload === 'object' && !Array.isArray(outcome.row.inputPayload)
+          ? (outcome.row.inputPayload as Record<string, unknown>)
+          : {};
+      const workId = outcome.row.projectId ?? sanitizeV2EntityId(typeof payload.workId === 'string' ? payload.workId : undefined);
+      if (workId) {
+        const rawFormat = typeof payload.format === 'string' ? payload.format : 'mp4';
+        const v2Format: V2ExportFormat = rawFormat === 'webm' || rawFormat === 'gif' ? rawFormat : 'mp4';
+        const rawCaller = payload.caller;
+        const caller: V2Caller =
+          rawCaller === 'user' || rawCaller === 'own_agent' || rawCaller === 'external_client'
+            ? rawCaller
+            : 'user';
+        const clientApp =
+          caller === 'external_client' && typeof payload.clientApp === 'string'
+            ? normalizeClientApp(payload.clientApp).clientApp
+            : undefined;
+        const attemptNo =
+          typeof payload.attemptNo === 'number' && Number.isInteger(payload.attemptNo) && payload.attemptNo >= 1
+            ? payload.attemptNo
+            : 1;
+        const chatId = sanitizeV2EntityId(typeof payload.chatId === 'string' ? payload.chatId : undefined);
+        const durationMs = Math.max(0, Math.round(Date.now() - outcome.row.createdAt.getTime()));
+        this.cloudTracking?.trackExportFinished(
+          {
+            accountId:
+              (typeof payload.accountId === 'string' && payload.accountId.trim()) ||
+              ctx.appUserId ||
+              ctx.userId,
+            workspaceId:
+              (typeof payload.externalWorkspaceId === 'string' && payload.externalWorkspaceId.trim()) ||
+              ctx.externalWorkspaceId ||
+              null,
+            workspaceType: normalizeWorkspaceType(
+              typeof payload.workspaceType === 'string' ? payload.workspaceType : ctx.workspaceType,
+            ),
+            email: ctx.email ?? null,
+            studio: 'motion',
+            workType: 'motion',
+            surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+            traceId:
+              (typeof payload.traceId === 'string' && payload.traceId.trim()) ||
+              outcome.row.requestId ||
+              outcome.row.id,
+          },
+          {
+            export_id: outcome.row.id,
+            attempt_no: attemptNo,
+            work_id: workId,
+            format: v2Format,
+            has_manual_edit: Boolean(payload.hasManualEdit),
+            ...(chatId ? { chat_id: chatId } : {}),
+            caller,
+            ...(clientApp ? { client_app: clientApp } : {}),
+            outcome: 'cancelled',
+            duration_ms: durationMs,
+          },
+        );
+      }
     }
 
     if (outcome.shouldPublishCancel) {

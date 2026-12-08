@@ -127,6 +127,24 @@ spec:
                   name: openmotion-config
                   key: APP_TRACKING_ENABLED
                   optional: true
+            - name: APP_TRACKING_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_ENV
+                  optional: true
+            - name: APP_TRACKING_PROD_HOSTS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_PROD_HOSTS
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+                  optional: true
             - name: APP_POSTHOG_TOKEN
               valueFrom:
                 configMapKeyRef:

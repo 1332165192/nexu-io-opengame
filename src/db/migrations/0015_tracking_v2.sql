@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS "work_usable_milestones" (
   "has_manual_edit" boolean,
   "chat_id" varchar(128),
   "turn_id" varchar(128),
-  "since_created_ms" integer DEFAULT 0 NOT NULL,
+  "since_created_ms" bigint DEFAULT 0 NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

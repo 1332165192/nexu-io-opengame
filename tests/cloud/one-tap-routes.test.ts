@@ -200,7 +200,8 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
           assert.equal(req.challengeId, 'otc_motion_123');
           assert.equal(req.idToken, 'google.id.token.jwt');
           assert.equal(req.expectedOrigin, PUBLIC_ORIGIN);
-          assert.equal(req.surface, 'cloud_web');
+          assert.equal(req.surface, 'motion_web');
+          assert.equal(headers.get('x-od-surface'), 'cloud_web');
           assert.equal(req.browserBindingHash, savedBindingHash);
           assert.equal(req.referralCode, 'REF42');
           assert.deepEqual(req.attribution, {

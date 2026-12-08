@@ -941,7 +941,9 @@ export function createCloudTracking(
       return emitServerOrOfflineEvent(
         'server',
         'generation_finished',
-        deterministicV2EventId('generation_finished', props.generation_id, props.attempt_no),
+        props.outcome === 'lost'
+          ? deterministicV2EventId('generation_finished', props.generation_id, props.attempt_no, 'lost')
+          : deterministicV2EventId('generation_finished', props.generation_id, props.attempt_no),
         actor,
         props as unknown as Record<string, unknown>,
         meta,
@@ -951,7 +953,9 @@ export function createCloudTracking(
       return emitServerOrOfflineEvent(
         'server',
         'export_finished',
-        deterministicV2EventId('export_finished', props.export_id, props.attempt_no),
+        props.outcome === 'lost'
+          ? deterministicV2EventId('export_finished', props.export_id, props.attempt_no, 'lost')
+          : deterministicV2EventId('export_finished', props.export_id, props.attempt_no),
         actor,
         props as unknown as Record<string, unknown>,
         meta,

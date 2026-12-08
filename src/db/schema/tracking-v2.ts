@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -24,7 +25,7 @@ export const workUsableMilestones = pgTable(
     hasManualEdit: boolean('has_manual_edit'),
     chatId: varchar('chat_id', { length: 128 }),
     turnId: varchar('turn_id', { length: 128 }),
-    sinceCreatedMs: integer('since_created_ms').notNull().default(0),
+    sinceCreatedMs: bigint('since_created_ms', { mode: 'number' }).notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

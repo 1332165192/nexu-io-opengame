@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -34,10 +34,20 @@ import {
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import {
+  DEFAULT_JOB_LOST_LOOKBACK_MS,
+  DEFAULT_RECONCILE_BATCH_LIMIT,
   DEFAULT_TURN_RUNS_RETENTION_MS,
   reconcileLostCloudTasks,
   resolveTurnLostTimeoutMs,
 } from '../../src/services/tracking-reconciliation.ts';
+import { jobs } from '../../src/db/schema/jobs.ts';
+import { workspaces } from '../../src/db/schema/auth.ts';
+import { createCatalogRoutes } from '../../src/routes/catalog.ts';
+import { createProjectsRouter } from '../../src/routes/projects.ts';
+import { ExportService } from '../../src/services/export-service.ts';
+import { processMediaGenerateJob } from '../../src/workers/media-generate.ts';
+import { CloudError } from '../../src/contracts/errors.ts';
+import { createLogger } from '../../src/infra/logger.ts';
 import { exportInternalPrincipalsDimension } from '../../src/services/tracking-dimensions.ts';
 import { WindowedRateLimiter } from '../../src/infra/request-rate-limit.ts';
 import { gameFileRoutes, publicPreviewRoutes } from '../../src/routes/games/publication.ts';
@@ -70,7 +80,14 @@ import { detectBreakingSchemaChanges } from '../../scripts/check-tracking-v2.ts'
 import { McpToolDispatcher } from '../../src/mcp/tool-dispatcher.ts';
 import { externalGameTools } from '../../shared/external-game-mcp.ts';
 import { PublishApprovals, LocalPublishApprovalStore } from '../../shared/publish-approval.ts';
-import { normalizeToolName } from '../../tracking/v2/contract.ts';
+import {
+  canonicalV2TurnId,
+  didPlaytestClientsPass,
+  normalizeToolName,
+  sanitizeV2EntityId,
+  sanitizeV2ShortText,
+  validateV2Event,
+} from '../../tracking/v2/contract.ts';
 
 interface CapturedPosthogEvent {
   event: string;
@@ -772,10 +789,6 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     const now = new Date('2026-12-08T12:00:00.000Z');
     const startedAt = new Date('2026-12-08T09:00:00.000Z');
 
-    let turnSettled = false;
-    let genSettled = false;
-    let expSettled = false;
-
     const staleTurnRow = {
       turnId: 'turn_stuck_1',
       chatId: 'chat_stuck_1',
@@ -831,35 +844,27 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       },
     };
 
-    let updateCall = 0;
+    let turnSettled = false;
     let prunedOnce = false;
-    const capturedWhereSql: Array<{ sql: string; params: unknown[] }> = [];
+    const updatedTables: unknown[] = [];
+    const capturedUpdateWhereSql: Array<{ sql: string; params: unknown[] }> = [];
+    const capturedSelectQueries: Array<{ table: unknown; sql: string; params: unknown[]; limit?: number }> = [];
     const capturedDeleteWhereSql: Array<{ sql: string; params: unknown[] }> = [];
     const pgDialect = new PgDialect();
     const fakeDb = {
-      update() {
-        const idx = updateCall++;
+      update(table: unknown) {
+        updatedTables.push(table);
         return {
           set() {
             return {
               where(expr: SQL) {
-                capturedWhereSql.push(pgDialect.sqlToQuery(expr));
+                capturedUpdateWhereSql.push(pgDialect.sqlToQuery(expr));
                 return {
                   async returning() {
-                    if (idx === 0) {
+                    if (table === trackingTurnRuns) {
                       if (turnSettled) return [];
                       turnSettled = true;
                       return [staleTurnRow];
-                    }
-                    if (idx === 1) {
-                      if (genSettled) return [];
-                      genSettled = true;
-                      return [staleGenRow];
-                    }
-                    if (idx === 2) {
-                      if (expSettled) return [];
-                      expSettled = true;
-                      return [staleExpRow];
                     }
                     return [];
                   },
@@ -885,15 +890,37 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       },
       select() {
         return {
-          from() {
+          from(table: unknown) {
             return {
-              where() {
-                const rows = [
-                  { id: 'local_ws_1', externalWorkspaceId: 'ws_ext_stuck_1', workspaceType: 'personal' },
-                ];
-                return Object.assign(Promise.resolve(rows), {
-                  limit() {
-                    return Promise.resolve(rows);
+              where(expr: SQL) {
+                const query = pgDialect.sqlToQuery(expr);
+                const entry: { table: unknown; sql: string; params: unknown[]; limit?: number } = {
+                  table,
+                  sql: query.sql,
+                  params: query.params,
+                };
+                capturedSelectQueries.push(entry);
+                const resolveRows = () => {
+                  if (table === trackingTurnRuns) {
+                    if (query.sql.includes('"status" = $1')) {
+                      return turnSettled ? [] : [{ turnId: staleTurnRow.turnId }];
+                    }
+                    return prunedOnce ? [] : [{ turnId: 'turn_expired_1' }, { turnId: 'turn_expired_2' }];
+                  }
+                  if (table === jobs) {
+                    if (query.params.includes('media_generate')) return [staleGenRow];
+                    if (query.params.includes('export_render')) return [staleExpRow];
+                    return [];
+                  }
+                  if (table === workspaces) {
+                    return [{ id: 'local_ws_1', externalWorkspaceId: 'ws_ext_stuck_1', workspaceType: 'personal' }];
+                  }
+                  return [];
+                };
+                return Object.assign(Promise.resolve(resolveRows()), {
+                  limit(n: number) {
+                    entry.limit = n;
+                    return Promise.resolve(resolveRows());
                   },
                 });
               },
@@ -916,10 +943,36 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     });
     assert.deepEqual(firstPass, { turnsLost: 1, generationsLost: 1, exportsLost: 1, turnsPruned: 2 });
 
-    // Verify 30-day retention pruning targets only terminal settled/lost rows older than TTL.
+    // Telemetry reconciliation must NEVER mutate business jobs.state.
+    assert.deepEqual(updatedTables, [trackingTurnRuns]);
+
+    // Verify media & export scans are read-only bounded SELECTs with 24h lookback and LIMIT 500.
+    const jobSelects = capturedSelectQueries.filter((q) => q.table === jobs);
+    assert.equal(jobSelects.length, 2);
+    const expectedLookbackIso = new Date(now.getTime() - DEFAULT_JOB_LOST_LOOKBACK_MS).toISOString();
+    for (const q of jobSelects) {
+      assert.equal(q.limit, DEFAULT_RECONCILE_BATCH_LIMIT);
+      assert.match(q.sql, /"updated_at" < \$/i);
+      assert.match(q.sql, /"updated_at" >= \$/i);
+      assert.ok(
+        q.params.some((p) => (p instanceof Date ? p.toISOString() : String(p)) === expectedLookbackIso),
+        'job lost scan must bind the 24h lookback floor',
+      );
+    }
+
+    // Verify workspaces lookup is batched into a single IN query (no N+1).
+    const workspaceSelects = capturedSelectQueries.filter((q) => q.table === workspaces);
+    assert.equal(workspaceSelects.length, 1);
+
+    // Verify 30-day retention pruning is bounded by LIMIT 500 and targets only terminal settled/lost rows older than TTL.
+    const turnSelects = capturedSelectQueries.filter((q) => q.table === trackingTurnRuns);
+    assert.equal(turnSelects.length, 2);
+    assert.equal(turnSelects[0]!.limit, DEFAULT_RECONCILE_BATCH_LIMIT);
+    assert.equal(turnSelects[1]!.limit, DEFAULT_RECONCILE_BATCH_LIMIT);
     const deleteWhere = capturedDeleteWhereSql[0]!;
-    assert.match(deleteWhere.sql, /"status" in \(\$1, \$2\)/i);
-    assert.match(deleteWhere.sql, /"settled_at" < \$3/);
+    assert.match(deleteWhere.sql, /"turn_id" in \(/i);
+    assert.match(deleteWhere.sql, /"status" in \(/i);
+    assert.match(deleteWhere.sql, /"settled_at" < \$/i);
     const expectedRetentionIso = new Date(now.getTime() - DEFAULT_TURN_RUNS_RETENTION_MS).toISOString();
     assert.ok(
       deleteWhere.params.some((p) => (p instanceof Date ? p.toISOString() : String(p)) === expectedRetentionIso),
@@ -927,9 +980,10 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     );
 
     // Verify the generated WHERE SQL enforces heartbeat_at cutoff AND skips live agent_turns leases.
-    const turnWhere = capturedWhereSql[0]!;
-    assert.match(turnWhere.sql, /"status" = \$1/);
-    assert.match(turnWhere.sql, /"heartbeat_at" < \$2/);
+    const turnWhere = capturedUpdateWhereSql[0]!;
+    assert.match(turnWhere.sql, /"turn_id" in \(/i);
+    assert.match(turnWhere.sql, /"status" = \$/i);
+    assert.match(turnWhere.sql, /"heartbeat_at" < \$/i);
     assert.match(turnWhere.sql, /NOT EXISTS\s*\(/i);
     assert.match(turnWhere.sql, /FROM agent_turns AS at/i);
     assert.match(turnWhere.sql, /at\.chat_id = tracking_turn_runs\.chat_id/i);
@@ -940,8 +994,7 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       'turn reconciliation WHERE clause must bind the configured turnLostTimeoutMs cutoff',
     );
 
-    // Second pass after rows transitioned -> 0 additional emissions and 0 pruned rows
-    updateCall = 0;
+    // Second pass after rows transitioned (jobs still present in read-only SELECT) -> 0 additional emissions via deterministic lost event_id dedup!
     const secondPass = await reconcileLostCloudTasks({
       db: fakeDb,
       cloudTracking: tracking,
@@ -949,6 +1002,7 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       now,
     });
     assert.deepEqual(secondPass, { turnsLost: 0, generationsLost: 0, exportsLost: 0, turnsPruned: 0 });
+    assert.deepEqual(updatedTables, [trackingTurnRuns]);
 
     // Verify env-backed internal_principals dimension export (no DB table required).
     const principalsRows = exportInternalPrincipalsDimension(
@@ -1028,8 +1082,58 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     );
     assert.equal(realSettlementAccepted, true, 'real turn completion after a lost reconciliation must not be dropped');
 
+    // Regression: a delayed media generation or export job that finishes after lost reconciliation
+    // MUST still emit its real completion event (distinct deterministic event_id from lost).
+    const delayedGenAccepted = tracking.trackGenerationFinished(
+      {
+        accountId: 'acct_stuck_1',
+        workspaceId: 'ws_ext_stuck_1',
+        workspaceType: 'personal',
+        studio: 'motion',
+        workType: 'motion',
+        surface: 'cloud_web',
+        traceId: randomUUID(),
+      },
+      {
+        generation_id: staleGenRow.id,
+        attempt_no: 1,
+        modality: 'image',
+        model_id: 'seedream-5.5',
+        model_provider: 'seedream',
+        billing_route: 'platform',
+        caller: 'user',
+        outcome: 'success',
+        duration_ms: 4_000,
+        work_id: staleGenRow.projectId,
+      },
+    );
+    assert.equal(delayedGenAccepted, true, 'real generation completion after lost reconciliation must not be dropped');
+
+    const delayedExpAccepted = tracking.trackExportFinished(
+      {
+        accountId: 'acct_stuck_1',
+        workspaceId: 'ws_ext_stuck_1',
+        workspaceType: 'personal',
+        studio: 'motion',
+        workType: 'motion',
+        surface: 'cloud_web',
+        traceId: randomUUID(),
+      },
+      {
+        export_id: staleExpRow.id,
+        attempt_no: 1,
+        work_id: staleExpRow.projectId,
+        format: 'mp4',
+        has_manual_edit: false,
+        caller: 'user',
+        outcome: 'success',
+        duration_ms: 6_000,
+      },
+    );
+    assert.equal(delayedExpAccepted, true, 'real export completion after lost reconciliation must not be dropped');
+
     await tracking.shutdown({ timeoutMs: 2000 });
-    assert.equal(capture.events.length, 4);
+    assert.equal(capture.events.length, 6);
     const lostEvents = capture.events.filter((e) => e.properties.outcome === 'lost');
     const successTurn = capture.events.find(
       (e) => e.event === 'turn_finished' && e.properties.outcome === 'success',
@@ -1254,6 +1358,8 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     broken.events.feedback_submitted!.fields.reason_tags!.maxItems = 1;
     broken.events.page_viewed!.requireTraceId = true;
     broken.events.page_viewed!.priority = 'P1';
+    broken.common.new_required_common = { type: 'string', required: true, nullable: false };
+    broken.events.work_created!.fields.new_required_field = { type: 'string', required: true, nullable: false };
 
     const failed = detectBreakingSchemaChanges(baseline, broken);
     assert.equal(failed.ok, false);
@@ -1268,6 +1374,13 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     assert.ok(failed.violations.some((v) => v.includes('tightened events.feedback_submitted.reason_tags maxItems')));
     assert.ok(failed.violations.some((v) => v.includes('tightened page_viewed requireTraceId')));
     assert.ok(failed.violations.some((v) => v.includes('changed priority of page_viewed')));
+    assert.ok(failed.violations.some((v) => v.includes('added new required field common.new_required_common')));
+    assert.ok(failed.violations.some((v) => v.includes('added new required field events.work_created.new_required_field')));
+
+    // Adding an optional field without version bump stays backward-compatible.
+    const additiveOptional = structuredClone(baseline);
+    additiveOptional.events.work_created!.fields.optional_hint = { type: 'string', required: false, nullable: false };
+    assert.equal(detectBreakingSchemaChanges(baseline, additiveOptional).ok, true);
 
     const bumped = { ...broken, schemaVersion: baseline.schemaVersion + 1 };
     assert.equal(detectBreakingSchemaChanges(baseline, bumped).ok, true);
@@ -1308,14 +1421,31 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
     });
 
     const insertedFeedbackRows: Array<Record<string, unknown>> = [];
+    const feedbackStore = new Map<string, Record<string, unknown>>();
     const fakeFeedbackDb = {
       insert() {
         return {
           values(row: Record<string, unknown>) {
-            insertedFeedbackRows.push(row);
             return {
-              onConflictDoUpdate() {
-                return Promise.resolve();
+              onConflictDoUpdate(opts: { set: Record<string, unknown> }) {
+                return {
+                  async returning() {
+                    const key = String(row.feedbackId);
+                    const existing = feedbackStore.get(key);
+                    if (existing) {
+                      if (existing.accountId !== row.accountId) {
+                        return [];
+                      }
+                      const merged = { ...existing, ...opts.set };
+                      feedbackStore.set(key, merged);
+                      insertedFeedbackRows.push(merged);
+                      return [{ feedbackId: key }];
+                    }
+                    feedbackStore.set(key, row);
+                    insertedFeedbackRows.push(row);
+                    return [{ feedbackId: key }];
+                  },
+                };
               },
             };
           },
@@ -1361,7 +1491,7 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
     const fbJson = (await fbRes.json()) as { ok: boolean; submissionId: string; feedbackId: string };
     assert.equal(fbJson.ok, true);
     assert.ok(fbJson.submissionId);
-    assert.ok(fbJson.feedbackId);
+    assert.equal(fbJson.feedbackId, 'export:acct_fb_1:exp_fb_1');
 
     // Internal tracking endpoints fail closed without valid token
     const unauthDim = await app.request('/internal/tracking/dimensions/contract-enums');
@@ -2821,5 +2951,1255 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(normalizeToolName('openmotion_game_wechat'), 'web_publish');
     assert.equal(normalizeToolName('openmotion_game_community'), 'opendesign_search');
     assert.equal(normalizeToolName('openmotion_get_skill'), 'opendesign_templates');
+  });
+
+  it('Fix 1: deployment manifests wire APP_TRACKING_ENV and tracking governance vars safely while keeping worker-render isolated', async () => {
+    const configmap = await readFile(path.resolve('deploy/k8s/configmap.yaml'), 'utf8');
+    const apiDeploy = await readFile(path.resolve('deploy/k8s/api-deployment.yaml'), 'utf8');
+    const mediaDeploy = await readFile(path.resolve('deploy/k8s/worker-media-deployment.yaml'), 'utf8');
+    const renderDeploy = await readFile(path.resolve('deploy/k8s/worker-render-deployment.yaml'), 'utf8');
+    const compose = await readFile(path.resolve('deploy/docker-compose.services.yml'), 'utf8');
+    const envExample = await readFile(path.resolve('deploy/services.env.example'), 'utf8');
+
+    for (const key of [
+      'APP_TRACKING_ENV',
+      'APP_TRACKING_PROD_HOSTS',
+      'APP_TRACKING_COLD_ARCHIVE_ENABLED',
+      'APP_TRACKING_INTERNAL_EMAIL_DOMAINS',
+    ]) {
+      assert.match(configmap, new RegExp(`${key}:`), `configmap.yaml must define ${key}`);
+      assert.match(apiDeploy, new RegExp(`name: ${key}`), `api-deployment.yaml must wire ${key}`);
+      assert.match(compose, new RegExp(`${key}:`), `docker-compose.services.yml must wire ${key}`);
+      assert.match(envExample, new RegExp(`^${key}=`, 'm'), `services.env.example must define ${key}`);
+    }
+    for (const key of ['APP_TRACKING_ENV', 'APP_TRACKING_PROD_HOSTS', 'APP_TRACKING_INTERNAL_EMAIL_DOMAINS']) {
+      assert.match(mediaDeploy, new RegExp(`name: ${key}`), `worker-media-deployment.yaml must wire ${key}`);
+      assert.match(renderDeploy, new RegExp(`name: ${key}`), `worker-render-deployment.yaml must wire ${key}`);
+    }
+    assert.match(apiDeploy, /name: OPENDESIGN_INTERNAL_API_TOKEN/);
+    assert.match(mediaDeploy, /name: OPENDESIGN_INTERNAL_API_TOKEN/);
+    assert.doesNotMatch(renderDeploy, /name: OPENDESIGN_/, 'worker-render must never receive OPENDESIGN_* secrets');
+    assert.match(envExample, /^APP_TRACKING_ENV=development$/m);
+    assert.match(compose, /APP_TRACKING_ENV:\s*\$\{APP_TRACKING_ENV:-development\}/);
+
+    // Base configmap values with tracking disabled must pass parseConfig() without crashing.
+    const baseProdEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: 'production',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: 'https://amr-api.open-design.ai/api/auth',
+      OIDC_CLIENT_ID: 'openmotion-web',
+      SESSION_SECRET: 's'.repeat(32),
+      MODEL_GATEWAY_MODE: 'opendesign',
+      OPENDESIGN_INTERNAL_API_TOKEN: 't'.repeat(32),
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+      APP_TRACKING_ENABLED: '0',
+      APP_TRACKING_ENV: '',
+      APP_POSTHOG_TOKEN: '',
+    };
+    assert.doesNotThrow(() => parseConfig(baseProdEnv));
+
+    // Enabling a sink in production without APP_TRACKING_ENV must still fail closed.
+    assert.throws(
+      () =>
+        parseConfig({
+          ...baseProdEnv,
+          APP_TRACKING_ENABLED: '1',
+          APP_POSTHOG_TOKEN: ['phc', 'testtoken123456'].join('_'),
+          APP_TRACKING_ENV: '',
+        }),
+      /Missing APP_TRACKING_ENV/,
+    );
+
+    // Setting APP_TRACKING_ENV=production allows startup cleanly.
+    const parsedProd = parseConfig({
+      ...baseProdEnv,
+      APP_TRACKING_ENABLED: '1',
+      APP_POSTHOG_TOKEN: ['phc', 'testtoken123456'].join('_'),
+      APP_TRACKING_ENV: 'production',
+    });
+    assert.equal(parsedProd.APP_TRACKING_ENV, 'production');
+  });
+
+  it('Fix 3: public share page stays 200 OK when getShareTrackingMeta throws 503, and onTurnStarted never blocks chat hot path', async () => {
+    const capture = createPosthogCapture();
+    const cloudTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const slug = randomUUID();
+    const rawHtml = Buffer.from('<!doctype html><html><body><h1>Playable Game</h1></body></html>');
+
+    const routes = publicPreviewRoutes(
+      'game',
+      {
+        origin: 'https://share.open-design.ai',
+        async readShare() {
+          return rawHtml;
+        },
+        async getShareTrackingMeta() {
+          throw new CloudError('SERVICE_UNAVAILABLE', 'Database temporarily unavailable', { status: 503 });
+        },
+      },
+      'https://app.open-design.ai',
+      { cloudTracking },
+    );
+
+    const app = new Hono();
+    app.route('/share/game', routes);
+    const res = await app.request(`/share/game/${slug}/index.html`);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), rawHtml.toString('utf8'));
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+
+    // onTurnStarted when tracking is disabled performs ZERO DB calls.
+    let disabledDbCalls = 0;
+    const countingDb = {
+      select() {
+        disabledDbCalls += 1;
+        throw new Error('select must not run when tracking is disabled');
+      },
+      insert() {
+        disabledDbCalls += 1;
+        throw new Error('insert must not run when tracking is disabled');
+      },
+    } as unknown as Database;
+
+    const baseCfg = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const disabledApp = createApiApp({
+      config: baseCfg,
+      db: countingDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: new InMemoryAuthStore(),
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: { NODE_ENV: 'test', APP_TRACKING_ENABLED: '0' },
+    });
+    const disabledRes = await disabledApp.cloudTrackingHooks.onTurnStarted(
+      {
+        accountId: 'acct_off',
+        externalWorkspaceId: 'ws_off',
+        workspaceType: 'personal',
+      },
+      {
+        turnId: 'turn_off_1',
+        chatId: 'chat_off_1',
+        workId: 'work_off_1',
+        workType: 'game',
+        studio: 'game',
+        turnIndex: 1,
+        attachmentCount: 0,
+        attachmentKinds: [],
+        traceId: 'trace_off_1',
+      },
+    );
+    assert.deepEqual(disabledRes, { isWorkUsableBeforeTurn: false });
+    assert.equal(disabledDbCalls, 0);
+
+    // onTurnStarted when enabled bounds isWorkUsable lookup (150ms fallback) and fires-and-forgets INSERT.
+    let insertStarted = false;
+    const slowDb = {
+      select() {
+        return {
+          from() {
+            return {
+              where() {
+                return {
+                  limit() {
+                    return new Promise(() => {
+                      // Intentionally never settles to verify timeout guard.
+                    });
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+      insert() {
+        insertStarted = true;
+        return {
+          values() {
+            return {
+              onConflictDoNothing() {
+                return new Promise(() => {
+                  // Intentionally never settles to verify non-blocking fire-and-forget.
+                });
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const enabledCapture = createPosthogCapture();
+    const enabledApp = createApiApp({
+      config: baseCfg,
+      db: slowDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: new InMemoryAuthStore(),
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: enabledCapture.fetchFn },
+    });
+
+    const t0 = Date.now();
+    const fastRes = await enabledApp.cloudTrackingHooks.onTurnStarted(
+      {
+        accountId: 'acct_fast',
+        externalWorkspaceId: 'ws_fast',
+        workspaceType: 'personal',
+      },
+      {
+        turnId: 'turn_fast_1',
+        chatId: 'chat_fast_1',
+        workId: 'work_fast_1',
+        workType: 'game',
+        studio: 'game',
+        turnIndex: 1,
+        attachmentCount: 0,
+        attachmentKinds: [],
+        traceId: 'trace_fast_1',
+      },
+    );
+    const elapsedMs = Date.now() - t0;
+    assert.deepEqual(fastRes, { isWorkUsableBeforeTurn: false });
+    assert.equal(insertStarted, true);
+    assert.ok(elapsedMs < 600, `onTurnStarted should return promptly after timeout guard (took ${elapsedMs}ms)`);
+    await enabledApp.cloudTracking.shutdown({ timeoutMs: 2000 });
+  });
+
+  it('Fix 4: POST /motion-api/feedback enforces owner authorization (403 on cross-account overwrite) and fails closed on DB error', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const capture = createPosthogCapture();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+
+    const userA = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_fb_a',
+      appUserId: 'acct_fb_a',
+      email: 'a@example.test',
+      displayName: 'User A',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_fb_a',
+      workspaceName: 'A Personal',
+      role: 'owner',
+    });
+    const userB = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_fb_b',
+      appUserId: 'acct_fb_b',
+      email: 'b@example.test',
+      displayName: 'User B',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_fb_b',
+      workspaceName: 'B Personal',
+      role: 'owner',
+    });
+    const sessionA = await createBrowserSession(store, { userId: userA.user.id, workspaceId: userA.workspace.id });
+    const sessionB = await createBrowserSession(store, { userId: userB.user.id, workspaceId: userB.workspace.id });
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: 'https://amr-api.open-design.ai/api/auth',
+      OIDC_CLIENT_ID: 'openmotion-web',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const rowsByFeedbackId = new Map<string, Record<string, unknown>>();
+    let failNextWrite = false;
+    const fakeDb = {
+      insert() {
+        return {
+          values(row: Record<string, unknown>) {
+            return {
+              onConflictDoUpdate(opts: { set: Record<string, unknown> }) {
+                return {
+                  async returning() {
+                    if (failNextWrite) {
+                      throw new Error('PG connection reset');
+                    }
+                    const id = String(row.feedbackId);
+                    const existing = rowsByFeedbackId.get(id);
+                    if (existing) {
+                      if (existing.accountId !== row.accountId) {
+                        return [];
+                      }
+                      const updated = { ...existing, ...opts.set };
+                      rowsByFeedbackId.set(id, updated);
+                      return [{ feedbackId: id }];
+                    }
+                    rowsByFeedbackId.set(id, row);
+                    return [{ feedbackId: id }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+
+    const { app, cloudTracking } = createApiApp({
+      config,
+      db: fakeDb,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: store,
+      authCache: cache,
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+
+    // 1. User A writes feedback with explicit feedbackId.
+    const resA = await app.request('/motion-api/feedback', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${sessionA.token}`,
+      },
+      body: JSON.stringify({
+        feedbackId: 'fb_target_1',
+        feedbackScene: 'turn',
+        action: 'rate',
+        rating: 'positive',
+        chatId: 'chat_1',
+        turnId: 'turn_1',
+        note: 'User A private note',
+      }),
+    });
+    assert.equal(resA.status, 201);
+
+    // 2. User B attempts to overwrite User A's feedbackId -> HTTP 403 Forbidden, row untouched, 0 events emitted.
+    const resB = await app.request('/motion-api/feedback', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${sessionB.token}`,
+      },
+      body: JSON.stringify({
+        feedbackId: 'fb_target_1',
+        feedbackScene: 'turn',
+        action: 'update',
+        rating: 'negative',
+        chatId: 'chat_1',
+        turnId: 'turn_1',
+        note: 'Attacker overwrite',
+      }),
+    });
+    assert.equal(resB.status, 403);
+    assert.equal(rowsByFeedbackId.get('fb_target_1')?.accountId, 'acct_fb_a');
+    assert.equal(rowsByFeedbackId.get('fb_target_1')?.rating, 'positive');
+    assert.equal(rowsByFeedbackId.get('fb_target_1')?.note, 'User A private note');
+
+    // 3. DB write failure returns HTTP 500 and emits 0 feedback_submitted events.
+    failNextWrite = true;
+    const resDbFail = await app.request('/motion-api/feedback', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${sessionB.token}`,
+      },
+      body: JSON.stringify({
+        feedbackScene: 'work',
+        action: 'rate',
+        rating: 'positive',
+        workId: 'work_db_fail_1',
+      }),
+    });
+    assert.equal(resDbFail.status, 500);
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, 1, 'Only User A succeeded; 403 and 500 must emit 0 events');
+    assert.equal(capture.events[0]!.properties.account_id, 'acct_fb_a');
+  });
+
+  it('Fix 5: /auth/login and /auth/one-tap/exchange respect DNT and Sec-GPC and preserve motion_web protocol surface', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const AMR_ONE_TAP_URL = 'http://amr-api.internal:18080';
+    const ONE_TAP_TOKEN = 'onetap-internal-secret-token';
+    const historicalDeviceId = '44444444-4444-4444-8444-444444444444';
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const oidc = new OidcService(
+      {
+        issuer: 'https://amr-api.open-design.ai/api/auth',
+        clientId: 'openmotion-web',
+        clientSecret: 'client-secret-test',
+        callbackUrl: `${PUBLIC_ORIGIN}/auth/callback`,
+        scopes: 'openid profile email',
+        claimSub: 'sub',
+        claimEmail: 'email',
+        claimName: 'name',
+        fetcher: async () =>
+          Response.json({
+            issuer: 'https://amr-api.open-design.ai/api/auth',
+            authorization_endpoint: 'https://amr-api.open-design.ai/api/auth/oauth2/authorize',
+            token_endpoint: 'https://amr-api.open-design.ai/api/auth/oauth2/token',
+            jwks_uri: 'https://amr-api.open-design.ai/api/auth/jwks',
+          }),
+      },
+      cache,
+    );
+
+    const exchangeRequests: Array<{ headers: Headers; body: Record<string, unknown> }> = [];
+    const amrIdentity = new AmrIdentityClient({
+      apiUrl: 'https://amr-api.open-design.ai',
+      internalToken: 'amr-internal-token',
+      oneTapApiUrl: AMR_ONE_TAP_URL,
+      oneTapInternalToken: ONE_TAP_TOKEN,
+      cache,
+      fetcher: async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = new Headers(init?.headers);
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        if (url.endsWith('/one-tap/challenge')) {
+          return Response.json({
+            challengeId: 'otc_dnt_1',
+            nonce: 'nonce_dnt_1',
+            clientId: 'gid-dnt',
+            expiresAt: '2026-12-09T00:00:00.000Z',
+          });
+        }
+        if (url.endsWith('/one-tap/exchange')) {
+          exchangeRequests.push({ headers, body });
+          return Response.json({
+            ok: true,
+            authUserId: 'ba_dnt_1',
+            appUserId: 'acct_dnt_1',
+            email: 'dnt@example.test',
+            name: 'DNT User',
+            isNewUser: false,
+            planTier: 'free',
+          });
+        }
+        if (url.includes('/api/internal/identity/ba_dnt_1')) {
+          return Response.json({
+            active: true,
+            status: 'active',
+            authUserId: 'ba_dnt_1',
+            appUserId: 'acct_dnt_1',
+            email: 'dnt@example.test',
+            name: 'DNT User',
+            workspace: {
+              workspaceId: 'ws_amr_dnt_1',
+              workspaceName: 'DNT Personal',
+              workspaceType: 'personal',
+              workspaceMemberId: 'wm_dnt_1',
+              role: 'owner',
+              lifecycleState: 'active',
+              effectiveWriteAccess: 'writable',
+            },
+          });
+        }
+        return Response.json({ error: 'unexpected' }, { status: 404 });
+      },
+    });
+
+    const authApp = createAuthRoutes({
+      config: parseConfig({
+        NODE_ENV: 'test',
+        WORKER_ROLE: 'api',
+        APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+        AUTH_MODE: 'oidc',
+        OIDC_ISSUER: 'https://amr-api.open-design.ai/api/auth',
+        OIDC_CLIENT_ID: 'openmotion-web',
+        SESSION_SECRET: 's'.repeat(32),
+        MODEL_GATEWAY_MODE: 'mock',
+        DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+        REDIS_URL: 'redis://127.0.0.1:6379',
+      }),
+      store,
+      cache,
+      oidc,
+      amrIdentity,
+    });
+
+    // /auth/login with DNT: 1 or Sec-GPC: 1 must NOT forward historical od_device_id cookie.
+    for (const privacyHeader of [
+      ['dnt', '1'],
+      ['sec-gpc', '1'],
+    ] as const) {
+      const loginRes = await authApp.request('/auth/login?returnTo=/', {
+        headers: {
+          Cookie: `od_device_id=${historicalDeviceId}`,
+          [privacyHeader[0]]: privacyHeader[1],
+        },
+      });
+      assert.equal(loginRes.status, 302);
+      const location = new URL(loginRes.headers.get('location')!);
+      assert.equal(location.searchParams.get('device_id'), null);
+    }
+
+    // /auth/one-tap with Sec-GPC: 1 sends motion_web in protocol body, cloud_web in header, and omits od_device_id.
+    const chRes = await authApp.request('/auth/one-tap/challenge', {
+      method: 'POST',
+      headers: { Origin: PUBLIC_ORIGIN },
+    });
+    assert.equal(chRes.status, 200);
+    const challengeCookie = chRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith(`${oneTapChallengeCookieName('otc_dnt_1')}=`))!
+      .split(';')[0]!;
+
+    const exRes = await authApp.request('/auth/one-tap', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        'sec-gpc': '1',
+        Cookie: `${challengeCookie}; od_device_id=${historicalDeviceId}`,
+      },
+      body: JSON.stringify({
+        challengeId: 'otc_dnt_1',
+        idToken: 'fake-id-token',
+        attribution: { deviceId: historicalDeviceId, hookId: 'onetap_prompt' },
+      }),
+    });
+    assert.equal(exRes.status, 200);
+    assert.equal(exchangeRequests.length, 1);
+    const exReq = exchangeRequests[0]!;
+    assert.equal(exReq.body.surface, 'motion_web');
+    assert.equal(exReq.headers.get('x-od-surface'), 'cloud_web');
+    assert.equal(exReq.headers.get('x-od-device-id'), null);
+    assert.equal((exReq.body.attribution as Record<string, unknown> | undefined)?.deviceId, undefined);
+  });
+
+  it('Fix 6: didPlaytestClientsPass inspects assertions array elements and since_created_ms handles 60-day bigint values', async () => {
+    assert.equal(
+      didPlaytestClientsPass([
+        {
+          assertions: [
+            { name: 'boot', passed: true },
+            { name: 'selfTest_win', passed: false },
+          ],
+          consoleErrors: [],
+        },
+      ]),
+      false,
+      'a failed assertion item inside the assertions array must NOT mark the work usable',
+    );
+    assert.equal(
+      didPlaytestClientsPass([
+        {
+          assertions: [{ name: 'boot', passed: true }],
+          consoleErrors: ['Uncaught TypeError'],
+        },
+      ]),
+      false,
+    );
+    assert.equal(
+      didPlaytestClientsPass([
+        {
+          assertions: [
+            { name: 'boot', passed: true },
+            { name: 'selfTest_win', passed: true },
+          ],
+          consoleErrors: [],
+        },
+      ]),
+      true,
+    );
+
+    // 60-day-old work exceeds PG int4 max (2,147,483,647 ms -> 24.86 days).
+    const sixtyDaysMs = 60 * 24 * 60 * 60 * 1000;
+    assert.ok(sixtyDaysMs > 2_147_483_647);
+    const createdAt = new Date('2026-10-01T00:00:00.000Z');
+    const usableAt = new Date(createdAt.getTime() + sixtyDaysMs);
+    const milestones = new WorkUsableMilestoneService();
+    await milestones.recordWorkCreated({
+      workId: 'work_60d_old',
+      workType: 'game',
+      studio: 'game',
+      createMode: 'brief',
+      createdAt,
+    });
+    const res = await milestones.recordUsableReached({
+      workId: 'work_60d_old',
+      workType: 'game',
+      dedupKey: 'playtest:60d',
+      verification: 'playtest_passed',
+      now: usableAt,
+    });
+    assert.equal(res.inserted, true);
+    assert.equal(res.sinceCreatedMs, sixtyDaysMs);
+
+    // Verify SQL migration and Drizzle schema use bigint for since_created_ms.
+    const migrationSql = await readFile(path.resolve('src/db/migrations/0015_tracking_v2.sql'), 'utf8');
+    assert.match(migrationSql, /"since_created_ms"\s+bigint\s+DEFAULT\s+0\s+NOT\s+NULL/i);
+    assert.equal(workUsableMilestones.sinceCreatedMs.getSQLType(), 'bigint');
+
+    // Verify emitted work_usable_reached event passes full v2 validation with 60-day ms value.
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const accepted = tracking.trackWorkUsableReached(
+      {
+        accountId: 'acct_60d',
+        workspaceId: 'ws_60d',
+        workspaceType: 'personal',
+        studio: 'game',
+        workType: 'game',
+        surface: 'cloud_web',
+      },
+      {
+        work_id: 'work_60d_old',
+        usable_seq: 1,
+        verification: 'playtest_passed',
+        since_created_ms: sixtyDaysMs,
+      },
+    );
+    assert.equal(accepted, true);
+    await tracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events[0]!.properties.since_created_ms, sixtyDaysMs);
+  });
+
+  it('Fix 7: Pilot turn_id matches canonically across tool/turn events and media resume/retry_save increments persisted attempt_no', async () => {
+    // 7a. Canonical Pilot turn_id alignment (matches pilotInputRequestId(chatId, requestId))
+    const chatId = 'sa-chat-pilot-1';
+    const requestId = 'req-pilot-1';
+    const pilotReqId = `og-turn:${chatId}:${requestId}`;
+    assert.equal(canonicalV2TurnId(pilotReqId), pilotReqId);
+    const overlongReqId = `og-turn:${chatId}:${'r'.repeat(130)}`;
+    const hashedTurnId = canonicalV2TurnId(overlongReqId);
+    assert.ok(hashedTurnId && hashedTurnId.length <= 128);
+    assert.equal(canonicalV2TurnId(overlongReqId), hashedTurnId);
+
+    // 7b. Media failure (attempt 1) -> resumeJob (persists attemptNo=2) -> worker success (attempt 2) emits BOTH events!
+    const capture = createPosthogCapture();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const projected = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_media_retry',
+      appUserId: 'acct_media_retry',
+      email: 'media@example.test',
+      displayName: 'Media Creator',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_media_retry',
+      workspaceName: 'Personal',
+      role: 'owner',
+    });
+
+    const jobId = randomUUID();
+    const workspaceId = projected.workspace.id;
+    let storedJob: Record<string, unknown> = {
+      id: jobId,
+      workspaceId,
+      projectId: null,
+      kind: 'media_generate',
+      state: 'queued',
+      stage: 'queued',
+      progress: 0,
+      versionId: null,
+      revision: null,
+      workId: null,
+      requestId: 'req-media-retry-1',
+      idempotencyKey: 'req-media-retry-1',
+      requestHash: 'a'.repeat(64),
+      inputPayload: {
+        modality: 'image',
+        mode: 'text-to-image',
+        modelId: 'seedream-5.5',
+        modelProvider: 'opendesign_gateway',
+        billingRoute: 'platform',
+        attemptNo: 1,
+        caller: 'user',
+        studio: 'motion',
+        workType: 'none',
+        prompt: 'sunset mountain',
+        parameters: {},
+        assetName: 'Sunset',
+        references: [],
+        accountId: 'acct_media_retry',
+        externalWorkspaceId: 'ws_ext_media_retry',
+        workspaceType: 'personal',
+      },
+      resultJson: null,
+      remoteId: 'remote-task-1',
+      remoteTerminal: false,
+      savePending: false,
+      failureStage: null,
+      errorCode: null,
+      errorMessage: null,
+      workerId: null,
+      claimToken: null,
+      deadlineAt: null,
+      startedAt: null,
+      terminalAt: null,
+      deletedAt: null,
+      createdAt: new Date('2026-12-08T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-08T10:00:00.000Z'),
+    };
+
+    const fakeMediaDb = {
+      select() {
+        return {
+          from(table: unknown) {
+            return {
+              where() {
+                const rows =
+                  table === workspaces
+                    ? [{ id: workspaceId, externalWorkspaceId: 'ws_ext_media_retry', workspaceType: 'personal' }]
+                    : table === jobs
+                      ? [storedJob]
+                      : [];
+                return Object.assign(Promise.resolve(rows), {
+                  limit() {
+                    return Promise.resolve(rows);
+                  },
+                  for() {
+                    return {
+                      limit() {
+                        return Promise.resolve(rows);
+                      },
+                    };
+                  },
+                });
+              },
+            };
+          },
+        };
+      },
+      insert() {
+        return {
+          values() {
+            return Promise.resolve([]);
+          },
+        };
+      },
+      update(table: unknown) {
+        return {
+          set(patch: Record<string, unknown>) {
+            return {
+              where() {
+                if (table === jobs) {
+                  const merged: Record<string, unknown> = { ...storedJob };
+                  for (const [k, v] of Object.entries(patch)) {
+                    if (v && typeof v === 'object' && 'queryChunks' in (v as Record<string, unknown>)) {
+                      merged[k] = new Date();
+                    } else {
+                      merged[k] = v;
+                    }
+                  }
+                  storedJob = merged;
+                  return Object.assign(Promise.resolve([storedJob]), {
+                    returning() {
+                      return Promise.resolve([storedJob]);
+                    },
+                  });
+                }
+                return Object.assign(Promise.resolve([]), {
+                  returning() {
+                    return Promise.resolve([]);
+                  },
+                });
+              },
+            };
+          },
+        };
+      },
+      async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        return fn(fakeMediaDb);
+      },
+    } as unknown as Database;
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
+      AUTH_MODE: 'dev',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const { services, cloudTracking } = createApiApp({
+      config,
+      db: fakeMediaDb,
+      storage: {} as StoragePort,
+      queues: {
+        enqueueMediaGenerate: async () => ({ id: 'q-1' }),
+        enqueueRenderExport: async () => ({ id: 'q-2' }),
+        renderExport: { getJob: async () => null },
+      } as unknown as ApiQueuesPort,
+      eventBus: {
+        publish: async () => {},
+        subscribe: async () => async () => {},
+      } as unknown as ApiEventBusPort,
+      authStore: store,
+      authCache: cache,
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+
+    const mediaAuth: AuthContext = {
+      userId: projected.user.id,
+      appUserId: 'acct_media_retry',
+      workspaceId,
+      externalWorkspaceId: 'ws_ext_media_retry',
+      workspaceType: 'personal',
+      role: 'owner',
+      authMode: 'dev',
+      authMethod: 'session_cookie',
+      scopes: ['projects:read', 'projects:write', 'assets:write'],
+    };
+
+    // Attempt 1 fails in media worker (upstream poll failure) while keeping remoteId active.
+    const logger = createLogger({ level: 'error' });
+    await assert.rejects(
+      () =>
+        processMediaGenerateJob(
+          {
+            db: fakeMediaDb,
+            storage: {} as StoragePort,
+            eventBus: { publish: async () => 1, subscribe: async () => async () => {} },
+            logger,
+            workerId: 'worker-media-1',
+            cloudTracking,
+            pollIntervalMs: 1,
+            maxPollMs: 50,
+            gateway: {
+              providerId: 'opendesign',
+              async listMediaModels() {
+                return [];
+              },
+              async uploadReference() {
+                return { remoteAssetId: 'ref-1' };
+              },
+              async submitTask() {
+                return { remoteTaskId: 'remote-task-1' };
+              },
+              async pollTask() {
+                return {
+                  remoteTaskId: 'remote-task-1',
+                  status: 'failed',
+                  error: { code: 'UPSTREAM_TIMEOUT', message: 'Upstream timed out', retryable: true },
+                };
+              },
+              async downloadOutput() {
+                throw new Error('not called');
+              },
+            },
+          },
+          'generate_media',
+          { jobId, workspaceId },
+        ),
+      /Upstream timed out/,
+    );
+    assert.equal(storedJob.state, 'failed');
+    storedJob.remoteTerminal = false;
+
+    // Resume job via API -> persists incremented attemptNo = 2 in jobs.inputPayload.
+    await services.mediaJobs.resumeJob(mediaAuth, jobId, 'resume-req-1');
+    assert.equal((storedJob.inputPayload as Record<string, unknown>).attemptNo, 2);
+    assert.equal(storedJob.state, 'queued');
+
+    // Attempt 2 runs on the real media worker via resume_generation and succeeds with attempt_no = 2!
+    const tmpMediaDir = await mkdtemp(path.join(os.tmpdir(), 'od-media-retry-'));
+    try {
+      const resumeResult = await processMediaGenerateJob(
+        {
+          db: fakeMediaDb,
+          storage: {} as StoragePort,
+          eventBus: { publish: async () => 1, subscribe: async () => async () => {} },
+          logger,
+          workerId: 'worker-media-1',
+          cloudTracking,
+          pollIntervalMs: 1,
+          maxPollMs: 50,
+          tmpBaseDir: tmpMediaDir,
+          probeMedia: async () => ({
+            modality: 'image',
+            mimeType: 'image/png',
+            extension: 'png',
+            sizeBytes: 12,
+            width: 512,
+            height: 512,
+          }),
+          generateThumbnailBuffer: async () => null,
+          library: {
+            async put() {
+              return { projectId: randomUUID(), path: 'assets/generated.png', revision: 'rev-1', size: 12 };
+            },
+            async remove() {},
+          } as never,
+          gateway: {
+            providerId: 'opendesign',
+            async listMediaModels() {
+              return [];
+            },
+            async uploadReference() {
+              return { remoteAssetId: 'ref-1' };
+            },
+            async submitTask() {
+              throw new Error('resume_generation must not re-submit');
+            },
+            async pollTask() {
+              return {
+                remoteTaskId: 'remote-task-1',
+                status: 'succeeded',
+                outputs: [{ inlineBytes: Buffer.from('fake-png-bin'), mimeType: 'image/png' }],
+              };
+            },
+            async downloadOutput() {
+              throw new Error('inlineBytes used');
+            },
+          },
+        },
+        'resume_generation',
+        { jobId, workspaceId, remoteId: 'remote-task-1' },
+      );
+      assert.equal(resumeResult.state, 'completed');
+    } finally {
+      await rm(tmpMediaDir, { recursive: true, force: true });
+    }
+
+    // Also verify retry_save increments persisted attemptNo to 3, and cancelling while queued emits attempt_no = 3 cancelled.
+    storedJob.state = 'failed';
+    storedJob.savePending = true;
+    await (
+      services.mediaJobs as unknown as {
+        handleMediaAction: (auth: AuthContext, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+      }
+    ).handleMediaAction(mediaAuth, {
+      action: 'retry_save',
+      jobId,
+      requestId: 'retry-save-req-1',
+    });
+    assert.equal((storedJob.inputPayload as Record<string, unknown>).attemptNo, 3);
+    assert.equal(storedJob.state, 'queued');
+
+    await services.mediaJobs.cancelJob(mediaAuth, jobId);
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+    const genEvents = capture.events.filter((e) => e.event === 'generation_finished');
+    assert.equal(genEvents.length, 3);
+    assert.deepEqual(
+      genEvents.map((e) => [e.properties.attempt_no, e.properties.outcome]),
+      [
+        [1, 'failure'],
+        [2, 'success'],
+        [3, 'cancelled'],
+      ],
+    );
+  });
+
+  it('Fix 8: cross-repo prod hosts, credential/Luhn/URL sanitization, template clone/duplicate work_created, and queued export cancel', async () => {
+    // 8a. Cross-repo prod host allowlist accepts all 5 newly aligned AMR hosts.
+    const prodCapture = createPosthogCapture();
+    const prodTracking = createCloudTracking(
+      '2.2.0',
+      {
+        APP_TRACKING_ENABLED: '1',
+        APP_TRACKING_ENV: 'production',
+        APP_POSTHOG_TOKEN: ['phc', 'prodhosttest123'].join('_'),
+      },
+      { posthogFetch: prodCapture.fetchFn },
+    );
+    for (const host of [
+      'cloud.open-design.ai',
+      'console.open-design.ai',
+      'api.open-design.ai',
+      'amr-api.open-design.ai',
+      'go.open-design.ai',
+    ]) {
+      const accepted = prodTracking.acceptBrowserBatch(
+        {
+          events: [
+            {
+              event_id: randomUUID(),
+              event_name: 'page_viewed',
+              schema_version: 2,
+              occurred_at: new Date().toISOString(),
+              emitter: 'client',
+              product: 'opendesign',
+              surface: 'cloud_web',
+              device_id: randomUUID(),
+              visit_id: randomUUID(),
+              properties: { page: 'explore' },
+            },
+          ],
+        },
+        { origin: `https://${host}` },
+      );
+      assert.equal(accepted, 1, `production allowlist must accept ${host}`);
+    }
+    await prodTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(prodCapture.events.length, 5);
+
+    // 8b. Sanitization rejects credentials, Luhn credit cards, and URLs while preserving valid UUIDs and turn IDs.
+    const synthSk = ['sk', 'live', 'abcdef123456'].join('_');
+    const synthPk = ['pk', 'live', 'abcdef123456'].join('_');
+    const synthGhp = ['ghp', '1234567890abcd'].join('_');
+    const synthBearer = ['Bearer', 'secretToken99'].join(' ');
+    const synthJwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0In0'].join('.');
+    const synthCard = ['4111', '1111', '1111', '1111'].join('-');
+    const synthCardCompact = ['4111', '1111', '1111', '1111'].join('');
+
+    for (const bad of [synthSk, synthPk, synthGhp, synthJwt, synthCard, synthCardCompact, 'https://evil.example/id']) {
+      assert.equal(sanitizeV2EntityId(bad), undefined, `sanitizeV2EntityId must reject ${bad.slice(0, 6)}...`);
+    }
+    for (const bad of [synthSk, synthPk, synthGhp, synthBearer, synthJwt, synthCard, 'visit https://evil.example now']) {
+      assert.equal(sanitizeV2ShortText(bad), undefined, `sanitizeV2ShortText must reject ${bad.slice(0, 6)}...`);
+    }
+    assert.equal(sanitizeV2EntityId('55555555-5555-4555-8555-555555555555'), '55555555-5555-4555-8555-555555555555');
+    assert.equal(sanitizeV2EntityId('og-turn:chat-1:req-1'), 'og-turn:chat-1:req-1');
+    const badEventCheck = validateV2Event({
+      event_id: randomUUID(),
+      event_name: 'page_viewed',
+      schema_version: 2,
+      occurred_at: new Date().toISOString(),
+      received_at: new Date().toISOString(),
+      emitter: 'client',
+      product: 'opendesign',
+      surface: 'cloud_web',
+      app_version: '2.2.0',
+      app_commit: '1234567',
+      env: 'test',
+      account_id: null,
+      workspace_id: null,
+      workspace_type: 'none',
+      distinct_id: randomUUID(),
+      is_internal: false,
+      is_bot: false,
+      studio: 'none',
+      work_type: 'none',
+      device_id: randomUUID(),
+      visit_id: randomUUID(),
+      locale: null,
+      timezone: null,
+      utc_offset_minutes: null,
+      country: null,
+      region: null,
+      device_type: null,
+      os: null,
+      browser: null,
+      page: 'explore',
+      utm_campaign: synthCard,
+    });
+    assert.equal(badEventCheck.ok, false);
+
+    // 8f. Template clone/open, project duplicate, and queued export cancel emit v2 events.
+    const covCapture = createPosthogCapture();
+    const covTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: covCapture.fetchFn });
+    const actorAuth: AuthContext = {
+      userId: randomUUID(),
+      appUserId: 'acct_cov_1',
+      workspaceId: randomUUID(),
+      externalWorkspaceId: 'ws_ext_cov_1',
+      workspaceType: 'personal',
+      role: 'owner',
+      authMode: 'oidc',
+      authMethod: 'session_cookie',
+      scopes: ['projects:read', 'projects:write', 'exports:write'],
+    };
+
+    let cloneCall = 0;
+    const catalogApp = new Hono();
+    catalogApp.use('*', async (c, next) => {
+      c.set('auth' as never, actorAuth as never);
+      await next();
+    });
+    catalogApp.route(
+      '/motion-api',
+      createCatalogRoutes({
+        basePath: '',
+        cloudTracking: covTracking,
+        catalog: {
+          async cloneTemplateToProject() {
+            cloneCall += 1;
+            return {
+              projectId: cloneCall === 1 ? 'proj_tpl_1' : 'proj_tpl_1',
+              sessionId: 'sess_tpl_1',
+              artifactId: 'art_tpl_1',
+              title: 'Cloned',
+              revision: 'rev_1',
+              versionId: 'ver_1',
+              versionNumber: 1,
+              historySeq: 1,
+              activeProjectId: 'proj_tpl_1',
+              templateId: 'hero-launch',
+              replayed: cloneCall > 1,
+              files: [],
+            };
+          },
+        } as never,
+      }),
+    );
+
+    const cloneRes1 = await catalogApp.request('/motion-api/templates/hero-launch/clone', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'req-clone-1' }),
+    });
+    assert.equal(cloneRes1.status, 201);
+    const cloneRes2 = await catalogApp.request('/motion-api/templates/hero-launch/open', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'req-clone-1' }),
+    });
+    assert.equal(cloneRes2.status, 200);
+
+    const projectsApp = createProjectsRouter({
+      workspace: {} as never,
+      files: {} as never,
+      history: {} as never,
+      assetNames: {} as never,
+      workRounds: {} as never,
+      cloudTracking: covTracking,
+      resolveAuth: () => actorAuth,
+      archives: {
+        async duplicateProject() {
+          return {
+            projectId: 'proj_dup_1',
+            sessionId: 'sess_dup_1',
+            artifactId: 'art_dup_1',
+            title: 'Copy',
+            revision: 'rev_2',
+            versionId: 'ver_2',
+            versionNumber: 1,
+            historySeq: 1,
+            activeProjectId: 'proj_dup_1',
+            replayed: false,
+          };
+        },
+      } as never,
+    });
+
+    const dupRes = await projectsApp.request('/motion-api/projects/proj_src_1/duplicate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'req-dup-1' }),
+    });
+    assert.equal(dupRes.status, 201);
+
+    const queuedExportId = randomUUID();
+    const queuedExportProjectId = randomUUID();
+    const exportRow = {
+      id: queuedExportId,
+      workspaceId: actorAuth.workspaceId,
+      projectId: queuedExportProjectId,
+      kind: 'export_render',
+      state: 'queued',
+      stage: 'queued',
+      progress: 0,
+      versionId: randomUUID(),
+      revision: 'a'.repeat(64),
+      requestId: 'req-exp-cancel-1',
+      idempotencyKey: 'req-exp-cancel-1',
+      inputPayload: {
+        format: 'mp4',
+        outputName: 'video.mp4',
+        compositionPath: 'index.html',
+        attemptNo: 1,
+        hasManualEdit: true,
+        caller: 'user',
+        accountId: 'acct_cov_1',
+        externalWorkspaceId: 'ws_ext_cov_1',
+        workspaceType: 'personal',
+        traceId: 'req-exp-cancel-1',
+      },
+      resultJson: null,
+      errorCode: null,
+      errorMessage: null,
+      createdAt: new Date(Date.now() - 2500),
+      startedAt: null,
+      terminalAt: null,
+      updatedAt: new Date(),
+    };
+    const fakeExportDb = {
+      async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        const tx = {
+          select() {
+            return {
+              from() {
+                return {
+                  where() {
+                    return {
+                      for() {
+                        return {
+                          limit: async () => [exportRow],
+                        };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+          update() {
+            return {
+              set(patch: Record<string, unknown>) {
+                return {
+                  where() {
+                    return {
+                      returning: async () => [{ ...exportRow, ...patch }],
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+        return fn(tx);
+      },
+    } as unknown as Database;
+
+    const exportSvc = new ExportService({
+      db: fakeExportDb,
+      storage: {} as StoragePort,
+      queues: {
+        enqueueRenderExport: async () => ({ id: queuedExportId }),
+        renderExport: { getJob: async () => null },
+      } as never,
+      eventBus: { publish: async () => 1, subscribe: async () => async () => {} },
+      cloudTracking: covTracking,
+    });
+    const cancelledExport = await exportSvc.cancelExport(actorAuth, queuedExportId);
+    assert.equal(cancelledExport.state, 'cancelled');
+
+    await covTracking.shutdown({ timeoutMs: 2000 });
+    const createdEvents = covCapture.events.filter((e) => e.event === 'work_created');
+    const cancelledExports = covCapture.events.filter((e) => e.event === 'export_finished');
+    assert.equal(createdEvents.length, 2);
+    assert.equal(createdEvents[0]!.properties.work_id, 'proj_tpl_1');
+    assert.equal(createdEvents[0]!.properties.create_mode, 'template');
+    assert.equal(createdEvents[0]!.properties.template_id, 'hero-launch');
+    assert.equal(createdEvents[1]!.properties.work_id, 'proj_dup_1');
+    assert.equal(createdEvents[1]!.properties.create_mode, 'remix');
+    assert.equal(createdEvents[1]!.properties.source_work_id, 'proj_src_1');
+    assert.equal(cancelledExports.length, 1);
+    assert.equal(cancelledExports[0]!.properties.export_id, queuedExportId);
+    assert.equal(cancelledExports[0]!.properties.outcome, 'cancelled');
+    assert.equal(cancelledExports[0]!.properties.has_manual_edit, true);
   });
 });

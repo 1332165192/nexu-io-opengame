@@ -17,6 +17,7 @@ import {
   setDeviceIdRotationDisabled,
 } from './trackingDeviceId.ts';
 import {
+  clearTrackingV2Queue,
   configureTrackingV2,
   flushTrackingV2,
   isTrackingV2Active,
@@ -269,6 +270,7 @@ registerTrackingIdentityHooks({
     }
   },
   onReset: () => {
+    clearTrackingV2Queue();
     tracking.reset();
   },
 });

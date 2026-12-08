@@ -134,7 +134,9 @@ let memoryDeviceId: string | null = null;
 let memoryVisit: { id: string; lastActiveMs: number; day: string } | null = null;
 let lastPageArrivalKey: string | null = null;
 let flushInFlight: Promise<V2FlushStatus> | null = null;
+let flushAbortController: AbortController | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let queueGeneration = 0;
 let documentHydrationAttempted = false;
 
 const queue: V2ClientPacket[] = [];
@@ -956,15 +958,19 @@ async function flushOnce(): Promise<V2FlushStatus> {
   if (queue.length === 0) return 'empty';
   if (typeof fetch !== 'function') return 'drop';
 
+  const generation = queueGeneration;
   let lastStatus: V2FlushStatus = 'empty';
-  while (queue.length > 0 && isTrackingV2Active()) {
+  while (queue.length > 0 && isTrackingV2Active() && generation === queueGeneration) {
     const batch = queue.slice(0, FLUSH_BATCH_SIZE);
     const deviceId = getOrCreateV2DeviceId();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    flushAbortController = controller;
     try {
       const response = await fetch(endpointUrl, {
         method: 'POST',
         credentials: 'same-origin',
         keepalive: true,
+        ...(controller ? { signal: controller.signal } : {}),
         headers: {
           'content-type': 'application/json',
           [V2_HEADER_NAMES.surface]: 'cloud_web',
@@ -975,10 +981,16 @@ async function flushOnce(): Promise<V2FlushStatus> {
           events: batch,
         }),
       });
+      if (generation !== queueGeneration) {
+        return 'drop';
+      }
       if (response.ok) {
         queue.splice(0, batch.length);
         try {
           const body = (await response.clone().json()) as { enabled?: unknown } | null;
+          if (generation !== queueGeneration) {
+            return 'drop';
+          }
           if (body && body.enabled === false) {
             sinkEnabled = false;
             queue.length = 0;
@@ -996,10 +1008,30 @@ async function flushOnce(): Promise<V2FlushStatus> {
       queue.splice(0, batch.length);
       return 'drop';
     } catch {
+      if (generation !== queueGeneration) {
+        return 'drop';
+      }
       return 'retry';
+    } finally {
+      if (flushAbortController === controller) {
+        flushAbortController = null;
+      }
     }
   }
   return lastStatus;
+}
+
+/**
+ * Drops queued v2 events and aborts any in-flight flush without rotating `od_device_id`.
+ * Used on identity transitions (sign-in, sign-out, account switch) so queued events from
+ * a prior session cannot be sent under a different account's session cookie.
+ */
+export function clearTrackingV2Queue(): void {
+  queueGeneration += 1;
+  clearFlushTimer();
+  flushAbortController?.abort();
+  flushAbortController = null;
+  queue.length = 0;
 }
 
 export async function flushTrackingV2(): Promise<V2FlushStatus> {
@@ -1011,7 +1043,7 @@ export async function flushTrackingV2(): Promise<V2FlushStatus> {
 }
 
 export function resetTrackingV2ForTests(): void {
-  clearFlushTimer();
+  clearTrackingV2Queue();
   protocolActive = false;
   sinkEnabled = false;
   userOptedOut = false;
@@ -1022,7 +1054,7 @@ export function resetTrackingV2ForTests(): void {
   memoryVisit = null;
   lastPageArrivalKey = null;
   flushInFlight = null;
-  queue.length = 0;
+  queueGeneration = 0;
   seenViewsByVisit.clear();
   activationListeners.clear();
 }

@@ -806,4 +806,73 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       act(() => root.unmount());
     }
   });
+
+  it('clears queued v2 events on sign-in, account switch, and sign-out while keeping od_device_id unrotated', async () => {
+    const sentBatches: Array<Array<{ event_name: string }>> = [];
+    const fetchSpy = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { events?: Array<{ event_name: string }> };
+      sentBatches.push(body.events ?? []);
+      return Response.json({ ok: true, acceptedCount: body.events?.length ?? 0 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const script = document.createElement('script');
+    script.id = TRACKING_RUNTIME_CONFIG_ELEMENT_ID;
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(v2RuntimeConfig());
+    document.head.appendChild(script);
+
+    await initializeTracking();
+    const initialDeviceId = getOrCreateV2DeviceId();
+
+    // 1. Initial page load of already signed-in user preserves queued page_viewed before first sync.
+    expect(trackV2PageViewed({ page: 'explore' }, { arrivalKey: 'explore:init' })).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_A' });
+    expect(trackingV2PendingCount()).toBe(1);
+    await flushTrackingV2();
+    expect(sentBatches).toHaveLength(1);
+    expect(sentBatches[0]![0]!.event_name).toBe('page_viewed');
+
+    // 2. Account switch (acct_A -> acct_B) clears queued acct_A events without rotating od_device_id.
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'create' }),
+    ).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_B' });
+    expect(trackingV2PendingCount()).toBe(0);
+    expect(getOrCreateV2DeviceId()).toBe(initialDeviceId);
+    expect(getBrowserTrackingDeviceId()).toBe(initialDeviceId);
+    await flushTrackingV2();
+    expect(sentBatches).toHaveLength(1);
+
+    // 3. Sign-out (acct_B -> guest) clears queued acct_B events without rotating od_device_id.
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'export' }),
+    ).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+    syncMotionTrackingIdentity({ signedIn: false });
+    expect(trackingV2PendingCount()).toBe(0);
+    expect(getOrCreateV2DeviceId()).toBe(initialDeviceId);
+
+    // 4. Sign-in from guest (guest -> acct_C) clears queued guest events before new session cookie flushes.
+    expect(
+      trackV2ElementClicked({ page: 'explore', area: 'header', element: 'signin' }),
+    ).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_C' });
+    expect(trackingV2PendingCount()).toBe(0);
+    expect(getOrCreateV2DeviceId()).toBe(initialDeviceId);
+
+    // 5. Explicit resetMotionTrackingIdentity() clears queued events while keeping od_device_id intact.
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'share' }),
+    ).toBe('queued');
+    expect(trackingV2PendingCount()).toBe(1);
+    resetMotionTrackingIdentity();
+    expect(trackingV2PendingCount()).toBe(0);
+    expect(getOrCreateV2DeviceId()).toBe(initialDeviceId);
+    await flushTrackingV2();
+    expect(sentBatches).toHaveLength(1);
+  });
 });

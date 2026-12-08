@@ -146,6 +146,11 @@ export function detectBreakingSchemaChanges(
         violations.push(`breaking: tightened ${scope}.${key} allowFreeText (true -> false)`);
       }
     }
+    for (const [key, currSpec] of Object.entries(currFields)) {
+      if (!(key in baseFields) && currSpec.required) {
+        violations.push(`breaking: added new required field ${scope}.${key}`);
+      }
+    }
   };
 
   compareFields('common', baseline.common, current.common);

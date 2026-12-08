@@ -494,7 +494,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     const caller = spec?.caller ?? 'user';
     const clientApp =
       caller === 'external_client' ? normalizeClientApp(spec?.clientApp).clientApp : undefined;
-    const attemptNo = retrySave ? Math.max(2, (spec?.attemptNo ?? 1) + 1) : (spec?.attemptNo ?? 1);
+    const attemptNo = Math.max(1, spec?.attemptNo ?? 1);
     const workId = sanitizeV2EntityId(claimedJob?.projectId ?? undefined);
     const chatId = sanitizeV2EntityId(spec?.chatId);
     const turnId = sanitizeV2EntityId(spec?.turnId);
