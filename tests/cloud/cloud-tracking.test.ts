@@ -1331,6 +1331,7 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
             }
             return { ok: true, id: pilotGameId };
           },
+          createGame: async () => ({ studio: 'game', projectId: pilotGameId }),
         },
       },
       { cloudTracking: tracker },

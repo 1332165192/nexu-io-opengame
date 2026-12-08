@@ -13,6 +13,7 @@ function pilotTool(
   description: string,
   fields: readonly string[],
   selectors: Record<string, string[]> = {},
+  options: { projectIdOptional?: boolean } = {},
 ) {
   const tool = getKernelTool(name)!;
   const source = tool.inputSchema.properties as Args;
@@ -22,16 +23,21 @@ function pilotTool(
   for (const [key, values] of Object.entries(selectors)) properties[key] = { enum: values };
   return {
     ...tool, description,
-    inputSchema: { type: 'object', properties, required: ['studio', 'projectId', ...Object.keys(selectors)], additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties,
+      required: ['studio', ...(options.projectIdOptional ? [] : ['projectId']), ...Object.keys(selectors)],
+      additionalProperties: false,
+    },
   };
 }
 
 export const pilotTurnGameTools = [
   pilotTool('opendesign_project_read', 'Read the current game and its file inventory.', [], { action: ['get'] }),
   pilotTool('opendesign_verify', 'Validate or audit the current game revision. Play the game and run its logic in your sandbox.', ['params'], { verifier: ['validate', 'compliance'] }),
-  pilotTool('opendesign_project_write', 'Update game metadata or its status.', [
-    'status', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'params',
-  ], { action: ['update_meta', 'set_status'] }),
+  pilotTool('opendesign_project_write', 'Create a game (prompt, title, genre, style, setting, orientation, playableAd), duplicate a mounted game (projectId), or update a game\'s metadata or status. create and duplicate take a requestId; repeating it returns the same game. The result names the directory the new game is mounted at.', [
+    'status', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'params', 'prompt', 'requestId',
+  ], { action: ['create', 'duplicate', 'update_meta', 'set_status'] }, { projectIdOptional: true }),
   pilotTool('opendesign_studio_action', 'Capture a game cover or inspect and adjust tuning with params.subAction (get, apply_draft, propose_presets, commit or reset). Use customize with params.subAction=get or save to edit an owned remix. Save takes customization and shelfRevision. search_game_props takes optional params.query. import_game_prop takes params.catalogId and optional params.palette (original, glacier or ember) and returns a game-relative GLB path.', ['params'], { action: ['capture_cover', 'tune', 'customize', 'search_game_props', 'import_game_prop'] }),
   pilotTool('opendesign_publish', 'Publish the current game to its workspace market when requested.', [], { target: ['local_market'], action: ['publish'] }),
 ];
@@ -61,6 +67,36 @@ const propOperations = ['search_game_props', 'import_game_prop'].map(action => {
 });
 const gameOperations = new Map([...gameTools, ...propOperations].map(tool => [tool.name, tool]));
 
+/** A game the Agent asks to create, or to copy from a game its conversation has mounted (OPEND-6489). */
+export type PilotGameCreation = {
+  action: 'create' | 'duplicate';
+  requestId: string;
+  sourceGameId?: string;
+  fields?: { prompt?: string; title?: string; genre?: string; style?: string; setting?: string; orientation?: string; playableAd?: boolean };
+};
+
+/** The create or duplicate request of an `opendesign_project_write` call, or undefined for any other call. */
+export function pilotGameCreation(name: string, raw: Args): PilotGameCreation | undefined {
+  if (name !== 'opendesign_project_write' || (raw.action !== 'create' && raw.action !== 'duplicate')) return undefined;
+  const input = normalizeGameKernelArgs(name, raw) as Args;
+  validateInput(toolsByName.get(name)!.inputSchema, input);
+  const { studio: _studio, projectId, action, requestId, params, status, ...fields } = input;
+  if (typeof requestId !== 'string') throw new ToolInputError(`requestId is required to ${action} a game.`, 'requestId', 'missing');
+  if (params !== undefined || status !== undefined) {
+    throw new ToolInputError(`Pass the ${action} fields at the top level; status and params are not used.`, 'params', 'invalid_combination');
+  }
+  if (action === 'duplicate') {
+    if (typeof projectId !== 'string') throw new ToolInputError('Pass the game to copy as projectId.', 'projectId', 'missing');
+    if (Object.keys(fields).length) throw new ToolInputError('duplicate copies the game as it is; update the copy afterwards.', 'action', 'invalid_combination');
+    return { action, requestId, sourceGameId: projectId };
+  }
+  if (projectId !== undefined) throw new ToolInputError('create makes a new game; do not pass projectId.', 'projectId', 'invalid_combination');
+  if (typeof fields.prompt !== 'string' && typeof fields.title !== 'string') {
+    throw new ToolInputError('Describe the new game in prompt, or give it a title.', 'prompt', 'missing');
+  }
+  return { action: 'create', requestId, fields: fields as PilotGameCreation['fields'] };
+}
+
 /**
  * Route a validated Kernel operation to the existing revision-aware game bridge. Whether the conversation may act on
  * the named game is decided by the caller against the conversation's mounted projects (OPEND-6489).
@@ -77,7 +113,8 @@ export function pilotGameOperation(name: string, raw: Args) {
   }
   validateInput(tool.inputSchema, input);
   const { studio, projectId, action, target, verifier, params, ...fields } = input;
-  const gameId = String(projectId);
+  if (typeof projectId !== 'string') throw new ToolInputError('Pass the game as projectId.', 'projectId', 'missing');
+  const gameId = projectId;
   const options = { ...(params as Args), ...fields };
   if (Object.hasOwn(options, 'id') || Object.hasOwn(options, 'projectId') || Object.hasOwn(options, 'studio')) {
     throw new ToolInputError('Pass the game identity as studio and projectId at the top level.', 'params', 'invalid_combination');

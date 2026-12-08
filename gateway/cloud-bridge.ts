@@ -18,7 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
 import type { ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
-import type { CloudGameToolCall } from './cloud/game-tools.ts';
+import type { CloudGameCreateCall, CloudGameCreated, CloudGameToolCall } from './cloud/game-tools.ts';
 import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
 import type { SuperAgentCluster } from '../src/contracts/super-agent-cluster.ts';
 import type { GameStoresByOwner } from '../src/contracts/game-store.ts';
@@ -171,6 +171,8 @@ export type CloudBridge = {
    * optional string `code`) on failure.
    */
   callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
+  /** Creates or copies a game for the turn's conversation and mounts it into its Pilot session (OPEND-6489). */
+  createGame(claims: PilotTurnClaims, call: CloudGameCreateCall): Promise<CloudGameCreated>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
   close(): Promise<void>;
 };
@@ -443,6 +445,10 @@ export async function createCloudBridge(
     async callGameTool(claims, call) {
       if (closing) throw new games.GameError('The server is shutting down', 503, 'SHUTTING_DOWN', false);
       return gameTools.callGameTool(claims, call);
+    },
+    async createGame(claims, call) {
+      if (closing) throw new games.GameError('The server is shutting down', 503, 'SHUTTING_DOWN', false);
+      return gameTools.createGame(claims, call);
     },
     async stopPilotSession(sessionKey) {
       await stopLocalPilotSession(sessionKey);

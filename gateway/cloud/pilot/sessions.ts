@@ -27,6 +27,8 @@ import { runtimeEnv, type RuntimeEnv } from '../../../shared/runtime-env.ts';
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
 import { conversationDigest } from '../../conversation-digest.ts';
 import { observePilotRequest } from '../../../src/observability/metrics.ts';
+import { projectMountPath, type ProjectAccess } from '../../../shared/agent-projects.ts';
+import type { ChatProjectRecord } from '../../../src/contracts/agent-chat-projects.ts';
 import { pilotClient } from './client.ts';
 import { attachedGameId } from './attachments.ts';
 import { buildPilotInstructions, PILOT_INSTRUCTIONS_VERSION } from './instructions.ts';
@@ -193,6 +195,48 @@ async function verifyProject(client: PilotSessionsClient, sessionId: string, she
   if (status.sessionId !== sessionId || status.project?.shelfProjectId !== shelfProjectId) {
     throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the Shelf project for this game.');
   }
+}
+
+/** What OpenGame asks Pilot to mount: the directory is named after the project, never its Shelf ID (OPEND-6489). */
+export type PilotProjectMountInput = { shelfProjectId: string; name: string; access: ProjectAccess };
+
+/** A project mount as Pilot reports it; written into the turn context as it is (OPEND-6526). */
+export type PilotProjectMount = { name: string; shelfProjectId: string; path: string; writable: boolean };
+
+/**
+ * The mid-session mount call agreed with Pilot for `pilot-sdk` 0.6 (`POST /v1/sessions/{id}/mounts`, OPEND-6526).
+ * `pilot-sdk` 0.5 has no such call.
+ */
+export type PilotMountClient = {
+  mountProject(sessionId: string, input: PilotProjectMountInput, signal?: AbortSignal): Promise<PilotProjectMount>;
+};
+
+/**
+ * Mounts one of the conversation's projects into its running Pilot session and checks Pilot mounted it where the
+ * contract says: `/workspace/projects/<id>/` writable or `/workspace/refs/<id>/` read-only.
+ */
+export async function mountSessionProject(
+  client: object,
+  sessionId: string,
+  project: Pick<ChatProjectRecord, 'projectId' | 'shelfProjectId' | 'access'>,
+  signal?: AbortSignal,
+): Promise<PilotProjectMount> {
+  if (!project.shelfProjectId) {
+    throw new PilotSessionError('project_binding_unverified', 'This project is not kept in Shelf, so it cannot be mounted.');
+  }
+  const mounter = client as Partial<PilotMountClient>;
+  if (typeof mounter.mountProject !== 'function') {
+    throw new PilotSessionError('pilot_unavailable', 'The cloud Agent cannot mount a project into a running session yet.');
+  }
+  const input: PilotProjectMountInput = { shelfProjectId: project.shelfProjectId, name: project.projectId, access: project.access };
+  const mount = await observePilotRequest('mount_project', () => mounter.mountProject!(sessionId, input, signal));
+  if (
+    mount?.name !== input.name || mount.shelfProjectId !== input.shelfProjectId
+    || mount.path !== projectMountPath(input.name, input.access) || mount.writable !== (input.access === 'rw')
+  ) {
+    throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm where the project was mounted.');
+  }
+  return mount;
 }
 
 /** Pass the game's Shelf project so the Pilot sandbox mounts it. */

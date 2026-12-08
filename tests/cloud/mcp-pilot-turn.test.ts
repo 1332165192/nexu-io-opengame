@@ -9,6 +9,7 @@ import {
   type AuthEnv,
 } from '../../src/auth/index.ts';
 import { signPilotTurnToken, type PilotShelfRevisions, type PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
+import type { PilotGameCreation } from '../../src/mcp/pilot-game-kernel.ts';
 import { PAT_SCOPES } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
@@ -74,6 +75,7 @@ function setup(options: { active?: boolean; activeError?: Error; withBridge?: bo
   };
   const activeChecks: PilotTurnClaims[] = [];
   const bridgeCalls: BridgeCall[] = [];
+  const creations: Array<{ claims: PilotTurnClaims; call: PilotGameCreation }> = [];
   const motionCalls: Array<{ name: string; auth: AuthContext; args: Record<string, unknown> }> = [];
   const withBridge = options.withBridge ?? true;
   const auth = {
@@ -109,11 +111,16 @@ function setup(options: { active?: boolean; activeError?: Error; withBridge?: bo
         if (call.name === 'openmotion_game_get') return { id: call.args.id, files: ['index.html'], revision };
         return { id: call.args.id, revision, ok: true };
       },
+      async createGame(c, call) {
+        creations.push({ claims: c, call });
+        if (options.bridgeError) throw options.bridgeError;
+        return { studio: 'game', projectId: 'game-new', mount: { path: '/workspace/projects/game-new/', writable: true } };
+      },
     },
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
   seedGrant(store, claims);
-  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET, { ttlSec: 3600 }), app, auth, activeChecks, bridgeCalls, motionCalls };
+  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET, { ttlSec: 3600 }), app, auth, activeChecks, bridgeCalls, creations, motionCalls };
 }
 
 async function rpc(
@@ -404,12 +411,61 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     }
   });
 
+  it('lets the Agent create a game or copy a mounted one, with a request ID (OPEND-6489)', async () => {
+    const { app, token, bridgeCalls, creations, claims } = setup();
+    const created = await callTool(app, token, 'opendesign_project_write', {
+      studio: 'game', action: 'create', requestId: 'req-1', prompt: 'Pop balloons for points', genre: 'casual', orientation: 'portrait',
+    }, null);
+    assert.notEqual(created.result.isError, true, JSON.stringify(created));
+    assert.deepEqual(created.result.structuredContent, {
+      studio: 'game', projectId: 'game-new', mount: { path: '/workspace/projects/game-new/', writable: true },
+    });
+    const copied = await callTool(app, token, 'opendesign_project_write', { ...project, action: 'duplicate', requestId: 'req-2' }, null);
+    assert.notEqual(copied.result.isError, true, JSON.stringify(copied));
+    assert.deepEqual(creations, [
+      { claims, call: { action: 'create', requestId: 'req-1', fields: { prompt: 'Pop balloons for points', genre: 'casual', orientation: 'portrait' } } },
+      { claims, call: { action: 'duplicate', requestId: 'req-2', sourceGameId: GAME_ID } },
+    ]);
+    assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('rejects a create or duplicate call without a request ID, or with fields it does not use', async () => {
+    const { app, token, creations } = setup();
+    const invalid: Array<Record<string, unknown>> = [
+      { action: 'create', prompt: 'A game' },
+      { action: 'create', requestId: 'req-1' },
+      { action: 'create', requestId: 'req-1', prompt: 'A game', projectId: GAME_ID },
+      { action: 'create', requestId: 'req-1', prompt: 'A game', status: 'ready' },
+      { action: 'duplicate', requestId: 'req-1' },
+      { action: 'duplicate', requestId: 'req-1', projectId: GAME_ID, title: 'Copy' },
+      { action: 'update_meta', title: 'No game' },
+    ];
+    for (const args of invalid) {
+      const body = await callTool(app, token, 'opendesign_project_write', { studio: 'game', ...args }, null);
+      assert.equal(body.result.isError, true, JSON.stringify(args));
+      assert.equal(body.result.structuredContent.error?.status, 400, JSON.stringify(args));
+    }
+    assert.equal(creations.length, 0);
+  });
+
+  it('requires write scope to create a game', async () => {
+    const { dispatcher, claims, creations } = setup();
+    const result = await dispatcher.dispatch('opendesign_project_write', {
+      studio: 'game', action: 'create', requestId: 'req-1', prompt: 'A game',
+    }, { supportsMcpAppsUi: false, auth: {
+      workspaceId: claims.workspaceId, userId: claims.userId, role: 'editor', authMode: 'oidc', authMethod: 'pilot_turn',
+      scopes: ['mcp:tools', 'projects:read'], pilotTurn: claims,
+    } });
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result.structuredContent), /projects:write/);
+    assert.equal(creations.length, 0);
+  });
+
   it('rejects unsupported studios, actions and nested identity overrides before dispatch', async () => {
     const { app, token, bridgeCalls } = setup();
     const invalid: Array<[string, Record<string, unknown>]> = [
       ['project_read', { action: 'get', studio: 'design' }],
       ['project_read', { action: 'list' }],
-      ['project_write', { action: 'create' }],
       ['project_write', { action: 'update_meta', params: { id: 'another-game' } }],
       ['verify', { verifier: 'validate', params: { projectId: 'another-game' } }],
       ['verify', { verifier: 'compliance', params: { action: 'export' } }],

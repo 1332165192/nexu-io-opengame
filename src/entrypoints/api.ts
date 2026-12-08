@@ -135,7 +135,7 @@ import {
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
-import type { CloudGameToolCall } from '../../gateway/cloud/game-tools.ts';
+import type { CloudGameCreateCall, CloudGameToolCall } from '../../gateway/cloud/game-tools.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
@@ -504,6 +504,8 @@ interface CloudBridge {
    * Throws an Error with numeric `status` on failure.
    */
   callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
+  /** Creates or copies a game for the turn's conversation and mounts it into its Pilot session (OPEND-6489). */
+  createGame(claims: PilotTurnClaims, call: CloudGameCreateCall): Promise<unknown>;
   close(): Promise<void>;
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
@@ -2771,6 +2773,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
           pilotGames: {
             callGameTool: async (claims: PilotTurnClaims, call: CloudGameToolCall) =>
               (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
+            createGame: async (claims: PilotTurnClaims, call: CloudGameCreateCall) =>
+              (await loadCloudBridge(config, authStore)).createGame(claims, call),
           },
         }
       : {}) },

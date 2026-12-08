@@ -9,6 +9,7 @@ import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import { createCloudGameTools, type CloudGameToolCall, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
+import { PilotSessionError, type PilotProjectMount } from '../gateway/cloud/pilot/sessions.ts';
 import type { ChatProjectRecord, ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
 import { loadShelfSdk, setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
@@ -399,6 +400,62 @@ describe('cloud game tools', () => {
       tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r2), revisions: { byProject: { 'p-other': r3 } } }),
       status(400, 'shelf_revision_required'),
     );
+  });
+
+  test('create makes a game, records it for the conversation as writable and returns where it is mounted', async () => {
+    const mounts: Array<{ chatId: string; turnId: string; projectId: string; shelfProjectId?: string; access: string }> = [];
+    let failMount = true;
+    const creator = createCloudGameTools({
+      storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir,
+      mountProject: async (_owner, turn, project): Promise<PilotProjectMount> => {
+        mounts.push({ chatId: turn.chatId, turnId: turn.turnId, ...project });
+        if (failMount) throw new PilotSessionError('pilot_unavailable', 'Pilot is restarting.');
+        return { name: project.projectId, shelfProjectId: project.shelfProjectId!, path: `/workspace/projects/${project.projectId}/`, writable: true };
+      },
+    });
+    const chatId = 'chat-that-creates';
+    const create = { action: 'create' as const, requestId: 'req-create', fields: { prompt: 'Pop balloons for points', title: 'Balloon Pop' } };
+
+    // The mount fails: the game and its record stay, and repeating the call mounts the same game.
+    await assert.rejects(creator.createGame(claims({ chatId }), create), status(503, 'pilot_unavailable'));
+    const [recorded] = await projects.forOwner(OWNER).list(chatId);
+    assert.equal(recorded?.access, 'rw');
+    failMount = false;
+    const created = await creator.createGame(claims({ chatId }), create);
+    assert.equal(created.projectId, recorded.projectId);
+    assert.equal(created.title, 'Balloon Pop');
+    assert.deepEqual(created.mount, { path: `/workspace/projects/${created.projectId}/`, writable: true });
+    assert.equal((await projects.forOwner(OWNER).list(chatId)).length, 1);
+    assert.deepEqual(mounts.map(mount => [mount.chatId, mount.projectId, mount.access]), [[chatId, created.projectId, 'rw'], [chatId, created.projectId, 'rw']]);
+    const games = gameProjectsFor((await storeFor(OWNER)).directory);
+    assert.equal(mounts[1].shelfProjectId, await games.getShelfBinding(created.projectId));
+
+    // The same request ID in another conversation makes another game.
+    const elsewhere = await creator.createGame(claims({ chatId: 'another-chat' }), create);
+    assert.notEqual(elsewhere.projectId, created.projectId);
+
+    // The new game is the conversation's own: its tools may write it.
+    const ready = await creator.callGameTool(claims({ chatId }), gameCall(created.projectId, 'openmotion_game_set_status', { status: 'ready' }, 'r1')) as any;
+    assert.equal(ready.status, 'ready');
+  });
+
+  test('duplicate copies a game the conversation has mounted, even read-only, into a writable game', async () => {
+    const creator = createCloudGameTools({
+      storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir,
+      mountProject: async (_owner, _turn, project) =>
+        ({ name: project.projectId, shelfProjectId: project.shelfProjectId!, path: `/workspace/projects/${project.projectId}/`, writable: true }),
+    });
+    const chatId = 'chat-that-copies';
+    const duplicate = { action: 'duplicate' as const, requestId: 'req-copy', sourceGameId: gameId };
+    await assert.rejects(creator.createGame(claims({ chatId }), duplicate), status(403, 'project_not_mounted'));
+    await projects.forOwner(OWNER).add(chatId, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'ro' });
+    const copy = await creator.createGame(claims({ chatId }), duplicate);
+    assert.notEqual(copy.projectId, gameId);
+    assert.deepEqual((await projects.forOwner(OWNER).list(chatId)).map(item => [item.projectId, item.access]), [[gameId, 'ro'], [copy.projectId, 'rw']]);
+    assert.equal((await creator.createGame(claims({ chatId }), duplicate)).projectId, copy.projectId, 'the same request returns the same copy');
+
+    const noTable = createCloudGameTools({ storeFor, shelf: shelf.client, projects: undefined });
+    await assert.rejects(noTable.createGame(claims({ chatId }), duplicate), status(503, 'projects_unavailable'));
   });
 
   // Runs last: it commits revisions after r3.

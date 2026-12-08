@@ -12,7 +12,7 @@ import type { externalGameTools } from '../../shared/external-game-mcp.ts';
 import { requireExternalGameAccess, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
-import { pilotGameOperation } from './pilot-game-kernel.ts';
+import { pilotGameCreation, pilotGameOperation, type PilotGameCreation } from './pilot-game-kernel.ts';
 import { gameToolAnnotations } from '../../shared/game-tools.ts';
 import { PILOT_TURN_MOTION_TOOL_NAMES } from './pilot-turn-tools.ts';
 import {
@@ -120,6 +120,8 @@ export interface McpDomainPorts {
       claims: PilotTurnClaims,
       call: { gameId: string; name: string; args: Record<string, unknown>; write: boolean; revisions: PilotShelfRevisions },
     ): Promise<unknown>;
+    /** Creates or copies a game, records it for the conversation and mounts it into the Pilot session. */
+    createGame(claims: PilotTurnClaims, call: PilotGameCreation): Promise<unknown>;
   };
 }
 
@@ -379,31 +381,35 @@ export class McpToolDispatcher {
       // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
       // tools (OPEND-6350) take the ordinary path below.
       if (pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name)) {
-        const operation = pilotGameOperation(name, argsObj);
+        const claims = { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn };
+        // The Agent creates or copies games itself; the new game joins the conversation's projects (OPEND-6489).
+        const creation = pilotGameCreation(name, argsObj);
+        const operation = creation ? undefined : pilotGameOperation(name, argsObj);
         // Discovery describes the most permissive action; authorization uses the actual one (`customize get` reads).
-        const write = !(gameToolAnnotations(operation.bridge.name, operation.args) ?? operation.bridge.annotations).readOnlyHint;
+        const write = !operation
+          || !(gameToolAnnotations(operation.bridge.name, operation.args) ?? operation.bridge.annotations).readOnlyHint;
         requireToolScopes(ctx.auth, [write ? 'projects:write' : 'projects:read']);
-        if (!this.ports.pilotGames) {
+        const pilotGames = this.ports.pilotGames;
+        if (!pilotGames) {
           throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
         }
         accepted = true;
         let value: unknown;
         try {
-          value = await this.ports.pilotGames.callGameTool(
-            { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn },
-            {
-              gameId: operation.gameId,
-              name: operation.bridge.name,
-              args: operation.args,
-              write,
-              revisions: ctx.shelfRevisions ?? {},
-            },
-          );
+          value = creation
+            ? await pilotGames.createGame(claims, creation)
+            : await pilotGames.callGameTool(claims, {
+                gameId: operation!.gameId,
+                name: operation!.bridge.name,
+                args: operation!.args,
+                write,
+                revisions: ctx.shelfRevisions ?? {},
+              });
         } catch (error) {
           throw pilotGameToolError(error);
         }
         const result = (value && typeof value === 'object' && !Array.isArray(value)
-          ? operation.result(publicToolResult(value) as Record<string, unknown>)
+          ? (operation?.result ?? (item => item))(publicToolResult(value) as Record<string, unknown>)
           : { result: value ?? null }) as Record<string, unknown>;
         emitToolFinished('success', { result });
         return {

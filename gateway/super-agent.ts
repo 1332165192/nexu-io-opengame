@@ -161,7 +161,7 @@ import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
-import { pilotClient } from './cloud/pilot/client.ts';
+import { createPilotClient, pilotClient } from './cloud/pilot/client.ts';
 import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel, splitModelValue } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
@@ -203,10 +203,13 @@ import {
   configuredPilotSkills,
   createPilotSessions,
   isEvalSkillOverrideAllowed,
+  mountSessionProject,
   pilotMcpUrl,
   VALID_PILOT_SKILLS_VERSION,
+  type PilotProjectMount,
   type PilotSessions,
 } from './cloud/pilot/sessions.ts';
+import type { ChatProjectRecord } from '../src/contracts/agent-chat-projects.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash } from './asset-library.ts';
 import { pilotTurnStoreFor } from './super-agent-turns.ts';
@@ -10423,6 +10426,28 @@ export class SuperAgentConversations {
     };
     await writeFile(filePath, JSON.stringify(payload, null, 2) + '\n', { mode: 0o600 });
     return { id, createdAt, filePath };
+  }
+
+  /**
+   * Mounts a project into the conversation's running Pilot session while turn `turnId` runs (OPEND-6489). Any
+   * process can do it: the session ID is kept in the conversation and the turn's Pilot grant in the turn store, so
+   * the call is made with the grant of the turn that asked for it.
+   */
+  async mountPilotProject(
+    chatId: string,
+    turnId: string,
+    project: Pick<ChatProjectRecord, 'projectId' | 'shelfProjectId' | 'access'>,
+    signal?: AbortSignal,
+  ): Promise<PilotProjectMount> {
+    const chat = await this.get(chatId);
+    const input = chat.remote?.activeInput;
+    const stored = await this.turns.readGrant(chatId);
+    if (!input || input.stopRequested || input.requestId !== turnId || !chat.threadId || stored?.requestId !== turnId) {
+      throw Object.assign(new Error('The turn that asked for this project is no longer running.'), { status: 409, code: 'pilot_turn_ended' });
+    }
+    const client = createPilotClient(process.env, { getTicket: async () => stored.grant.token });
+    if (!client) throw Object.assign(new Error('The cloud Agent is not configured.'), { status: 503, code: 'pilot_unavailable' });
+    return mountSessionProject(client, chat.threadId, project, signal);
   }
 
   async stopPilotSession(sessionKey: string): Promise<void> {
