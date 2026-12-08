@@ -1420,11 +1420,18 @@ export function SuperAgentWorkspace({
     : null;
   const subscribedChatId = active ? chatId : backgroundActiveChatId;
   const pendingViewerRestore = useRef<{ owner: string; chatId: string; tabId: string; expanded: boolean } | null>(null);
+  const cancelPendingViewerRestore = useCallback(() => {
+    if (!pendingViewerRestore.current) return;
+    pendingViewerRestore.current = null;
+    setViewerOpen(false);
+    setViewerExpanded(false);
+  }, []);
   const resetForOwnerChange = useEffectEvent((previousOwner: string, nextOwner: string) => {
     // On cold identity bootstrap, preserve only the layout choice, not the previous
     // snapshot or artifact content. Restore its selected tab after the new scoped read.
     const canRestoreViewer = previousOwner === 'cloud:' && nextOwner.startsWith('cloud:') && nextOwner !== 'cloud:'
       && !cloudGuest && active && chatId && latestSnapshot.current?.id === chatId && viewerOpen;
+    cancelPendingViewerRestore();
     pendingViewerRestore.current = canRestoreViewer
       ? { owner: nextOwner, chatId, tabId: activeTabId, expanded: viewerExpanded }
       : null;
@@ -1451,7 +1458,7 @@ export function SuperAgentWorkspace({
       previousChatOwner.current = chatOwner;
       if (!active) return;
     }
-    if (pendingViewerRestore.current?.chatId !== chatId || cloudGuest || !active) pendingViewerRestore.current = null;
+    if (pendingViewerRestore.current?.chatId !== chatId || cloudGuest || !active) cancelPendingViewerRestore();
     // A confirmed guest has no access to any conversation: close the SSE subscription, drop the
     // previous account's chat and viewer tabs, and never fetch or resync (which would 401-loop
     // on an in-place sign-out while `/agent/<chatId>` stays mounted).
@@ -1522,11 +1529,7 @@ export function SuperAgentWorkspace({
         .catch(() => {
           if (isCurrent() && !receivedSnapshot) {
             setLoadFailed(true);
-            if (pendingViewerRestore.current) {
-              pendingViewerRestore.current = null;
-              setViewerOpen(false);
-              setViewerExpanded(false);
-            }
+            cancelPendingViewerRestore();
           }
         })
         .finally(() => {
@@ -1575,7 +1578,7 @@ export function SuperAgentWorkspace({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubscribe();
     };
-  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState, cloudGuest, chatOwner]);
+  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState, cloudGuest, chatOwner, cancelPendingViewerRestore]);
 
   useEffect(() => {
     if (viewerOpen || (activeChat?.artifacts.length ?? 0) > 0) {
@@ -4004,7 +4007,11 @@ export function SuperAgentWorkspace({
                 catalogComposerRef.current?.(id, prompt);
               }}
               onOpenResource={item => void handleOpenResource(item)}
-              onToggleExpand={() => setViewerExpanded(v => !v)}
+              onToggleExpand={() => {
+                const expanded = !viewerExpanded;
+                if (pendingViewerRestore.current) pendingViewerRestore.current.expanded = expanded;
+                setViewerExpanded(expanded);
+              }}
               onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={handleUseGameInAgent}

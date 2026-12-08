@@ -11515,7 +11515,7 @@ it.each(['before', 'after'])('keeps the conversation readable when a successful 
   expect(container.textContent).toContain('Build me a playable neon game');
 });
 
-it('restores the selected viewer after revalidating a chat that loaded before account identity bootstrap', async () => {
+it.each(['restores', 'route change', 'hidden', 'sign-out', 'failed read', 'missing artifact', 'close viewer'])('handles pending viewer revalidation: %s', async scenario => {
   clearSuperAgentCache();
   setCachedCloudDisklessMode(true);
   setCloudAuthHint('unknown');
@@ -11534,14 +11534,12 @@ it('restores the selected viewer after revalidating a chat that loaded before ac
     if (String(input) === `${SUPER_AGENT_API}/chats/${CHAT_ID}` && init?.method === 'GET' && ++chatGets === 2) return scopedRead;
     return fallback(input, init);
   });
-  await act(async () => root.render(
-    <I18nProvider initialLocale="en">
-      <SuperAgentWorkspace active chatId={CHAT_ID} onChatIdChange={vi.fn()}
-        onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
-        onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
-      />
-    </I18nProvider>,
+  const props = { onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(), onOpenMotionProject: vi.fn(),
+    onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
+  const render = (chatId: string | null, active = true) => act(async () => root.render(
+    <I18nProvider initialLocale="en"><SuperAgentWorkspace active={active} chatId={chatId} {...props} /></I18nProvider>,
   ));
+  await render(CHAT_ID);
   await flush();
   expect(container.textContent).toContain('Build me a playable neon game');
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Artifact Viewer"]')!.click());
@@ -11558,11 +11556,34 @@ it('restores the selected viewer after revalidating a chat that loaded before ac
   // Revalidate under the established scope rather than display the old snapshot.
   expect(container.textContent).not.toContain('Build me a playable neon game');
   expect(container.querySelector('.om-sa-viewer')).not.toBeNull();
-  await act(async () => finishRead(Response.json({ conversation: sampleChat })));
+  if (scenario === 'route change') await render(null);
+  if (scenario === 'hidden') await render(CHAT_ID, false);
+  if (scenario === 'sign-out') await act(async () => {
+    setPrivateSwrIdentity(null);
+    dispatchCloudSignOutAccountChanged();
+  });
+  if (scenario === 'close viewer') {
+    const close = container.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]');
+    expect(close).not.toBeNull();
+    await act(async () => close!.click());
+  }
+  if (['route change', 'hidden', 'sign-out', 'close viewer'].includes(scenario)) {
+    await flush();
+    expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  }
+  await act(async () => finishRead(scenario === 'failed read'
+    ? Response.json({ error: 'Unavailable' }, { status: 503 })
+    : Response.json({ conversation: scenario === 'missing artifact'
+      ? { ...sampleChat, artifacts: [], activeArtifactId: undefined }
+      : sampleChat })));
   await flush();
-  expect(container.textContent).toContain('Build me a playable neon game');
-  expect(container.textContent).not.toContain('Could not load conversation');
-  expect(selectedTab()).toContain('Neon Arcade');
+  if (scenario === 'restores') {
+    expect(container.textContent).toContain('Build me a playable neon game');
+    expect(container.textContent).not.toContain('Could not load conversation');
+    expect(selectedTab()).toContain('Neon Arcade');
+  } else {
+    expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  }
 });
 
 it('does not restart a hidden running conversation when its initial cache owner is established', async () => {

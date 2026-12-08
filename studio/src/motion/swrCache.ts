@@ -25,7 +25,13 @@ export function subscribePrivateSwrIdentity(listener: () => void): () => void {
 }
 
 function notifyPrivateIdentityChanged(): void {
-  for (const listener of privateIdentityListeners) listener();
+  for (const listener of [...privateIdentityListeners]) {
+    try {
+      listener();
+    } catch {
+      // One subscriber must not prevent the other views from observing the new scope.
+    }
+  }
 }
 
 function isTestRuntime(): boolean {
