@@ -1,84 +1,116 @@
-export class FlightAudio {
-  constructor() {
-    this.enabled = true;
-  }
+export function createAudio(initiallyEnabled) {
+  let context, master, air, airFilter, noise;
+  let enabled = initiallyEnabled;
 
-  unlock() {
-    if (!this.enabled) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.ctx) {
-      const ctx = this.ctx = new Context();
-      this.output = ctx.createGain();
-      this.output.gain.value = 0.5;
-      this.output.connect(ctx.destination);
-      const samples = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const data = samples.getChannelData(0);
-      let air = 0;
+  function unlock() {
+    if (!enabled) return;
+    if (!context) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      context = new Audio();
+      master = context.createGain();
+      master.gain.value = 0.38;
+      master.connect(context.destination);
+
+      noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+      const data = noise.getChannelData(0);
+      let last = 0;
       for (let i = 0; i < data.length; i++) {
-        air = (air + (Math.random() * 2 - 1) * 0.025) / 1.025;
-        data[i] = air * 5;
+        last = last * 0.92 + (Math.random() * 2 - 1) * 0.08;
+        data[i] = last * 2.2;
       }
-      const loop = ctx.createBufferSource();
-      loop.buffer = samples;
-      loop.loop = true;
-      this.filter = ctx.createBiquadFilter();
-      this.filter.type = 'bandpass';
-      this.filter.Q.value = 0.58;
-      this.windGain = ctx.createGain();
-      this.windGain.gain.value = 0;
-      loop.connect(this.filter).connect(this.windGain).connect(this.output);
-      loop.start();
+      const stream = context.createBufferSource();
+      stream.buffer = noise;
+      stream.loop = true;
+      airFilter = context.createBiquadFilter();
+      airFilter.type = 'bandpass';
+      airFilter.frequency.value = 600;
+      airFilter.Q.value = 0.52;
+      air = context.createGain();
+      air.gain.value = 0;
+      stream.connect(airFilter).connect(air).connect(master);
+      stream.start();
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    this.output.gain.setTargetAtTime(0.5, this.ctx.currentTime, 0.035);
+    if (context.state === 'suspended') context.resume().catch(() => {});
   }
 
-  setEnabled(enabled) {
-    this.enabled = enabled;
-    if (enabled) this.unlock();
-    else if (this.ctx) this.output.gain.setTargetAtTime(0, this.ctx.currentTime, 0.035);
-  }
-
-  wind(playing, deployed, steering) {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    this.windGain.gain.setTargetAtTime(playing ? (deployed ? 0.1 : 0.23) : 0, now, 0.16);
-    this.filter.frequency.setTargetAtTime((deployed ? 230 : 510) + Math.abs(steering) * 16, now, 0.15);
-  }
-
-  tone(frequency, end, start, length, volume, wave = 'sine') {
-    const oscillator = this.ctx.createOscillator();
-    const envelope = this.ctx.createGain();
-    oscillator.type = wave;
+  function tone(frequency, end, duration, volume, type = 'sine', offset = 0) {
+    const start = context.currentTime + offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = type;
     oscillator.frequency.setValueAtTime(frequency, start);
-    oscillator.frequency.exponentialRampToValueAtTime(end, start + length);
-    envelope.gain.setValueAtTime(0.0001, start);
-    envelope.gain.exponentialRampToValueAtTime(volume, start + 0.025);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    oscillator.connect(envelope).connect(this.output);
+    oscillator.frequency.exponentialRampToValueAtTime(end, start + duration);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    oscillator.connect(gain).connect(master);
     oscillator.start(start);
-    oscillator.stop(start + length + 0.015);
+    oscillator.stop(start + duration + 0.03);
   }
 
-  cue(type, combo = 1) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    if (type === 'start') {
-      this.tone(168, 80, now, 0.42, 0.13, 'triangle');
-    } else if (type === 'ring') {
-      const notes = [523.25, 587.33, 659.25, 783.99, 880];
-      const note = notes[Math.min(combo - 1, notes.length - 1)];
-      this.tone(note * 0.94, note, now, 0.27, 0.18, 'triangle');
-      this.tone(note * 1.5, note * 1.5, now + 0.048, 0.26, 0.09);
-    } else if (type === 'chute') {
-      this.tone(117, 43, now, 0.37, 0.26, 'triangle');
-      this.tone(315, 520, now + 0.12, 0.42, 0.09);
-    } else if (type === 'land') {
-      [392, 523.25, 659.25, 783.99].forEach((note, i) => this.tone(note, note, now + i * 0.09, 0.45, 0.12, 'triangle'));
-    } else if (type === 'crash') {
-      this.tone(155, 37, now, 0.48, 0.21, 'triangle');
-      this.tone(58, 39, now + 0.045, 0.27, 0.14, 'square');
+  function gust(startHz, endHz, duration, volume) {
+    const start = context.currentTime;
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(startHz, start);
+    filter.frequency.exponentialRampToValueAtTime(endHz, start + duration);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(start);
+    source.stop(start + duration);
+  }
+
+  function cue(type, combo = 1) {
+    if (!context || !enabled) return;
+    switch (type) {
+      case 'start':
+        gust(950, 2400, 0.36, 0.43);
+        tone(155, 475, 0.33, 0.18, 'triangle');
+        break;
+      case 'ring': {
+        const note = [523.25, 587.33, 659.25, 783.99, 880, 987.77, 1046.5][Math.min(6, combo - 1)];
+        tone(note, note * 1.003, 0.31, 0.21, 'triangle');
+        tone(note * 2.49, note * 2.43, 0.19, 0.10);
+        tone(note * 1.5, note * 1.5, 0.28, 0.105, 'sine', 0.055);
+        break;
+      }
+      case 'miss': tone(285, 206, 0.16, 0.06); break;
+      case 'canopy':
+        gust(2700, 420, 0.68, 0.62);
+        tone(106, 43, 0.35, 0.32);
+        tone(330, 440, 0.29, 0.10, 'triangle', 0.09);
+        break;
+      case 'win':
+        gust(560, 120, 0.32, 0.21);
+        [392, 523.25, 659.25, 783.99, 1046.5].forEach((note, i) =>
+          tone(note, note, 0.55, 0.16, 'triangle', 0.07 * i));
+        break;
+      case 'loss':
+        gust(1400, 140, 0.47, 0.58);
+        tone(160, 42, 0.44, 0.23, 'triangle');
+        break;
     }
   }
+
+  function update(state) {
+    if (!context) return;
+    const steer = Math.min(1, Math.abs(state.vx) / 40);
+    const flying = enabled && state.phase === 'playing';
+    air.gain.setTargetAtTime(flying ? (state.canopy ? 0.13 : 0.34) + steer * 0.09 : 0, context.currentTime, 0.09);
+    airFilter.frequency.setTargetAtTime((state.canopy ? 330 : 710) + steer * 700, context.currentTime, 0.12);
+  }
+
+  function toggle() {
+    enabled = !enabled;
+    unlock();
+    if (context) master.gain.setTargetAtTime(enabled ? 0.38 : 0, context.currentTime, 0.06);
+    return enabled;
+  }
+
+  return { unlock, cue, update, toggle, get enabled() { return enabled; } };
 }

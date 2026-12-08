@@ -1,252 +1,292 @@
-import { RULES, STAGES } from './config.js';
-import { createGame, dispatch, runSelfTests, update } from './game.js';
-import { createRenderer } from './renderer.js';
-import { createAudio } from './audio.js';
+import { LEVELS, ARENA, clamp } from './config.js';
+import { Siege, selfTests } from './game.js';
+import { SiegeRenderer } from './renderer.js';
+import { OutpostAudio } from './audio.js';
 
-const game = createGame();
-const playerId = 'player-1';
-
-window.__omGame = {
-  getState() {
-    return {
-      selfId: playerId,
-      players: { [playerId]: { connected: true, x: game.player.x, z: game.player.z } },
-      phase: game.phase,
-      result: game.result,
-    };
-  },
-  getStats() {
-    return {
-      score: game.score, level: game.stage + 1, tick: game.tick, wave: game.wave + 1,
-      health: game.core, wall: game.wall, salvage: game.supply, kills: game.kills,
-      combo: game.combo, enemies: game.enemies.length,
-    };
-  },
-  sendAction,
-  runSelfTests,
-};
-
-const get = id => document.getElementById(id);
-const ui = Object.fromEntries([
-  'siege', 'field', 'field-labels', 'title-screen', 'play', 'stage-select', 'stage-intel',
-  'hud', 'mission-stage', 'mission-wave', 'core-meter', 'core-value', 'wall-meter', 'wall-value',
-  'salvage', 'score', 'status-line', 'pulse', 'pulse-label', 'pause', 'sound', 'end-screen',
-  'end-title', 'end-detail', 'end-kicker', 'end-main', 'end-menu', 'end-retry', 'render-error',
-].map(id => [id, get(id)]));
-const audio = createAudio();
-const renderer = createRenderer(ui.field, ui['field-labels'], () => {
-  ui['render-error'].hidden = false;
-  ui.play.disabled = true;
-});
+const byId = id => document.getElementById(id);
+const canvas = byId('scene');
+const stage = byId('stage');
+const title = byId('title-screen');
+const hud = byId('hud');
+const modal = byId('modal');
+const pulse = byId('pulse');
+const audio = new OutpostAudio();
+const game = new Siege();
 const keys = new Set();
-const vectors = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-const scoreFormat = new Intl.NumberFormat('en-US');
-let pointer = null;
-let keyboardMoving = false;
-let renderedPhase;
-let endAction = 'resume';
-let visualTime = 0;
-let previousFrame = null;
-let note = '';
-let noteTime = 0;
+const heldInput = { pointer: null, origin: null, player: null };
+const headings = {
+  paused: ['Battle paused', 'The outpost is holding. Resume when you’re ready.', 'RESUME'],
+  victory: ['Relay secured', 'The outpost survived every wave.', 'NEXT OPERATION'],
+  gameover: ['Relay lost', 'The swarm overran the outpost.', 'TRY AGAIN'],
+};
+const phaseNames = { title: 'ready', victory: 'win', gameover: 'loss' };
+let renderer;
+let lastPhase;
+let signal = { text: '', until: 0 };
 
-function sendAction(action) {
-  const oldPhase = game.phase;
-  const oldPlayer = game.player;
-  const changed = dispatch(game, action);
-  if (!changed) return false;
-  if (game.player !== oldPlayer || game.phase !== oldPhase) {
-    clearInput();
-    note = '';
-    noteTime = 0;
-    if (game.phase === 'playing' && oldPhase !== 'paused') audio.play('wave');
-    renderHud();
-  }
-  return true;
-}
-
-function clearInput() {
-  if (pointer && ui.field.hasPointerCapture(pointer.id)) ui.field.releasePointerCapture(pointer.id);
-  pointer = null;
+function releaseInput() {
   keys.clear();
-  keyboardMoving = false;
+  if (heldInput.pointer !== null && canvas.hasPointerCapture(heldInput.pointer)) canvas.releasePointerCapture(heldInput.pointer);
+  heldInput.pointer = null;
   game.player.target = null;
   game.player.moving = false;
 }
 
-function text(id, value) {
-  const node = ui[id];
-  if (node.textContent !== String(value)) node.textContent = value;
+function launch(level = game.level) {
+  releaseInput();
+  game.reset(level);
+  stage.value = String(level);
+  signal = { text: '', until: 0 };
+  renderer?.clear();
+  return true;
 }
 
-function renderHud() {
-  const stage = STAGES[game.stage];
-  const { phase } = game;
-  if (phase !== renderedPhase) {
-    const previous = renderedPhase;
-    const modal = ['paused', 'win', 'loss'].includes(phase);
-    ui.siege.dataset.phase = phase;
-    ui['title-screen'].hidden = phase !== 'ready';
-    ui.hud.hidden = phase === 'ready';
-    ui.hud.inert = modal;
-    ui['end-screen'].hidden = !modal;
-    if (modal) {
-      const retry = phase === 'loss';
-      const campaignClear = phase === 'win' && game.stage === STAGES.length - 1;
-      endAction = phase === 'paused' ? 'resume' : retry ? 'restart' : campaignClear ? 'title' : 'next_level';
-      ui['end-kicker'].lastElementChild.textContent = phase === 'paused' ? 'ON HOLD' : stage.name.toUpperCase();
-      text('end-title', phase === 'paused' ? 'Siege paused' : retry ? 'Outpost overrun' : campaignClear ? 'Campaign cleared' : 'Outpost secured');
-      text('end-detail', phase === 'paused' ? 'Resume when you’re ready.' : `${scoreFormat.format(game.score)} points · ${game.kills} zombies eliminated`);
-      ui['end-main'].firstElementChild.textContent = phase === 'paused' ? 'RESUME' : retry ? 'TRY AGAIN' : campaignClear ? 'STAGE SELECT' : 'NEXT STAGE';
-      ui['end-retry'].hidden = retry;
-      ui['end-menu'].hidden = campaignClear;
-      ui['end-main'].focus({ preventScroll: true });
-    } else if (phase === 'ready' && previous) {
-      ui.play.focus({ preventScroll: true });
-    } else if (phase === 'playing' && previous === 'paused') {
-      ui.pause.focus({ preventScroll: true });
-    }
-    renderedPhase = phase;
-  }
-  if (phase === 'ready') {
-    ui['stage-select'].value = String(game.stage + 1);
-    text('stage-intel', stage.intel);
-    return;
-  }
-  text('mission-stage', `${String(game.stage + 1).padStart(2, '0')} / ${stage.name.toUpperCase()}`);
-  text('mission-wave', `Wave ${game.wave + 1} / ${stage.waves.length}`);
-  text('core-value', Math.ceil(game.core));
-  text('wall-value', Math.ceil(game.wall));
-  ui['core-meter'].value = game.core;
-  ui['wall-meter'].max = game.wallMax;
-  ui['wall-meter'].value = game.wall;
-  text('salvage', game.supply);
-  text('score', scoreFormat.format(game.score));
-  ui.pulse.disabled = game.burstCooldown > 0;
-  text('pulse-label', game.burstCooldown > 0 ? `PULSE · ${Math.ceil(game.burstCooldown)}s` : 'SHOCK PULSE');
-  let status = '';
-  if (phase === 'playing') {
-    if (noteTime > 0) status = note;
-    else if (game.breakTime !== null) status = `Next wave in ${Math.ceil(game.breakTime)}s · Gather salvage`;
-    else if (!game.spawned) status = `Incoming in ${Math.max(1, Math.ceil(game.timer))}s`;
-    else if (game.wall === 0) status = 'Wall breached · Upgrade to rebuild';
-    else if (game.combo >= 3) status = `×${game.combo} COMBO`;
-  }
-  text('status-line', status);
+function operations() {
+  releaseInput();
+  game.reset(game.level, 'title');
+  signal = { text: '', until: 0 };
+  renderer?.clear();
+  updateStage();
 }
 
-function activatePulse() {
-  if (game.phase !== 'playing' || game.burstCooldown > 0) return;
-  if (!sendAction('pulse')) {
-    note = 'Move closer to the horde';
-    noteTime = 1.6;
+function sendAction(action) {
+  const type = typeof action === 'string' ? action : action?.type;
+  switch (type) {
+    case 'start':
+    case 'restart':
+      return launch();
+    case 'next_level':
+      return game.level + 1 < LEVELS.length && launch(game.level + 1);
+    case 'pause':
+      if (game.phase !== 'playing') return false;
+      releaseInput();
+      game.phase = 'paused';
+      return true;
+    case 'resume':
+      if (game.phase !== 'paused') return false;
+      game.phase = 'playing';
+      return true;
+    case 'move':
+      return game.move(action?.x, action?.z);
+    case 'pulse':
+    case 'fire':
+      return game.pulse();
+    default:
+      return false;
   }
 }
 
-for (const [index, stage] of STAGES.entries()) {
-  const option = new Option(`${String(index + 1).padStart(2, '0')} · ${stage.name}`, index + 1);
-  ui['stage-select'].add(option);
+window.__omGame = {
+  getState() {
+    const phase = phaseNames[game.phase] || game.phase;
+    return {
+      selfId: 'player-1',
+      players: { 'player-1': { connected: true, x: game.player.x, z: game.player.z } },
+      phase,
+      result: phase === 'win' || phase === 'loss' ? phase : null,
+    };
+  },
+  getStats() {
+    return {
+      tick: game.tick, score: game.score, level: game.level + 1, wave: game.wave,
+      waves: game.stage.waves.length, health: game.core, scrap: game.scrap, kills: game.kills,
+      enemies: game.enemies.length, combo: game.combo, charge: game.charge, time: game.time,
+      tower: game.builds[0].rank, trap: game.builds[1].rank,
+      wall: game.builds[2].rank, weapon: game.builds[3].rank,
+    };
+  },
+  sendAction,
+  runSelfTests: selfTests,
+};
+
+try {
+  renderer = new SiegeRenderer(canvas, byId('world-ui'));
+  window.addEventListener('resize', () => renderer.resize());
+} catch (error) {
+  const notice = byId('notice');
+  notice.textContent = 'The battlefield needs WebGL 2 to display.';
+  notice.hidden = false;
+  console.error(error);
 }
-ui['stage-select'].addEventListener('change', event => sendAction({ type: 'select_stage', level: Number(event.target.value) }));
-ui.play.addEventListener('click', () => { audio.unlock(); sendAction('start'); });
-ui.pause.addEventListener('click', () => sendAction('pause'));
-ui['end-main'].addEventListener('click', () => sendAction(endAction));
-ui['end-retry'].addEventListener('click', () => sendAction('restart'));
-ui['end-menu'].addEventListener('click', () => sendAction('title'));
-ui.pulse.addEventListener('click', activatePulse);
-ui.sound.addEventListener('click', () => {
+
+const stageText = (item, index) => String(index + 1).padStart(2, '0') + ' / ' + item.name;
+LEVELS.forEach((item, i) => stage.add(new Option(stageText(item, i), i)));
+
+function updateStage() {
+  byId('stage-note').textContent = game.stage.note + ' · ' + game.stage.waves.length + ' waves';
+}
+
+stage.addEventListener('change', () => {
+  game.reset(Number(stage.value), 'title');
+  updateStage();
+});
+updateStage();
+
+function toggleSound() {
+  const on = audio.toggle();
+  for (const id of ['title-sound', 'modal-sound']) {
+    const button = byId(id);
+    button.textContent = on ? 'SOUND ON' : 'SOUND OFF';
+    button.setAttribute('aria-pressed', String(on));
+  }
+}
+
+byId('title-sound').addEventListener('click', toggleSound);
+byId('modal-sound').addEventListener('click', toggleSound);
+byId('play').addEventListener('click', () => {
   audio.unlock();
-  const muted = audio.toggle();
-  ui.sound.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
-  ui.sound.setAttribute('aria-pressed', String(muted));
+  launch(Number(stage.value));
 });
+byId('pause').addEventListener('click', () => sendAction('pause'));
+byId('modal-restart').addEventListener('click', () => launch());
+byId('modal-title-back').addEventListener('click', operations);
+byId('modal-primary').addEventListener('click', () => {
+  if (game.phase === 'paused') sendAction('resume');
+  else if (game.phase === 'victory' && !sendAction('next_level')) operations();
+  else if (game.phase === 'gameover') launch();
+});
+pulse.addEventListener('click', () => sendAction('pulse'));
 
-function worldAt(x, y) {
-  return renderer?.worldAt(x, y);
-}
-
-ui.field.addEventListener('pointerdown', event => {
-  if (game.phase !== 'playing' || pointer || event.button !== 0) return;
-  const hit = worldAt(event.clientX, event.clientY);
-  if (!hit) return;
+canvas.addEventListener('pointerdown', event => {
+  if (game.phase !== 'playing' || !renderer || event.button !== 0 || heldInput.pointer !== null) return;
   audio.unlock();
-  pointer = { id: event.pointerId, hit, x: game.player.x, z: game.player.z };
-  ui.field.setPointerCapture(event.pointerId);
+  heldInput.pointer = event.pointerId;
+  heldInput.origin = renderer.worldPoint(event.clientX, event.clientY);
+  heldInput.player = { x: game.player.x, z: game.player.z };
+  canvas.setPointerCapture(event.pointerId);
 });
-ui.field.addEventListener('pointermove', event => {
-  if (pointer?.id !== event.pointerId) return;
-  const hit = worldAt(event.clientX, event.clientY);
-  if (hit) sendAction({ type: 'move', x: pointer.x + (hit.x - pointer.hit.x) * 1.32,
-    z: pointer.z + (hit.z - pointer.hit.z) * 1.32 });
+canvas.addEventListener('pointermove', event => {
+  if (event.pointerId !== heldInput.pointer) return;
+  const pointer = renderer.worldPoint(event.clientX, event.clientY);
+  const { origin, player } = heldInput;
+  game.move(player.x + (pointer.x - origin.x), player.z + (pointer.z - origin.z));
 });
-function release(event) {
-  if (pointer?.id !== event.pointerId) return;
-  if (event.type !== 'pointerup') sendAction('stop');
-  pointer = null;
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(type, event => {
+    if (heldInput.pointer !== event.pointerId) return;
+    heldInput.pointer = null;
+    if (type !== 'pointerup') game.player.target = null;
+  });
 }
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.field.addEventListener(type, release);
 
+const directions = {
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+};
 window.addEventListener('keydown', event => {
-  if (event.code === 'Escape' && !event.repeat) {
-    if (sendAction(game.phase === 'playing' ? 'pause' : 'resume')) event.preventDefault();
+  if (event.code === 'Escape') {
+    if (!event.repeat) sendAction(game.phase === 'paused' ? 'resume' : 'pause');
     return;
   }
   if (game.phase !== 'playing') return;
-  if (vectors[event.code]) {
+  if (directions[event.code]) {
+    event.preventDefault();
     keys.add(event.code);
+  } else if (event.code === 'Space' && !event.target.closest?.('button')) {
     event.preventDefault();
-  }
-  if (event.code === 'Space' && !event.repeat && !(event.target instanceof HTMLButtonElement)) {
-    event.preventDefault();
-    activatePulse();
+    if (!event.repeat) sendAction('pulse');
   }
 });
-window.addEventListener('keyup', event => keys.delete(event.code));
-window.addEventListener('blur', clearInput);
+window.addEventListener('keyup', event => {
+  if (keys.delete(event.code) && !keys.size && heldInput.pointer === null) game.player.target = null;
+});
+window.addEventListener('blur', releaseInput);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game.phase === 'playing') sendAction('pause');
+  if (document.hidden) sendAction('pause');
 });
 
-function keyboardInput() {
-  if (!keys.size) {
-    if (keyboardMoving && !pointer) sendAction('stop');
-    keyboardMoving = false;
-    return;
-  }
-  if (pointer) return;
-  keyboardMoving = true;
+function keyboardMove() {
+  if (!keys.size || heldInput.pointer !== null) return;
   let x = 0;
-  let y = 0;
-  for (const key of keys) {
-    x += vectors[key][0];
-    y += vectors[key][1];
+  let z = 0;
+  for (const code of keys) {
+    x += directions[code][0];
+    z += directions[code][1];
   }
-  const from = worldAt(innerWidth / 2, innerHeight / 2);
-  const to = worldAt(innerWidth / 2 + x * 80, innerHeight / 2 + y * 80);
-  if (from && to) sendAction({ type: 'move', x: game.player.x + to.x - from.x, z: game.player.z + to.z - from.z });
+  const length = Math.hypot(x, z);
+  if (length) game.move(game.player.x + 1.5 * x / length, game.player.z + 1.5 * z / length);
+  else game.player.target = null;
 }
 
-function frame(now) {
-  const dt = previousFrame === null ? 0 : Math.min(.05, Math.max(0, (now - previousFrame) / 1000));
-  previousFrame = now;
-  if (game.phase !== 'paused') visualTime += dt;
-  if (game.phase === 'playing') {
-    const wave = game.wave;
-    keyboardInput();
-    noteTime = Math.max(0, noteTime - dt);
-    update(game, dt);
-    if (game.wave !== wave) audio.play('wave');
-    if (game.result) {
-      clearInput();
-      audio.play(game.result);
+const view = Object.fromEntries([
+  'callsign', 'integrity', 'health-fill', 'wave', 'scrap', 'score', 'mission', 'hint', 'signal',
+  'charge', 'modal-label', 'modal-title', 'modal-copy', 'modal-primary', 'modal-restart',
+  'result-stats', 'final-score', 'final-kills', 'final-core',
+].map(id => [id, byId(id)]));
+
+function display(node, value) {
+  const text = String(value);
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function updateHud() {
+  if (game.phase !== lastPhase) {
+    const isTitle = game.phase === 'title';
+    const wasTitle = lastPhase === 'title';
+    const outcome = headings[game.phase];
+    title.hidden = view.callsign.hidden = !isTitle;
+    hud.hidden = isTitle;
+    modal.hidden = !outcome;
+    hud.inert = Boolean(outcome);
+    if (outcome) {
+      const paused = game.phase === 'paused';
+      display(view['modal-title'], outcome[0]);
+      display(view['modal-copy'], outcome[1]);
+      display(view['modal-primary'].firstElementChild,
+        game.phase === 'victory' && game.level === LEVELS.length - 1 ? 'OPERATIONS' : outcome[2]);
+      view['modal-restart'].hidden = game.phase === 'gameover';
+      view['result-stats'].hidden = paused;
+      display(view['final-score'], game.score.toLocaleString('en'));
+      display(view['final-kills'], game.kills);
+      display(view['final-core'], game.core + '%');
+      view['modal-primary'].focus({ preventScroll: true });
+    } else if (isTitle && lastPhase) {
+      byId('play').focus({ preventScroll: true });
+    } else if (!isTitle && (wasTitle || headings[lastPhase])) {
+      document.activeElement?.blur();
     }
+    lastPhase = game.phase;
   }
-  const events = game.events.splice(0);
-  renderer?.draw(game, dt, visualTime, events);
-  for (const event of events) audio.play(event.type);
-  renderHud();
+  if (game.phase === 'title') return;
+  display(view.mission, stageText(game.stage, game.level));
+  display(view.integrity, game.core + '%');
+  view['health-fill'].style.transform = `scaleX(${game.core / ARENA.coreHealth})`;
+  view['health-fill'].classList.toggle('danger', game.core <= 30);
+  display(view.wave, 'WAVE ' + Math.max(1, game.wave) + ' / ' + game.stage.waves.length);
+  display(view.scrap, game.scrap);
+  display(view.score, String(game.score).padStart(6, '0'));
+  display(view.charge, game.charge >= 100 ? 'READY' : Math.floor(game.charge) + '%');
+  pulse.disabled = game.charge < 100 || game.phase !== 'playing';
+  const zone = game.zone;
+  const cost = zone?.cost[zone.rank];
+  let hint = 'Drag to move · Stand on a pad to build';
+  if (zone && game.builtHere) hint = zone.name + ' upgraded · Leave pad to build again';
+  else if (zone && cost === undefined) hint = zone.name + ' fully upgraded';
+  else if (zone && game.scrap < cost) hint = zone.name + ' needs ' + (cost - game.scrap) + ' more scrap';
+  else if (zone) hint = 'Building ' + zone.name + '…';
+  display(view.hint, hint);
+  const message = signal.until > game.time ? signal.text :
+    game.timer > 0 ? 'INCOMING WAVE IN ' + Math.ceil(game.timer) : '';
+  display(view.signal, message);
+}
+
+let previous = performance.now();
+function frame(now) {
+  const dt = clamp((now - previous) / 1000, 0, 0.05);
+  previous = now;
+  if (game.phase === 'playing') {
+    keyboardMove();
+    game.step(dt);
+  }
+  for (const event of game.events.splice(0)) {
+    if (event.type === 'wave') signal = { text: 'WAVE ' + event.wave + ' · CONTACT', until: game.time + 1.8 };
+    if (event.type === 'clear') signal = { text: 'WAVE CLEARED · +12 SCRAP', until: game.time + 2.3 };
+    renderer?.event(event);
+    audio.event(event);
+  }
+  updateHud();
+  renderer?.render(game, game.phase === 'paused' ? 0 : dt, now / 1000);
   requestAnimationFrame(frame);
 }
-renderHud();
+
 requestAnimationFrame(frame);

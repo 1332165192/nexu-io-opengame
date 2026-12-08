@@ -1,32 +1,59 @@
 export const FLIGHT = {
-  width: 11.5,
-  length: 430,
-  openAt: 318,
-  launchHeight: 103,
-  glideHeight: 22,
-  diveSpeed: 36,
-  glideSpeed: 23,
-  steering: 24,
-  ringDistances: [38, 75, 113, 152, 192, 232, 273, 313, 354, 390],
-  peakDistances: [95, 173, 253, 334],
+  travel: 0.82,
+  startLead: 38,
+  ringGap: 35,
+  canopyAltitude: 43,
+  boundary: { x: 15, z: 9 },
+  bullseyeRatio: 0.34,
+  dragResponse: 5.8,
 };
 
-export const PALETTES = {
-  dawn: { fog: 0xaccde4, snow: 0xddeeff, rock: 0x526c93, light: 0xffe3d0 },
-  blue: { fog: 0x95cfe8, snow: 0xdaf4ff, rock: 0x446d94, light: 0xe3f9ff },
-  rose: { fog: 0xd2b9d7, snow: 0xf2e5ff, rock: 0x69678d, light: 0xffcab8 },
-  frost: { fog: 0x93b7d1, snow: 0xe2f0f8, rock: 0x415779, light: 0xd6e3ff },
+export const PALETTE = {
+  light: 0xffedd1,
+  sky: 0xa9d3f7,
+  fog: 0xb3ceed,
+  rock: 0x3a5a7d,
+  ice: 0x88c5e4,
+  snow: 0xf4f9ff,
+  ink: 0x172749,
+  canopy: 0xe2ff56,
+  ring: 0xffc147,
+  suit: 0xff5e39,
+  target: 0x24497a,
 };
 
-export const STAGES = [
-  { name: 'Glacier Run',   palette: 'dawn',  rings: [0, 1, -2, -4, -2, 2, 4, 2, 0, 0], peaks: [-8, 8, -8, 8], target: 0, radius: 4.4, gate: 3.25, wind: 0 },
-  { name: 'Frostline',     palette: 'blue',  rings: [0, -3, -5, -3, 1, 5, 7, 3, 1, -1], peaks: [7, -8, -6, 9], target: -2, radius: 4.2, gate: 3.1, wind: 0.4 },
-  { name: 'Snowdrift',     palette: 'dawn',  rings: [2, 5, 7, 2, -2, -6, -7, -3, 1, 3], peaks: [-7, -8, 5, 7], target: 4, radius: 4, gate: 3, wind: 0.55 },
-  { name: 'Blue Couloir',  palette: 'blue',  rings: [-2, -5, -7, -1, 5, 7, 1, -5, -4, -2], peaks: [6, -7, -7, 7], target: -3, radius: 3.8, gate: 2.9, wind: 0.7 },
-  { name: 'Rose Ridge',    palette: 'rose',  rings: [3, 7, 2, -4, -7, -3, 4, 8, 5, 3], peaks: [-6, 6, 7, -7], target: 5, radius: 3.6, gate: 2.8, wind: 0.85 },
-  { name: 'Ice Needle',    palette: 'frost', rings: [-4, -8, -4, 3, 8, 5, -3, -8, -6, -4], peaks: [5, -6, 7, 6], target: -5, radius: 3.4, gate: 2.7, wind: 1 },
-  { name: 'Crosswind',     palette: 'blue',  rings: [5, 8, 1, -7, -5, 4, 8, 1, -6, -3], peaks: [-6, 7, -7, -7], target: -5, radius: 3.2, gate: 2.6, wind: 1.2 },
-  { name: 'White Pass',    palette: 'frost', rings: [-5, -8, -1, 7, 5, -4, -8, -1, 6, 3], peaks: [6, -7, 7, 7], target: 5, radius: 3, gate: 2.5, wind: 1.4 },
-  { name: 'Sundown Face',  palette: 'rose',  rings: [4, -3, -8, -1, 8, 2, -7, -2, 6, 7], peaks: [7, -7, 7, -7], target: 6, radius: 2.8, gate: 2.4, wind: 1.55 },
-  { name: 'Summit Trial',  palette: 'frost', rings: [-4, 4, 8, 0, -8, -1, 8, 2, -7, -8], peaks: [-7, 7, -7, 7], target: -7, radius: 2.6, gate: 2.3, wind: 1.75 },
+// Rings are [x, z]. Peaks are [ring index, x, z, width] and rise into the course.
+const routes = [
+  ['Frostline Basin', 'Warm-up', 26, 4.8, 7.0, 2, [0, 0],
+    [[0, 0], [3, 0], [6, -1], [2, 1], [-4, 1], [0, 0]], [[2, -10, 0, 3], [4, 10, 1, 3]]],
+  ['Bluebird Pass', 'Easy', 28, 4.6, 6.7, 3, [-3, 1],
+    [[-2, 1], [-6, 3], [-3, 0], [4, -2], [8, 1], [2, -1], [-3, 1]], [[1, 7, 1, 3], [4, -7, -2, 3]]],
+  ['Glacier Run', 'Easy', 30, 4.5, 6.4, 3, [5, -2],
+    [[2, -2], [7, -3], [5, 2], [-2, 4], [-7, 1], [-3, -3], [5, -2]], [[2, -7, 0, 4], [4, 5, 0, 4]]],
+  ['Needle Valley', 'Sport', 32, 4.3, 6.1, 4, [-5, -2],
+    [[-3, -1], [-8, -2], [-4, 3], [3, 1], [9, -2], [2, -4], [-5, -2]], [[1, 4, 0, 4], [3, -8, 0, 4], [5, 10, 2, 4]]],
+  ['Copper Ridge', 'Sport', 34, 4.2, 5.8, 4, [6, 3],
+    [[1, 1], [7, 3], [10, 0], [4, -4], [-4, -3], [-8, 2], [-1, 4], [6, 3]], [[1, -5, 0, 4], [3, 8, 4, 4], [5, 5, 0, 5]]],
+  ['Whiteout Shelf', 'Advanced', 36, 4.0, 5.5, 5, [-7, 0],
+    [[-3, 2], [-9, 4], [-6, -2], [1, -4], [9, -1], [7, 4], [0, 3], [-7, 0]], [[1, 4, 2, 5], [3, -9, 3, 4], [5, -3, 0, 4], [7, 7, 1, 4]]],
+  ['Broken Crown', 'Advanced', 38, 3.9, 5.2, 5, [7, -3],
+    [[4, 0], [10, -3], [5, -5], [-3, 0], [-10, 3], [-5, 4], [3, 1], [7, -3]], [[1, -3, -1, 5], [3, 7, 3, 4], [5, 6, -2, 5], [6, -9, -2, 4]]],
+  ['Avalanche Line', 'Expert', 40, 3.7, 4.9, 6, [-7, 4],
+    [[-4, -1], [-11, 1], [-5, 5], [4, 4], [11, 0], [4, -5], [-5, -4], [-10, 0], [-7, 4]], [[1, 2, -2, 5], [3, -8, 0, 4], [5, 10, 4, 4], [7, 4, 2, 5]]],
+  ['North Face', 'Expert', 42, 3.5, 4.6, 6, [8, 2],
+    [[3, -2], [9, -5], [11, 1], [3, 5], [-6, 4], [-11, -2], [-4, -5], [4, -2], [8, 2]], [[1, -5, 1, 5], [3, 10, -3, 4], [5, 5, 2, 5], [7, -8, 2, 5]]],
+  ['Summit Zero', 'Elite', 44, 3.3, 4.3, 7, [-8, -3],
+    [[-3, 2], [-10, 5], [-6, -1], [3, -5], [11, -3], [7, 4], [-2, 5], [-11, 1], [-8, -3]], [[1, 2, 0, 5], [2, -11, 5, 4], [4, 4, 5, 5], [6, 9, -3, 5], [8, 5, 0, 5]]],
 ];
+
+export const STAGES = routes.map(([name, grade, speed, radius, landingRadius, quota, pad, line, spires]) => {
+  const ringBase = FLIGHT.canopyAltitude + 23;
+  const height = ringBase + (line.length - 1) * FLIGHT.ringGap + FLIGHT.startLead;
+  const rings = line.map(([x, z], index) => ({
+    x, z, altitude: ringBase + (line.length - 1 - index) * FLIGHT.ringGap,
+  }));
+  const peaks = spires.map(([index, x, z, width]) => ({
+    x, z, width, altitude: rings[index].altitude + 8,
+  }));
+  return { name, grade, speed, radius, landingRadius, quota, pad, height, rings, peaks };
+});

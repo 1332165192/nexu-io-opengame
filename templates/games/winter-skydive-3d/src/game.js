@@ -1,164 +1,197 @@
 import { FLIGHT, STAGES } from './config.js';
 
-export const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+export const courseZ = (stage, altitude) => (altitude - stage.height) * FLIGHT.travel;
 
-export function altitude(distance) {
-  if (distance < FLIGHT.openAt) {
-    return FLIGHT.launchHeight + (FLIGHT.glideHeight - FLIGHT.launchHeight) * distance / FLIGHT.openAt;
-  }
-  return FLIGHT.glideHeight * (FLIGHT.length - distance) / (FLIGHT.length - FLIGHT.openAt);
-}
+export function createGame() {
+  const state = {};
+  const events = [];
 
-export class Game {
-  constructor() {
-    this.load(0, 'title');
-  }
-
-  load(index, phase = 'playing') {
-    this.index = clamp(index, 0, STAGES.length - 1);
-    this.stage = STAGES[this.index];
-    this.phase = phase;
-    this.score = this.combo = this.bestCombo = this.hits = this.tick = this.distance = 0;
-    this.x = this.steer = this.velocity = this.wind = 0;
-    this.deployed = false;
-    this.landing = null;
-    this.events = [];
-    this.rings = this.stage.rings.map((x, i) => ({ x, distance: FLIGHT.ringDistances[i], status: 'open' }));
-    this.peaks = this.stage.peaks.map((x, i) => ({
-      x, distance: FLIGHT.peakDistances[i], radius: 2.3 + this.index * 0.055,
-    }));
+  function reset(index = state.index ?? 0, phase = 'ready') {
+    const safeIndex = Number.isInteger(index) ? Math.max(0, Math.min(STAGES.length - 1, index)) : 0;
+    const stage = STAGES[safeIndex];
+    Object.assign(state, {
+      stage, index: safeIndex, phase, result: null, x: 0, z: 0, targetX: 0, targetZ: 0,
+      vx: 0, vz: 0, altitude: stage.height, score: 0, tick: 0, elapsed: 0, combo: 0,
+      bestCombo: 0, hits: 0, ringIndex: 0, marks: stage.rings.map(() => null),
+      canopy: false, accuracy: 0, message: '', heading: '',
+    });
+    events.length = 0;
   }
 
-  aim(x) {
-    if (this.phase === 'playing' && Number.isFinite(x)) this.steer = clamp(x, -FLIGHT.width, FLIGHT.width);
+  function steer(x, z) {
+    if (state.phase !== 'playing' || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    state.targetX = clamp(x, FLIGHT.boundary.x);
+    state.targetZ = clamp(z, FLIGHT.boundary.z);
+    return true;
   }
 
-  update(dt) {
-    if (this.phase !== 'playing' || dt <= 0) return;
-    this.tick++;
-    const previous = this.distance;
-    const lastX = this.x;
-    const speed = this.deployed ? FLIGHT.glideSpeed : FLIGHT.diveSpeed;
-    this.distance = Math.min(FLIGHT.length, previous + dt * speed * (1 + this.index * 0.018));
-    this.wind = Math.sin(this.distance * 0.066 + this.index * 0.8) * this.stage.wind;
-    const desired = clamp((this.steer - this.x) * (this.deployed ? 3.7 : 5.5), -FLIGHT.steering, FLIGHT.steering);
-    this.velocity += (desired + this.wind * 2.5 - this.velocity) * (1 - Math.exp(-dt * 12));
-    this.x = clamp(this.x + this.velocity * dt, -FLIGHT.width, FLIGHT.width);
-    const crossed = distance => distance > previous && distance <= this.distance;
-    const at = distance => lastX + (this.x - lastX) * (distance - previous) / (this.distance - previous);
+  function finish(phase, heading, message) {
+    Object.assign(state, { phase, result: phase, heading, message });
+    events.push({ type: phase });
+  }
 
-    for (const ring of this.rings) {
-      if (!crossed(ring.distance)) continue;
-      if (Math.abs(at(ring.distance) - ring.x) <= this.stage.gate) {
-        ring.status = 'hit';
-        this.hits++;
-        this.combo++;
-        this.bestCombo = Math.max(this.bestCombo, this.combo);
-        const points = 100 + 40 * (this.combo - 1);
-        this.score += points;
-        this.events.push({ type: 'ring', ring, points, combo: this.combo });
+  function land() {
+    const { stage, x, z, hits } = state;
+    const distance = Math.hypot(x - stage.pad[0], z - stage.pad[1]);
+    const ratio = distance / stage.landingRadius;
+    state.accuracy = Math.max(0, Math.round((1 - ratio) * 100));
+    if (ratio > 1) {
+      finish('loss', 'Missed the pad', 'Follow the landing marker and center yourself before touchdown.');
+      return;
+    }
+    if (hits < stage.quota) {
+      finish('loss', 'Rings short', `Touchdown confirmed. Clear at least ${stage.quota} rings to qualify.`);
+      return;
+    }
+    const bullseye = ratio <= FLIGHT.bullseyeRatio;
+    state.score += bullseye ? 1000 : Math.round(180 + 620 * (1 - ratio));
+    finish('win', bullseye ? 'Bullseye!' : 'Clean landing', 'Flight cleared. Ready for the next route?');
+  }
+
+  function sampleRings(before) {
+    const { stage } = state;
+    while (state.ringIndex < stage.rings.length && state.altitude <= stage.rings[state.ringIndex].altitude) {
+      const index = state.ringIndex++;
+      const ring = stage.rings[index];
+      const blend = (before.altitude - ring.altitude) / (before.altitude - state.altitude);
+      const x = before.x + blend * (state.x - before.x);
+      const z = before.z + blend * (state.z - before.z);
+      if (Math.hypot(x - ring.x, z - ring.z) <= stage.radius) {
+        state.hits++;
+        state.combo++;
+        state.bestCombo = Math.max(state.bestCombo, state.combo);
+        const points = 100 + 50 * Math.min(state.combo - 1, 8);
+        state.score += points;
+        state.marks[index] = 'hit';
+        events.push({ type: 'ring', points, combo: state.combo, ring });
       } else {
-        ring.status = 'miss';
-        this.combo = 0;
-        this.events.push({ type: 'miss' });
+        state.combo = 0;
+        state.marks[index] = 'miss';
+        events.push({ type: 'miss' });
       }
-    }
-
-    if (!this.deployed && crossed(FLIGHT.openAt)) {
-      this.deployed = true;
-      this.events.push({ type: 'chute' });
-    }
-
-    for (const peak of this.peaks) {
-      if (crossed(peak.distance) && Math.abs(at(peak.distance) - peak.x) < peak.radius) {
-        this.distance = peak.distance;
-        this.phase = 'gameover';
-        this.landing = 'Ice strike';
-        this.events.push({ type: 'crash' });
-        return;
-      }
-    }
-
-    if (this.distance === FLIGHT.length) {
-      const error = Math.abs(this.x - this.stage.target);
-      const landed = error <= this.stage.radius;
-      const bullseye = error <= this.stage.radius * 0.32;
-      this.phase = landed ? 'victory' : 'gameover';
-      this.landing = landed ? (bullseye ? 'Bullseye' : 'Clean landing') : 'Missed the target';
-      this.score += landed ? (bullseye ? 850 : 450) : 0;
-      this.events.push({ type: landed ? 'land' : 'crash', bullseye });
     }
   }
+
+  function step(dt) {
+    if (state.phase !== 'playing' || !Number.isFinite(dt) || dt <= 0) return;
+    const before = { altitude: state.altitude, x: state.x, z: state.z };
+    const { stage } = state;
+    state.tick++;
+    state.elapsed += dt;
+    const response = 1 - Math.exp(-FLIGHT.dragResponse * dt);
+    state.x += (state.targetX - state.x) * response;
+    state.z += (state.targetZ - state.z) * response;
+    state.vx = (state.x - before.x) / dt;
+    state.vz = (state.z - before.z) / dt;
+    state.altitude = Math.max(0, before.altitude - dt * (state.canopy ? 10 : stage.speed));
+
+    sampleRings(before);
+    const collision = stage.peaks.some(peak => {
+      const belowTip = peak.altitude - state.altitude;
+      const forward = courseZ(stage, state.altitude) + state.z - courseZ(stage, peak.altitude) - peak.z;
+      const radius = 0.55 + peak.width * Math.min(1, Math.max(0, belowTip / 23));
+      return belowTip >= -0.5 && belowTip <= 23 && Math.hypot(state.x - peak.x, forward) < radius;
+    });
+    if (collision) {
+      finish('loss', 'Peak strike', 'Give the ice spires more room on your next jump.');
+    } else if (state.altitude === 0) {
+      land();
+    } else if (!state.canopy && state.altitude <= FLIGHT.canopyAltitude) {
+      state.canopy = true;
+      events.push({ type: 'canopy' });
+    }
+  }
+
+  function act(action) {
+    const type = typeof action === 'string' ? action : action?.type ?? action?.action;
+    switch (type) {
+      case 'start': if (state.phase === 'ready') { reset(state.index, 'playing'); return true; } break;
+      case 'restart': reset(state.index, 'playing'); return true;
+      case 'pause': if (state.phase === 'playing') { state.phase = 'paused'; return true; } break;
+      case 'resume': if (state.phase === 'paused') { state.phase = 'playing'; return true; } break;
+      case 'next_level':
+        if (state.index < STAGES.length - 1) { reset(state.index + 1, 'playing'); return true; }
+        break;
+      case 'select_stage':
+        if (state.phase === 'ready' && Number.isInteger(action.index)) { reset(action.index); return true; }
+        break;
+      case 'menu': reset(); return true;
+      case 'steer': return steer(action.x, action.z);
+      case 'left': return steer(state.targetX - 3, state.targetZ);
+      case 'right': return steer(state.targetX + 3, state.targetZ);
+      case 'up': return steer(state.targetX, state.targetZ - 2);
+      case 'down': return steer(state.targetX, state.targetZ + 2);
+    }
+    return false;
+  }
+
+  reset();
+  return { state, act, steer, step, drain: () => events.splice(0) };
 }
 
 export function runSelfTests() {
-  const results = {};
-  const verify = (name, detail, check) => {
-    try {
-      results[name] = { pass: Boolean(check()), detail };
-    } catch (error) {
-      results[name] = { pass: false, detail: error.message };
+  const tests = {};
+  function check(name, detail, test) {
+    try { tests[name] = { pass: Boolean(test(createGame())), detail }; }
+    catch (error) { tests[name] = { pass: false, detail: error.message }; }
+  }
+  const start = game => game.act('start');
+  const fly = (game, pilot) => {
+    for (let frame = 0; frame < 1600 && game.state.phase === 'playing'; frame++) {
+      pilot(game);
+      game.step(1 / 60);
     }
   };
-  const fly = (game, distance) => {
-    while (game.phase === 'playing' && game.distance < distance) game.update(1 / 60);
+  const rings = ({ state, steer }) => {
+    const ring = state.stage.rings[state.ringIndex];
+    steer(...(ring ? [ring.x, ring.z] : state.stage.pad));
   };
-  verify('stages', 'Ten complete courses with targets inside steering limits.', () =>
-    STAGES.length === 10 && STAGES.every(stage => stage.rings.length === FLIGHT.ringDistances.length
-      && stage.peaks.length === FLIGHT.peakDistances.length && Math.abs(stage.target) < FLIGHT.width));
-  verify('clock', 'Only live flight advances the simulation clock.', () => {
-    const game = new Game();
-    game.update(1 / 60);
-    if (game.tick !== 0) return false;
-    game.load(0);
-    game.update(1 / 60);
-    game.phase = 'paused';
-    game.update(1 / 60);
-    return game.tick === 1;
+  check('lifecycle', 'Ready, play, pause, resume and restart follow the bridge phases.', game => {
+    if (game.state.phase !== 'ready' || !start(game)) return false;
+    game.step(1 / 60);
+    game.act('pause');
+    game.step(1 / 60);
+    return game.state.tick === 1 && game.act('resume') && game.act('restart') && game.state.tick === 0;
   });
-  verify('steering', 'Out-of-range input clamps and live position follows it.', () => {
-    const game = new Game();
-    game.load(0);
-    game.aim(100);
-    fly(game, 25);
-    return game.steer === FLIGHT.width && game.x > 3 && game.x <= FLIGHT.width;
+  check('steering', 'Steering is clamped and moves the live body.', game => {
+    start(game);
+    game.act({ type: 'steer', x: 999, z: -999 });
+    game.step(1 / 60);
+    return game.state.targetX === FLIGHT.boundary.x && game.state.x > 0 && game.state.z < 0;
   });
-  verify('scoring', 'Two center passes score an escalating combo, and a miss breaks it.', () => {
-    const game = new Game();
-    game.load(0);
-    fly(game, FLIGHT.ringDistances[1]);
-    if (game.score !== 240 || game.combo !== 2) return false;
-    game.aim(10);
-    fly(game, FLIGHT.ringDistances[2]);
-    return game.combo === 0 && game.bestCombo === 2;
+  check('rings', 'Consecutive rings increase combo and points.', game => {
+    start(game);
+    for (let i = 0; i < 350 && game.state.hits < 3; i++) { rings(game); game.step(1 / 60); }
+    return game.state.hits === 3 && game.state.combo === 3 && game.state.score === 450;
   });
-  verify('deployment', 'The canopy opens at the configured altitude and slows the descent.', () => {
-    const game = new Game();
-    game.load(0);
-    fly(game, FLIGHT.openAt);
-    const before = game.distance;
-    game.update(1 / 60);
-    return game.deployed && game.events.some(event => event.type === 'chute')
-      && Math.abs(game.distance - before - FLIGHT.glideSpeed / 60) < 1e-8;
+  check('canopy', 'The chute opens automatically and reduces descent speed.', game => {
+    start(game);
+    while (!game.state.canopy && game.state.phase === 'playing') { rings(game); game.step(1 / 60); }
+    const before = game.state.altitude;
+    game.step(1 / 60);
+    return game.state.canopy && Math.abs(before - game.state.altitude - 10 / 60) < 0.001;
   });
-  verify('collision', 'Flying through an ice spire ends the run.', () => {
-    const game = new Game();
-    game.load(0);
-    game.aim(game.peaks[0].x);
-    fly(game, FLIGHT.peakDistances[0]);
-    return game.phase === 'gameover' && game.landing === 'Ice strike';
+  check('campaign', 'All ten routes allow a full ring clear and bullseye.', game => {
+    start(game);
+    for (let index = 0; index < STAGES.length; index++) {
+      fly(game, rings);
+      if (game.state.result !== 'win' || game.state.hits !== game.state.stage.rings.length ||
+          game.state.heading !== 'Bullseye!' || game.state.index !== index) return false;
+      if (index < STAGES.length - 1) game.act('next_level');
+    }
+    return !game.act('next_level');
   });
-  verify('touchdown', 'The bullseye awards a bonus, and an off-pad approach loses.', () => {
-    const centered = new Game();
-    centered.load(0);
-    fly(centered, FLIGHT.length);
-    const wide = new Game();
-    wide.load(0);
-    fly(wide, FLIGHT.openAt + 45);
-    wide.aim(8);
-    fly(wide, FLIGHT.length);
-    return centered.phase === 'victory' && centered.landing === 'Bullseye' && centered.score >= 850
-      && wide.phase === 'gameover' && wide.landing === 'Missed the target';
+  check('ridgeCollision', 'Flying into a marked ice spire ends the flight.', game => {
+    start(game);
+    const peak = game.state.stage.peaks[0];
+    fly(game, ({ steer }) => steer(peak.x, peak.z));
+    return game.state.result === 'loss' && game.state.heading === 'Peak strike';
   });
-  return results;
+  check('missedApproach', 'Landing outside the pad gives a loss.', game => {
+    start(game);
+    fly(game, current => current.state.canopy ? current.steer(15, 9) : rings(current));
+    return game.state.result === 'loss' && game.state.heading === 'Missed the pad';
+  });
+  return tests;
 }

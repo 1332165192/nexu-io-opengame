@@ -3,70 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1b2c">
+  <meta name="theme-color" content="#101a32">
   <title>Winter Skydive 3D</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./src/main.js"></script>
 </head>
 <body>
-  <main id="game" class="game" data-phase="title" aria-label="Winter Skydive 3D">
-    <canvas id="world" aria-label="Alpine flight course"></canvas>
-    <div class="shade" aria-hidden="true"></div>
-    <div id="popups" class="popups" aria-hidden="true"></div>
+  <main id="game" data-phase="ready" aria-label="Winter Skydive 3D">
+    <canvas id="flight" aria-label="Alpine skydive course. Drag or use the arrow keys to steer."></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <div id="effects" aria-hidden="true"></div>
 
-    <section id="title-screen" class="title-screen" aria-labelledby="game-title">
-      <header class="masthead">
-        <div class="wordmark"><span class="summit-icon" aria-hidden="true"></span> ALPINE AIR CLUB</div>
-        <h1 id="game-title"><span>WINTER</span><span>SKYDIVE<sup>3D</sup></span></h1>
-        <p>Chase the rings. Stick the landing.</p>
+    <section id="title-screen" aria-labelledby="title-heading">
+      <header class="title-copy">
+        <div class="series"><i aria-hidden="true"></i> Alpine Circuit</div>
+        <h1 id="title-heading">Winter<br>Skydive<span>3D</span></h1>
+        <p>Thread the rings. Stick the landing.</p>
       </header>
-
+      <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="launch">
-        <div class="course-picker">
-          <button id="prev-stage" class="step-button" type="button" aria-label="Previous stage"><span class="chevron previous"></span></button>
-          <div class="course-name">
-            <label for="stage-select" id="stage-number">STAGE 01 / 10</label>
-            <select id="stage-select" aria-label="Select flight stage"></select>
-            <div id="stage-track" class="stage-track" aria-hidden="true"></div>
+        <div class="stage-top"><label for="stage-select">Drop zone</label><span id="stage-count"></span></div>
+        <div class="stage-picker">
+          <button type="button" class="nav-arrow" id="previous" aria-label="Previous stage"><i></i></button>
+          <div class="stage-name">
+            <strong id="route-name"></strong><span id="route-grade"></span>
+            <select id="stage-select" aria-label="Select drop zone"></select>
           </div>
-          <button id="next-stage" class="step-button" type="button" aria-label="Next stage"><span class="chevron"></span></button>
+          <button type="button" class="nav-arrow" id="next" aria-label="Next stage"><i></i></button>
         </div>
-        <button id="play" class="primary" type="button"><span class="play-icon" aria-hidden="true"></span>PLAY</button>
-        <div class="launch-footer">
-          <span><span class="drag-icon" aria-hidden="true">↔</span> Drag to steer</span>
-          <button id="sound" type="button" class="quiet" aria-pressed="true"><span class="speaker" aria-hidden="true"></span><span id="sound-label">Sound on</span></button>
-        </div>
+        <button type="button" class="primary" data-action="start" id="play">Play <i class="play-icon" aria-hidden="true"></i></button>
+        <div class="launch-foot"><span>Drag to steer</span><button type="button" class="quiet sound" aria-pressed="false">Sound on</button></div>
       </div>
     </section>
 
-    <section id="hud" class="hud" aria-label="Flight instruments" hidden>
-      <div class="flight-header">
-        <div class="instrument score"><span>SCORE</span><strong id="score">0</strong></div>
-        <div class="instrument altitude"><span>ALTITUDE</span><strong id="altitude">103<small> m</small></strong></div>
-        <button id="pause" class="pause-button" type="button" aria-label="Pause flight"><span class="pause-icon" aria-hidden="true"></span></button>
+    <section id="flight-hud" aria-label="Flight instruments" hidden>
+      <div class="scoreboard">
+        <span class="eyebrow" id="current-route"></span>
+        <strong id="score">0</strong>
+        <span class="ring-count" id="ring-score"></span>
+        <div class="ring-track" id="ring-track" aria-hidden="true"></div>
       </div>
+      <div class="instrument" aria-label="Altitude">
+        <div class="alt-line" aria-hidden="true"><i id="alt-fill"></i></div>
+        <strong id="altitude"></strong>
+        <span>ALT</span>
+      </div>
+      <div class="approach" id="approach" aria-hidden="true" hidden><i><b id="pad-dot"></b></i><span>Landing pad</span></div>
       <div class="flight-footer">
-        <div class="flight-caption"><span id="flight-mode">FREEFALL</span><span id="ring-count">0 / 10 RINGS</span></div>
-        <div class="flight-track"><div id="flight-progress"></div><span id="chute-mark" title="Canopy deployment"></span></div>
-        <p id="flight-hint">Drag left or right to fly through the rings</p>
+        <div><span class="eyebrow" id="flight-mode">Freefall</span><p id="flight-hint">Drag to steer</p></div>
+        <button type="button" data-action="pause" class="quiet pause" aria-label="Pause" id="pause"><i aria-hidden="true"></i></button>
       </div>
     </section>
 
-    <section id="dialog-screen" class="dialog-screen" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
-      <div class="flight-card">
-        <span id="dialog-kicker" class="dialog-kicker"></span>
-        <h2 id="dialog-title"></h2>
-        <p id="dialog-text"></p>
-        <div id="flight-result" class="flight-result" hidden>
-          <div><span>FLIGHT SCORE</span><strong id="result-score"></strong></div>
-          <div><span>BEST COMBO</span><strong id="result-combo"></strong></div>
+    <section id="end-screen" aria-labelledby="end-title" hidden>
+      <div class="results">
+        <span class="eyebrow" id="end-label"></span>
+        <h2 id="end-title" tabindex="-1"></h2>
+        <p id="end-message"></p>
+        <dl id="result-stats">
+          <div><dt>Score</dt><dd id="final-score"></dd></div>
+          <div><dt>Best</dt><dd id="best-score"></dd></div>
+          <div><dt>Rings</dt><dd id="final-rings"></dd></div>
+        </dl>
+        <button type="button" class="primary" id="result-primary"></button>
+        <div class="result-actions">
+          <button type="button" class="quiet" data-action="menu">Drop zones</button>
+          <button type="button" class="quiet" id="result-secondary"></button>
+          <button type="button" class="quiet sound" aria-pressed="false">Sound on</button>
         </div>
-        <button id="dialog-main" class="primary" type="button"></button>
-        <button id="retry" type="button" class="quiet retry" hidden>Fly this stage again</button>
-        <button id="back" type="button" class="quiet back">Stage select</button>
       </div>
     </section>
-    <p id="render-error" class="render-error" role="alert" hidden>This browser could not open the 3D scene. Reload with WebGL enabled to fly.</p>
+
+    <div id="graphics-error" role="alert" hidden>This device could not start 3D graphics. Enable WebGL 2 and reload to play.</div>
   </main>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>

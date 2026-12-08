@@ -1,280 +1,316 @@
-import { ENEMIES, PADS, RULES, STAGES } from './config.js';
+import { ARENA, ENEMIES, LEVELS, ZONES, TAU, clamp, distance } from './config.js';
 
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const origin = { x: 0, z: 0 };
-const padDistance = 1.15;
+const wallLimit = [0, 44, 75, 110];
+const wallDistance = ARENA.wallRadius + 0.35;
 
-export function createGame(stage = 0) {
-  return {
-    phase: 'ready', result: null, stage, tick: 0, elapsed: 0,
-    player: { x: 0, z: 3.8, angle: Math.PI, moving: false, target: null },
-    core: RULES.coreHealth, wall: RULES.wallHealth, wallMax: RULES.wallHealth,
-    supply: STAGES[stage].supply, score: 0, kills: 0, combo: 0, comboTime: 0,
-    pads: PADS.map(pad => ({ ...pad, level: 0, charge: 0, cooldown: 0 })),
-    enemies: [], drops: [], events: [], wave: 0, spawned: 0, timer: 2.5,
-    breakTime: null, cooldown: 0, burstCooldown: 0, serial: 0,
+export class Siege {
+  constructor(level = 0, phase = 'title') {
+    this.reset(level, phase);
+  }
+
+  reset(level, phase = 'playing') {
+    this.level = level;
+    this.stage = LEVELS[level];
+    this.phase = phase;
+    this.time = this.tick = this.score = this.kills = this.combo = 0;
+    this.comboTime = this.elapsedWave = 0;
+    this.wave = 0;
+    this.timer = ARENA.openingTime;
+    this.pending = [];
+    this.core = ARENA.coreHealth;
+    this.scrap = this.stage.scrap;
+    this.charge = ARENA.initialCharge;
+    this.player = { x: 0, z: 2.75, target: null, angle: Math.PI, moving: false };
+    this.salvage = [{ x: 0, z: 5.2, value: 12, until: Infinity }];
+    this.builds = ZONES.map(zone => ({ ...zone, rank: 0 }));
+    this.walls = Array(8).fill(0);
+    this.enemies = [];
+    this.events = [];
+    this.cooldowns = { player: 0, tower: 0, trap: 0 };
+    this.zone = null;
+    this.hold = 0;
+    this.builtHere = false;
+    this.serial = 0;
+  }
+
+  move(x, z) {
+    if (this.phase !== 'playing' || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    this.player.target = { x: clamp(x, -ARENA.edge, ARENA.edge), z: clamp(z, -ARENA.edge, ARENA.edge) };
+    return true;
+  }
+
+  emit(type, data = {}) {
+    this.events.push({ type, ...data });
+  }
+
+  spawn(type, lane, offset = 0) {
+    const angle = lane * TAU / 8 + offset;
+    const kind = ENEMIES[type];
+    const x = Math.sin(angle) * ARENA.spawn;
+    const z = -Math.cos(angle) * ARENA.spawn;
+    this.enemies.push({
+      id: ++this.serial, type, lane, x, z, health: kind.health, angle: Math.atan2(-x, -z),
+      speed: kind.speed, hitAt: -Infinity, strike: 0, moving: true,
+    });
+  }
+
+  openWave() {
+    const groups = this.stage.waves[this.wave++];
+    const queues = groups.map(([type, count, lanes], group) =>
+      Array.from({ length: count }, (_, i) => ({
+        type, lane: Number(lanes[i % lanes.length]),
+        offset: Math.sin(i * 2.4 + group) * 0.13,
+        at: i * this.stage.interval * (group === 0 ? 1 : 1.65) + group * 1.35,
+      })),
+    );
+    this.pending = queues.flat().sort((a, b) => a.at - b.at);
+    this.elapsedWave = 0;
+    this.emit('wave', { wave: this.wave });
+  }
+
+  damage(enemy, amount) {
+    if (enemy.health <= 0) return;
+    enemy.health -= amount;
+    enemy.hitAt = this.time;
+    if (enemy.health > 0) {
+      this.emit('hit', { x: enemy.x, z: enemy.z });
+      return;
+    }
+    const kind = ENEMIES[enemy.type];
+    this.combo = this.comboTime > 0 ? this.combo + 1 : 1;
+    this.comboTime = 2.65;
+    this.kills++;
+    const points = kind.score + Math.min(this.combo - 1, 9) * 15;
+    this.score += points;
+    this.charge = Math.min(100, this.charge + 7);
+    this.salvage.push({
+      x: clamp(enemy.x, -ARENA.edge, ARENA.edge),
+      z: clamp(enemy.z, -ARENA.edge, ARENA.edge),
+      value: kind.scrap, until: this.time + 17,
+    });
+    this.emit('kill', { x: enemy.x, z: enemy.z, points, combo: this.combo, brute: enemy.type === 'brute' });
+  }
+
+  pulse() {
+    if (this.phase !== 'playing' || this.charge < 100) return false;
+    this.charge = 0;
+    this.emit('pulse', this.player);
+    for (const enemy of this.enemies) {
+      if (distance(this.player, enemy) <= ARENA.pulseRadius) this.damage(enemy, 84);
+    }
+    return true;
+  }
+
+  updatePlayer(dt) {
+    const player = this.player;
+    player.moving = false;
+    if (!player.target) return;
+    const dx = player.target.x - player.x;
+    const dz = player.target.z - player.z;
+    const remaining = Math.hypot(dx, dz);
+    if (remaining < 0.035) {
+      player.target = null;
+      return;
+    }
+    const step = Math.min(remaining, ARENA.playerSpeed * dt) / remaining;
+    player.x += dx * step;
+    player.z += dz * step;
+    player.angle = Math.atan2(dx, dz);
+    player.moving = true;
+  }
+
+  updateEconomy(dt) {
+    this.salvage = this.salvage.filter(drop => {
+      if (drop.until <= this.time) return false;
+      if (distance(drop, this.player) > ARENA.pickupRadius) return true;
+      this.scrap += drop.value;
+      this.emit('collect', { x: drop.x, z: drop.z, value: drop.value });
+      return false;
+    });
+    const zone = this.builds.find(build => distance(this.player, build) < 1.04) || null;
+    if (zone !== this.zone) {
+      this.zone = zone;
+      this.hold = 0;
+      this.builtHere = false;
+    }
+    if (!zone || this.builtHere || this.scrap < zone.cost[zone.rank] || zone.rank >= zone.cost.length) return;
+    this.hold += dt / 0.48;
+    if (this.hold < 1) return;
+    this.scrap -= zone.cost[zone.rank++];
+    if (zone.id === 'wall') {
+      this.walls.fill(wallLimit[zone.rank]);
+      this.core = Math.min(ARENA.coreHealth, this.core + 17);
+    }
+    this.builtHere = true;
+    this.emit('build', { x: zone.x, z: zone.z, id: zone.id, rank: zone.rank });
+  }
+
+  shoot(source, range, damage, type, height) {
+    let target;
+    let nearest = range;
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0) continue;
+      const gap = distance(enemy, source);
+      if (gap < nearest) {
+        nearest = gap;
+        target = enemy;
+      }
+    }
+    if (!target) return false;
+    const angle = Math.atan2(target.x - source.x, target.z - source.z);
+    source.angle = angle;
+    this.emit('shot', {
+      x: source.x, z: source.z, toX: target.x, toZ: target.z, angle, height, source: type,
+    });
+    this.damage(target, damage);
+    return true;
+  }
+
+  updateDefenses(dt) {
+    const [tower, trap, , weapon] = this.builds;
+    for (const id of Object.keys(this.cooldowns)) this.cooldowns[id] -= dt;
+    if (this.cooldowns.player <= 0 && this.shoot(this.player, 6.5 + weapon.rank * 0.5, 15 + weapon.rank * 6, 'player', 0.86)) {
+      this.cooldowns.player = 0.43 - weapon.rank * 0.055;
+    }
+    if (tower.rank && this.cooldowns.tower <= 0 && this.shoot(tower, 9.5 + tower.rank, 12 + tower.rank * 7, 'tower', 1.78)) {
+      this.cooldowns.tower = 0.67 - tower.rank * 0.1;
+    }
+    if (trap.rank && this.cooldowns.trap <= 0) {
+      const targets = this.enemies.filter(enemy => enemy.health > 0 && Math.abs(Math.hypot(enemy.x, enemy.z) - 4.9) < 0.66);
+      if (targets.length) {
+        this.cooldowns.trap = 1.8 - trap.rank * 0.29;
+        for (const enemy of targets) {
+          this.emit('trap', { x: enemy.x, z: enemy.z });
+          this.damage(enemy, 9 + trap.rank * 11);
+        }
+      }
+    }
+  }
+
+  updateEnemies(dt) {
+    for (const enemy of this.enemies) {
+      if (enemy.health <= 0) continue;
+      const range = distance(enemy, origin);
+      const wall = this.walls[enemy.lane];
+      const stoppedByWall = wall > 0 && range >= wallDistance - 0.1;
+      const goal = stoppedByWall ? wallDistance : ARENA.coreRadius;
+      const step = Math.min(Math.max(0, range - goal), dt * enemy.speed);
+      enemy.moving = step > 0.001;
+      enemy.x -= enemy.x / range * step;
+      enemy.z -= enemy.z / range * step;
+      enemy.strike -= dt;
+      if (range - step > goal + 0.025 || enemy.strike > 0) continue;
+      const damage = ENEMIES[enemy.type].damage;
+      enemy.strike = 0.94;
+      if (stoppedByWall) this.walls[enemy.lane] = Math.max(0, wall - damage);
+      else this.core = Math.max(0, this.core - damage);
+      this.emit('impact', { x: enemy.x, z: enemy.z, core: !stoppedByWall });
+    }
+  }
+
+  step(dt) {
+    if (this.phase !== 'playing') return;
+    this.time += dt;
+    this.tick++;
+    this.charge = Math.min(100, this.charge + dt * 2.15);
+    this.comboTime -= dt;
+    if (this.comboTime <= 0) this.combo = 0;
+    if (this.timer > 0) {
+      this.timer = Math.max(0, this.timer - dt);
+      if (!this.timer) this.openWave();
+    }
+    this.elapsedWave += dt;
+    while (this.pending.length && this.pending[0].at <= this.elapsedWave) {
+      const { type, lane, offset } = this.pending.shift();
+      this.spawn(type, lane, offset);
+    }
+    this.updatePlayer(dt);
+    this.updateEconomy(dt);
+    this.updateDefenses(dt);
+    this.updateEnemies(dt);
+    this.enemies = this.enemies.filter(enemy => enemy.health > 0);
+    if (this.core <= 0) {
+      this.phase = 'gameover';
+      this.emit('loss');
+    } else if (!this.timer && !this.pending.length && !this.enemies.length) {
+      if (this.wave === this.stage.waves.length) {
+        this.phase = 'victory';
+        this.emit('win');
+      } else {
+        this.timer = ARENA.breakTime;
+        this.scrap += 12;
+        this.emit('clear', { wave: this.wave });
+      }
+    }
+  }
+}
+
+export function selfTests() {
+  const tests = {
+    'Live movement and arena bounds': () => {
+      const game = new Siege(0, 'playing');
+      game.move(80, -80);
+      for (let i = 0; i < 120; i++) game.step(1 / 30);
+      return game.player.x === ARENA.edge && game.player.z === -ARENA.edge && game.tick === 120;
+    },
+    'Salvage and build dwell': () => {
+      const game = new Siege(0, 'playing');
+      const zone = game.builds[2];
+      game.player.x = zone.x;
+      game.player.z = zone.z;
+      game.salvage.push({ ...zone, until: 10, value: 13 });
+      for (let i = 0; i < 45; i++) game.step(1 / 60);
+      return zone.rank === 1 && game.scrap === game.stage.scrap + 13 - zone.cost[0] && game.walls.every(hp => hp === wallLimit[1]);
+    },
+    'Auto-fire and scoring': () => {
+      const game = new Siege(0, 'playing');
+      game.spawn('walker', 4);
+      game.enemies[0].z = 5;
+      for (let i = 0; i < 61; i++) game.step(1 / 60);
+      return game.kills === 1 && game.score === 100 && game.events.some(event => event.type === 'shot');
+    },
+    'Directional wall absorbs damage': () => {
+      const game = new Siege(0, 'playing');
+      game.spawn('brute', 0);
+      game.enemies[0].z = -wallDistance;
+      game.walls[0] = 44;
+      game.step(1 / 60);
+      return game.core === 100 && game.walls[0] === 29 && game.walls[1] === 0;
+    },
+    'Pulse has a radius and consumes charge': () => {
+      const game = new Siege(0, 'playing');
+      game.spawn('runner', 4);
+      game.spawn('runner', 0);
+      game.enemies[0].z = 4;
+      game.charge = 100;
+      return game.pulse() && game.charge === 7 && game.kills === 1 && game.enemies[1].health > 0 && !game.pulse();
+    },
+    'Pause freezes simulation': () => {
+      const game = new Siege(0, 'playing');
+      game.phase = 'paused';
+      game.step(1);
+      return game.time === 0 && game.tick === 0 && game.timer === ARENA.openingTime;
+    },
+    'Stage schedules and terminal outcomes': () => {
+      const win = new Siege(9, 'playing');
+      win.wave = win.stage.waves.length;
+      win.timer = 0;
+      win.step(1 / 60);
+      const loss = new Siege(0, 'playing');
+      loss.core = 5;
+      loss.spawn('walker', 0);
+      loss.enemies[0].z = -ARENA.coreRadius;
+      loss.step(1 / 60);
+      return win.phase === 'victory' && loss.phase === 'gameover' && LEVELS.every(level => level.waves.length >= 3);
+    },
   };
-}
-
-export function dispatch(game, action) {
-  const { type } = typeof action === 'string' ? { type: action } : (action ?? {});
-  if (type === 'select_stage' && game.phase === 'ready' && Number.isInteger(action.level)
-      && action.level >= 1 && action.level <= STAGES.length) {
-    Object.assign(game, createGame(action.level - 1));
-  } else if ((type === 'start' && game.phase === 'ready') || type === 'restart'
-      || (type === 'next_level' && game.phase === 'win' && game.stage < STAGES.length - 1)) {
-    Object.assign(game, createGame(game.stage + Number(type === 'next_level')), { phase: 'playing' });
-  } else if (type === 'title') {
-    Object.assign(game, createGame(game.stage));
-  } else if (type === 'pause' && game.phase === 'playing') {
-    game.phase = 'paused';
-  } else if (type === 'resume' && game.phase === 'paused') {
-    game.phase = 'playing';
-  } else if (type === 'move' && game.phase === 'playing' && Number.isFinite(action.x) && Number.isFinite(action.z)) {
-    const radius = Math.hypot(action.x, action.z);
-    const factor = radius > RULES.arena ? RULES.arena / radius : 1;
-    game.player.target = { x: action.x * factor, z: action.z * factor };
-  } else if (type === 'stop' && game.phase === 'playing') {
-    game.player.target = null;
-  } else if (type === 'build' && game.phase === 'playing') {
-    const pad = game.pads.find(candidate => distance(candidate, game.player) < padDistance);
-    return !!pad && upgrade(game, pad);
-  } else if ((type === 'fire' || type === 'pulse') && game.phase === 'playing' && game.burstCooldown <= 0) {
-    const targets = game.enemies.filter(enemy => distance(enemy, game.player) <= 6.1);
-    if (!targets.length) return false;
-    game.burstCooldown = 7;
-    game.events.push({ type: 'pulse', x: game.player.x, z: game.player.z, color: 0x63edff });
-    for (const enemy of targets) hit(game, enemy, 36);
-  } else {
-    return false;
-  }
-  return true;
-}
-
-function upgrade(game, pad) {
-  const cost = pad.cost[pad.level];
-  if (cost === undefined || game.supply < cost) return false;
-  game.supply -= cost;
-  pad.level++;
-  pad.charge = 0;
-  if (pad.id === 'wall') {
-    game.wallMax += 28;
-    game.wall = Math.min(game.wallMax, game.wall + 46);
-    game.core = Math.min(RULES.coreHealth, game.core + 14);
-  }
-  game.events.push({ type: 'build', x: pad.x, z: pad.z, color: pad.color, text: 'LV ' + pad.level });
-  return true;
-}
-
-function spawn(game, wave) {
-  const index = game.spawned++;
-  const kind = wave.types[index];
-  const lane = wave.lanes[index % wave.lanes.length];
-  const angle = lane * Math.PI / 4 + Math.sin(index * 4.6 + game.stage) * .19;
-  const { hp } = ENEMIES[kind];
-  game.enemies.push({
-    id: game.serial++, kind, x: Math.cos(angle) * RULES.spawnRadius, z: Math.sin(angle) * RULES.spawnRadius,
-    angle: angle + Math.PI, hp, maxHp: hp, cooldown: 0, flash: 0,
-  });
-}
-
-function hit(game, enemy, damage) {
-  if (enemy.hp <= 0) return;
-  enemy.hp -= damage;
-  enemy.flash = .12;
-  game.events.push({ type: 'hit', x: enemy.x, z: enemy.z, color: ENEMIES[enemy.kind].color });
-  if (enemy.hp > 0) return;
-  game.kills++;
-  game.combo = game.comboTime > 0 ? Math.min(8, game.combo + 1) : 1;
-  game.comboTime = RULES.comboWindow;
-  const points = ENEMIES[enemy.kind].points * game.combo;
-  game.score += points;
-  // Recover salvage inside the perimeter so collecting it stays practical.
-  const radius = Math.hypot(enemy.x, enemy.z);
-  const factor = Math.min(1, 6.7 / (radius || 1));
-  game.drops.push({ id: game.serial++, x: enemy.x * factor, z: enemy.z * factor, value: RULES.dropValue });
-  game.events.push({ type: 'kill', x: enemy.x, z: enemy.z, color: ENEMIES[enemy.kind].color,
-    text: '+' + points + (game.combo >= 3 ? '  ×' + game.combo : '') });
-}
-
-function shoot(game, source, range, damage, y, color) {
-  let target;
-  for (const enemy of game.enemies) {
-    if (enemy.hp <= 0) continue;
-    const gap = distance(enemy, source);
-    if (gap < range) {
-      range = gap;
-      target = enemy;
+  return Object.fromEntries(Object.entries(tests).map(([name, check]) => {
+    try {
+      const pass = Boolean(check());
+      return [name, { pass, detail: pass ? 'Verified in isolated simulation.' : 'Simulation invariant failed.' }];
+    } catch (error) {
+      return [name, { pass: false, detail: error.message }];
     }
-  }
-  if (!target) return false;
-  source.angle = Math.atan2(target.x - source.x, target.z - source.z);
-  game.events.push({ type: 'shot', x: source.x, z: source.z, y, tx: target.x, tz: target.z, color });
-  hit(game, target, damage);
-  return true;
-}
-
-function movePlayer(player, dt) {
-  player.moving = false;
-  if (!player.target) return;
-  const gap = distance(player, player.target);
-  if (gap < .05) return;
-  const dx = (player.target.x - player.x) / gap;
-  const dz = (player.target.z - player.z) / gap;
-  const stride = Math.min(gap, RULES.moveSpeed * dt);
-  const next = { x: player.x + dx * stride, z: player.z + dz * stride };
-  if (distance(next, origin) < 1.37) {
-    // Slide around the reactor rather than walking through it.
-    const radial = Math.hypot(player.x, player.z);
-    const turn = (player.z * dx - player.x * dz) >= 0 ? 1 : -1;
-    next.x = player.x + turn * player.z / radial * stride;
-    next.z = player.z - turn * player.x / radial * stride;
-  }
-  player.x = next.x;
-  player.z = next.z;
-  player.angle = Math.atan2(dx, dz);
-  player.moving = true;
-}
-
-function updateDefenses(game, dt) {
-  game.cooldown -= dt;
-  if (game.cooldown <= 0 && shoot(game, game.player, RULES.rifleRange, RULES.rifleDamage, 1.11, 0xffda94)) {
-    game.cooldown = RULES.rifleDelay;
-  }
-  for (const pad of game.pads) {
-    const cost = pad.cost[pad.level];
-    if (distance(game.player, pad) < padDistance && game.supply >= cost) {
-      pad.charge += dt;
-      if (pad.charge >= RULES.buildTime) upgrade(game, pad);
-    } else {
-      pad.charge = 0;
-    }
-    if (!pad.level) continue;
-    pad.cooldown -= dt;
-    if (pad.cooldown > 0) continue;
-    if (pad.id === 'tower' && shoot(game, pad, 10 + pad.level, 13 + 8 * pad.level, 1.85, pad.color)) {
-      pad.cooldown = .47 - .065 * pad.level;
-    }
-    if (pad.id === 'trap') {
-      const victims = game.enemies.filter(enemy => enemy.hp > 0 && Math.abs(distance(enemy, origin) - RULES.wallRadius) < 2.05);
-      for (const enemy of victims) hit(game, enemy, 9 + 7 * pad.level);
-      if (victims.length) {
-        game.events.push({ type: 'trap', x: 0, z: 0, color: pad.color });
-        pad.cooldown = 2.7 - .35 * pad.level;
-      }
-    }
-  }
-}
-
-function updateEnemies(game, dt) {
-  for (const enemy of game.enemies) {
-    if (enemy.hp <= 0) continue;
-    const { speed, damage } = ENEMIES[enemy.kind];
-    const radius = distance(enemy, origin);
-    const atWall = game.wall > 0 && radius >= RULES.wallRadius - .15;
-    const stop = atWall ? RULES.wallRadius : RULES.coreRadius;
-    enemy.cooldown -= dt;
-    enemy.flash = Math.max(0, enemy.flash - dt);
-    enemy.walking = radius > stop + .05;
-    if (enemy.walking) {
-      const stride = Math.min(radius - stop, speed * dt);
-      enemy.x -= enemy.x / radius * stride;
-      enemy.z -= enemy.z / radius * stride;
-    } else if (enemy.cooldown <= 0) {
-      const target = atWall ? 'wall' : 'core';
-      game[target] = Math.max(0, game[target] - damage);
-      enemy.cooldown = 1.15;
-      game.events.push({ type: 'breach', x: enemy.x, z: enemy.z, color: 0xff7357 });
-    }
-  }
-  game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
-}
-
-function collect(game, dt) {
-  game.drops = game.drops.filter(drop => {
-    const gap = distance(drop, game.player);
-    if (gap > RULES.pickupRadius) return true;
-    if (gap > .45) {
-      const step = Math.min(1, 9 * dt / gap);
-      drop.x += (game.player.x - drop.x) * step;
-      drop.z += (game.player.z - drop.z) * step;
-      return true;
-    }
-    game.supply += drop.value;
-    game.events.push({ type: 'collect', x: drop.x, z: drop.z, color: 0xffcc84, text: '+' + drop.value });
-    return false;
-  });
-}
-
-export function update(game, dt) {
-  if (game.phase !== 'playing' || !Number.isFinite(dt) || dt <= 0) return;
-  dt = Math.min(dt, .05);
-  game.tick++;
-  game.elapsed += dt;
-  game.comboTime = Math.max(0, game.comboTime - dt);
-  game.burstCooldown = Math.max(0, game.burstCooldown - dt);
-  if (!game.comboTime) game.combo = 0;
-  const stage = STAGES[game.stage];
-  const wave = stage.waves[game.wave];
-  game.timer -= dt;
-  if (game.timer <= 0 && game.spawned < wave.types.length) {
-    spawn(game, wave);
-    game.timer = wave.interval;
-  }
-  movePlayer(game.player, dt);
-  collect(game, dt);
-  updateDefenses(game, dt);
-  updateEnemies(game, dt);
-  if (game.core <= 0) {
-    game.phase = game.result = 'loss';
-  } else if (game.spawned === wave.types.length && !game.enemies.length) {
-    if (game.wave === stage.waves.length - 1) {
-      game.phase = game.result = 'win';
-      game.score += Math.ceil(game.core) * 10;
-    } else {
-      game.breakTime = game.breakTime === null ? 4.2 : game.breakTime - dt;
-      if (game.breakTime <= 0) {
-        game.wave++;
-        game.spawned = 0;
-        game.timer = .25;
-        game.breakTime = null;
-      }
-    }
-  }
-}
-
-export function runSelfTests() {
-  const game = createGame();
-  const check = (pass, detail) => ({ pass: !!pass, detail });
-  const stages = check(STAGES.length === 10 && STAGES.every(stage => stage.waves.every(wave =>
-    wave.types.length && wave.types.every(type => ENEMIES[type]) && wave.lanes.every(lane => lane >= 0 && lane < 8))),
-  'Ten stages contain valid enemy mixes and approach lanes.');
-  dispatch(game, 'start');
-  update(game, .016);
-  dispatch(game, 'pause');
-  update(game, .016);
-  const clock = check(game.tick === 1 && game.phase === 'paused', 'The live clock stops when paused.');
-  dispatch(game, 'resume');
-  const originalX = game.player.x;
-  dispatch(game, { type: 'move', x: 500, z: 0 });
-  update(game, .05);
-  const movement = check(game.player.x > originalX && game.player.target.x === RULES.arena, 'Movement advances toward a bounded target.');
-  Object.assign(game.player, { x: PADS[0].x, z: PADS[0].z, target: null });
-  const supply = game.supply;
-  for (let frame = 0; frame < 12; frame++) update(game, .05);
-  const construction = check(game.pads[0].level === 1 && game.supply === supply - PADS[0].cost[0], 'Standing on a build zone purchases a sentry.');
-  game.enemies.push({ id: 90, x: game.player.x + .2, z: game.player.z, kind: 'shambler', hp: 10, cooldown: 0 });
-  dispatch(game, 'pulse');
-  for (let frame = 0; frame < 18; frame++) update(game, .05);
-  const combat = check(game.kills === 1 && game.score === 100 && game.supply === supply - PADS[0].cost[0] + RULES.dropValue,
-    'Defeating a zombie awards points and collectible salvage.');
-  game.wave = STAGES[0].waves.length - 1;
-  game.spawned = STAGES[0].waves.at(-1).types.length;
-  update(game, .016);
-  const won = game.result === 'win' && dispatch(game, 'next_level') && game.stage === 1 && game.tick === 0;
-  game.core = 0;
-  update(game, .016);
-  const outcomes = check(won && game.result === 'loss', 'Victory advances the campaign and core depletion ends the siege.');
-  return { stages, clock, movement, construction, combat, outcomes };
+  }));
 }

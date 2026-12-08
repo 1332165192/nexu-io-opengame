@@ -1,269 +1,250 @@
 import { FLIGHT, STAGES } from './config.js';
-import { Game, altitude, clamp, runSelfTests } from './game.js';
-import { Renderer } from './renderer.js';
-import { FlightAudio } from './audio.js';
+import { createGame, runSelfTests } from './game.js';
+import { createRenderer } from './renderer.js';
+import { createAudio } from './audio.js';
 
-const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
-const game = new Game();
-const audio = new FlightAudio();
+const STORAGE_SLOT = 'winter-skydive-3d.v2';
+const el = id => document.getElementById(id);
+const canvas = el('flight');
+const frame = el('game');
+const title = el('title-screen');
+const hud = el('flight-hud');
+const results = el('end-screen');
+const select = el('stage-select');
+const ringTrack = el('ring-track');
+const actions = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
 const keys = new Set();
-const phaseNames = { title: 'ready', playing: 'playing', paused: 'paused', victory: 'win', gameover: 'loss' };
-const actionKeys = { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 };
+const game = createGame();
+const { state } = game;
+const buttons = document.querySelectorAll('.sound');
+const byNumber = new Intl.NumberFormat('en-US');
+
+let profile = { best: {}, sound: true };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_SLOT));
+  if (saved?.best && typeof saved.best === 'object') profile.best = saved.best;
+  if (typeof saved?.sound === 'boolean') profile.sound = saved.sound;
+} catch { /* Storage can be unavailable in embedded previews. */ }
+
+const audio = createAudio(profile.sound);
+const persist = () => {
+  try { localStorage.setItem(STORAGE_SLOT, JSON.stringify(profile)); }
+  catch { /* The current session can still track scores. */ }
+};
 let renderer;
-let pointer = null;
-let renderedPhase;
-let dialogAction;
+let drag;
+let previousPhase;
+let previousIndex = -1;
+let previousAt;
+let previousMarks = -1;
+let graphicsAvailable = true;
 
 window.__omGame = {
-  getState() {
-    const phase = phaseNames[game.phase];
-    return {
-      selfId: 'player-1',
-      players: { 'player-1': { connected: true, x: game.x, z: -game.distance || 0 } },
-      phase,
-      result: phase === 'win' || phase === 'loss' ? phase : null,
-    };
-  },
-  getStats() {
-    return {
-      score: game.score, level: game.index + 1, tick: game.tick, combo: game.combo,
-      bestCombo: game.bestCombo, rings: game.hits, altitude: altitude(game.distance),
-      distance: game.distance, canopy: Number(game.deployed),
-    };
-  },
-  sendAction,
+  getState: () => ({
+    selfId: 'player-1',
+    players: { 'player-1': { connected: true, x: state.x, z: state.z } },
+    phase: state.phase,
+    result: state.result,
+  }),
+  getStats: () => ({
+    score: state.score, level: state.index + 1, tick: state.tick, altitude: state.altitude,
+    rings: state.hits, combo: state.combo, bestCombo: state.bestCombo, accuracy: state.accuracy,
+  }),
+  sendAction: dispatch,
   runSelfTests,
 };
 
-function begin(index, phase = 'playing') {
-  game.load(index, phase);
-  keys.clear();
-  releasePointer();
-  renderer?.load(game);
-  ui.popups.replaceChildren();
-  updateUI();
-  if (phase === 'playing') {
-    audio.cue('start');
-    ui.world.focus({ preventScroll: true });
+for (const [index, stage] of STAGES.entries()) {
+  const option = new Option(`${String(index + 1).padStart(2, '0')} · ${stage.name}`, String(index));
+  select.add(option);
+}
+
+const write = (node, value) => {
+  const text = String(value);
+  if (node.textContent !== text) node.textContent = text;
+};
+
+function soundLabels() {
+  for (const button of buttons) {
+    button.textContent = audio.enabled ? 'Sound on' : 'Sound off';
+    button.setAttribute('aria-pressed', String(audio.enabled));
+  }
+}
+soundLabels();
+
+function updateHud(force = false) {
+  const { phase, index, stage, marks } = state;
+  const changedStage = previousIndex !== index;
+  const changedPhase = previousPhase !== phase;
+  if (changedStage) {
+    previousIndex = index;
+    select.value = String(index);
+    write(el('route-name'), stage.name);
+    write(el('route-grade'), stage.grade);
+    write(el('stage-count'), `${String(index + 1).padStart(2, '0')} / ${STAGES.length}`);
+    write(el('current-route'), stage.name);
+    el('previous').disabled = index === 0;
+    el('next').disabled = index === STAGES.length - 1;
+    ringTrack.replaceChildren(...marks.map(() => document.createElement('i')));
+  }
+  if (changedPhase) {
+    previousPhase = phase;
+    frame.dataset.phase = phase;
+    title.hidden = phase !== 'ready';
+    hud.hidden = phase !== 'playing';
+    results.hidden = phase === 'ready' || phase === 'playing';
+    if (phase !== 'playing') clearInput();
+    if (phase === 'win' || phase === 'loss' || phase === 'paused') {
+      const paused = phase === 'paused';
+      const hasNext = phase === 'win' && index < STAGES.length - 1;
+      if (!paused && state.score > (profile.best[index] ?? 0)) {
+        profile.best[index] = state.score;
+        persist();
+      }
+      write(el('end-label'), paused ? stage.name : phase === 'win' ? 'Flight cleared' : 'Flight ended');
+      write(el('end-title'), paused ? 'Flight paused' : state.heading);
+      write(el('end-message'), paused ? 'Resume your descent when you’re ready.'
+        : phase === 'win' && !hasNext ? 'You’ve cleared the final drop zone.' : state.message);
+      el('result-stats').hidden = paused;
+      write(el('final-score'), byNumber.format(state.score));
+      write(el('best-score'), byNumber.format(profile.best[index] ?? 0));
+      write(el('final-rings'), `${state.hits}/${stage.rings.length}`);
+      el('result-primary').dataset.action = paused ? 'resume' : hasNext ? 'next_level' : 'restart';
+      write(el('result-primary'), paused ? 'Resume' : hasNext ? 'Next drop zone' : 'Jump again');
+      const secondary = el('result-secondary');
+      secondary.hidden = !paused && !hasNext;
+      secondary.dataset.action = 'restart';
+      write(secondary, 'Restart');
+      el('end-title').focus({ preventScroll: true });
+    } else if (phase === 'ready' && !force) {
+      el('play').focus({ preventScroll: true });
+    } else if (phase === 'playing') {
+      canvas.focus({ preventScroll: true });
+    }
+  }
+  if (phase !== 'playing') return;
+  write(el('score'), byNumber.format(state.score));
+  write(el('altitude'), `${Math.ceil(state.altitude)}m`);
+  write(el('ring-score'), `Rings ${state.hits} / ${stage.quota} to qualify`);
+  el('alt-fill').style.height = `${100 * state.altitude / stage.height}%`;
+  if (force || changedStage || previousMarks !== state.ringIndex) {
+    previousMarks = state.ringIndex;
+    marks.forEach((mark, index) => { ringTrack.children[index].dataset.mark = mark ?? ''; });
+  }
+  write(el('flight-mode'), state.canopy ? 'Canopy' : 'Freefall');
+  write(el('flight-hint'), state.canopy ? 'Center the dot to land on target' : 'Drag to steer through rings');
+  el('approach').hidden = !state.canopy;
+  if (state.canopy) {
+    const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+    const x = clamp((state.x - stage.pad[0]) * 30 / stage.landingRadius, 29);
+    const z = clamp((state.z - stage.pad[1]) * 30 / stage.landingRadius, 29);
+    el('pad-dot').style.transform = `translate(${x}px, ${z}px)`;
   }
 }
 
-function sendAction(action) {
-  const command = typeof action === 'string' ? action : action?.type ?? action?.action;
-  const level = Number.isInteger(action?.level) ? action.level - 1 : game.index;
-  switch (command) {
-    case 'start':
-      if (game.phase !== 'title') return false;
-      audio.unlock();
-      begin(level);
-      return true;
-    case 'restart':
-      audio.unlock();
-      begin(game.index);
-      return true;
-    case 'next_level':
-      if (game.index >= STAGES.length - 1) return false;
-      begin(game.index + 1, game.phase === 'title' ? 'title' : 'playing');
-      return true;
-    case 'pause':
-      if (game.phase !== 'playing') return false;
-      game.phase = 'paused';
-      keys.clear();
-      releasePointer();
-      audio.wind(false, game.deployed, 0);
-      break;
-    case 'resume':
-      if (game.phase !== 'paused') return false;
-      audio.unlock();
-      game.phase = 'playing';
-      break;
-    case 'steer':
-      if (game.phase !== 'playing' || !Number.isFinite(action.x ?? action.value)) return false;
-      game.aim(action.x ?? action.value);
-      return true;
-    case 'left':
-    case 'move_left':
-    case 'right':
-    case 'move_right':
-      if (game.phase !== 'playing') return false;
-      game.aim(game.steer + (command.endsWith('left') ? -3 : 3));
-      return true;
-    default:
-      return false;
+function clearInput() {
+  if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+  drag = undefined;
+  keys.clear();
+}
+
+function dispatch(action) {
+  const type = typeof action === 'string' ? action : action?.type ?? action?.action;
+  if (!graphicsAvailable && ['start', 'restart', 'next_level'].includes(type)) return false;
+  const accepted = game.act(action);
+  if (!accepted) return false;
+  if (['start', 'restart', 'next_level'].includes(type)) {
+    clearInput();
+    audio.unlock();
+    audio.cue('start');
   }
-  updateUI();
-  if (command === 'resume') ui.world.focus({ preventScroll: true });
+  if (type === 'resume') audio.unlock();
+  updateHud(true);
+  audio.update(state);
   return true;
 }
 
-function selectStage(index) {
-  if (game.phase !== 'title') return;
-  begin((index + STAGES.length) % STAGES.length, 'title');
-}
-
-const stageOptions = STAGES.map((stage, i) => {
-  const option = document.createElement('option');
-  option.value = i;
-  option.textContent = stage.name;
-  return option;
+frame.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.classList.contains('sound')) {
+    profile.sound = audio.toggle();
+    persist();
+    soundLabels();
+  } else if (button.dataset.action) {
+    dispatch(button.dataset.action);
+  } else if (button.id === 'previous' || button.id === 'next') {
+    dispatch({ type: 'select_stage', index: state.index + (button.id === 'next' ? 1 : -1) });
+  }
 });
-const stageMarks = STAGES.map(() => document.createElement('span'));
-ui['stage-select'].append(...stageOptions);
-ui['stage-track'].append(...stageMarks);
-ui['chute-mark'].style.left = (FLIGHT.openAt / FLIGHT.length * 100) + '%';
+select.addEventListener('change', () => dispatch({ type: 'select_stage', index: Number(select.value) }));
 
-function updateUI() {
-  const title = game.phase === 'title';
-  const playing = game.phase === 'playing';
-  const pause = game.phase === 'paused';
-  const win = game.phase === 'victory';
-  const terminal = win || game.phase === 'gameover';
-  const phaseChanged = renderedPhase !== game.phase;
-  renderedPhase = game.phase;
-  ui.game.dataset.phase = game.phase;
-  ui['title-screen'].hidden = !title;
-  ui.hud.hidden = title;
-  ui['dialog-screen'].hidden = !pause && !terminal;
-  ui.hud.inert = pause || terminal;
-  if (title) {
-    ui['stage-number'].textContent = 'STAGE ' + String(game.index + 1).padStart(2, '0') + ' / ' + STAGES.length;
-    ui['stage-select'].value = String(game.index);
-    stageMarks.forEach((mark, i) => mark.classList.toggle('active', game.index === i));
-    return;
-  }
-  ui.score.textContent = game.score.toLocaleString('en');
-  ui.altitude.firstChild.nodeValue = String(Math.round(altitude(game.distance)));
-  ui['ring-count'].textContent = game.hits + ' / ' + game.rings.length + ' RINGS';
-  ui['flight-mode'].textContent = game.deployed ? 'CANOPY OPEN' : 'FREEFALL';
-  ui['flight-progress'].style.transform = 'scaleX(' + game.distance / FLIGHT.length + ')';
-  ui['flight-hint'].textContent = game.deployed ? 'Line up with the center of the landing target'
-    : game.distance < 100 ? 'Drag left or right to fly through the rings' : 'Stay clear of the ice spires';
-  if (playing) return;
-
-  const next = win && game.index < STAGES.length - 1;
-  ui['dialog-kicker'].textContent = game.stage.name.toUpperCase();
-  ui['dialog-title'].textContent = pause ? 'Flight paused' : game.landing;
-  ui['dialog-text'].textContent = pause ? 'Pick up right where you left off.'
-    : win ? (next ? 'Stage complete. Ready for the next ridge?' : 'Final stage complete.')
-    : game.landing === 'Ice strike' ? 'Give the ice spires more room on your next flight.' : 'Keep the canopy centered over the landing pad.';
-  ui['flight-result'].hidden = pause;
-  ui['result-score'].textContent = game.score.toLocaleString('en');
-  ui['result-combo'].textContent = game.bestCombo + '×';
-  ui['dialog-main'].textContent = pause ? 'RESUME' : next ? 'NEXT STAGE' : win ? 'STAGE SELECT' : 'RETRY';
-  ui.retry.hidden = !win;
-  ui.back.hidden = win && !next;
-  dialogAction = pause ? 'resume' : next ? 'next_level' : win ? 'title' : 'restart';
-  if (phaseChanged) ui['dialog-main'].focus({ preventScroll: true });
-}
-
-function popup(text, caption) {
-  const label = document.createElement('div');
-  label.className = 'popup';
-  label.append(document.createTextNode(text));
-  if (caption) {
-    const small = document.createElement('small');
-    small.textContent = caption;
-    label.append(small);
-  }
-  ui.popups.append(label);
-  label.addEventListener('animationend', () => label.remove(), { once: true });
-}
-
-function releasePointer() {
-  if (pointer && ui.world.hasPointerCapture(pointer.id)) ui.world.releasePointerCapture(pointer.id);
-  pointer = null;
-}
-
-ui.world.tabIndex = -1;
-ui.world.addEventListener('pointerdown', event => {
-  if (game.phase !== 'playing' || pointer || event.button !== 0) return;
-  pointer = { id: event.pointerId, x: event.clientX, aim: game.x };
-  ui.world.setPointerCapture(event.pointerId);
+canvas.tabIndex = -1;
+canvas.addEventListener('pointerdown', event => {
+  if (state.phase !== 'playing' || drag || event.button !== 0) return;
+  canvas.setPointerCapture(event.pointerId);
+  drag = {
+    id: event.pointerId, x: event.clientX, y: event.clientY,
+    worldX: state.targetX, worldZ: state.targetZ,
+  };
   event.preventDefault();
 });
-ui.world.addEventListener('pointermove', event => {
-  if (pointer?.id !== event.pointerId) return;
-  game.aim(pointer.aim + (event.clientX - pointer.x) / ui.world.clientWidth * FLIGHT.width * 3.35);
+canvas.addEventListener('pointermove', event => {
+  if (drag?.id !== event.pointerId) return;
+  const scale = 52 / Math.max(240, canvas.clientWidth);
+  game.steer(drag.worldX + (event.clientX - drag.x) * scale,
+    drag.worldZ + (event.clientY - drag.y) * scale * 0.68);
 });
-for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  ui.world.addEventListener(name, event => {
-    if (pointer?.id === event.pointerId) releasePointer();
-  });
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(event, ({ pointerId }) => { if (drag?.id === pointerId) drag = undefined; });
 }
-
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {
-    if (game.phase === 'playing') sendAction('pause');
-    else if (game.phase === 'paused') sendAction('resume');
-    return;
-  }
-  if (event.key === 'Tab' && !ui['dialog-screen'].hidden) {
-    const buttons = [...ui['dialog-screen'].querySelectorAll('button:not([hidden])')];
-    if (event.shiftKey && document.activeElement === buttons[0]) {
+window.addEventListener('keydown', event => {
+  if (event.code === 'Escape') {
+    if (state.phase === 'playing' || state.phase === 'paused') {
       event.preventDefault();
-      buttons.at(-1).focus();
-    } else if (!event.shiftKey && document.activeElement === buttons.at(-1)) {
-      event.preventDefault();
-      buttons[0].focus();
+      dispatch(state.phase === 'playing' ? 'pause' : 'resume');
     }
+    return;
   }
-  const key = event.key.toLowerCase().startsWith('arrow') ? event.key : event.key.toLowerCase();
-  if (game.phase !== 'playing' || !Object.hasOwn(actionKeys, key)) return;
-  event.preventDefault();
-  keys.add(key);
+  if (state.phase === 'playing' && actions[event.code]) {
+    event.preventDefault();
+    keys.add(actions[event.code]);
+  }
 });
-document.addEventListener('keyup', event => keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
-window.addEventListener('blur', () => { keys.clear(); releasePointer(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) sendAction('pause'); });
-ui.play.addEventListener('click', () => sendAction('start'));
-ui.pause.addEventListener('click', () => sendAction('pause'));
-ui['prev-stage'].addEventListener('click', () => selectStage(game.index - 1));
-ui['next-stage'].addEventListener('click', () => selectStage(game.index + 1));
-ui['stage-select'].addEventListener('change', () => selectStage(Number(ui['stage-select'].value)));
-ui.sound.addEventListener('click', () => {
-  audio.setEnabled(!audio.enabled);
-  ui.sound.setAttribute('aria-pressed', String(audio.enabled));
-  ui['sound-label'].textContent = audio.enabled ? 'Sound on' : 'Sound off';
+window.addEventListener('keyup', event => keys.delete(actions[event.code]));
+window.addEventListener('blur', clearInput);
+document.addEventListener('visibilitychange', () => {
+  previousAt = undefined;
+  if (document.hidden && state.phase === 'playing') dispatch('pause');
 });
-function returnToTitle() {
-  begin(game.index, 'title');
-  ui.play.focus({ preventScroll: true });
-}
-ui['dialog-main'].addEventListener('click', () => dialogAction === 'title' ? returnToTitle() : sendAction(dialogAction));
-ui.retry.addEventListener('click', () => sendAction('restart'));
-ui.back.addEventListener('click', returnToTitle);
 
+updateHud(true);
 try {
-  renderer = new Renderer(ui.world, matchMedia('(prefers-reduced-motion: reduce)').matches);
-  renderer.load(game);
+  renderer = createRenderer(canvas, el('effects'));
 } catch (error) {
-  console.error('Could not initialize the flight renderer', error);
-  ui['render-error'].hidden = false;
-  ui.play.disabled = true;
+  console.error(error);
+  graphicsAvailable = false;
+  el('play').disabled = true;
+  el('graphics-error').hidden = false;
 }
 
-updateUI();
-let previous = performance.now();
-function frame(now) {
-  const dt = clamp((now - previous) / 1000, 0, 0.035);
-  previous = now;
-  if (game.phase === 'playing') {
-    if (keys.size) {
-      let direction = 0;
-      for (const key of keys) direction += actionKeys[key];
-      game.aim(game.steer + clamp(direction, -1, 1) * dt * 24);
+function animate(at) {
+  const dt = previousAt === undefined ? 0 : Math.min((at - previousAt) / 1000, 0.05);
+  previousAt = at;
+  if (!document.hidden) {
+    if (state.phase === 'playing') {
+      const dx = Number(keys.has('right')) - Number(keys.has('left'));
+      const dz = Number(keys.has('down')) - Number(keys.has('up'));
+      if (dx || dz) game.steer(state.targetX + dx * 24 * dt, state.targetZ + dz * 15 * dt);
+      game.step(dt);
     }
-    game.update(dt);
-    for (const event of game.events.splice(0)) {
-      renderer?.effect(event, game);
-      audio.cue(event.type, event.combo);
-      if (event.type === 'ring') popup('+' + event.points, event.combo > 1 ? event.combo + '× combo' : 'Ring clear');
-      if (event.type === 'chute') popup('Canopy open');
-    }
-    updateUI();
+    const events = game.drain();
+    for (const event of events) audio.cue(event.type, event.combo);
+    audio.update(state);
+    updateHud();
+    renderer.draw(state, dt, events);
   }
-  audio.wind(game.phase === 'playing', game.deployed, game.velocity);
-  renderer?.render(game, game.phase === 'paused' ? 0 : dt);
-  requestAnimationFrame(frame);
+  requestAnimationFrame(animate);
 }
-requestAnimationFrame(frame);
+if (renderer) requestAnimationFrame(animate);
