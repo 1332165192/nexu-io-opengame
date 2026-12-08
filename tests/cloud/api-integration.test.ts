@@ -836,6 +836,449 @@ function createApiFixture(overrides: {
   };
 }
 
+describe('Cloud read ownership', () => {
+  async function connectMcp(app: ReturnType<typeof createApiFixture>['app'], headers: Record<string, string>) {
+    let id = 0;
+    let sessionId: string | null = null;
+    const request = (method: string, params: Record<string, unknown>) => app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }),
+    });
+    const initialized = await request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'read-ownership-test', version: '1.0.0' },
+    });
+    assert.equal(initialized.status, 200);
+    sessionId = initialized.headers.get('mcp-session-id');
+    assert.ok(sessionId);
+    return async (name: string, args: Record<string, unknown>) => {
+      const response = await request('tools/call', { name, arguments: args });
+      assert.equal(response.status, 200, name);
+      const payload = await response.json();
+      assert.ok(payload.result, name);
+      return payload.result;
+    };
+  }
+
+  it('isolates project reads across OpenGame workspaces', async (t) => {
+    const { app, authStore, config, library, pgClient, services } = createApiFixture({
+      config: { AUTH_MODE: 'oidc', APP_PRODUCT: 'opengame' },
+    });
+    async function createOwner(label: string) {
+      const userId = randomUUID();
+      const workspaceId = randomUUID();
+      const now = new Date().toISOString();
+      authStore.seedWorkspace({
+        userId,
+        workspaceId,
+        email: `${label}@example.test`,
+        role: 'owner',
+      });
+      pgClient.seed('workspaces', {
+        id: workspaceId,
+        slug: `read-ownership-${label}`,
+        name: `Workspace ${label}`,
+        owner_user_id: userId,
+        active_project_id: null,
+        default_models: {},
+        created_at: now,
+        updated_at: now,
+      });
+      const auth: AuthContext = {
+        authMode: 'oidc',
+        authMethod: 'session_cookie',
+        role: 'owner',
+        userId,
+        workspaceId,
+        scopes: DEFAULT_PAT_SCOPES,
+      };
+      const pat = await createPat(authStore, auth, { name: 'Read ownership', scopes: ['projects:read', 'assets:read', 'mcp:tools'] });
+      const source = `<!doctype html><title>Project ${label}</title>`;
+      const project = await services.workspace.createProject(auth, {
+        title: `Project ${label}`,
+        initialFiles: [{ path: 'index.html', content: source }],
+      });
+      const message = `Conversation ${label}`;
+      const review = `Review ${label}`;
+      await services.workspace.appendMessage(auth, project.sessionId, { content: message });
+      await services.workspace.recordReview(auth, project.projectId, { text: review });
+
+      const jobId = randomUUID();
+      pgClient.seed('jobs', {
+        id: jobId,
+        workspace_id: workspaceId,
+        project_id: project.projectId,
+        kind: 'export_render',
+        state: 'completed',
+        version_id: project.versionId,
+        progress: 100,
+        input_payload: { filename: `render-${label}.mp4` },
+        deleted_at: null,
+        created_at: now,
+        updated_at: now,
+      });
+      const mediaJobId = randomUUID();
+      pgClient.seed('jobs', {
+        id: mediaJobId,
+        workspace_id: workspaceId,
+        project_id: project.projectId,
+        kind: 'media_generate',
+        state: 'completed',
+        progress: 100,
+        created_at: now,
+        updated_at: now,
+      });
+      const assetId = randomUUID();
+      const versionId = randomUUID();
+      const assetName = `Ownership image ${label}`;
+      const image = Buffer.from(`fixture bytes for ${assetName}`);
+      const sha256 = createHash('sha256').update(image).digest('hex');
+      const shelf = library.seed(`library-${label}`, 'image.png', image, 'image/png');
+      pgClient.seed('assets', {
+        id: assetId, workspace_id: workspaceId, name: assetName, modality: 'image', current_version_id: versionId,
+        trashed: false, created_at: now, updated_at: now,
+      });
+      pgClient.seed('asset_versions', {
+        id: versionId, workspace_id: workspaceId, asset_id: assetId, source: 'upload',
+        filename: 'image.png', mime_type: 'image/png', sha256, size_bytes: image.length, created_at: now,
+        shelf_project_id: shelf.projectId, shelf_path: shelf.path, shelf_revision: shelf.revision, shelf_etag: shelf.etag,
+      });
+      const headers = { Authorization: `Bearer ${pat.token}` };
+      const get = (pathname: string, method = 'GET') => app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), { headers, method });
+      const call = await connectMcp(app, headers);
+      return { auth, project, message, review, source, jobId, mediaJobId, assetId, versionId, assetName, image, get, call };
+    }
+
+    const a = await createOwner('a');
+    const b = await createOwner('b');
+
+    await t.test('GET project and session catalogs return only the current workspace data', async () => {
+      for (const [owner, other] of [[a, b], [b, a]]) {
+        const response = await owner.get('/motion-api/projects');
+        assert.equal(response.status, 200);
+        const catalog = await response.json();
+        assert.equal(catalog.activeId, owner.project.projectId);
+        assert.equal(catalog.activeSessionId, owner.project.sessionId);
+        assert.deepEqual(catalog.projects.map((project: { id: string }) => project.id), [owner.project.projectId]);
+        assert.deepEqual(catalog.sessions.map((session: { id: string }) => session.id), [owner.project.sessionId]);
+        assert.ok(!JSON.stringify(catalog).includes(other.project.projectId));
+        const studio = await owner.get('/api/projects');
+        assert.equal(studio.status, 200);
+        assert.deepEqual((await studio.json()).projects.map((project: { id: string }) => project.id), [owner.project.projectId]);
+
+        const sessions = await owner.get('/motion-api/sessions');
+        assert.equal(sessions.status, 200);
+        assert.deepEqual((await sessions.json()).sessions.map((session: { id: string }) => session.id), [owner.project.sessionId]);
+      }
+    });
+
+    await t.test('GET project, conversation, session and versions reject IDs from another workspace', async () => {
+      const project = `/motion-api/projects/${b.project.projectId}`;
+      const session = `/motion-api/sessions/${b.project.sessionId}`;
+      const studio = `/api/projects/${b.project.projectId}`;
+      const reads = [
+        [project, b.review],
+        [`${project}/conversation`, b.message],
+        [`${project}/asset-names`, 'assetNames'],
+        [`${project}/versions`, b.project.versionId],
+        [`${project}/work-rounds`, 'workRounds'],
+        [`${project}/grants`, 'availableConnections'],
+        [`/motion-api/project?projectId=${b.project.projectId}`, b.project.title],
+        [`/motion-api/project/status?projectId=${b.project.projectId}`, b.project.title],
+        [session, b.message],
+        [`${session}/messages`, b.message],
+        [studio, 'index.html'],
+        [`${studio}/files`, b.project.revision],
+        [`${studio}/files/index.html`, 'Project b'],
+        [`${studio}/file-source?path=index.html`, 'Project b'],
+        [`${studio}/history`, b.project.versionId],
+        [`${studio}/signature`, b.project.revision],
+        [`${studio}/media/metadata?path=index.html`, 'index.html'],
+        [`${studio}/renders`, b.jobId],
+        [`/motion-api/exports/${b.jobId}`, b.jobId],
+        [`/motion-api/models/jobs/${b.mediaJobId}`, 'completed'],
+      ];
+      for (const [pathname, ownedValue] of reads) {
+        const own = await b.get(pathname);
+        assert.equal(own.status, 200, pathname);
+        assert.ok((await own.text()).includes(ownedValue), pathname);
+        const foreign = await a.get(pathname);
+        assert.equal(foreign.status, 404, pathname);
+        assert.ok(!(await foreign.text()).includes(ownedValue), pathname);
+      }
+    });
+
+    await t.test('GET project history rejects a version and blob belonging to another project', async () => {
+      for (const [owner, other] of [[a, b], [b, a]]) {
+        const history = `/api/projects/${owner.project.projectId}/history`;
+        const peek = await owner.get(`${history}/peek/${owner.project.versionId}?path=index.html`);
+        assert.equal(peek.status, 200);
+        const snapshot = await peek.json();
+        assert.equal(snapshot.file.content, owner.source);
+        const blob = await owner.get(`${history}/blob/${snapshot.file.sha256}`);
+        assert.equal(blob.status, 200);
+        assert.equal(await blob.text(), owner.source);
+
+        const otherHistory = `/api/projects/${other.project.projectId}/history`;
+        assert.equal((await other.get(`${otherHistory}/peek/${owner.project.versionId}`)).status, 404);
+        assert.equal((await other.get(`${otherHistory}/blob/${snapshot.file.sha256}`)).status, 404);
+      }
+    });
+
+    await t.test('asset reads isolate search, metadata, and version bytes across workspaces', async () => {
+      const base = '/motion-api/assets';
+      for (const [owner, other] of [[a, b], [b, a]]) {
+        const list = await owner.get(`${base}?query=Ownership%20image`);
+        assert.equal(list.status, 200);
+        assert.deepEqual((await list.json()).assets.map((asset: { id: string }) => asset.id), [owner.assetId]);
+        const owned = await owner.get(`${base}/${owner.assetId}?versionId=${owner.versionId}`);
+        assert.equal(owned.status, 200);
+        assert.equal((await owned.json()).version.id, owner.versionId);
+        assert.equal((await other.get(`${base}/${owner.assetId}`)).status, 404);
+        assert.equal((await other.get(`${base}/${other.assetId}?versionId=${owner.versionId}`)).status, 404);
+
+        for (const action of ['file', 'thumbnail']) {
+          const pathname = `${base}/${owner.assetId}/versions/${owner.versionId}/${action}`;
+          const file = await owner.get(pathname);
+          assert.equal(file.status, 200, action);
+          assert.deepEqual(Buffer.from(await file.arrayBuffer()), owner.image);
+          for (const method of ['GET', 'HEAD']) {
+            assert.equal((await other.get(pathname, method)).status, 404, action);
+            const mismatched = `${base}/${other.assetId}/versions/${owner.versionId}/${action}`;
+            assert.equal((await other.get(mismatched, method)).status, 404, action);
+          }
+        }
+      }
+    });
+
+    await t.test('external MCP asset and media job reads stay within the current workspace', async () => {
+      const call = (owner: typeof a, args: Record<string, unknown>) => owner.call('openmotion_assets_use', args);
+      const jobs = await call(a, { action: 'jobs' });
+      assert.equal(jobs.isError, undefined);
+      assert.deepEqual(jobs.structuredContent.jobs.map((job: { id: string }) => job.id), [a.mediaJobId]);
+      for (const args of [
+        { action: 'status', jobId: b.mediaJobId },
+        { action: 'get', assetId: b.assetId, versionId: b.versionId },
+        { action: 'read', assetId: b.assetId, versionId: b.versionId },
+      ]) {
+        const own = await call(b, args);
+        assert.equal(own.isError, undefined, args.action);
+        const foreign = await call(a, args);
+        assert.equal(foreign.isError, true, args.action);
+        assert.ok(!JSON.stringify(foreign).includes(b.assetName));
+      }
+      for (const action of ['get', 'read']) {
+        const result = await call(a, { action, assetId: a.assetId, versionId: b.versionId });
+        assert.equal(result.isError, true, action);
+        assert.equal(result.structuredContent.error.code, 'ASSET_VERSION_UNAVAILABLE');
+      }
+    });
+
+    for (const pathname of ['/motion-api/models/jobs', '/motion-api/generations']) {
+      await t.test(`GET ${pathname} rejects a project in another workspace`, async () => {
+        const foreignProject = `${pathname}?projectId=${b.project.projectId}`;
+        const own = await b.get(foreignProject);
+        assert.equal(own.status, 200);
+        assert.deepEqual((await own.json()).jobs.map((job: { id: string }) => job.id), [b.mediaJobId]);
+        const listed = await a.get(pathname);
+        assert.equal(listed.status, 200);
+        assert.deepEqual((await listed.json()).jobs.map((job: { id: string }) => job.id), [a.mediaJobId]);
+        assert.equal((await a.get(foreignProject)).status, 404);
+        assert.equal((await a.get(`${pathname}?projectId=${randomUUID()}`)).status, 404);
+      });
+    }
+
+    for (const suffix of ['exports', 'renders']) {
+      await t.test(`GET project ${suffix} rejects a project in another workspace`, async () => {
+        const pathname = `/motion-api/projects/${b.project.projectId}/${suffix}`;
+        const own = await b.get(pathname);
+        assert.equal(own.status, 200);
+        assert.ok((await own.text()).includes(b.jobId));
+        assert.equal((await a.get(pathname)).status, 404);
+        assert.equal((await a.get(`/motion-api/projects/${randomUUID()}/${suffix}`)).status, 404);
+      });
+    }
+
+    await t.test('GET /api/render/:jobId/progress rejects a job in another workspace', async () => {
+      const pathname = `/api/render/${b.jobId}/progress`;
+      const own = await b.get(pathname);
+      assert.equal(own.status, 200);
+      assert.match(own.headers.get('content-type') ?? '', /^text\/event-stream/);
+      assert.ok((await own.text()).includes(b.jobId));
+
+      const inaccessibleProject = await a.get(`/motion-api/projects/${b.project.projectId}`);
+      assert.equal(inaccessibleProject.status, 404);
+      const foreign = await a.get(pathname);
+      await foreign.body?.cancel();
+      assert.equal(foreign.status, 404);
+    });
+
+    await t.test('GET /api/projects/:id/selection rejects a project in another workspace', async () => {
+      const pathname = `/api/projects/${b.project.projectId}/selection`;
+      const empty = await b.get(pathname);
+      assert.equal(empty.status, 200);
+      assert.deepEqual((await empty.json()).elementIds, []);
+
+      const session = await createBrowserSession(authStore, b.auth);
+      const updated = await app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), {
+        method: 'PUT',
+        headers: {
+          Cookie: `${SESSION_COOKIE_NAME}=${session.token}`,
+          Origin: config.APP_PUBLIC_ORIGIN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ elementIds: ['selection-b'] }),
+      });
+      assert.equal(updated.status, 200);
+
+      const own = await b.get(pathname);
+      assert.equal(own.status, 200);
+      assert.deepEqual((await own.json()).elementIds, ['selection-b']);
+
+      const inaccessibleProject = await a.get(`/motion-api/projects/${b.project.projectId}`);
+      assert.equal(inaccessibleProject.status, 404);
+      const foreign = await a.get(pathname);
+      const payload = await foreign.json();
+      assert.equal(foreign.status, 404, JSON.stringify({
+        elementIds: payload.elementIds,
+        selection: payload.selection,
+      }));
+      assert.equal(payload.code, 'PROJECT_NOT_FOUND');
+      assert.equal((await a.get(`/api/projects/${randomUUID()}/selection`)).status, 404);
+    });
+  });
+
+  it('isolates private game reads for two members of the same workspace', async (t) => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'game-read-ownership-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    const workspaceId = randomUUID();
+    const games = ['a', 'b'].map((label) => ({
+      id: `ownership-arcade-${label}`,
+      title: `Ownership Arcade ${label}`,
+      description: '',
+      genre: 'casual' as const,
+      style: null,
+      status: 'draft' as const,
+      cover: null,
+      workspaceId,
+      ownerUserId: randomUUID(),
+      revision: `revision-${label}`,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      shelfProjectId: `shelf-arcade-${label}`,
+    }));
+    const client = createGameShelfClient({ SHELF_BASE_URL: 'https://shelf.example.test', SHELF_SERVICE_TOKEN: 'fixture' });
+    assert.ok(client);
+    const shelfFetch = t.mock.method(globalThis, 'fetch', async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      assert.equal(url.origin, 'https://shelf.example.test');
+      assert.ok(!init.method || init.method === 'GET');
+      const game = games.find((item) => url.pathname.startsWith(`/v1/projects/${item.shelfProjectId}/`));
+      assert.ok(game);
+      const revision = url.searchParams.get('revision') ?? game.revision;
+      if (revision !== game.revision) {
+        return Response.json({ error: { code: 'not_found', message: 'Unknown game revision' } }, { status: 404 });
+      }
+      const content = `<!doctype html><title>${game.title}</title>`;
+      const etag = `"${revision}"`;
+      const entry = { kind: 'file', path: 'index.html', size: Buffer.byteLength(content), etag };
+      if (url.pathname.endsWith('/revision')) return Response.json({ revision });
+      if (url.pathname.endsWith('/files')) return Response.json({ revision, entries: [entry] });
+      assert.equal(url.searchParams.get('path'), entry.path);
+      if (url.pathname.endsWith('/file/metadata')) return Response.json(entry);
+      return new Response(content, { headers: { ETag: etag, 'X-Shelf-Revision': revision, 'Content-Length': String(entry.size) } });
+    });
+    setGameShelfForTesting(client);
+    t.after(() => setGameShelfForTesting(undefined));
+    const { app, config, authStore } = createApiFixture({
+      config: { AUTH_MODE: 'oidc', APP_PRODUCT: 'opengame', APP_DATA_DIR: dataDir },
+      deps: { gameProjectReadPort: new InMemoryGameProjectReadPort(games) },
+    });
+
+    async function connect(game: (typeof games)[number]) {
+      const userId = game.ownerUserId;
+      authStore.seedWorkspace({ userId, workspaceId, email: `${game.id}@example.test`, role: 'editor' });
+      const auth: AuthContext = {
+        authMode: 'oidc', authMethod: 'session_cookie', role: 'editor',
+        workspaceId, userId, scopes: DEFAULT_PAT_SCOPES,
+      };
+      const pat = await createPat(authStore, auth, { name: 'Game read ownership', scopes: ['projects:read', 'mcp:tools'] });
+      const headers = { Authorization: `Bearer ${pat.token}` };
+      const get = (pathname: string) => app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), { headers });
+      const callMcp = await connectMcp(app, headers);
+      const call = (name: string, args: Record<string, unknown>) => callMcp(name, { studio: 'game', ...args });
+      return { game, get, call };
+    }
+
+    const a = await connect(games[0]);
+    const b = await connect(games[1]);
+
+    await t.test('GET game search returns only owned drafts under both API prefixes', async () => {
+      for (const owner of [a, b]) {
+        for (const prefix of ['/motion-api', '/cloud-api']) {
+          const response = await owner.get(`${prefix}/games/search?q=Ownership%20Arcade&scope=projects`);
+          assert.equal(response.status, 200);
+          assert.deepEqual((await response.json()).projects.map((game: { id: string }) => game.id), [owner.game.id]);
+        }
+      }
+    });
+
+    await t.test('GET game files, export, and publication status reject another owner’s game', async () => {
+      for (const pathname of [
+        `/motion-api/games/${b.game.id}/files`,
+        `/cloud-api/games/${b.game.id}/files`,
+        `/motion-api/games/${b.game.id}/export`,
+        `/motion-api/games/${b.game.id}/compliance-audit`,
+        `/motion-api/web-publish/game/${b.game.id}`,
+      ]) {
+        const own = await b.get(pathname);
+        assert.equal(own.status, 200, pathname);
+        await own.body?.cancel();
+        const before = shelfFetch.mock.callCount();
+        assert.equal((await a.get(pathname)).status, 404, pathname);
+        assert.equal(shelfFetch.mock.callCount(), before, pathname);
+      }
+    });
+
+    await t.test('external MCP project, source, and share reads enforce the game owner and revision', async () => {
+      const listed = await a.call('opendesign_project_read', { action: 'list' });
+      assert.equal(listed.isError, undefined);
+      assert.deepEqual(listed.structuredContent.projects.map((project: { projectId: string }) => project.projectId), [a.game.id]);
+
+      for (const [name, args, key, value] of [
+        ['opendesign_project_read', { action: 'get' }, 'versionId', b.game.revision],
+        ['opendesign_file_read', { action: 'list', versionId: b.game.revision }, 'versionId', b.game.revision],
+        ['opendesign_file_read', { action: 'read', versionId: b.game.revision, path: 'index.html' }, 'versionId', b.game.revision],
+        ['opendesign_present', { action: 'status', target: 'share' }, 'status', 'unshared'],
+      ] as const) {
+        const input = { ...args, projectId: b.game.id };
+        const own = await b.call(name, input);
+        assert.equal(own.isError, undefined, `${name}/${args.action}`);
+        assert.equal(own.structuredContent[key], value);
+        const before = shelfFetch.mock.callCount();
+        const foreign = await a.call(name, input);
+        assert.equal(foreign.isError, true, `${name}/${args.action}`);
+        assert.equal(foreign.structuredContent.error.code, 'PROJECT_NOT_FOUND');
+        assert.equal(shelfFetch.mock.callCount(), before);
+      }
+
+      for (const args of [{ action: 'list' }, { action: 'read', path: 'index.html' }]) {
+        const result = await a.call('opendesign_file_read', {
+          ...args, projectId: a.game.id, versionId: b.game.revision,
+        });
+        assert.equal(result.isError, true);
+        assert.equal(result.structuredContent.error.code, 'NOT_FOUND');
+      }
+    });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 1. Unauthenticated Health Probes
 // ---------------------------------------------------------------------------
