@@ -8,12 +8,14 @@ import {
 } from '../../../shared/tracking-runtime-config.ts';
 import {
   appendV2AuthHandoffParams,
+  appendV2CheckoutParams,
   buildV2ShareReturnUrl,
   captureV2AttributionFromLocation,
   configureTrackingV2,
   flushTrackingV2,
   getOrCreateV2DeviceId,
   getV2VisitId,
+  isTrackingV2Active,
   isTrackingV2Protocol,
   onTrackingV2Activated,
   readV2FirstTouch,
@@ -918,5 +920,86 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
     await flushTrackingV2();
     expect(sentBatches).toHaveLength(1);
     expect(sentBatches[0]![0]!.event_name).toBe('element_clicked');
+  });
+
+  it('Round 3 Fix 3: browser flush stamps expected_authenticated, expected_account_id, and expected_workspace_id for cross-tab protection', async () => {
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        sentPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return Response.json({ ok: true, acceptedCount: 1 });
+      }),
+    );
+
+    const script = document.createElement('script');
+    script.id = TRACKING_RUNTIME_CONFIG_ELEMENT_ID;
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(v2RuntimeConfig());
+    document.head.appendChild(script);
+    await initializeTracking();
+
+    // 1. Signed-in tab stamps expected_authenticated=true, expected_account_id, expected_workspace_id.
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_tab_1', workspaceId: 'ws_tab_1' });
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'create' }),
+    ).toBe('queued');
+    await flushTrackingV2();
+    expect(sentPayloads).toHaveLength(1);
+    expect(sentPayloads[0]).toMatchObject({
+      expected_authenticated: true,
+      expected_account_id: 'acct_tab_1',
+      expected_workspace_id: 'ws_tab_1',
+    });
+
+    // 2. Signed-out tab stamps expected_authenticated=false and omits account/workspace IDs.
+    syncMotionTrackingIdentity({ signedIn: false });
+    expect(
+      trackV2ElementClicked({ page: 'explore', area: 'header', element: 'signin' }),
+    ).toBe('queued');
+    await flushTrackingV2();
+    expect(sentPayloads).toHaveLength(2);
+    expect(sentPayloads[1]?.expected_authenticated).toBe(false);
+    expect(sentPayloads[1]?.expected_account_id).toBeUndefined();
+    expect(sentPayloads[1]?.expected_workspace_id).toBeUndefined();
+  });
+
+  it('Round 3 Fix 4: honors GPC-only suppression and never mints device_id on checkout links when tracking is disabled', () => {
+    // 1. Disabled mode (posthogEnabled=false, allowlistEnabled=false, DNT/GPC off) must not mint od_device_id or attach v2 checkout params.
+    configureTrackingV2(v2RuntimeConfig({ posthogEnabled: false, allowlistEnabled: false }));
+    const disabledParams = new URLSearchParams();
+    appendV2CheckoutParams(disabledParams, { hookId: 'header_upgrade', entryId: 'entry_disabled', studio: 'game' });
+    expect(disabledParams.get('device_id')).toBeNull();
+    expect(disabledParams.get('surface')).toBeNull();
+    expect(document.cookie).not.toMatch(/od_device_id=[^;]+/);
+    expect(localStorage.getItem('openmotion:tracking:device_id')).toBeNull();
+
+    // 2. GPC-only (globalPrivacyControl=true, doNotTrack='0') suppresses cookies, device_id, event queueing, and checkout params.
+    resetTrackingV2ForTests();
+    clearAllCookies();
+    localStorage.clear();
+    const origDnt = Object.getOwnPropertyDescriptor(navigator, 'doNotTrack');
+    const origGpc = Object.getOwnPropertyDescriptor(navigator, 'globalPrivacyControl');
+    Object.defineProperty(navigator, 'doNotTrack', { value: '0', configurable: true });
+    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
+    try {
+      configureTrackingV2(v2RuntimeConfig({ posthogEnabled: true, allowlistEnabled: true }));
+      expect(isTrackingV2Active()).toBe(false);
+      const captured = captureV2AttributionFromLocation('?utm_source=twitter&od_ref_share=sh_gpc', '');
+      expect(captured.deviceId).toBe('');
+      expect(document.cookie).not.toMatch(/od_device_id=[^;]+/);
+      expect(document.cookie).not.toMatch(/od_first_touch=[^;]+/);
+      expect(document.cookie).not.toMatch(/od_last_touch=[^;]+/);
+      expect(trackV2PageViewed({ page: 'explore' })).toBe('disabled');
+      const gpcParams = new URLSearchParams();
+      appendV2CheckoutParams(gpcParams, { hookId: 'header_upgrade', entryId: 'entry_gpc', studio: 'game' });
+      expect(gpcParams.get('device_id')).toBeNull();
+      expect(gpcParams.get('surface')).toBeNull();
+    } finally {
+      if (origDnt) Object.defineProperty(navigator, 'doNotTrack', origDnt);
+      else delete (navigator as { doNotTrack?: unknown }).doNotTrack;
+      if (origGpc) Object.defineProperty(navigator, 'globalPrivacyControl', origGpc);
+      else delete (navigator as { globalPrivacyControl?: unknown }).globalPrivacyControl;
+    }
   });
 });

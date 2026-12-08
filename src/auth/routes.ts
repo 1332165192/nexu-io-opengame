@@ -6,6 +6,7 @@ import { V2_COOKIE_NAMES, V2_HEADER_NAMES } from '../../tracking/v2/enums.ts';
 import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId, sanitizeV2ShortText, sanitizeV2Uuid } from '../../tracking/v2/contract.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
+import { recordPilotGrantToken } from '../observability/metrics.ts';
 import { isUuid } from '../../shared/project-validation.ts';
 import {
   AUTH_POPUP_CHANNEL_NAME,
@@ -212,6 +213,9 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   }
   if (obj.odEntry && typeof obj.odEntry === 'object' && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
+    if (rawEntry.odDeviceIdConsent === false && out.odDeviceIdConsent === undefined) {
+      out.odDeviceIdConsent = false;
+    }
     const sanitizedEntry: Record<string, string> = {};
     const sourceProduct = sanitizeOptionalShortString(rawEntry.sourceProduct, 64);
     const entryId = sanitizeOptionalShortString(rawEntry.entryId, 128);
@@ -2434,9 +2438,14 @@ function renderAuthPopupCallbackResponse(options: {
     // Pilot refreshes the MCP tokens of a running turn (OPEND-6188), whatever the external Agent OAuth mode.
     if (isPilotOAuthClient(deps.config, clientId)) {
       try {
-        authenticatePilotOAuthClient(deps.config, clientSecret);
-        if (body.grant_type !== 'refresh_token') {
-          throw new CloudError('INVALID_ARGUMENT', 'unsupported_grant_type', { status: 400 });
+        try {
+          authenticatePilotOAuthClient(deps.config, clientSecret);
+          if (body.grant_type !== 'refresh_token') {
+            throw new CloudError('INVALID_ARGUMENT', 'unsupported_grant_type', { status: 400 });
+          }
+        } catch (error) {
+          recordPilotGrantToken('refresh', 'error');
+          throw error;
         }
         const tokens = await refreshPilotTurnTokens(
           deps.store,

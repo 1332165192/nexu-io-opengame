@@ -44,6 +44,10 @@ export function runWithCloudTrackingActor<T>(
   return requestTrackingStorage.run({ actor, dir: normalized }, fn);
 }
 
+export function clearCloudTrackingActorCacheForTests(): void {
+  actorByDir.clear();
+}
+
 export function getCloudTrackingBridge(
   dir?: string,
 ): { readonly hooks: CloudTrackingBridgeHooks; readonly actor: CloudTrackingBridgeActor } | null {

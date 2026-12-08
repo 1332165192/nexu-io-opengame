@@ -9960,11 +9960,9 @@ export class SuperAgentConversations {
 
       let chat: SuperAgentChat | undefined;
       if (chatId) {
-        try {
-          chat = await this.get(chatId);
-        } catch {
-          // Draft or missing chat; still allow telemetry and standalone local record
-        }
+        chat = await this.get(chatId);
+      } else if (getCloudTrackingBridge(this.store.directory)) {
+        throw new Error('Chat not found');
       }
 
       const previousRating: 'positive' | 'negative' | 'none' = chat?.turnFeedback?.[turnId]?.rating ?? 'none';

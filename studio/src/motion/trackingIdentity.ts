@@ -8,7 +8,7 @@ import {
   syncTracertIdentity,
   type TrackingUserIdentity,
 } from './tracertClient.ts';
-import { clearTrackingV2Queue } from './trackingV2.ts';
+import { clearTrackingV2Queue, setTrackingV2SessionIdentity } from './trackingV2.ts';
 
 export type { TrackingUserIdentity };
 
@@ -50,6 +50,11 @@ export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void
     // session or workspace cannot be flushed under a different account or workspace.
     clearTrackingV2Queue();
   }
+  setTrackingV2SessionIdentity({
+    signedIn: identity.signedIn,
+    accountId: identity.signedIn ? (identity.userId ?? null) : null,
+    workspaceId: identity.signedIn ? (identity.workspaceId ?? null) : null,
+  });
 
   if (isDeviceIdRotationDisabled()) {
     // Cloud Web v2: keep od_device_id persistent across sign-in / sign-out / account or workspace switch.
@@ -74,6 +79,7 @@ export function resetMotionTrackingIdentity(): void {
   hasSyncedIdentity = true;
   lastSyncedIdentityKey = null;
   clearTrackingV2Queue();
+  setTrackingV2SessionIdentity({ signedIn: false, accountId: null, workspaceId: null });
   if (isDeviceIdRotationDisabled()) {
     // Cloud Web v2: clear pending queue, but do NOT rotate od_device_id on sign-out.
     hooks.onReset?.();

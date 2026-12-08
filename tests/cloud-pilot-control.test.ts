@@ -23,6 +23,13 @@ import {
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
 import { SuperAgentConversations, setConversationStores, setPilotTurnStore } from '../gateway/super-agent.ts';
+import {
+  clearCloudTrackingActorCacheForTests,
+  installCloudTrackingBridgeHooks,
+  rememberCloudTrackingActorForDir,
+  runWithCloudTrackingActor,
+} from '../gateway/cloud-tracking-context.ts';
+import type { CloudTrackingBridgeActor, CloudTrackingBridgeHooks } from '../shared/cloud-tracking-bridge.ts';
 import { readWorkspacePaidGenerationPolicy } from '../gateway/settings-storage.ts';
 import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
@@ -1496,3 +1503,95 @@ test('a wrong game, stale revision or unsupported channel action never reaches P
     assert.equal(pilot.texts.length, 0);
   }
 });
+
+test('Round 3 Fix 2: recordFeedback fails closed when chatId is missing or unreadable in cloud tracking mode', () => fixture(async store => {
+  const feedbackCalls: Array<Record<string, unknown>> = [];
+  const hooks: CloudTrackingBridgeHooks = {
+    onWorkCreated: () => {},
+    onWorkUsableReached: async () => {},
+    onTurnStarted: async () => ({ isWorkUsableBeforeTurn: false }),
+    onTurnFinished: () => {},
+    onFeedbackSubmitted: (_actor, event) => {
+      feedbackCalls.push(event as unknown as Record<string, unknown>);
+    },
+  };
+  const actor: CloudTrackingBridgeActor = {
+    accountId: 'acct_fb_missing_chat',
+    externalWorkspaceId: 'ws_ext_fb_missing',
+    workspaceType: 'personal',
+    email: 'missing@example.test',
+  };
+  installCloudTrackingBridgeHooks(hooks);
+  const service = new SuperAgentConversations(store);
+  try {
+    await runWithCloudTrackingActor(actor, store.directory, async () => {
+      await assert.rejects(
+        () => service.recordFeedback({ chatId: 'nonexistent-chat-id', turnId: 'turn-1', rating: 'negative' }),
+      );
+      await assert.rejects(
+        () => service.recordFeedback({ turnId: 'turn-1', rating: 'negative' }),
+        /Chat not found/,
+      );
+    });
+    assert.equal(feedbackCalls.length, 0, 'Failed chat verification must emit 0 feedback_submitted events');
+  } finally {
+    await service.close();
+    installCloudTrackingBridgeHooks(null);
+    clearCloudTrackingActorCacheForTests();
+  }
+}));
+
+test('Round 3 Fix 6: background Pilot restart recovery restores tracking actor identity and emits turn_finished', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const finishedTurns: Array<{ actor: CloudTrackingBridgeActor; turnId: string; outcome: string }> = [];
+  const hooks: CloudTrackingBridgeHooks = {
+    onWorkCreated: () => {},
+    onWorkUsableReached: async () => {},
+    onTurnStarted: async () => ({ isWorkUsableBeforeTurn: false }),
+    onTurnFinished: (actor, event) => {
+      finishedTurns.push({ actor, turnId: event.turnId, outcome: event.outcome });
+    },
+    onFeedbackSubmitted: () => {},
+  };
+  const recoveredActor: CloudTrackingBridgeActor = {
+    accountId: 'acct_restart_recovery_1',
+    externalWorkspaceId: 'ws_ext_restart_recovery_1',
+    workspaceType: 'team',
+    email: 'restart@example.test',
+    caller: 'user',
+  };
+
+  installCloudTrackingBridgeHooks(hooks);
+  try {
+    await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+      const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await runWithCloudTrackingActor(recoveredActor, store.directory, () =>
+        service().start(chat.id, { requestId: 'req-recover-1', text: 'Build a puzzle game' }, runtime));
+      const first = pilotInputRequestId(chat.id, 'req-recover-1');
+      await until(() => pilot.inputs.has(first), 'Pilot holds the input before restart');
+
+      // Simulate cold process restart: recreate service and clear in-memory actorByDir cache.
+      await restart();
+      clearCloudTrackingActorCacheForTests();
+
+      // Simulate cloud-bridge background scan resolving owner tracking identity before resuming detached Pilot turns.
+      rememberCloudTrackingActorForDir(store.directory, recoveredActor);
+      await runWithCloudTrackingActor(recoveredActor, store.directory, () =>
+        service().resumeDetachedPilotTurns(() => runtime));
+      assert.ok(service().active.has(chat.id));
+
+      pilot.emit(reply('1', 'Puzzle game is complete.'));
+      pilot.finish(first, 'completed');
+      assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+
+      assert.equal(finishedTurns.length, 1, 'Recovered Pilot turn must emit turn_finished after restart');
+      assert.equal(finishedTurns[0]!.actor.accountId, 'acct_restart_recovery_1');
+      assert.equal(finishedTurns[0]!.actor.externalWorkspaceId, 'ws_ext_restart_recovery_1');
+      assert.equal(finishedTurns[0]!.turnId, first);
+      assert.equal(finishedTurns[0]!.outcome, 'success');
+    });
+  } finally {
+    installCloudTrackingBridgeHooks(null);
+    clearCloudTrackingActorCacheForTests();
+  }
+}));

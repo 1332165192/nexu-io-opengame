@@ -403,9 +403,8 @@ export function publicPreviewRoutes(
     const name = kind === 'motion' ? relative || 'index.html' : normalizeGamePlayAssetPath(relative);
     let data = await service.readShare(slug, name);
     const assets = service.origin + prefix;
-    if (name === 'index.html' && options?.cloudTracking?.isEnabled() && service.getShareTrackingMeta) {
+    if (name === 'index.html' && options?.cloudTracking?.isEnabled() && typeof service.getShareTrackingMeta === 'function') {
       let meta: { workId: string; ownerId: string } | null = null;
-      const getMeta = service.getShareTrackingMeta;
       try {
         meta = await new Promise<{ workId: string; ownerId: string } | null>((resolve) => {
           let settled = false;
@@ -418,7 +417,7 @@ export function publicPreviewRoutes(
           const timer = setTimeout(() => finish(null), 150);
           timer.unref?.();
           Promise.resolve()
-            .then(() => getMeta(slug))
+            .then(() => service.getShareTrackingMeta?.(slug))
             .then((resolved) => finish(resolved ?? null))
             .catch(() => finish(null));
         });

@@ -16,9 +16,15 @@ import type { MotionShareStorage } from './motion-share-storage.ts';
 const forbidden = () => new CloudError('FORBIDDEN', 'Only the project owner can manage this preview.');
 const missing = () => new CloudError('NOT_FOUND', 'Motion share was not found.');
 
+const CLOUD_DATA_PROJECT_KEY_RE = /^ws\/[0-9a-f-]+\/u\/[0-9a-f-]+\/project$/i;
+
 // The built-in disk project has the same local ID in every owner's directory.
 function publicationKey(auth: AuthContext, id: string) {
   return id === 'project' ? cloudDataKey(auth) + '/project' : id.toLowerCase();
+}
+
+function publicMotionWorkId(storedKey: string): string {
+  return CLOUD_DATA_PROJECT_KEY_RE.test(storedKey) ? 'project' : storedKey;
 }
 
 function checkOwner(row: GamePublication | null, auth: AuthContext) {
@@ -163,6 +169,6 @@ export class MotionWebPublishService {
   async getShareTrackingMeta(slug: string): Promise<{ workId: string; ownerId: string } | null> {
     const row = isUuid(slug) ? await this.deps.store.bySlug(slug) : null;
     if (row?.targetKind !== 'motion' || row.status !== 'published') return null;
-    return { workId: row.gameId, ownerId: row.ownerId };
+    return { workId: publicMotionWorkId(row.gameId), ownerId: row.ownerId };
   }
 }

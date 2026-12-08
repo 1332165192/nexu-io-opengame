@@ -249,6 +249,16 @@ import { createLogger, type Logger } from '../infra/logger.ts';
 import { WindowedRateLimiter, resolveTrustedClientIp } from '../infra/request-rate-limit.ts';
 import { QueueService } from '../infra/queues.ts';
 import {
+  METRICS_CONTENT_TYPE,
+  beginHttpInFlight,
+  elapsedSecondsSince,
+  isMetricsScrapeAuthorized,
+  normalizeHttpRouteLabel,
+  observeDependencyOp,
+  recordHttpRequest,
+  renderPrometheusMetrics,
+} from '../observability/metrics.ts';
+import {
   workspaceCatalogChannel,
   HotTextCache,
   RateLimiter,
@@ -563,7 +573,28 @@ interface CloudBridgeModule {
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
     };
     trackingHooks?: CloudTrackingBridgeHooks;
+    resolveTrackingActor?: (owner: CloudDataOwner) => Promise<CloudTrackingBridgeActor | null | undefined>;
   }): Promise<CloudBridge>;
+}
+
+/**
+ * Resolves the Cloud Tracking v2 actor for an owner from authoritative membership records so
+ * background Pilot turn recovery after a process restart emits `turn_finished` with accurate identity.
+ */
+export async function resolveCloudTrackingActorForOwner(
+  authStore: Pick<AuthStore, 'findMembership'>,
+  owner: CloudDataOwner,
+): Promise<CloudTrackingBridgeActor | null> {
+  const membership = await authStore.findMembership(owner.workspaceId, owner.userId).catch(() => null);
+  if (!membership) return null;
+  const workspaceType = membership.workspace.workspaceType === 'team' ? 'team' : 'personal';
+  return {
+    accountId: membership.user.appUserId ?? owner.userId,
+    externalWorkspaceId: membership.workspace.externalWorkspaceId ?? null,
+    workspaceType,
+    email: membership.user.email ?? null,
+    caller: 'user',
+  };
 }
 
 const CLOUD_BRIDGE_ROUTES = [
@@ -712,6 +743,11 @@ export function loadCloudBridge(config: Pick<AppConfig,
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
       trackingHooks: delegatedCloudBridgeTrackingHooks,
+      ...(authStore
+        ? {
+            resolveTrackingActor: (owner: CloudDataOwner) => resolveCloudTrackingActorForOwner(authStore, owner),
+          }
+        : {}),
       ...(db
         ? {
             turns: createPgPilotTurnStores(db, {
@@ -3527,6 +3563,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
 
+  app.use('*', async (c, next) => {
+    const endInFlight = beginHttpInFlight();
+    const startNs = process.hrtime.bigint();
+    try {
+      await next();
+    } finally {
+      endInFlight();
+      const status = c.res?.status ?? 500;
+      recordHttpRequest({
+        method: c.req.method,
+        route: normalizeHttpRouteLabel(routePath(c), c.req.path, status),
+        status,
+        durationSeconds: elapsedSecondsSince(startNs),
+      });
+    }
+  });
+
   // Structured audit/access log for API, Auth, OAuth & MCP traffic (spec §验收 2).
   app.use('*', async (c, next) => {
     const path = c.req.path;
@@ -3789,7 +3842,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       try {
         if (deps.checkStorageHealth) return await deps.checkStorageHealth();
         if (storage instanceof StorageService) {
-          await storage.internalClient.send(new HeadBucketCommand({ Bucket: storage.bucket }));
+          await observeDependencyOp('s3', 'head_bucket', () =>
+            storage.internalClient.send(new HeadBucketCommand({ Bucket: storage.bucket })),
+          );
           return true;
         }
         await storage.headObject('catalog/blobs/' + '0'.repeat(64));
@@ -3810,6 +3865,34 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ...(errors.length > 0 ? { errors } : {}),
     };
   };
+
+  app.get('/metrics', async (c) => {
+    const bindings = c.env as Partial<HttpBindings> | undefined;
+    const remoteAddress = bindings?.incoming?.socket?.remoteAddress;
+    if (
+      !isMetricsScrapeAuthorized({
+        headers: c.req.raw.headers,
+        requestUrl: c.req.url,
+        remoteAddress,
+        authToken: config.METRICS_AUTH_TOKEN,
+      })
+    ) {
+      return c.json(
+        {
+          code: 'FORBIDDEN',
+          error: 'Metrics endpoint is restricted to internal network scraping or configured bearer auth.',
+        },
+        403,
+      );
+    }
+    return new Response(await renderPrometheusMetrics(), {
+      status: 200,
+      headers: {
+        'Content-Type': METRICS_CONTENT_TYPE,
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
 
   app.get('/api/health/live', (c) => {
     return c.json({ ok: true, status: 'live', service: 'api', version: VERSION, ts: Date.now() }, 200);
@@ -4092,6 +4175,35 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     const body = await c.req.json().catch(() => null);
     const optionalAuth = await resolveOptionalTrackingAuth(authDeps, c.req.raw);
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const bodyObj = body as Record<string, unknown>;
+      const expectedAuthenticated =
+        typeof bodyObj.expected_authenticated === 'boolean' ? bodyObj.expected_authenticated : undefined;
+      const expectedAccountId =
+        typeof bodyObj.expected_account_id === 'string' && bodyObj.expected_account_id.trim()
+          ? bodyObj.expected_account_id.trim()
+          : undefined;
+      const expectedWorkspaceId =
+        typeof bodyObj.expected_workspace_id === 'string' && bodyObj.expected_workspace_id.trim()
+          ? bodyObj.expected_workspace_id.trim()
+          : undefined;
+      const actualAccountIds = new Set(
+        optionalAuth ? [optionalAuth.appUserId, optionalAuth.userId].filter((v): v is string => Boolean(v)) : [],
+      );
+      const actualWorkspaceIds = new Set(
+        optionalAuth
+          ? [optionalAuth.workspaceId, optionalAuth.externalWorkspaceId].filter((v): v is string => Boolean(v))
+          : [],
+      );
+      const staleIdentity =
+        (expectedAuthenticated === false && Boolean(optionalAuth)) ||
+        (expectedAuthenticated === true && !optionalAuth) ||
+        (expectedAccountId !== undefined && (!optionalAuth || !actualAccountIds.has(expectedAccountId))) ||
+        (expectedWorkspaceId !== undefined && (!optionalAuth || !actualWorkspaceIds.has(expectedWorkspaceId)));
+      if (staleIdentity) {
+        return c.json({ ok: true, accepted: false, acceptedCount: 0, dropped_stale_identity: true }, 202);
+      }
+    }
     const cookies = parseCookies(c.req.header('cookie'));
     const rawDeviceId =
       (body && typeof body === 'object' && !Array.isArray(body)
@@ -4217,7 +4329,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         if (workRow) {
           const workspaceMatches = Boolean(workRow.workspaceId && allowedWorkspaceIds.has(workRow.workspaceId));
           const authorMatches = Boolean(workRow.authorAccountId && allowedAccountIds.has(workRow.authorAccountId));
-          if ((workRow.workspaceId || workRow.authorAccountId) && !workspaceMatches && !authorMatches) {
+          if (workRow.workspaceId ? !workspaceMatches : !authorMatches) {
             return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace work' }, 403);
           }
         } else if (isUuid(workId)) {
@@ -4226,19 +4338,33 @@ export function createApiApp(deps: CreateApiAppDeps): {
             .from(projects)
             .where(eq(projects.id, workId))
             .limit(1);
-          if (projectRow && projectRow.workspaceId !== auth.workspaceId) {
+          if (!projectRow) {
+            return c.json({ code: 'NOT_FOUND', error: 'Referenced work was not found' }, 404);
+          }
+          if (projectRow.workspaceId !== auth.workspaceId) {
             return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace work' }, 403);
           }
+        } else {
+          return c.json({ code: 'NOT_FOUND', error: 'Referenced work was not found' }, 404);
         }
       }
-      if (exportId && isUuid(exportId)) {
+      if (exportId) {
+        if (!isUuid(exportId)) {
+          return c.json({ code: 'NOT_FOUND', error: 'Referenced export job was not found' }, 404);
+        }
         const [jobRow] = await db
-          .select({ workspaceId: jobs.workspaceId })
+          .select({ workspaceId: jobs.workspaceId, kind: jobs.kind })
           .from(jobs)
           .where(eq(jobs.id, exportId))
           .limit(1);
-        if (jobRow && jobRow.workspaceId !== auth.workspaceId) {
+        if (!jobRow) {
+          return c.json({ code: 'NOT_FOUND', error: 'Referenced export job was not found' }, 404);
+        }
+        if (jobRow.workspaceId !== auth.workspaceId) {
           return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace export' }, 403);
+        }
+        if (jobRow.kind !== 'export_render') {
+          return c.json({ code: 'FORBIDDEN', error: 'Referenced job is not an export job' }, 403);
         }
       }
       if (turnId) {
@@ -4251,18 +4377,22 @@ export function createApiApp(deps: CreateApiAppDeps): {
           .from(trackingTurnRuns)
           .where(eq(trackingTurnRuns.turnId, turnId))
           .limit(1);
-        if (turnRow) {
-          const accountMatches = Boolean(turnRow.accountId && allowedAccountIds.has(turnRow.accountId));
-          const workspaceMatches = Boolean(turnRow.workspaceId && allowedWorkspaceIds.has(turnRow.workspaceId));
-          if (turnRow.accountId && !accountMatches) {
-            return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another user turn' }, 403);
-          }
-          if (!turnRow.accountId && turnRow.workspaceId && !workspaceMatches) {
-            return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace turn' }, 403);
-          }
-          if (chatId && turnRow.chatId && turnRow.chatId !== chatId) {
-            return c.json({ code: 'INVALID_ARGUMENT', error: 'turnId does not belong to the specified chatId' }, 400);
-          }
+        if (!turnRow) {
+          return c.json({ code: 'NOT_FOUND', error: 'Referenced turn was not found' }, 404);
+        }
+        const accountMatches = Boolean(turnRow.accountId && allowedAccountIds.has(turnRow.accountId));
+        const workspaceMatches = Boolean(turnRow.workspaceId && allowedWorkspaceIds.has(turnRow.workspaceId));
+        if (!turnRow.accountId && !turnRow.workspaceId) {
+          return c.json({ code: 'FORBIDDEN', error: 'Cannot verify turn ownership' }, 403);
+        }
+        if (turnRow.accountId && !accountMatches) {
+          return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another user turn' }, 403);
+        }
+        if (turnRow.workspaceId && !workspaceMatches) {
+          return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace turn' }, 403);
+        }
+        if (chatId && turnRow.chatId && turnRow.chatId !== chatId) {
+          return c.json({ code: 'INVALID_ARGUMENT', error: 'turnId does not belong to the specified chatId' }, 400);
         }
       }
     }
@@ -5324,7 +5454,8 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     publishApprovalStore: new RedisPublishApprovalStore(redisCmd),
     logger,
     checkDbHealth: () => dbHandle.checkHealth(),
-    checkRedisHealth: async () => (await redisCmd.ping()) === 'PONG',
+    checkRedisHealth: async () =>
+      observeDependencyOp('redis', 'ping', async () => (await redisCmd.ping()) === 'PONG'),
     isShuttingDown: () => shutdown.isShuttingDown(),
   });
   shutdown.register('cloud-tracking', () => cloudTracking.shutdown({ timeoutMs: 3000 }));

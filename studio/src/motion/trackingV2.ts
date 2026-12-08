@@ -139,6 +139,21 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let queueGeneration = 0;
 let documentHydrationAttempted = false;
 
+interface TrackingV2SessionIdentity {
+  readonly known: boolean;
+  readonly signedIn: boolean;
+  readonly accountId: string | null;
+  readonly workspaceId: string | null;
+}
+
+let currentSessionIdentity: TrackingV2SessionIdentity = {
+  known: false,
+  signedIn: false,
+  accountId: null,
+  workspaceId: null,
+};
+let queuedSessionIdentity: TrackingV2SessionIdentity | null = null;
+
 const queue: V2ClientPacket[] = [];
 const seenViewsByVisit = new Map<string, Set<string>>();
 const activationListeners = new Set<() => void>();
@@ -178,7 +193,11 @@ function hydrateFromDocumentIfNeeded(): void {
 
 function isBrowserDnt(): boolean {
   try {
-    return typeof navigator !== 'undefined' && navigator.doNotTrack === '1';
+    if (typeof navigator === 'undefined') return false;
+    return (
+      navigator.doNotTrack === '1' ||
+      (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true
+    );
   } catch {
     return false;
   }
@@ -553,11 +572,9 @@ export function appendV2CheckoutParams(
     workType?: string;
   },
 ): void {
-  hydrateFromDocumentIfNeeded();
-  if (!protocolActive) return;
+  if (!isTrackingV2Active()) return;
   params.set('surface', 'cloud_web');
-  const suppressed = isBrowserDnt() || userOptedOut;
-  if (!suppressed && typeof window !== 'undefined') {
+  if (typeof window !== 'undefined') {
     params.set('device_id', getOrCreateV2DeviceId());
   }
   const hookId = normalizeHookId(options.hookId);
@@ -729,6 +746,9 @@ function enqueueV2Event(
     properties,
   };
 
+  if (queue.length === 0 || queuedSessionIdentity === null) {
+    queuedSessionIdentity = { ...currentSessionIdentity };
+  }
   queue.push(packet);
   if (queue.length >= FLUSH_BATCH_SIZE) {
     clearFlushTimer();
@@ -962,9 +982,23 @@ async function flushOnce(): Promise<V2FlushStatus> {
   let lastStatus: V2FlushStatus = 'empty';
   while (queue.length > 0 && isTrackingV2Active() && generation === queueGeneration) {
     const batch = queue.slice(0, FLUSH_BATCH_SIZE);
+    const batchIdentity = queuedSessionIdentity;
     const deviceId = getOrCreateV2DeviceId();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     flushAbortController = controller;
+    const requestPayload: Record<string, unknown> = {
+      device_id: deviceId,
+      events: batch,
+    };
+    if (batchIdentity?.known) {
+      requestPayload.expected_authenticated = batchIdentity.signedIn;
+      if (batchIdentity.accountId) {
+        requestPayload.expected_account_id = batchIdentity.accountId;
+      }
+      if (batchIdentity.workspaceId) {
+        requestPayload.expected_workspace_id = batchIdentity.workspaceId;
+      }
+    }
     try {
       const response = await fetch(endpointUrl, {
         method: 'POST',
@@ -976,16 +1010,16 @@ async function flushOnce(): Promise<V2FlushStatus> {
           [V2_HEADER_NAMES.surface]: 'cloud_web',
           [V2_HEADER_NAMES.deviceId]: deviceId,
         },
-        body: JSON.stringify({
-          device_id: deviceId,
-          events: batch,
-        }),
+        body: JSON.stringify(requestPayload),
       });
       if (generation !== queueGeneration) {
         return 'drop';
       }
       if (response.ok) {
         queue.splice(0, batch.length);
+        if (queue.length === 0) {
+          queuedSessionIdentity = null;
+        }
         try {
           const body = (await response.clone().json()) as { enabled?: unknown } | null;
           if (generation !== queueGeneration) {
@@ -994,6 +1028,7 @@ async function flushOnce(): Promise<V2FlushStatus> {
           if (body && body.enabled === false) {
             sinkEnabled = false;
             queue.length = 0;
+            queuedSessionIdentity = null;
             return 'disabled';
           }
         } catch {
@@ -1006,6 +1041,9 @@ async function flushOnce(): Promise<V2FlushStatus> {
         return 'retry';
       }
       queue.splice(0, batch.length);
+      if (queue.length === 0) {
+        queuedSessionIdentity = null;
+      }
       return 'drop';
     } catch {
       if (generation !== queueGeneration) {
@@ -1022,6 +1060,35 @@ async function flushOnce(): Promise<V2FlushStatus> {
 }
 
 /**
+ * Records the browser tab's known session identity so queued batches carry expected account
+ * and workspace guards on flush. Prevents cross-tab session cookie switches from re-attributing
+ * stale events to a newly signed-in account or workspace.
+ */
+export function setTrackingV2SessionIdentity(identity: {
+  readonly signedIn: boolean;
+  readonly accountId?: string | null;
+  readonly workspaceId?: string | null;
+}): void {
+  const accountId =
+    identity.signedIn && typeof identity.accountId === 'string' && identity.accountId.trim()
+      ? identity.accountId.trim()
+      : null;
+  const workspaceId =
+    identity.signedIn && typeof identity.workspaceId === 'string' && identity.workspaceId.trim()
+      ? identity.workspaceId.trim()
+      : null;
+  currentSessionIdentity = {
+    known: true,
+    signedIn: identity.signedIn,
+    accountId,
+    workspaceId,
+  };
+  if (queuedSessionIdentity !== null && !queuedSessionIdentity.known) {
+    queuedSessionIdentity = { ...currentSessionIdentity };
+  }
+}
+
+/**
  * Drops queued v2 events and aborts any in-flight flush without rotating `od_device_id`.
  * Used on identity transitions (sign-in, sign-out, account switch) so queued events from
  * a prior session cannot be sent under a different account's session cookie.
@@ -1032,6 +1099,7 @@ export function clearTrackingV2Queue(): void {
   flushAbortController?.abort();
   flushAbortController = null;
   queue.length = 0;
+  queuedSessionIdentity = null;
 }
 
 export async function flushTrackingV2(): Promise<V2FlushStatus> {
@@ -1055,6 +1123,13 @@ export function resetTrackingV2ForTests(): void {
   lastPageArrivalKey = null;
   flushInFlight = null;
   queueGeneration = 0;
+  currentSessionIdentity = {
+    known: false,
+    signedIn: false,
+    accountId: null,
+    workspaceId: null,
+  };
+  queuedSessionIdentity = null;
   seenViewsByVisit.clear();
   activationListeners.clear();
 }

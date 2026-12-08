@@ -26,7 +26,9 @@ import type {
   CloudTrackingBridgeHooks,
 } from '../shared/cloud-tracking-bridge.ts';
 import {
+  getCloudTrackingBridge,
   installCloudTrackingBridgeHooks,
+  rememberCloudTrackingActorForDir,
   runWithCloudTrackingActor,
 } from './cloud-tracking-context.ts';
 import { CloudError } from '../src/contracts/errors.ts';
@@ -95,6 +97,8 @@ export type CloudBridgeOptions = {
   motionCatalog?: PilotCatalog;
   /** Tracking v2 cloud hooks (work_created, work_usable_reached, turn_finished, feedback_submitted). */
   trackingHooks?: CloudTrackingBridgeHooks;
+  /** Resolves tracking actor identity for an owner during background Pilot turn recovery after restart. */
+  resolveTrackingActor?: (owner: CloudDataOwner) => Promise<CloudTrackingBridgeActor | null | undefined>;
 };
 
 export type CloudBridge = {
@@ -258,8 +262,17 @@ export async function createCloudBridge(
     for (const owner of await ownersWithDetachedTurns()) {
       if (closing) return;
       const store = await storeFor(owner);
-      await superAgent.superAgentConversations(store).resumeDetachedPilotTurns(sessionKey =>
-        server.superAgentRuntimeFor(store, context, publicOrigin.origin, pilotAuthorization!.access(session(sessionKey))));
+      let recoveredActor: CloudTrackingBridgeActor | undefined;
+      if (options.resolveTrackingActor && !getCloudTrackingBridge(store.directory)) {
+        const resolved = await options.resolveTrackingActor(owner).catch(() => null);
+        if (resolved) {
+          recoveredActor = resolved;
+          rememberCloudTrackingActorForDir(store.directory, resolved);
+        }
+      }
+      await runWithCloudTrackingActor(recoveredActor, store.directory, () =>
+        superAgent.superAgentConversations(store).resumeDetachedPilotTurns(sessionKey =>
+          server.superAgentRuntimeFor(store, context, publicOrigin.origin, pilotAuthorization!.access(session(sessionKey)))));
     }
   };
   const scanPilotTurns = () => {

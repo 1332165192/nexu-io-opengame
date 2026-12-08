@@ -54,12 +54,14 @@ import { exportInternalPrincipalsDimension } from '../../src/services/tracking-d
 import { WindowedRateLimiter } from '../../src/infra/request-rate-limit.ts';
 import { gameFileRoutes, publicPreviewRoutes } from '../../src/routes/games/publication.ts';
 import { GameWebPublishService } from '../../src/services/game-web-publish.ts';
+import { MotionWebPublishService } from '../../src/services/motion-web-publish.ts';
 import type { GameBundleFiles } from '../../src/services/game-bundle-files.ts';
 import type { GamePublication, GamePublicationStore } from '../../src/services/game-publication-store.ts';
 import type { GameProjectReadPort } from '../../src/services/game-ports.ts';
 import {
   createApiApp,
   createMcpDomainPorts,
+  resolveCloudTrackingActorForOwner,
   type ApiEventBusPort,
   type ApiQueuesPort,
 } from '../../src/entrypoints/api.ts';
@@ -92,6 +94,7 @@ import {
   didPlaytestClientsPass,
   normalizeToolName,
   resolveCanonicalFeedbackTurnId,
+  sanitizeSearchQuery,
   sanitizeV2EntityId,
   sanitizeV2ShortText,
   validateV2Event,
@@ -4290,7 +4293,9 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     const workInTrackingWorks = 'work_owned_by_a';
     const projectUuidOwnedByA = randomUUID();
     const exportUuidOwnedByA = randomUUID();
+    const mediaJobUuidOwnedByA = randomUUID();
     const turnOwnedByA = 'turn_owned_by_a';
+    const turnSameAccountOtherWorkspace = 'turn_same_acct_other_ws';
     const chatOwnedByA = 'chat_owned_by_a';
 
     const pgDialect = new PgDialect();
@@ -4319,13 +4324,19 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
                     }
                     if (table === jobs) {
                       if (lookupKey === exportUuidOwnedByA) {
-                        return [{ workspaceId: userA.workspace.id }];
+                        return [{ workspaceId: userA.workspace.id, kind: 'export_render' }];
+                      }
+                      if (lookupKey === mediaJobUuidOwnedByA) {
+                        return [{ workspaceId: userA.workspace.id, kind: 'media_generate' }];
                       }
                       return [];
                     }
                     if (table === trackingTurnRuns) {
                       if (lookupKey === turnOwnedByA) {
                         return [{ chatId: chatOwnedByA, accountId: 'acct_obj_a', workspaceId: 'ws_ext_obj_a' }];
+                      }
+                      if (lookupKey === turnSameAccountOtherWorkspace) {
+                        return [{ chatId: chatOwnedByA, accountId: 'acct_obj_a', workspaceId: 'ws_ext_other_team' }];
                       }
                       return [];
                     }
@@ -4438,7 +4449,66 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     });
     assert.equal(r5.status, 400);
 
-    // 6. User A submitting valid feedback for own turn + work -> 201.
+    // 6. Round 3 Fix 2: fail closed on missing workId, missing/non-UUID/wrong-kind exportId, missing turnId, and same-account different-workspace turnId.
+    const rMissingWorkSlug = await postFeedback(sessionA.token, {
+      feedbackScene: 'work',
+      action: 'rate',
+      rating: 'negative',
+      workId: 'work_does_not_exist',
+    });
+    assert.equal(rMissingWorkSlug.status, 404);
+
+    const rMissingWorkUuid = await postFeedback(sessionA.token, {
+      feedbackScene: 'work',
+      action: 'rate',
+      rating: 'negative',
+      workId: randomUUID(),
+    });
+    assert.equal(rMissingWorkUuid.status, 404);
+
+    const rMissingExportNonUuid = await postFeedback(sessionA.token, {
+      feedbackScene: 'export',
+      action: 'rate',
+      score: 5,
+      exportId: 'not-a-uuid-export',
+    });
+    assert.equal(rMissingExportNonUuid.status, 404);
+
+    const rMissingExportUuid = await postFeedback(sessionA.token, {
+      feedbackScene: 'export',
+      action: 'rate',
+      score: 5,
+      exportId: randomUUID(),
+    });
+    assert.equal(rMissingExportUuid.status, 404);
+
+    const rWrongKindExport = await postFeedback(sessionA.token, {
+      feedbackScene: 'export',
+      action: 'rate',
+      score: 5,
+      exportId: mediaJobUuidOwnedByA,
+    });
+    assert.equal(rWrongKindExport.status, 403);
+
+    const rMissingTurn = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: 'turn_does_not_exist',
+    });
+    assert.equal(rMissingTurn.status, 404);
+
+    const rSameAccountOtherWsTurn = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: turnSameAccountOtherWorkspace,
+    });
+    assert.equal(rSameAccountOtherWsTurn.status, 403);
+
+    // 7. User A submitting valid feedback for own turn + work and own export_render job -> 201.
     const r6 = await postFeedback(sessionA.token, {
       feedbackScene: 'turn',
       action: 'rate',
@@ -4449,10 +4519,19 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     });
     assert.equal(r6.status, 201);
 
+    const r7 = await postFeedback(sessionA.token, {
+      feedbackScene: 'export',
+      action: 'rate',
+      score: 9,
+      exportId: exportUuidOwnedByA,
+    });
+    assert.equal(r7.status, 201);
+
     await cloudTracking.shutdown({ timeoutMs: 2000 });
-    assert.equal(insertedRows.length, 1);
-    assert.equal(capture.events.length, 1);
+    assert.equal(insertedRows.length, 2);
+    assert.equal(capture.events.length, 2);
     assert.equal(capture.events[0]!.properties.account_id, 'acct_obj_a');
+    assert.equal(capture.events[1]!.properties.export_id, exportUuidOwnedByA);
   });
 
   it('Round 2 Fix 5a: Pilot turn negative feedback resolves user message UUID to canonical Pilot turn_id for feedback_forced labeling', async () => {
@@ -4875,6 +4954,47 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(ex2Attr.utmCampaign, undefined, 'Sec-GPC must suppress utmCampaign');
     assert.equal(ex2Attr.refShareId, undefined, 'Sec-GPC must suppress refShareId');
     assert.equal(ex2Req.body.referralCode, undefined, 'Sec-GPC must suppress referralCode');
+
+    // 5. Round 3 Fix 4: legacy odEntry.odDeviceIdConsent=false is lifted to top-level denial while stripped from odEntry.
+    const ch3 = await app.request('/auth/one-tap/challenge', {
+      method: 'POST',
+      headers: { Origin: PUBLIC_ORIGIN },
+    });
+    const ch3Body = (await ch3.json()) as { challengeId: string };
+    const ch3CookieName = oneTapChallengeCookieName(ch3Body.challengeId);
+    const ch3Cookie = ch3.headers
+      .getSetCookie()
+      .find((h) => h.startsWith(`${ch3CookieName}=`))!
+      .split(';')[0]!;
+    const ex3 = await app.request('/auth/one-tap', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${ch3Cookie}; od_device_id=${deviceUuid}`,
+      },
+      body: JSON.stringify({
+        challengeId: ch3Body.challengeId,
+        idToken: 'id_tok_legacy_consent_false',
+        attribution: {
+          deviceId: deviceUuid,
+          odEntry: {
+            sourceProduct: 'open_design',
+            odDeviceId: 'dev_legacy_claimed',
+            odDeviceIdConsent: false,
+          },
+        },
+      }),
+    });
+    assert.equal(ex3.status, 200);
+    const ex3Req = exchangeRequests[2]!;
+    const ex3Attr = ex3Req.body.attribution as Record<string, unknown>;
+    const ex3OdEntry = ex3Attr.odEntry as Record<string, unknown>;
+    assert.equal(ex3Attr.odDeviceIdConsent, false, 'Legacy odEntry.odDeviceIdConsent=false must lift to top-level denial');
+    assert.equal(ex3Attr.deviceId, undefined, 'Legacy odEntry.odDeviceIdConsent=false must suppress deviceId');
+    assert.equal(ex3Req.headers['x-od-device-id'], undefined);
+    assert.equal(ex3OdEntry.odDeviceId, undefined);
+    assert.equal(ex3OdEntry.odDeviceIdConsent, undefined);
   });
 
   it('Round 2 Fix 5d: concurrent resumeJob calls guard on state=failed so only one succeeds and attemptNo never collides', async () => {
@@ -5031,5 +5151,304 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
       updateWhereSqls.every((sqlText) => sqlText.includes('"state"') && sqlText.includes('"remote_id"')),
       'UPDATE jobs WHERE clause must guard on state=failed and active remote_id',
     );
+  });
+
+  it('Round 3 Fix 1: publicPreviewRoutes preserves bound this on real GameWebPublishService and MotionWebPublishService instances and never leaks internal storage key UUIDs', async () => {
+    const capture = createPosthogCapture();
+    const cloudTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const gameSlug = randomUUID();
+    const motionSlug = randomUUID();
+    const internalWorkspaceId = '11111111-1111-4111-8111-111111111111';
+    const internalUserId = '22222222-2222-4222-8222-222222222222';
+    const now = new Date();
+
+    const gamePublicationRow: GamePublication = {
+      id: randomUUID(),
+      targetKind: 'game',
+      gameId: 'game_bound_1',
+      title: 'Bound Game',
+      workspaceId: internalWorkspaceId,
+      ownerId: internalUserId,
+      shelfProjectId: null,
+      webSdkFallback: null,
+      slug: gameSlug,
+      status: 'published',
+      frozenRevision: 'rev-bound-1',
+      version: 1,
+      fileCount: 1,
+      totalBytes: 64,
+      publishedAt: now,
+      updatedAt: now,
+    };
+    const motionPublicationRow: GamePublication = {
+      id: randomUUID(),
+      targetKind: 'motion',
+      gameId: `ws/${internalWorkspaceId}/u/${internalUserId}/project`,
+      title: 'Bound Motion',
+      workspaceId: internalWorkspaceId,
+      ownerId: internalUserId,
+      shelfProjectId: null,
+      webSdkFallback: null,
+      slug: motionSlug,
+      status: 'published',
+      frozenRevision: 'rev-motion-1',
+      version: 1,
+      fileCount: 1,
+      totalBytes: 64,
+      publishedAt: now,
+      updatedAt: now,
+    };
+
+    const htmlBuf = Buffer.from('<!doctype html><html><body><main>Hello Share</main></body></html>');
+    const gameStore: GamePublicationStore = {
+      async byGame() { return gamePublicationRow; },
+      async bySlug(slug) { return slug === gameSlug ? gamePublicationRow : null; },
+      async mutate(_id, fn) { return fn(gamePublicationRow); },
+    };
+    const motionStore: GamePublicationStore = {
+      async byGame() { return motionPublicationRow; },
+      async bySlug(slug) { return slug === motionSlug ? motionPublicationRow : null; },
+      async mutate(_id, fn) { return fn(motionPublicationRow); },
+    };
+
+    const gameService = new GameWebPublishService({
+      origin: 'https://share.open-design.ai',
+      projects: {} as GameProjectReadPort,
+      files: {
+        async read() { return htmlBuf; },
+        async list() { return ['index.html']; },
+      } as unknown as GameBundleFiles,
+      store: gameStore,
+      cloudTracking,
+    });
+    const motionService = new MotionWebPublishService({
+      origin: 'https://share.open-design.ai',
+      store: motionStore,
+      storage: {
+        async save() {},
+        async read() { return htmlBuf; },
+      } as never,
+      source: async () => ({ title: 'Bound Motion', files: [] }) as never,
+      cloudTracking,
+    });
+
+    const app = new Hono();
+    app.route('/share/game', publicPreviewRoutes('game', gameService, 'https://app.open-design.ai', { cloudTracking }));
+    app.route('/share/motion', publicPreviewRoutes('motion', motionService, 'https://app.open-design.ai', { cloudTracking }));
+
+    const gameRes = await app.request(`/share/game/${gameSlug}/index.html`);
+    assert.equal(gameRes.status, 200);
+    const gameHtml = await gameRes.text();
+    assert.match(gameHtml, /__od_track/, 'Real GameWebPublishService instance must inject share tracking script');
+    assert.match(gameHtml, /game_bound_1/);
+
+    const motionRes = await app.request(`/share/motion/${motionSlug}/index.html`);
+    assert.equal(motionRes.status, 200);
+    const motionHtml = await motionRes.text();
+    assert.match(motionHtml, /__od_track/, 'Real MotionWebPublishService instance must inject share tracking script');
+    assert.match(motionHtml, /"project"/, 'Built-in disk project must emit public workId "project"');
+    assert.doesNotMatch(motionHtml, new RegExp(internalWorkspaceId, 'i'), 'Public share HTML must never expose internal workspaceId UUID');
+    assert.doesNotMatch(motionHtml, new RegExp(internalUserId, 'i'), 'Public share HTML must never expose internal userId UUID');
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+  });
+
+  it('Round 3 Fix 3: POST /motion-api/tracking drops stale cross-tab account, workspace, and guest/auth mismatch batches', async () => {
+    const PUBLIC_ORIGIN = 'https://app.open-design.ai';
+    const capture = createPosthogCapture();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+
+    const userA = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_tab_a',
+      appUserId: 'acct_tab_a',
+      email: 'taba@example.test',
+      displayName: 'Tab A',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_tab_a',
+      workspaceName: 'Tab A WS',
+      role: 'owner',
+    });
+    const userB = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_tab_b',
+      appUserId: 'acct_tab_b',
+      email: 'tabb@example.test',
+      displayName: 'Tab B',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_tab_b',
+      workspaceName: 'Tab B WS',
+      role: 'owner',
+    });
+    const sessionA = await createBrowserSession(store, { userId: userA.user.id, workspaceId: userA.workspace.id });
+    const sessionB = await createBrowserSession(store, { userId: userB.user.id, workspaceId: userB.workspace.id });
+
+    const config = parseConfig({
+      NODE_ENV: 'test',
+      WORKER_ROLE: 'api',
+      APP_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: 'https://amr-api.open-design.ai/api/auth',
+      OIDC_CLIENT_ID: 'openmotion-web',
+      SESSION_SECRET: '0'.repeat(32),
+      MODEL_GATEWAY_MODE: 'mock',
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    });
+
+    const { app, cloudTracking } = createApiApp({
+      config,
+      db: {} as Database,
+      storage: {} as StoragePort,
+      queues: {} as ApiQueuesPort,
+      eventBus: {} as ApiEventBusPort,
+      authStore: store,
+      authCache: cache,
+      gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true,
+      trackingEnv: baseTestEnv(),
+      trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+
+    const deviceId = randomUUID();
+    const makeBatch = (extra: Record<string, unknown>) => ({
+      device_id: deviceId,
+      ...extra,
+      events: [
+        {
+          event_id: randomUUID(),
+          event_name: 'element_clicked',
+          schema_version: 2,
+          occurred_at: new Date().toISOString(),
+          emitter: 'client',
+          product: 'opendesign',
+          surface: 'cloud_web',
+          app_version: '2.2.0',
+          app_commit: 'abc1234',
+          studio: 'game',
+          work_type: 'game',
+          device_id: deviceId,
+          visit_id: randomUUID(),
+          locale: 'en-US',
+          timezone: 'UTC',
+          utc_offset_minutes: 0,
+          properties: { page: 'studio', area: 'studio_toolbar', element: 'create' },
+        },
+      ],
+    });
+
+    const postTracking = (cookie: string | null, payload: Record<string, unknown>) =>
+      app.request('/motion-api/tracking', {
+        method: 'POST',
+        headers: {
+          Origin: PUBLIC_ORIGIN,
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+          ...(cookie ? { Cookie: `${SESSION_COOKIE_NAME}=${cookie}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+    // 1. Cross-tab account switch: Tab A expected acct_tab_a, cookie is now User B -> drop stale.
+    const rAcctMismatch = await postTracking(
+      sessionB.token,
+      makeBatch({ expected_authenticated: true, expected_account_id: 'acct_tab_a', expected_workspace_id: 'ws_ext_tab_a' }),
+    );
+    assert.equal(rAcctMismatch.status, 202);
+    assert.deepEqual(await rAcctMismatch.json(), {
+      ok: true,
+      accepted: false,
+      acceptedCount: 0,
+      dropped_stale_identity: true,
+    });
+
+    // 2. Cross-tab workspace switch: Tab A expected ws_ext_other, cookie is ws_ext_tab_a -> drop stale.
+    const rWsMismatch = await postTracking(
+      sessionA.token,
+      makeBatch({ expected_authenticated: true, expected_account_id: 'acct_tab_a', expected_workspace_id: 'ws_ext_other' }),
+    );
+    assert.equal(rWsMismatch.status, 202);
+    assert.equal(((await rWsMismatch.json()) as { dropped_stale_identity?: boolean }).dropped_stale_identity, true);
+
+    // 3. Cross-tab guest -> signed-in transition: Tab A expected unauthenticated, cookie is User B -> drop stale.
+    const rGuestToAuth = await postTracking(sessionB.token, makeBatch({ expected_authenticated: false }));
+    assert.equal(rGuestToAuth.status, 202);
+    assert.equal(((await rGuestToAuth.json()) as { dropped_stale_identity?: boolean }).dropped_stale_identity, true);
+
+    // 4. Cross-tab signed-in -> logged-out transition: Tab A expected authenticated, cookie absent -> drop stale.
+    const rAuthToGuest = await postTracking(
+      null,
+      makeBatch({ expected_authenticated: true, expected_account_id: 'acct_tab_a' }),
+    );
+    assert.equal(rAuthToGuest.status, 202);
+    assert.equal(((await rAuthToGuest.json()) as { dropped_stale_identity?: boolean }).dropped_stale_identity, true);
+
+    // 5. Matching account + workspace succeeds and emits exactly 1 event.
+    const rMatch = await postTracking(
+      sessionA.token,
+      makeBatch({ expected_authenticated: true, expected_account_id: 'acct_tab_a', expected_workspace_id: 'ws_ext_tab_a' }),
+    );
+    assert.equal(rMatch.status, 202);
+    assert.equal(((await rMatch.json()) as { acceptedCount: number }).acceptedCount, 1);
+
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, 1);
+    assert.equal(capture.events[0]!.properties.account_id, 'acct_tab_a');
+  });
+
+  it('Round 3 Fix 5: sanitizeSearchQuery redacts all primary credential patterns, Bearer tokens, JWTs, emails, URLs, and Luhn cards', () => {
+    const secrets = [
+      ['sk', 'live', 'abcdef123456'].join('_'),
+      ['pk', 'live', 'abcdef123456'].join('_'),
+      ['phc', '1234567890abcdef'].join('_'),
+      ['ghp', 'abcdef123456'].join('_'),
+      ['github', 'pat', 'abcdef123456'].join('_'),
+      ['xoxb', '1234567890', 'abcdef'].join('-'),
+      ['AIza', 'SyAbCdEfGhIjKlMnOpQrSt'].join(''),
+      ['AKIA', 'IOSFODNN7EXAMPLE'].join(''),
+      ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxIn0', 'sigPart999'].join('.'),
+      `Bearer ${['tok', 'secret', '9999'].join('_')}`,
+      'alice.secret@example.test',
+      'https://private.example.test/secret?k=1',
+      ['4111', '1111', '1111', '1111'].join('-'),
+    ];
+    for (const secret of secrets) {
+      const cleaned = sanitizeSearchQuery(`find game ${secret} tutorial`);
+      assert.ok(cleaned.length <= 100, 'query_text must never exceed 100 chars');
+      assert.ok(!cleaned.includes(secret), `sanitizeSearchQuery must redact ${secret.slice(0, 8)}..., got: ${cleaned}`);
+      assert.doesNotMatch(cleaned, /sigPart999|secret|example\.test|4111/, `Residual leak in: ${cleaned}`);
+    }
+  });
+
+  it('Round 3 Fix 6: resolveCloudTrackingActorForOwner recovers account and workspace identity from authStore membership', async () => {
+    const store = new InMemoryAuthStore();
+    const projected = await store.projectAmrUserAndWorkspace({
+      oidcSub: 'sub_recover_1',
+      appUserId: 'acct_recover_1',
+      email: 'recover@example.test',
+      displayName: 'Recover User',
+      avatarUrl: null,
+      externalWorkspaceId: 'ws_ext_recover_1',
+      workspaceName: 'Recover Team',
+      workspaceType: 'team',
+      role: 'owner',
+    });
+
+    const recovered = await resolveCloudTrackingActorForOwner(store, {
+      workspaceId: projected.workspace.id,
+      userId: projected.user.id,
+    });
+    assert.deepEqual(recovered, {
+      accountId: 'acct_recover_1',
+      externalWorkspaceId: 'ws_ext_recover_1',
+      workspaceType: 'team',
+      email: 'recover@example.test',
+      caller: 'user',
+    });
+
+    const missing = await resolveCloudTrackingActorForOwner(store, {
+      workspaceId: randomUUID(),
+      userId: randomUUID(),
+    });
+    assert.equal(missing, null);
   });
 });
