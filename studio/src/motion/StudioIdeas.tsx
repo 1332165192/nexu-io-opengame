@@ -28,7 +28,6 @@ import '../../../packages/design-system/studio/discovery.css';
 interface VideoGuidePreset {
   readonly id: 'bullet' | 'liquid' | 'fpv';
   readonly tabTitle: string;
-  readonly tabSub: string;
   readonly modelBadge: string;
   readonly vfxTag: string;
   readonly cameraLabel: string;
@@ -55,7 +54,6 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   {
     id: 'bullet',
     tabTitle: '360° Bullet Time',
-    tabSub: 'Subject fusion · crystal orbit',
     modelBadge: 'Seedance 2.5',
     vfxTag: '360° zero-warp orbit',
     cameraLabel: '360° high-speed bullet-time orbit',
@@ -80,7 +78,6 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   {
     id: 'liquid',
     tabTitle: 'Zero-G Liquid VFX',
-    tabSub: 'Commercial physics · caustics',
     modelBadge: 'Wan 2.7',
     vfxTag: 'Zero-G liquid physics',
     cameraLabel: 'High-speed macro push-in & roll',
@@ -105,7 +102,6 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   {
     id: 'fpv',
     tabTitle: 'FPV Drift Action',
-    tabSub: 'Low-angle chase · sparks & rain',
     modelBadge: 'Magi-2',
     vfxTag: 'High-speed particles',
     cameraLabel: 'Low-angle FPV drone chase',
@@ -412,7 +408,6 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
               onClick={() => setGuidePresetId(item.id)}
             >
               <strong>{t(item.tabTitle)}</strong>
-              <span className="om-video-preset-sub">{t(item.tabSub)}</span>
             </Button>
           ))}
         </div>
@@ -446,7 +441,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
             <p className="om-muted">{t(preset.step1Sub)}</p>
           </div>
         </li>
-        <li className="om-video-step-card">
+        <li className="om-video-step-card" data-glass="true">
           <div className="om-video-step-visual om-step-prompt-visual" aria-hidden="true">
             <div className="om-step-prompt-mock">
               <div className="om-step-prompt-box">
