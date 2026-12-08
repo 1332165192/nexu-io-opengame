@@ -1215,21 +1215,38 @@ export function AppSidebar({
 
       <div className="om-app-sidebar-primary">
         {workspaceOnly ? (
-          <Button
-            variant="plain"
-            type="button"
-            className="om-app-sidebar-item om-app-sidebar-new-task"
-            data-active={isNewTaskActive || undefined}
-            aria-current={isNewTaskActive ? 'page' : undefined}
-            onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
-            onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
-            onClick={() => navigateAndClose(openContextNewTask)}
-          >
-            <span className="om-app-sidebar-item-icon" aria-hidden="true">
-              <RemixIcon name="edit-line" size={16} />
-            </span>
-            <span className="om-app-sidebar-item-label">{t('New task')}</span>
-          </Button>
+          <div className="om-app-sidebar-primary-row">
+            <Button
+              variant="plain"
+              type="button"
+              className="om-app-sidebar-item om-app-sidebar-new-task"
+              data-active={isNewTaskActive || undefined}
+              aria-current={isNewTaskActive ? 'page' : undefined}
+              onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+              onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+              onClick={() => navigateAndClose(openContextNewTask)}
+            >
+              <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                <RemixIcon name="edit-line" size={16} />
+              </span>
+              <span className="om-app-sidebar-item-label">{t('New task')}</span>
+            </Button>
+            {!inDrawer && (
+              <Tooltip label={t('Collapse sidebar')} side="bottom">
+                <IconButton
+                  variant="ghost"
+                  type="button"
+                  className="motion-icon-button om-app-sidebar-collapse-btn"
+                  aria-label={t('Collapse sidebar')}
+                  onClick={() => {
+                    closeFlyoutNow();
+                    onCollapse();
+                  }}
+                  icon={<RemixIcon name="side-bar-line" size={16} />}
+                />
+              </Tooltip>
+            )}
+          </div>
         ) : (
           <div
             className="om-app-sidebar-split om-app-sidebar-new-task-wrap"

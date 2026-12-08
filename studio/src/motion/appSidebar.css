@@ -129,6 +129,34 @@
   padding-top: var(--motion-space-12);
 }
 
+.om-app-sidebar-primary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-4);
+}
+
+.om-app-sidebar-primary-row .om-app-sidebar-new-task {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar-collapse-btn {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--motion-radius-md);
+  color: var(--motion-muted);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar-collapse-btn:hover {
+  color: var(--motion-strong);
+}
+
 .om-app-sidebar-head-workspace {
   border-bottom: 1px solid var(--motion-border-subtle);
 }

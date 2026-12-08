@@ -129,23 +129,21 @@ export function HomeTopNav({
     click('nav_studio', studio.id, inOverflow, studio.id);
     onChooseStudio(studio);
   };
-  const sidebarToggleLabel = sidebarDocked && sidebarOpen ? t('Collapse sidebar') : t('Open sidebar');
-
   return (
     <header className="om-home-topnav" aria-label={t('Home navigation')}>
-      <Tooltip label={sidebarToggleLabel} side="bottom">
-        <IconButton
-          variant="ghost"
-          type="button"
-          className="motion-icon-button om-home-topnav-sidebar-toggle"
-          data-active={sidebarDocked && sidebarOpen ? 'true' : undefined}
-          aria-label={sidebarToggleLabel}
-          aria-expanded={sidebarOpen}
-          aria-haspopup={sidebarDocked ? undefined : 'dialog'}
-          onClick={onOpenSidebar}
-          icon={<RemixIcon name="side-bar-line" size={16} />}
-        />
-      </Tooltip>
+      {sidebarDocked && !sidebarOpen && (
+        <Tooltip label={t('Open sidebar')} side="bottom">
+          <IconButton
+            variant="ghost"
+            type="button"
+            className="motion-icon-button om-home-topnav-sidebar-toggle"
+            aria-label={t('Open sidebar')}
+            aria-expanded={false}
+            onClick={onOpenSidebar}
+            icon={<RemixIcon name="side-bar-line" size={16} />}
+          />
+        </Tooltip>
+      )}
       <Button variant="plain" type="button" className="om-nav-item om-home-topnav-brand" aria-label={brand.editorName} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
         <BrandLogo variant="editor" compact />
       </Button>
