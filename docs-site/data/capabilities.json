@@ -9,10 +9,10 @@
       "GameBridge",
       "OpenGamePlaygama"
     ],
-    "packageName": "@opengame/sdk",
+    "packageName": "@opendesignai/game-sdk",
     "repo": "nexu-io/opengame",
     "repoUrl": "https://github.com/nexu-io/opengame",
-    "version": "0.0.1",
+    "version": "0.1.0-next.0",
     "updatedAt": "2026-12-08"
   },
   "statuses": {
@@ -117,7 +117,7 @@
       "example": "const sdk = window.OpenDesignGameSDK;\nawait sdk?.init?.();\n\n// Signal once after the first interactive frame renders;\n// await ready() when you need to wait for Playgama game_ready delivery.\nawait sdk?.lifecycle?.firstFrameReady?.();\nawait sdk?.lifecycle?.ready?.();\n\nsdk?.lifecycle?.onSuspend?.(() => game.pauseLoop());\nsdk?.lifecycle?.onResume?.(() => game.resumeLoop());\n\nfunction onStartRound() {\n  void sdk?.lifecycle?.gameplayStart?.();\n}\n\nfunction onPauseOrGameOver() {\n  void sdk?.lifecycle?.gameplayStop?.();\n}",
       "tips": [
         "Playgama 的 firstFrameReady()、ready()、gameplayStart()、gameplayStop() 均返回 Promise，且由 ready() 发送 game_ready；SUD/通用桥接为同步 void，统一 await 或 void 即可兼容。",
-        "统一元信息与顶层辅助：Playgama、SUD OpenPaaS 与在线分享兜底桥接均暴露 sdk.sdkVersion（当前为 \"0.0.1\"），以及 sdk.env、sdk.capabilities、sdk.has(name)、sdk.onEvent(fn) 与 sdk.setPauseHandler(handler)。",
+        "统一元信息与顶层辅助：Playgama、SUD OpenPaaS 与在线分享兜底桥接均暴露 sdk.sdkVersion（当前为 \"0.1.0-next.0\"），以及 sdk.env、sdk.capabilities、sdk.has(name)、sdk.onEvent(fn) 与 sdk.setPauseHandler(handler)。",
         "gameplayStart() 与 gameplayStop() 需成对出现，避免玩家在主菜单或结算页仍被平台判为游玩中。",
         "首帧渲染完成后再调用 firstFrameReady()，避免出现黑屏闪烁。"
       ]
@@ -297,7 +297,7 @@
       "icon": null,
       "monogram": "FB",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却）与横幅，内置 AudioGuard 静音独立 new Audio()。Facebook 禁止开屏广告与第三方广告脚本。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -346,7 +346,7 @@
       "icon": null,
       "monogram": "YA",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -395,7 +395,7 @@
       "icon": null,
       "monogram": "GD",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -443,7 +443,7 @@
       "icon": null,
       "monogram": "MI",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -492,7 +492,7 @@
       "icon": "/design-system/platforms/telegram.svg",
       "monogram": "TG",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -543,7 +543,7 @@
       "icon": null,
       "monogram": "Y8",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -591,7 +591,7 @@
       "icon": null,
       "monogram": "LG",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -640,7 +640,7 @@
       "icon": null,
       "monogram": "YT",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -691,7 +691,7 @@
       "icon": null,
       "monogram": "MS",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -742,7 +742,7 @@
       "icon": null,
       "monogram": "GS",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -793,7 +793,7 @@
       "icon": "/platform-logos/discord.svg",
       "monogram": "DC",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "unsupported", "note": "Discord Activities 以应用内购买（IAP）与订阅为主，非传统广告变现渠道。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -845,7 +845,7 @@
       "iconSprite": "ri-apps-2-line",
       "monogram": "AP",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.0.1\"，纯 2D 游戏自动通过 WebGL 上屏。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.1.0-next.0\"，纯 2D 游戏自动通过 WebGL 上屏。" },
         "ads": { "state": "blocked", "note": "激励、插屏与横幅（支持 position 与 width）已随导出包生成；iOS 测试端广告拉起正等待平台侧配置。" },
         "storage": { "state": "supported", "note": "自动对接宿主同步存储（隔离命名空间），异常时安全降级。" },
         "device": { "state": "supported", "note": "支持震动、胶囊安全区及高分屏物理像素自动归一化。" },
@@ -896,7 +896,7 @@
       "iconSprite": "ri-smartphone-line",
       "monogram": "OE",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.0.1\"，纯 2D 游戏自动通过 WebGL 上屏。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.1.0-next.0\"，纯 2D 游戏自动通过 WebGL 上屏。" },
         "ads": { "state": "blocked", "note": "激励、插屏与横幅（支持 position 与 width）已随导出包生成；iOS 测试端广告拉起正等待平台侧配置。" },
         "storage": { "state": "supported", "note": "自动对接宿主同步存储（隔离命名空间），异常时安全降级。" },
         "device": { "state": "supported", "note": "支持震动、胶囊安全区及高分屏物理像素自动归一化。" },
@@ -1347,7 +1347,7 @@
       "iconBleed": true,
       "monogram": "PG",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.0.1\"。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与异步 Promise 生命周期（firstFrameReady / ready / gameplayStart / gameplayStop 及可选 level* 事件），由 ready() 发送 game_ready，统一暴露 sdkVersion=\"0.1.0-next.0\"。" },
         "ads": { "state": "supported", "note": "免填广告位 ID；支持激励、插屏（按点位 minIntervalSec 冷却，默认 60 秒）与横幅（仅读取 position），内置 AudioGuard 静音独立 new Audio()。" },
         "storage": { "state": "supported", "note": "自动对接平台云存档，按游戏 ID 隔离本地兜底与待同步队列，支持批量读取与 flush()。" },
         "device": { "state": "partial", "note": "已挂载标准网页 device 模块：getViewport() 返回窗口尺寸与像素比（safeArea 默认 0、menuButton 为 null），vibrate() 依赖浏览器支持。" },
@@ -1398,7 +1398,7 @@
       "iconMono": true,
       "monogram": "SD",
       "capabilities": {
-        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.0.1\"，纯 2D 游戏自动通过 WebGL 上屏。" },
+        "lifecycle": { "state": "supported", "note": "支持 init() 与同步 void 生命周期（含 onSuspend / onResume），暴露 sdkVersion=\"0.1.0-next.0\"，纯 2D 游戏自动通过 WebGL 上屏。" },
         "ads": { "state": "blocked", "note": "激励、插屏与横幅（支持 position 与 width）均已随导出包生成；iOS 测试端广告拉起正等待平台侧配置。" },
         "storage": { "state": "supported", "note": "自动对接宿主同步存储（隔离命名空间），异常时安全降级。" },
         "device": { "state": "supported", "note": "支持震动、胶囊安全区及高分屏物理像素自动归一化。" },
