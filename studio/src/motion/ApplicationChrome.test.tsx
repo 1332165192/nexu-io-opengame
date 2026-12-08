@@ -638,6 +638,9 @@ it.each([
   ['free', 'Free plan', true],
   ['plus', 'Plus plan', true],
   ['max', 'Max plan', false],
+  ['go_max', 'Go_max plan', false],
+  ['go max', 'Go max plan', false],
+  ['go_plus', 'Go_plus plan', true],
 ])('offers an upgrade in the %s account menu only below the top plan', async (plan, label, upgrade) => {
   accountHook.account = { state: 'signed-in', plan, user: { name: 'hui' } };
   const openSettings = vi.fn();
