@@ -1257,7 +1257,25 @@ test('a playtest keeps the screenshots it wrote in the media store, and a failed
   await keep([{screenshotPath:path.join(dir,'shot.png'),screenshots:[{path:path.join(dir,'burst/frame-1.webp')},{path:outside}],contactSheetPath:path.join(dir,'sheet.jpg')},{}]);
   assert.deepEqual([...shared.media.keys()].sort(),[`${game.id}/playtests/burst/frame-1.webp`,`${game.id}/playtests/sheet.jpg`,`${game.id}/playtests/shot.png`],'files outside the playtest folder are not kept');
   shared.mediaStore.keep=async()=>{throw new Error('Shelf project is full');};
-  await keep([{screenshotPath:path.join(dir,'shot.png')}]);
+  await writeFile(path.join(dir,'late.png'),'late');
+  await keep([{screenshotPath:path.join(dir,'late.png')}]);
+  assert.equal((await service.playtestDiagnosticFile(game.id,'late.png')).data.toString(),'late','this server still serves a screenshot it could not keep');
+}));
+
+test('a trailer run another server replaced keeps none of its files',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores();
+  const service=new StubTrailerProjects(workspace,path.join(workspace,'templates'));service.setTrailerStore(shared.trailerStore);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);await service.status(game.id,'ready');
+  let release!:()=>void;service.hold=new Promise(resolve=>release=resolve);
+  await service.startTrailer(game.id);
+  // Another server took over the game's trailer while this run was stalled.
+  const replaced={...shared.trailers.get(game.id)!,runId:'other-server'};shared.trailers.set(game.id,replaced);
+  shared.media.set(`${game.id}/trailer/clips/other-server-1.mp4`,Buffer.from('their clip'));
+  release();service.hold=undefined;
+  for(let i=0;i<200&&shared.alive.size;i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(shared.alive.size,0,'the replaced run ended');
+  assert.deepEqual([...shared.media.keys()],[`${game.id}/trailer/clips/other-server-1.mp4`],'it neither kept files nor removed the other run\'s clips');
+  assert.equal(shared.trailers.get(game.id)?.runId,'other-server');
 }));
 
 test('template trailer jobs use a writable workspace overlay without modifying the bundled game',()=>fixture(async(_,workspace)=>{

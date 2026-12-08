@@ -67,7 +67,7 @@ test('game media is kept per game in a Shelf project that every server finds aga
     // Another server makes its own store and finds the same project.
     const b = shelfGameMediaStore({ client: shelf.client, ownerKey: cloudDataKey(owner) });
     assert.equal((await b.read('game-1', 'playtests/shot.png'))?.toString(), 'first');
-    assert.deepEqual([...shelf.projects.keys()], [gameMediaProjectRequestId(cloudDataKey(owner), 'game-1')]);
+    assert.deepEqual([...shelf.projects.keys()], [gameMediaProjectRequestId(cloudDataKey(owner), 'game-1', 'playtests')]);
 
     // Keeping earlier bytes again after other bytes replaces them; it is not taken for the earlier request.
     await keep(a, 'game-1', 'playtests/shot.png', 'second');
@@ -78,8 +78,12 @@ test('game media is kept per game in a Shelf project that every server finds aga
     const theirs = shelfGameMediaStore({ client: shelf.client, ownerKey: cloudDataKey(other) });
     assert.equal(await theirs.read('game-1', 'playtests/shot.png'), null);
     await keep(a, 'game-2', 'playtests/shot.png', 'other game');
-    assert.equal(shelf.projects.size, 3);
+    assert.equal(shelf.projects.size, 3, 'one project per person, game and folder');
 
+    // Trailer files go to a project of their own, so screenshots filling one project cannot break the trailer.
+    await keep(a, 'game-1', 'trailer/trailer.mp4', 'video');
+    assert.ok(shelf.projects.has(gameMediaProjectRequestId(cloudDataKey(owner), 'game-1', 'trailer')));
+    await assert.rejects(a.keep('game-1', 'other/file.png', file, 'image/png'), /Unknown game media folder/);
     // Removing some files of a game, then the whole game, leaves the other game alone.
     await keep(a, 'game-1', 'trailer/clips/old-1.mp4', 'old clip');
     await keep(a, 'game-1', 'trailer/clips/new-1.mp4', 'new clip');
@@ -89,6 +93,7 @@ test('game media is kept per game in a Shelf project that every server finds aga
     await b.remove('game-1');
     assert.equal(await a.read('game-1', 'playtests/shot.png'), null);
     assert.equal(await a.read('game-1', 'trailer/clips/new-1.mp4'), null);
+    assert.equal(await a.read('game-1', 'trailer/trailer.mp4'), null);
     assert.equal((await a.read('game-2', 'playtests/shot.png'))?.toString(), 'other game');
     await b.remove('game-1');
   } finally {

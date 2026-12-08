@@ -59,6 +59,9 @@ test('PostgreSQL trailer store: one trailer per game and person, started once ac
       assert.equal((await b.begin(gameId, next)).runId, next.runId);
       const [left] = (await pool.query(`SELECT state, terminal_at IS NOT NULL AS terminal FROM jobs WHERE request_id=$1`, [run.runId])).rows;
       assert.deepEqual(left, { state: 'failed', terminal: true });
+      await a.save(gameId, { ...run, status: 'ready', progress: 1 });
+      const [still] = (await pool.query(`SELECT state FROM jobs WHERE request_id=$1`, [run.runId])).rows;
+      assert.equal(still.state, 'failed', 'a late write of the closed run does not reopen it');
       assert.equal((await a.read(gameId))?.runId, next.runId);
 
       await a.save(gameId, { ...next, status: 'ready', progress: 1, videoUrl: '/v.mp4' });

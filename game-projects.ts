@@ -4755,9 +4755,16 @@ server.listen(port, '127.0.0.1', () => {
     if(patch.status&&patch.status!==job.status&&!trailerTransition(job.status,patch.status))throw new GameError(`Invalid trailer transition: ${job.status} → ${patch.status}`);
     await this.trailers.save(resolvedId,{...job,...patch,updatedAt:new Date().toISOString()});
   }
-  /** Keeps a file the trailer run wrote under `trailer/`, so the studio can load it from any server. */
-  private async keepTrailerFile(id:string,root:string,relative:string) {
+  /** Whether `runId` is still the game's trailer run; a run another server replaced keeps none of its files. */
+  private async currentTrailerRun(id:string,runId:string){return (await this.trailers.read(id))?.runId===runId;}
+  /** Keeps a file the current trailer run wrote under `trailer/`, so the studio can load it from any server. */
+  private async keepTrailerFile(id:string,runId:string,root:string,relative:string) {
+    if(!(await this.currentTrailerRun(id,runId)))return;
     await this.media.keep(id,relative,await safeFile(root,relative),mime[path.extname(relative).toLowerCase()]??'application/octet-stream');
+  }
+  /** A kept media file, or this server's own copy when keeping it failed. */
+  private async readMedia(id:string,name:string):Promise<Buffer|null> {
+    return (await this.media.read(id,name))??(this.configuredMedia?await this.diskMedia.read(id,name):null);
   }
   async startTrailer(id:string, options: { mode?: 'default' | 'playable_fail_close' } = {}):Promise<GameTrailer> {return this.mutate(()=>new WorkspaceStore(path.dirname(this.root)).lock(async()=>{
     const mode = options.mode === 'playable_fail_close' ? 'playable_fail_close' : 'default';
@@ -4774,7 +4781,7 @@ server.listen(port, '127.0.0.1', () => {
     const promise=Promise.resolve().then(async()=>{
       try{
         const recorded=await this.recordTrailer(id,root,runId,async current=>{
-          const latest=current.at(-1);if(latest)await this.keepTrailerFile(resolvedId,root,latest);
+          const latest=current.at(-1);if(latest)await this.keepTrailerFile(resolvedId,runId,root,latest);
           await this.updateTrailer(id,runId,{progress:.1+current.length*.08,clips:current.map(file=>`/api/games/${id}/play/${file}`)});
         },{mode});
         await this.updateTrailer(id,runId,{status:'composing',progress:.4});
@@ -4782,11 +4789,13 @@ server.listen(port, '127.0.0.1', () => {
         await this.updateTrailer(id,runId,{status:'rendering',progress:.7,projectId});
         const rendered=await this.renderTrailer(projectId,{withAudio:recorded.hasAudio});
         const output=await safeFile(root,'trailer/trailer.mp4',true);await copyFile(rendered,output);
-        await this.keepTrailerFile(resolvedId,root,'trailer/trailer.mp4');
+        await this.keepTrailerFile(resolvedId,runId,root,'trailer/trailer.mp4');
         await this.updateTrailer(id,runId,{status:'ready',progress:1,videoUrl:`/api/games/${id}/play/trailer/trailer.mp4`});
         // Earlier runs' clips are no longer shown; dropping them keeps the game's kept files within storage limits.
-        await this.media.remove(resolvedId,name=>name.startsWith('trailer/clips/')&&!name.startsWith(`trailer/clips/${runId}-`))
-          .catch(error=>console.warn('[game-trailers] Could not remove earlier trailer clips',{error:(error as Error)?.message}));
+        if(await this.currentTrailerRun(resolvedId,runId)){
+          await this.media.remove(resolvedId,name=>name.startsWith('trailer/clips/')&&!name.startsWith(`trailer/clips/${runId}-`))
+            .catch(error=>console.warn('[game-trailers] Could not remove earlier trailer clips',{error:(error as Error)?.message}));
+        }
       }catch(error){const stage=(await this.readTrailer(id))?.status??'Trailer';await this.updateTrailer(id,runId,{status:'failed',error:(stage+' failed: '+(error instanceof Error?error.message:String(error))).slice(0,2000)});}
     }).finally(()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);});
     activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});
@@ -4911,7 +4920,7 @@ server.listen(port, '127.0.0.1', () => {
         if (name && !name.startsWith('..') && !path.isAbsolute(name)) names.add(name.split(path.sep).join('/'));
       }
     }
-    // The playtest result stands without them: a screenshot that could not be kept is only missing on other servers.
+    // The playtest result stands without them: a screenshot that could not be kept is served by this server only.
     for (const name of names) {
       await this.media.keep(id, `playtests/${name}`, path.join(dir, name), mime[path.extname(name).toLowerCase()] ?? 'image/png')
         .catch(error => console.warn('[game-playtest] Could not keep a playtest screenshot', { name, error: (error as Error)?.message }));
@@ -4922,7 +4931,7 @@ server.listen(port, '127.0.0.1', () => {
     if (clean.includes('/') || !/\.(?:png|jpe?g|webp)$/i.test(clean)) {
       throw new GameError('Playtest diagnostic file not found', 404);
     }
-    const data = await this.media.read(id, `playtests/${clean}`);
+    const data = await this.readMedia(id, `playtests/${clean}`);
     if (!data) throw new GameError('Playtest diagnostic file not found', 404);
     return { data, mime: mime[path.extname(clean).toLowerCase()] ?? 'application/octet-stream' };
   }
@@ -5793,7 +5802,7 @@ server.listen(port, '127.0.0.1', () => {
       }
     }
     if (relative.startsWith('trailer/')) {
-      const data = await this.media.read(card.resolvedId, relative);
+      const data = await this.readMedia(card.resolvedId, relative);
       if (!data) throw new GameError('Game file not found', 404);
       return { data, mime: mime[path.extname(relative).toLowerCase()] ?? 'application/octet-stream' };
     }

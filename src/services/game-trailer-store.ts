@@ -91,7 +91,8 @@ export function createPgGameTrailerStores(db: Database, options: { workerId?: st
           await db
             .update(jobs)
             .set(asUpdate(jobs, { ...stateFields(trailer), resultJson: jsonb(trailer) }))
-            .where(runRow(gameId, trailer.runId));
+            // A finished or interrupted run stays so.
+            .where(and(runRow(gameId, trailer.runId), eq(jobs.state, 'running')));
         },
         async ownerAlive(gameId, trailer) {
           const row = await latest(db, gameId);
