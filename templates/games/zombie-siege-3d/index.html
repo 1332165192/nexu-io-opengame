@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101b21">
+  <title>Zombie Siege 3D</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <main id="siege" data-phase="ready" aria-label="Zombie Siege 3D">
+    <canvas id="field" aria-label="Outpost battlefield"></canvas>
+    <div id="field-labels" aria-hidden="true"></div>
+    <div class="frame" aria-hidden="true"></div>
+
+    <section id="title-screen" aria-labelledby="game-title">
+      <header class="title-head">
+        <p class="overline"><i></i> OUTPOST DEFENSE</p>
+        <h1 id="game-title">ZOMBIE<br><span>SIEGE <b>3D</b></span></h1>
+        <p class="subtitle"><span lang="zh-CN">僵尸围城</span> <span aria-hidden="true">/</span> Hold the last outpost.</p>
+      </header>
+      <div class="deployment">
+        <label for="stage-select" class="overline">DEPLOYMENT</label>
+        <div class="stage-field">
+          <span class="stage-signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <select id="stage-select"></select>
+        </div>
+        <p id="stage-intel"></p>
+        <button id="play" class="primary"><span>PLAY</span><i aria-hidden="true"></i></button>
+        <p class="input-guide">Drag to move <span aria-hidden="true">·</span> Auto-fire <span aria-hidden="true">·</span> Stand on zones to build</p>
+      </div>
+    </section>
+
+    <section id="hud" hidden aria-label="Siege status">
+      <header class="mission">
+        <p class="overline"><i></i><span id="mission-stage"></span></p>
+        <p id="mission-wave" class="mission-wave"></p>
+      </header>
+      <div class="resources">
+        <div class="integrity"><span>CORE <b id="core-value"></b></span><meter id="core-meter" min="0" max="100" value="100"></meter></div>
+        <div class="integrity wall"><span>WALL <b id="wall-value"></b></span><meter id="wall-meter" min="0" max="100" value="100"></meter></div>
+        <span class="counter salvage"><i></i><b id="salvage"></b><small>SALVAGE</small></span>
+        <span class="counter"><b id="score"></b><small>SCORE</small></span>
+      </div>
+      <p id="status-line" role="status"></p>
+      <footer class="tactics">
+        <button id="pause" class="icon-button" aria-label="Pause"><span class="pause-glyph" aria-hidden="true"></span></button>
+        <button id="pulse" class="pulse-button"><span class="pulse-glyph" aria-hidden="true"></span><span id="pulse-label">SHOCK PULSE</span></button>
+        <button id="sound" class="icon-button" aria-label="Mute sound" aria-pressed="false"><span class="sound-glyph" aria-hidden="true"></span></button>
+      </footer>
+    </section>
+
+    <section id="end-screen" class="modal" aria-labelledby="end-title" hidden>
+      <div class="end-card">
+        <p id="end-kicker" class="overline"><i></i><span></span></p>
+        <h2 id="end-title"></h2>
+        <p id="end-detail"></p>
+        <div class="end-actions">
+          <button id="end-main" class="primary"><span></span><i aria-hidden="true"></i></button>
+          <button id="end-retry" class="minor">Restart</button>
+          <button id="end-menu" class="minor">Stage select</button>
+        </div>
+      </div>
+    </section>
+    <p id="render-error" role="alert" hidden>3D graphics are unavailable. Enable WebGL and reload to play.</p>
+  </main>
+</body>
+</html>

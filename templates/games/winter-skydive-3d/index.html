@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1b2c">
+  <title>Winter Skydive 3D</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <main id="game" class="game" data-phase="title" aria-label="Winter Skydive 3D">
+    <canvas id="world" aria-label="Alpine flight course"></canvas>
+    <div class="shade" aria-hidden="true"></div>
+    <div id="popups" class="popups" aria-hidden="true"></div>
+
+    <section id="title-screen" class="title-screen" aria-labelledby="game-title">
+      <header class="masthead">
+        <div class="wordmark"><span class="summit-icon" aria-hidden="true"></span> ALPINE AIR CLUB</div>
+        <h1 id="game-title"><span>WINTER</span><span>SKYDIVE<sup>3D</sup></span></h1>
+        <p>Chase the rings. Stick the landing.</p>
+      </header>
+
+      <div class="launch">
+        <div class="course-picker">
+          <button id="prev-stage" class="step-button" type="button" aria-label="Previous stage"><span class="chevron previous"></span></button>
+          <div class="course-name">
+            <label for="stage-select" id="stage-number">STAGE 01 / 10</label>
+            <select id="stage-select" aria-label="Select flight stage"></select>
+            <div id="stage-track" class="stage-track" aria-hidden="true"></div>
+          </div>
+          <button id="next-stage" class="step-button" type="button" aria-label="Next stage"><span class="chevron"></span></button>
+        </div>
+        <button id="play" class="primary" type="button"><span class="play-icon" aria-hidden="true"></span>PLAY</button>
+        <div class="launch-footer">
+          <span><span class="drag-icon" aria-hidden="true">↔</span> Drag to steer</span>
+          <button id="sound" type="button" class="quiet" aria-pressed="true"><span class="speaker" aria-hidden="true"></span><span id="sound-label">Sound on</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="hud" class="hud" aria-label="Flight instruments" hidden>
+      <div class="flight-header">
+        <div class="instrument score"><span>SCORE</span><strong id="score">0</strong></div>
+        <div class="instrument altitude"><span>ALTITUDE</span><strong id="altitude">103<small> m</small></strong></div>
+        <button id="pause" class="pause-button" type="button" aria-label="Pause flight"><span class="pause-icon" aria-hidden="true"></span></button>
+      </div>
+      <div class="flight-footer">
+        <div class="flight-caption"><span id="flight-mode">FREEFALL</span><span id="ring-count">0 / 10 RINGS</span></div>
+        <div class="flight-track"><div id="flight-progress"></div><span id="chute-mark" title="Canopy deployment"></span></div>
+        <p id="flight-hint">Drag left or right to fly through the rings</p>
+      </div>
+    </section>
+
+    <section id="dialog-screen" class="dialog-screen" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
+      <div class="flight-card">
+        <span id="dialog-kicker" class="dialog-kicker"></span>
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-text"></p>
+        <div id="flight-result" class="flight-result" hidden>
+          <div><span>FLIGHT SCORE</span><strong id="result-score"></strong></div>
+          <div><span>BEST COMBO</span><strong id="result-combo"></strong></div>
+        </div>
+        <button id="dialog-main" class="primary" type="button"></button>
+        <button id="retry" type="button" class="quiet retry" hidden>Fly this stage again</button>
+        <button id="back" type="button" class="quiet back">Stage select</button>
+      </div>
+    </section>
+    <p id="render-error" class="render-error" role="alert" hidden>This browser could not open the 3D scene. Reload with WebGL enabled to fly.</p>
+  </main>
+</body>
+</html>
