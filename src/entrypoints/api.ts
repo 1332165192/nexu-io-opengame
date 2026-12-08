@@ -135,6 +135,7 @@ import {
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import type { CloudGameToolCall } from '../../gateway/cloud/game-tools.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
@@ -160,6 +161,7 @@ import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
+import { createPgChatProjectStores } from '../services/agent-chat-projects.ts';
 import {
   createRedisSuperAgentCluster,
   type SuperAgentClusterEventBus,
@@ -497,8 +499,11 @@ interface CloudBridge {
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
-  /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
-  callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
+  /**
+   * Runs one game tool against the Shelf revision Pilot committed, for a game the conversation's project table mounts.
+   * Throws an Error with numeric `status` on failure.
+   */
+  callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
   close(): Promise<void>;
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
@@ -692,6 +697,8 @@ export function loadCloudBridge(config: Pick<AppConfig,
             games: createPgGameStores(db),
             // Used with Shelf only, where the trailer video is kept.
             trailers: createPgGameTrailerStores(db),
+            // Which projects each conversation may read or write; game tools of a Pilot turn check it (OPEND-6489).
+            projects: createPgChatProjectStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -2762,7 +2769,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             (await loadCloudBridge(config, authStore)).importGameProp(owner, gameId, catalogId, palette),
           customizeGame: async (owner, args) => (await loadCloudBridge(config, authStore)).customizeGame(owner, args),
           pilotGames: {
-            callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
+            callGameTool: async (claims: PilotTurnClaims, call: CloudGameToolCall) =>
               (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
           },
         }

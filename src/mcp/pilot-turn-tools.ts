@@ -15,13 +15,12 @@ export const PILOT_TURN_MOTION_TOOL_NAMES: ReadonlySet<string> = new Set([
   'openmotion_export_request',
 ]);
 
-/** The tools a Pilot turn lists: the Motion tools, and the game tools when the turn's conversation has a game. */
+/**
+ * The tools a Pilot turn lists: the Motion tools and the game tools. Which games the game tools may touch is decided
+ * per call by the conversation's project table (OPEND-6489).
+ */
 export function pilotTurnTools<T extends { readonly name: string }>(
   registryTools: readonly T[],
-  pilotTurn: { readonly gameId?: string },
 ): Array<T | (typeof pilotTurnGameTools)[number]> {
-  return [
-    ...registryTools.filter(tool => PILOT_TURN_MOTION_TOOL_NAMES.has(tool.name)),
-    ...(pilotTurn.gameId ? pilotTurnGameTools : []),
-  ];
+  return [...registryTools.filter(tool => PILOT_TURN_MOTION_TOOL_NAMES.has(tool.name)), ...pilotTurnGameTools];
 }

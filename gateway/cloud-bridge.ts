@@ -17,6 +17,8 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
+import type { ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
+import type { CloudGameToolCall } from './cloud/game-tools.ts';
 import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
 import type { SuperAgentCluster } from '../src/contracts/super-agent-cluster.ts';
 import type { GameStoresByOwner } from '../src/contracts/game-store.ts';
@@ -65,6 +67,11 @@ export type CloudBridgeOptions = {
    * PostgreSQL. Without it they stay in each person's data directory.
    */
   turns?: PilotTurnStores;
+  /**
+   * The projects each Agent conversation works on (OPEND-6489); the api binds it to PostgreSQL. Without it the Agent's
+   * game tools are unavailable.
+   */
+  projects?: ChatProjectStores;
   /**
    * Where conversations, Agent preferences and upload records are kept, so every replica serves them (OPEND-6399);
    * the api binds it to PostgreSQL. Without it they stay in each person's data directory.
@@ -163,7 +170,7 @@ export type CloudBridge = {
    * Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` (and
    * optional string `code`) on failure.
    */
-  callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
+  callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
   close(): Promise<void>;
 };
@@ -370,7 +377,7 @@ export async function createCloudBridge(
       : Promise.resolve(undefined),
   ]);
 
-  const gameTools = gameToolsModule.createCloudGameTools({ storeFor, shelf });
+  const gameTools = gameToolsModule.createCloudGameTools({ storeFor, shelf, projects: options.projects });
 
   return {
     async createOwnedGame(owner, title, requestId) {

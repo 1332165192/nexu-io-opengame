@@ -13,6 +13,7 @@ import { requireExternalGameAccess, type ExternalGameProjectTool } from '../serv
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { pilotGameOperation } from './pilot-game-kernel.ts';
+import { gameToolAnnotations } from '../../shared/game-tools.ts';
 import { PILOT_TURN_MOTION_TOOL_NAMES } from './pilot-turn-tools.ts';
 import {
   finalVideoTool,
@@ -21,7 +22,7 @@ import {
 import { cloudProjectArchiveImportInstructions } from '../../shared/project-archive.ts';
 import { legacyToolName, publicToolName, publicToolResult } from '../../shared/public-names.mjs';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
-import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import type { PilotShelfRevisions, PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { identifyHost, type HostContext } from '../../tracking/host.ts';
 import type { McpCallerSurface, MediaGenerationEntrySurface } from '../../tracking/tool-fields.ts';
@@ -109,12 +110,15 @@ export interface McpDomainPorts {
   importAssets?: CloudImportAssetsService;
   gateway?: PlatformModelGateway;
   getWorkspaceDefaultModels?: (workspaceId: string) => Promise<Record<string, string | undefined>>;
-  /** Runs workspace game tools for the cloud Pilot Agent against the Shelf revision Pilot committed (OPEND-6188). */
+  /**
+   * Runs workspace game tools for the cloud Pilot Agent against the Shelf revision Pilot committed (OPEND-6188). The
+   * conversation's project table decides which games the turn may read or write (OPEND-6489).
+   */
   pilotGames?: {
     /** Throws an Error with numeric `status` (and optional string `code`) on failure. */
     callGameTool(
       claims: PilotTurnClaims,
-      call: { name: string; args: Record<string, unknown>; revision: string },
+      call: { gameId: string; name: string; args: Record<string, unknown>; write: boolean; revisions: PilotShelfRevisions },
     ): Promise<unknown>;
   };
 }
@@ -133,8 +137,8 @@ export interface McpDispatchContext {
     args: { templateIds: string[]; onboarding?: boolean; language?: string },
   ) => Record<string, unknown> & { recommendationId: string; onboarding?: boolean };
   onBindSelection?: (selection: { projectId: string; sessionId: string }) => Promise<void> | void;
-  /** The Shelf revision named by `X-Shelf-Revision`; game tools of a Pilot turn read exactly this revision. */
-  shelfRevision?: string;
+  /** The Shelf revisions Pilot sent with this call; game tools of a Pilot turn read exactly these revisions. */
+  shelfRevisions?: PilotShelfRevisions;
 }
 
 export interface McpToolCallResponse {
@@ -375,21 +379,10 @@ export class McpToolDispatcher {
       // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
       // tools (OPEND-6350) take the ordinary path below.
       if (pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name)) {
-        if (!pilotTurn.gameId) {
-          throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${name}. This conversation has no game.`, {
-            status: 404,
-            applied: false,
-          });
-        }
-        const operation = pilotGameOperation(name, argsObj, pilotTurn.gameId);
-        requireToolScopes(ctx.auth, [operation.bridge.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
-        if (!ctx.shelfRevision) {
-          throw new CloudError('INVALID_ARGUMENT', 'The X-Shelf-Revision header is required for game tools in a Pilot turn.', {
-            status: 400,
-            applied: false,
-            details: { legacyCode: 'shelf_revision_required' },
-          });
-        }
+        const operation = pilotGameOperation(name, argsObj);
+        // Discovery describes the most permissive action; authorization uses the actual one (`customize get` reads).
+        const write = !(gameToolAnnotations(operation.bridge.name, operation.args) ?? operation.bridge.annotations).readOnlyHint;
+        requireToolScopes(ctx.auth, [write ? 'projects:write' : 'projects:read']);
         if (!this.ports.pilotGames) {
           throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
         }
@@ -398,7 +391,13 @@ export class McpToolDispatcher {
         try {
           value = await this.ports.pilotGames.callGameTool(
             { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn },
-            { name: operation.bridge.name, args: operation.args, revision: ctx.shelfRevision },
+            {
+              gameId: operation.gameId,
+              name: operation.bridge.name,
+              args: operation.args,
+              write,
+              revisions: ctx.shelfRevisions ?? {},
+            },
           );
         } catch (error) {
           throw pilotGameToolError(error);

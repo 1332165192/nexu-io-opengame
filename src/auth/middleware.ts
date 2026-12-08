@@ -3,6 +3,7 @@ import { cloudMcpPostAuthorizationInstructions } from '../../shared/integration.
 import {
   hasMinRole,
   hasScope,
+  ROLE_RANK,
   type AuthContext,
   type AuthEntry,
   type PatScope,
@@ -188,7 +189,8 @@ async function resolvePilotTurnAuth(
   return {
     workspaceId: membership.workspace.id,
     userId: membership.user.id,
-    role: 'editor',
+    // The Agent acts as the person, never above editor: a viewer's turn cannot write.
+    role: ROLE_RANK[membership.role] < ROLE_RANK.editor ? membership.role : 'editor',
     scopes: PILOT_TURN_SCOPES,
     authMode: deps.config.AUTH_MODE,
     authMethod: 'pilot_turn',
@@ -201,7 +203,6 @@ async function resolvePilotTurnAuth(
     displayName: membership.user.displayName,
     avatarUrl: membership.user.avatarUrl,
     pilotTurn: {
-      ...(claims.gameId !== undefined ? { gameId: claims.gameId } : {}),
       chatId: claims.chatId,
       turnId: claims.turnId,
     },

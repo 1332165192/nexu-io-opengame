@@ -61,8 +61,11 @@ const propOperations = ['search_game_props', 'import_game_prop'].map(action => {
 });
 const gameOperations = new Map([...gameTools, ...propOperations].map(tool => [tool.name, tool]));
 
-/** Route a validated Kernel operation to the existing revision-aware game bridge. */
-export function pilotGameOperation(name: string, raw: Args, gameId: string) {
+/**
+ * Route a validated Kernel operation to the existing revision-aware game bridge. Whether the conversation may act on
+ * the named game is decided by the caller against the conversation's mounted projects (OPEND-6489).
+ */
+export function pilotGameOperation(name: string, raw: Args) {
   const tool = toolsByName.get(name);
   if (!tool) {
     const instead = Object.hasOwn(retiredTools, name) ? `. ${retiredTools[name]}` : '';
@@ -74,11 +77,7 @@ export function pilotGameOperation(name: string, raw: Args, gameId: string) {
   }
   validateInput(tool.inputSchema, input);
   const { studio, projectId, action, target, verifier, params, ...fields } = input;
-  if (projectId !== gameId) {
-    throw new CloudError('FORBIDDEN', `Game tools in this Pilot turn can only act on game ${gameId}.`, {
-      status: 403, applied: false, details: { legacyCode: 'game_not_in_turn', gameId },
-    });
-  }
+  const gameId = String(projectId);
   const options = { ...(params as Args), ...fields };
   if (Object.hasOwn(options, 'id') || Object.hasOwn(options, 'projectId') || Object.hasOwn(options, 'studio')) {
     throw new ToolInputError('Pass the game identity as studio and projectId at the top level.', 'params', 'invalid_combination');
@@ -117,5 +116,5 @@ export function pilotGameOperation(name: string, raw: Args, gameId: string) {
   const bridge = gameOperations.get('openmotion_game_' + operation)!;
   const args = normalizeToolInput(bridge.inputSchema, { ...options, id: gameId });
   validateInput(bridge.inputSchema, args);
-  return { bridge, args, result };
+  return { bridge, args, result, gameId };
 }

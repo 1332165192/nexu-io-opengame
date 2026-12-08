@@ -2,8 +2,10 @@
  * Game tools for the cloud Pilot Agent (OPEND-6188).
  *
  * In the cloud a game's files live in Shelf, and the Agent writes them in its Pilot sandbox. Before each MCP call
- * Pilot commits the sandbox to a new Shelf revision and names it in `X-Shelf-Revision`; the tools here run against
- * exactly that revision:
+ * Pilot commits the sandbox to new Shelf revisions and names them in `X-Shelf-Revisions` (a JSON object keyed by Shelf
+ * project ID; `X-Shelf-Revision` when one project is mounted); the tools here run against exactly the revision of the
+ * game they act on. A turn may act only on the games its conversation has mounted, and write only the writable ones
+ * (OPEND-6489):
  *
  * - `get` reads the revision from Shelf.
  * - `validate`, `compliance_audit` and `publish` copy the revision into a temporary snapshot laid out like a
@@ -14,14 +16,15 @@
  *   the game's cover at it.
  * - `set_status` and `update_meta` change the game record through the local MCP code path.
  *
- * Reading files, simulating logic and playtesting are not offered here (OPEND-6301): the Agent reads `/workspace`
- * and plays the game in its own sandbox.
+ * Reading files, simulating logic and playtesting are not offered here (OPEND-6301): the Agent reads the mounted
+ * project directory and plays the game in its own sandbox.
  */
 import { shelfGameTuning } from './shelf/game-tuning.ts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
+import type { PilotShelfRevisions, PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
+import type { ChatProjectStores } from '../../src/contracts/agent-chat-projects.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
 import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
@@ -43,12 +46,21 @@ export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_publish',
 ] as const;
 
-export type CloudGameToolCall = { name: string; args: Record<string, unknown>; revision: string };
+export type CloudGameToolCall = {
+  gameId: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** Whether the operation changes the game; a read-only mount refuses it. */
+  write: boolean;
+  revisions: PilotShelfRevisions;
+};
 
 export type CloudGameToolsOptions = {
   /** The owner's workspace store, the one the cloud bridge serves their requests from. */
   storeFor(owner: CloudDataOwner): Promise<WorkspaceStore>;
   shelf: ShelfClient | undefined;
+  /** The projects each conversation has mounted; a turn may act only on these. */
+  projects: ChatProjectStores | undefined;
   /** How long Shelf may wait for the named revision to become visible. */
   revisionWaitMs?: number;
   /** Where revision snapshots are created; the system temporary directory by default. */
@@ -92,7 +104,7 @@ type Snapshot = {
 };
 
 export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameTools {
-  const { storeFor, shelf } = options;
+  const { storeFor, shelf, projects } = options;
   const waitMs = options.revisionWaitMs ?? DEFAULT_REVISION_WAIT_MS;
   // Shelf-bound games only: the data directory argument is used for games kept on disk, never here.
   const bundles = shelf ? new GameBundleFiles(tmpdir(), shelf) : undefined;
@@ -206,25 +218,30 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         throw error;
       }
       const input = chat.remote?.activeInput;
-      return Boolean(input && !input.stopRequested && input.requestId === claims.turnId
-        && chat.remote?.session?.gameId === claims.gameId);
+      return Boolean(input && !input.stopRequested && input.requestId === claims.turnId);
     },
 
     async callGameTool(claims, call) {
       const owner = ownerOf(claims);
       if (!isCloudDataOwner(owner)) throw fail('Invalid workspace', 400, 'INVALID_WORKSPACE');
       if (!(CLOUD_GAME_TOOL_NAMES as readonly string[]).includes(call.name)) throw fail(`Unknown game tool: ${call.name}`, 404, 'unknown_tool');
+      if (!projects) throw fail('Conversation projects are unavailable.', 503, 'projects_unavailable');
+      const { gameId } = call;
+      const mounted = (await projects.forOwner(owner).list(claims.chatId))
+        .find(project => project.studio === 'game' && project.projectId === gameId);
+      if (!mounted) throw fail(`Game ${gameId} is not mounted in this conversation.`, 403, 'project_not_mounted');
+      if (call.write && mounted.access !== 'rw') throw fail(`Game ${gameId} is mounted read-only.`, 403, 'project_read_only');
       const store = await storeFor(owner);
       const games = gameProjectsFor(store.directory);
-      const gameId = claims.gameId;
-      if (!gameId) throw fail('This conversation has no game.', 404, 'unknown_tool');
       const args = { ...call.args, id: gameId };
       const tool = call.name.replace(/^openmotion_game_/, '');
 
       // Changes to the game record need no files: they take the local MCP code path.
       if (tool === 'set_status' || tool === 'update_meta') return dispatchGameTool(call.name, args, store.directory);
 
-      const revision = call.revision;
+      const shelfProjectId = mounted.shelfProjectId ?? await games.getShelfBinding(gameId);
+      const revision = (shelfProjectId && call.revisions.byProject?.[shelfProjectId]) || call.revisions.single;
+      if (!revision) throw fail(`No Shelf revision was sent for game ${gameId}.`, 400, 'shelf_revision_required');
       const projectId = await pinRevision(games, gameId, revision);
       const location: GameFileLocation = { id: gameId, workspaceId: owner.workspaceId, ownerUserId: owner.userId, shelfProjectId: projectId };
       if (tool === 'search_game_props') {
