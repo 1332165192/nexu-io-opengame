@@ -277,7 +277,7 @@ function emptySummary(skippedReason?: 'compiled-bundle'): GameAssetManifestSumma
 /**
  * Pure static Game Asset Manifest scanner.
  * Merges:
- *  (a) local files under `assets/` (images, 3D `.glb`/`.gltf`, audio)
+ *  (a) local files under `assets/` and `characters/` (images, 3D `.glb`/`.gltf`, audio)
  *  (b) literal `/motion-api/assets/<assetId>/versions/<versionId>/(media|file)` URLs referenced in source files
  *  (c) `remixState.assets` / `remixState.hero` and `opengame-kits` references when present
  *
@@ -307,12 +307,13 @@ export function scanGameAssetManifest(input: ScanGameAssetManifestInput): GameAs
   const workspaceByKey = new Map<string, MutableEntry>();
   const catalogById = new Map<string, MutableEntry>();
 
-  // (a) Local files under assets/ (excluding diagnostic assets/playtests/)
+  // (a) Local files under assets/ (excluding diagnostic assets/playtests/) and root characters/ (e.g. coop-3d Knight.glb/Mage.glb)
   for (const file of input.files) {
     const normalized = normalizePosix(file.path);
     if (!normalized) continue;
     const lower = normalized.toLowerCase();
-    if (!lower.startsWith('assets/') || LOCAL_ASSET_EXCLUDED_RE.test(lower)) continue;
+    const inLocalAssetDir = lower.startsWith('assets/') || lower.startsWith('characters/');
+    if (!inLocalAssetDir || LOCAL_ASSET_EXCLUDED_RE.test(lower)) continue;
     const kind = inferGameAssetKindFromPath(normalized);
     if (!kind) continue;
     const format = formatFromPath(normalized);

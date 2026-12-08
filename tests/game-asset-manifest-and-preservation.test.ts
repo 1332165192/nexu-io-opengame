@@ -654,7 +654,7 @@ export function fireLaser() {}
   assert.equal(replacedWrite.preservationWarnings, undefined, 'replaceAll=true must bypass preservation warnings');
 });
 
-test('Design Studio opendesign_file_write emits non-blocking preservationWarnings on follow-up wipes, avoids cross-file false positives, and honors replaceAll=true', async t => {
+test('Design Studio opendesign_file_write emits non-blocking preservationWarnings on follow-up wipes, skips blank starter, avoids cross-file false positives, and does not expose replaceAll', async t => {
   const { phase1 } = await createKernelFixture(t);
 
   const created: any = await phase1.callKernel('opendesign_project_write', {
@@ -780,63 +780,28 @@ test('Design Studio opendesign_file_write emits non-blocking preservationWarning
   assert.equal(designCodes.has('HTML_IDS_DROPPED'), true);
   assert.equal(designCodes.has('JS_FUNCTIONS_DROPPED'), true);
   assert.equal(designCodes.has('CSS_TOKENS_DROPPED'), true);
-  // Confirm non-blocking: new revision committed and files updated
+  // Confirm non-blocking: new revision committed and files updated, and hints NEVER suggest replaceAll
   assert.notEqual(wipedWrite.project.revision, revision);
+  for (const w of wipedWrite.preservationWarnings) {
+    assert.doesNotMatch(w.hint, /replaceAll/i, 'Preservation warning hints must never suggest destructive replaceAll');
+  }
   revision = wipedWrite.project.revision;
 
-  // 4. Restore full page, then verify replaceAll: true bypasses warnings on intentional full redesign
-  const restoredWrite: any = await phase1.callKernel('opendesign_file_write', {
-    action: 'write',
-    studio: 'design',
-    projectId,
-    requestId: 'req-design-write-4',
-    expectedRevision: revision,
-    files: [
-      {
-        path: 'index.html',
-        content: `<!doctype html><html><body>
-          <header id="h1">H</header>
-          <main id="m1"><section id="s1">1</section><section id="s2">2</section><section id="s3">3</section></main>
-          <footer id="f1">F</footer>
-        </body></html>`,
-      },
-    ],
-  });
-  revision = restoredWrite.project.revision;
-
-  const replaceAllWrite: any = await phase1.callKernel('opendesign_file_write', {
-    action: 'write',
-    studio: 'design',
-    projectId,
-    requestId: 'req-design-write-5',
-    expectedRevision: revision,
-    replaceAll: true,
-    files: [
-      {
-        path: 'index.html',
-        content: '<!doctype html><html><body><div id="clean-slate">Intentional full redesign</div></body></html>',
-      },
-    ],
-  });
-  assert.equal(replaceAllWrite.preservationWarnings, undefined, 'Design Studio replaceAll=true must bypass preservation warnings');
-  revision = replaceAllWrite.project.revision;
-
-  // Contradictory replaceAll top-level vs params is rejected
+  // 4. Design Studio keeps replaceAll out of opendesign_file_write schema (Game-only full compiled-bundle rebuild)
   await assert.rejects(
     phase1.callKernel('opendesign_file_write', {
       action: 'write',
       studio: 'design',
       projectId,
-      requestId: 'req-design-write-6',
+      requestId: 'req-design-write-4',
       expectedRevision: revision,
       replaceAll: true,
-      params: { replaceAll: false },
       files: [{ path: 'index.html', content: '<!doctype html><html><body>x</body></html>' }],
     }),
-    /Contradictory replaceAll/,
+    /replaceAll|unknown_field|Unexpected/i,
   );
 
-  // Nested params.replaceAll: true also bypasses cleanly on Design Studio, and deck slide truncation triggers HTML_SLIDES_REDUCED
+  // 5. Deck slide truncation triggers HTML_SLIDES_REDUCED on duplicate/non-blank projects (non-blocking)
   const deckCreated: any = await phase1.callKernel('opendesign_project_write', {
     action: 'create',
     studio: 'design',
@@ -845,7 +810,7 @@ test('Design Studio opendesign_file_write emits non-blocking preservationWarning
     requestId: 'req-deck-create-1',
   });
   const deckId = deckCreated.project.id as string;
-  let deckRev = deckCreated.project.revision as string;
+  const deckRev = deckCreated.project.revision as string;
 
   // Initial write on blank deck skips warnings
   const deckV2: any = await phase1.callKernel('opendesign_file_write', {
@@ -865,7 +830,6 @@ test('Design Studio opendesign_file_write emits non-blocking preservationWarning
     }],
   });
   assert.equal(deckV2.preservationWarnings, undefined);
-  deckRev = deckV2.project.revision;
 
   // Duplicate deck (source === 'duplicate'): even first edit runs preservation guard on slide truncation
   const dupDeck: any = await phase1.callKernel('opendesign_project_write', {
@@ -886,22 +850,54 @@ test('Design Studio opendesign_file_write emits non-blocking preservationWarning
     }],
   });
   assert.ok(Array.isArray(dupWrite.preservationWarnings));
-  assert.equal(dupWrite.preservationWarnings.some((w: any) => w.code === 'HTML_SLIDES_REDUCED'), true);
+  const slideWarn = dupWrite.preservationWarnings.find((w: any) => w.code === 'HTML_SLIDES_REDUCED');
+  assert.ok(slideWarn);
+  assert.doesNotMatch(slideWarn.hint, /replaceAll/i);
+});
 
-  // Nested params.replaceAll: true bypasses guard on original deck
-  const deckReplaceNested: any = await phase1.callKernel('opendesign_file_write', {
-    action: 'write',
-    studio: 'design',
-    projectId: deckId,
-    requestId: 'req-deck-write-2',
-    expectedRevision: deckRev,
-    params: { replaceAll: true },
-    files: [{
-      path: 'index.html',
-      content: '<!doctype html><html><body><main id="deck"><section class="slide active">Fresh</section></main></body></html>',
-    }],
+test('local asset manifest scanner includes root characters/*.glb models and skips license/text files', () => {
+  const manifest = scanGameAssetManifest({
+    editableKind: 'source',
+    files: [
+      { path: 'index.html', bytes: 120 },
+      { path: 'client.js', bytes: 240 },
+      { path: 'characters/Knight.glb', bytes: 142000 },
+      { path: 'characters/Mage.glb', bytes: 138000 },
+      { path: 'characters/LICENSE-KayKit.txt', bytes: 1024 },
+    ],
+    textFiles: [
+      {
+        path: 'client.js',
+        content: `
+const KNIGHT = './characters/Knight.glb';
+const MAGE = './characters/Mage.glb';
+`,
+      },
+    ],
   });
-  assert.equal(deckReplaceNested.preservationWarnings, undefined);
+  assert.equal(manifest.summary.total, 2);
+  assert.deepEqual(manifest.summary.byKind, { image: 0, model3d: 2, audio: 0 });
+  assert.deepEqual(manifest.summary.bySource, { local: 2, workspace: 0, catalog: 0 });
+  const knight = manifest.assets.find(a => a.path === 'characters/Knight.glb');
+  assert.ok(knight);
+  assert.equal(knight.kind, 'model3d');
+  assert.equal(knight.source, 'local');
+  assert.equal(knight.format, 'glb');
+  assert.deepEqual(knight.referencedIn, ['client.js']);
+  assert.equal(manifest.assets.some(a => a.path?.includes('LICENSE')), false);
+});
+
+test('preservation warning hints and Game Studio workflow guidance never advise replaceAll=true on normal edits', async () => {
+  const guardSource = await readFile(path.join(repoRoot, 'shared/change-preservation.ts'), 'utf8');
+  const hintMatches = [...guardSource.matchAll(/hint:\s*'([^']+)'/g)].map(m => m[1]);
+  assert.ok(hintMatches.length >= 6);
+  for (const hint of hintMatches) {
+    assert.doesNotMatch(hint, /replaceAll/i, `Warning hint must not suggest replaceAll: ${hint}`);
+  }
+  const gameStartDoc = await readFile(path.join(repoRoot, 'skills/opendesign/references/game/start.md'), 'utf8');
+  const writeBullet = gameStartDoc.split('\n').find(line => line.includes('preservationWarnings')) ?? '';
+  assert.ok(writeBullet.length > 0);
+  assert.doesNotMatch(writeBullet, /replaceAll/i, 'Game start.md must not advise replaceAll=true for preservationWarnings');
 });
 
 test('nested stylesheet relative asset paths resolve cleanly in assetManifest', () => {
@@ -1041,13 +1037,16 @@ window.__omGame = {
   assert.equal(codes.has('GAME_HOOKS_DROPPED'), true);
 });
 
-test('distribution registers gateway/publish-asset-refs.ts and shared/change-preservation.ts', async () => {
+test('distribution ships gateway/publish-asset-refs.ts and shared/change-preservation.ts automatically via directory walk', async () => {
   const distSource = await readFile(path.join(repoRoot, 'scripts/distribution.ts'), 'utf8');
-  assert.match(distSource, /'gateway\/publish-asset-refs\.ts'/);
-  assert.match(distSource, /'shared\/change-preservation\.ts'/);
+  assert.match(distSource, /for \(const directory of \['shared', 'gateway'/);
   if (existsSync(path.join(repoRoot, 'studio/build'))) {
-    const shipped = new Set(await distributionFiles('opendesign'));
-    assert.equal(shipped.has('gateway/publish-asset-refs.ts'), true);
-    assert.equal(shipped.has('shared/change-preservation.ts'), true);
+    const expected = ['gateway/publish-asset-refs.ts', 'shared/change-preservation.ts'];
+    for (const profile of ['phase1', 'legacy', 'opendesign']) {
+      assert.deepEqual(
+        await distributionFiles(profile, file => expected.includes(file)),
+        expected,
+      );
+    }
   }
 });

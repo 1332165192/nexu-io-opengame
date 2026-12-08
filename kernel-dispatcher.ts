@@ -874,14 +874,6 @@ export async function dispatchKernelTool(
         }
         if (studio === 'game') {
           const safeParams = rejectControlParams(params, 'opendesign_file_write(action=write, studio=game)');
-          if (args.replaceAll !== undefined && safeParams.replaceAll !== undefined && args.replaceAll !== safeParams.replaceAll) {
-            throw schemaRecoveryError(
-              'Contradictory replaceAll values on opendesign_file_write(action=write, studio=game).',
-              'INVALID_ARGUMENT',
-              { retrySafe: true },
-            );
-          }
-          const replaceAll = args.replaceAll ?? safeParams.replaceAll;
           const writeFiles = Array.isArray(args.files) ? args.files : [];
           const hasDeletes = Array.isArray(safeParams.deletePaths) && safeParams.deletePaths.length > 0;
           if (writeFiles.length === 0 && !hasDeletes) {
@@ -904,7 +896,7 @@ export async function dispatchKernelTool(
                 id: args.projectId,
                 files: writeFiles,
                 ...(safeParams.deletePaths !== undefined ? { deletePaths: safeParams.deletePaths } : {}),
-                ...(replaceAll !== undefined ? { replaceAll } : {}),
+                ...(safeParams.replaceAll !== undefined ? { replaceAll: safeParams.replaceAll } : {}),
               },
               store.directory,
               phase1.runtimeRoot,
@@ -914,15 +906,6 @@ export async function dispatchKernelTool(
           });
         }
         if (studio === 'design') {
-          const safeParams = rejectControlParams(params, 'opendesign_file_write(action=write, studio=design)');
-          if (args.replaceAll !== undefined && safeParams.replaceAll !== undefined && args.replaceAll !== safeParams.replaceAll) {
-            throw schemaRecoveryError(
-              'Contradictory replaceAll values on opendesign_file_write(action=write, studio=design).',
-              'INVALID_ARGUMENT',
-              { retrySafe: true },
-            );
-          }
-          const replaceAll = args.replaceAll ?? safeParams.replaceAll;
           return phase1.runSerialized(async () => {
             const res = await dispatchDesignTool(
               'motion_design_edit',
@@ -935,7 +918,6 @@ export async function dispatchKernelTool(
                 deletes: args.deletes,
                 entry: args.entry,
                 summary: args.summary,
-                ...(replaceAll !== undefined ? { replaceAll } : {}),
               },
               store.directory,
               origin,

@@ -127,7 +127,6 @@ export const designTools = [
       entry: relPath,
       summary: { type: 'string', maxLength: 300 },
       prompt: { type: 'string', maxLength: 4000 },
-      replaceAll: { type: 'boolean' },
       versionId: uuid,
       cursor: { type: 'string', maxLength: 40 },
     }, ['action', 'projectId']),

@@ -319,7 +319,6 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         deletes: { type: 'array', maxItems: 100, items: relPath },
         entry: relPath,
         summary: { type: 'string', maxLength: 300 },
-        replaceAll: { type: 'boolean' },
         assetId: uuid,
         versionId: uuid,
         path: relPath,

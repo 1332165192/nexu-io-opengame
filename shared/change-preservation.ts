@@ -706,7 +706,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       afterCount: afterLandmarks,
       droppedCount: droppedLandmarks,
       droppedAnchors: details,
-      hint: 'Verify no existing page sections or layout landmarks were accidentally omitted; pass replaceAll=true if an intentional full rewrite was requested.',
+      hint: 'Non-blocking warning: verify no existing page sections or layout landmarks were accidentally omitted and restore them if needed, or ignore if the user explicitly requested their removal.',
     });
   }
 
@@ -726,7 +726,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       beforeCount: before.slideCount,
       afterCount: after.slideCount,
       droppedCount: droppedSlides,
-      hint: 'Verify existing slides were not unintentionally truncated; pass replaceAll=true for an intentional full deck rewrite.',
+      hint: 'Non-blocking warning: verify existing slides were not unintentionally truncated and restore them if needed, or ignore if the user explicitly requested removing slides.',
     });
   }
 
@@ -742,7 +742,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       afterCount: after.htmlIds.size,
       droppedCount: droppedIds.length,
       droppedAnchors: droppedIds.slice(0, MAX_DROPPED_SAMPLE),
-      hint: 'Verify DOM anchors referenced by scripts, HUD, or navigation were not accidentally removed.',
+      hint: 'Non-blocking warning: verify DOM anchors referenced by scripts, HUD, or navigation were not accidentally removed, or ignore if the user explicitly requested their removal.',
     });
   }
 
@@ -758,7 +758,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       afterCount: after.jsFunctions.size,
       droppedCount: droppedFuncs.length,
       droppedAnchors: droppedFuncs.slice(0, MAX_DROPPED_SAMPLE),
-      hint: 'Verify existing gameplay/interaction logic was not truncated by a partial file rewrite; pass replaceAll=true for an intentional full rewrite.',
+      hint: 'Non-blocking warning: verify existing gameplay/interaction logic was not truncated by a partial file rewrite and restore dropped functions if needed, or ignore if the user explicitly requested their removal.',
     });
   }
 
@@ -774,7 +774,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       afterCount: after.gameHooks.size,
       droppedCount: droppedHooks.length,
       droppedAnchors: droppedHooks.slice(0, MAX_DROPPED_SAMPLE),
-      hint: 'Preserve window.__omGame hooks (especially runSelfTests) so automated playtest verification remains intact.',
+      hint: 'Non-blocking warning: restore window.__omGame hooks (especially runSelfTests) so automated playtest verification remains intact, unless the user explicitly requested removing them.',
     });
   }
 
@@ -790,7 +790,7 @@ export function analyzeChangePreservation(input: PreservationCheckInput): Preser
       afterCount: after.cssCustomProperties.size,
       droppedCount: droppedCss.length,
       droppedAnchors: droppedCss.slice(0, MAX_DROPPED_SAMPLE),
-      hint: 'Preserve existing CSS custom properties (--*) or migrate them cleanly across stylesheets so theme styling does not regress.',
+      hint: 'Non-blocking warning: restore or migrate existing CSS custom properties (--*) across stylesheets if they were accidentally omitted, or ignore if the user explicitly requested their removal.',
     });
   }
 

@@ -1653,13 +1653,9 @@ export class DesignProjects {
 
   async write(id: string, input: {
     requestId: string; expectedRevision: string; files?: { path: string; content: string }[]; deletes?: string[];
-    summary?: string; prompt?: string; source?: 'agent' | 'manual'; entry?: string; replaceAll?: boolean;
+    summary?: string; prompt?: string; source?: 'agent' | 'manual'; entry?: string;
   }, origin = ''): Promise<{ project: DesignProjectDetail; version: DesignVersion; preservationWarnings?: PreservationWarning[] }> {
     const pid = validateId(id);
-    if (input.replaceAll !== undefined && typeof input.replaceAll !== 'boolean') {
-      throw new DesignError('INVALID_ARGUMENT', 'replaceAll must be a boolean');
-    }
-    const replaceAll = input.replaceAll === true;
     return this.lock(() => this.idempotent(
       `write:${pid}`,
       input.requestId,
@@ -1669,7 +1665,6 @@ export class DesignProjects {
         deletes: input.deletes,
         summary: input.summary,
         entry: input.entry,
-        ...(input.replaceAll !== undefined ? { replaceAll: input.replaceAll } : {}),
       },
       async () => {
       const catalog = await this.readCatalog();
@@ -1717,7 +1712,7 @@ export class DesignProjects {
 
       // Non-blocking write-time semantic preservation check on follow-up edits BEFORE writing.
       let preservationWarnings: PreservationWarning[] = [];
-      if (!replaceAll && currentFiles.length > 0) {
+      if (currentFiles.length > 0) {
         const vf = await this.readVersionFile(pid);
         const isInitialBlankStarter =
           stored.source === 'blank'
@@ -1749,7 +1744,6 @@ export class DesignProjects {
               studio: 'design',
               beforeFiles: toSnapshots(beforeMap),
               afterFiles: toSnapshots(afterMap),
-              replaceAll,
             }).warnings;
           }
         }
@@ -4310,7 +4304,6 @@ export async function dispatchDesignTool(
           expectedRevision: args.expectedRevision,
           files: args.files, deletes: args.deletes, entry: args.entry,
           summary: args.summary, prompt: args.prompt, source: 'agent',
-          ...(args.replaceAll !== undefined ? { replaceAll: args.replaceAll } : {}),
         }, origin);
       }
       case 'list_versions': return service.listVersions(args.projectId, { cursor: args.cursor });
