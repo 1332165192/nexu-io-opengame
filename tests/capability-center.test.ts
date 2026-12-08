@@ -4031,14 +4031,22 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
       assert.ok(hyCompat.parameterKeys.includes('face_count'));
       assert.ok(hyCompat.parameterKeys.includes('original_model_task_id'));
 
-      // 3) dryRun selects tripo-3.0 by default (even when hy-3d-3.6 is listed first) and enforces the same preflight guards
+      // 3) dryRun routes capability-first: static generation picks index-0 GLB model (hy-3d-3.6), while rig_retarget / rigPreset filters out non-GLB rig models and selects tripo-3.0
       const defaultDry = await api.call('openmotion_capability_run', {
         action: 'run',
         capabilityId: '3d-asset',
         prompt: 'Low-poly lantern',
         dryRun: true,
       });
-      assert.equal(defaultDry.selectedModel, 'opendesign:tripo-3.0');
+      assert.equal(defaultDry.selectedModel, 'opendesign:hy-3d-3.6');
+      const rigDry = await api.call('openmotion_capability_run', {
+        action: 'run',
+        capabilityId: '3d-asset',
+        prompt: 'Armored hero knight',
+        options: { operation: 'rig_retarget', rigPreset: 'mixamo-combat' },
+        dryRun: true,
+      });
+      assert.equal(rigDry.selectedModel, 'opendesign:tripo-3.0');
       await assert.rejects(
         api.call('openmotion_capability_run', {
           action: 'run',

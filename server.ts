@@ -432,6 +432,9 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(typeof data.trackingContext === 'string' && data.trackingContext.trim()
+            ? { trackingContext: data.trackingContext.trim() }
+            : {}),
         })
       : await phase1.call(data.name, data.arguments ?? {}, host, {
           attributeEntry: Object.hasOwn(data, 'trackingHost'),

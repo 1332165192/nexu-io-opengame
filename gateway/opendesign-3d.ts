@@ -15,7 +15,7 @@ import { cloud3dModels, cloudSpatialCatalog, cloudWorldModels, mediaSubmitHeader
 import { detectReferenceImageMime, uploadOpenDesignReference } from './reference-upload.ts';
 import { gatewayFor } from './service.ts';
 
-const DEFAULT_TRIPO_MODEL = 'tripo-3.0';
+const TRIPO_MODEL_ID = 'tripo-3.0';
 const DEFAULT_WORLD_MODEL = 'worldlabs-atlas';
 const DEFAULT_RIG_MODEL_VERSION = 'v1.0-20240301';
 const POLL_INTERVAL_MS = 2500;
@@ -287,7 +287,7 @@ async function resolveSpatialEndpoint(
               description: 'Run World Labs Atlas v2 tasks (atlasTextToImage, images2PosedRGBD, atlasGenerate, atlasChisel, posedImages2Splats, splats2Mesh).',
             }
           : {
-              modelId: DEFAULT_TRIPO_MODEL,
+              modelId: TRIPO_MODEL_ID,
               label: 'Tripo 3D v3 (GLB + PBR + optional rig/retarget)',
               tier: 'flagship',
               bestFor: ['3d-mesh', 'text-to-3d', 'image-to-3d', 'humanoid-rig'],
@@ -1100,22 +1100,76 @@ function extractNumericSchemaField(field: unknown): { isInteger: boolean; min?: 
 
 /** Only apply Tripo v3 parameter/rig/animation rules to the verified Tripo v3 model ID. */
 function isTripoModel(modelId: string): boolean {
-  return modelId.trim() === DEFAULT_TRIPO_MODEL;
+  return modelId.trim() === TRIPO_MODEL_ID;
+}
+
+function schemaAllowsGlbFormat(inputSchema: Record<string, unknown> | undefined, fieldName: 'out_format' | 'result_format'): boolean | undefined {
+  const field = schemaParameterProperties(inputSchema)?.[fieldName];
+  const values = isJsonObject(field) && Array.isArray(field.enum)
+    ? field.enum.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  if (values.length === 0) return undefined;
+  return values.some(v => v.trim().toLowerCase() === 'glb');
 }
 
 function rigSchemaAdvertisesGlb(inputSchema?: Record<string, unknown>): boolean {
-  const outFmtProp = schemaParameterProperties(inputSchema)?.out_format;
-  const outFmtEnum = isJsonObject(outFmtProp) && Array.isArray(outFmtProp.enum) ? outFmtProp.enum : [];
-  return outFmtEnum.some(v => typeof v === 'string' && v.trim().toLowerCase() === 'glb');
+  return schemaAllowsGlbFormat(inputSchema, 'out_format') === true;
+}
+
+function collectAdvertised3dOperations(
+  model?: Pick<Cloud3dModelEntry, 'operations' | 'capabilities' | 'inputSchema'>,
+): Set<string> {
+  const ops = new Set<string>();
+  const addOps = (raw: unknown) => {
+    if (!Array.isArray(raw)) return;
+    for (const op of raw) {
+      if (typeof op === 'string') {
+        const trimmed = op.trim();
+        if (SAFE_3D_OPERATION_PATTERN.test(trimmed)) ops.add(trimmed);
+      }
+    }
+  };
+  addOps(model?.operations);
+  addOps(model?.capabilities?.operations);
+  const schemaProps = isJsonObject(model?.inputSchema) ? model!.inputSchema.properties : undefined;
+  const opField = isJsonObject(schemaProps) ? schemaProps.operation : undefined;
+  if (isJsonObject(opField)) {
+    addOps(opField.enum);
+  }
+  return ops;
+}
+
+function isGlbCapable3dModel(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  if (model.capabilities?.glb === false) return false;
+  if (schemaAllowsGlbFormat(model.inputSchema, 'result_format') === false) return false;
+  if (schemaAllowsGlbFormat(model.inputSchema, 'out_format') === false) return false;
+  return true;
+}
+
+function modelAdvertisesGlbRig(
+  model?: Pick<Cloud3dModelEntry, 'modelId' | 'inputSchema' | 'capabilities' | 'recommendedCapabilities'>,
+): boolean {
+  if (!model) return false;
+  if (isTripoModel(model.modelId)) return true;
+  if (rigSchemaAdvertisesGlb(model.inputSchema)) return true;
+  if (model.capabilities?.glb_rig === true || model.capabilities?.rig_glb === true) return true;
+  if (typeof model.capabilities?.rig_out_format === 'string' && model.capabilities.rig_out_format.trim().toLowerCase() === 'glb') {
+    return true;
+  }
+  if (Array.isArray(model.recommendedCapabilities) && model.recommendedCapabilities.some(tag => /glb.*rig|rig.*glb|humanoid[_-]?rig[_-]?glb/i.test(tag))) {
+    return true;
+  }
+  return false;
 }
 
 /** Filter server-advertised 3D operations to those that can produce binary .glb meshes importable by 3d-asset. */
 export function filterGlbCompatible3dOperations(
-  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations' | 'inputSchema'>,
+  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations' | 'inputSchema' | 'capabilities' | 'recommendedCapabilities'>,
 ): string[] | undefined {
   if (!model.operations?.length) return undefined;
   if (isTripoModel(model.modelId)) return model.operations;
-  const rigGlb = rigSchemaAdvertisesGlb(model.inputSchema);
+  const rigGlb = modelAdvertisesGlbRig(model);
   const filtered = model.operations.filter(op => {
     const trimmed = op.trim();
     if (trimmed === 'motion') return false;
@@ -1127,21 +1181,8 @@ export function filterGlbCompatible3dOperations(
 
 function resolveAllowedGeneric3dOperations(modelEntry?: Cloud3dModelEntry): Set<string> {
   const allowed = new Set<string>(GENERIC_3D_BASE_OPERATIONS);
-  const addOps = (raw: unknown) => {
-    if (!Array.isArray(raw)) return;
-    for (const op of raw) {
-      if (typeof op === 'string') {
-        const trimmed = op.trim();
-        if (SAFE_3D_OPERATION_PATTERN.test(trimmed)) allowed.add(trimmed);
-      }
-    }
-  };
-  addOps(modelEntry?.operations);
-  addOps(modelEntry?.capabilities?.operations);
-  const schemaProps = isJsonObject(modelEntry?.inputSchema) ? modelEntry!.inputSchema.properties : undefined;
-  const opField = isJsonObject(schemaProps) ? schemaProps.operation : undefined;
-  if (isJsonObject(opField)) {
-    addOps(opField.enum);
+  for (const op of collectAdvertised3dOperations(modelEntry)) {
+    allowed.add(op);
   }
   return allowed;
 }
@@ -1291,7 +1332,7 @@ function validateGeneric3dSchemaPreflight(input: {
   }
   if (!allowedGenericOps.has(effectiveOp)) {
     throw new Error(
-      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; choose a model advertising this operation via capabilities.operations / expand=schema)`,
     );
   }
 
@@ -1401,13 +1442,13 @@ function validateGeneric3dSchemaPreflight(input: {
   }
   if (effectiveOp === 'motion') {
     throw new Error(
-      `3d-asset operation=motion on ${modelId} produces non-GLB motion/skeleton data rather than a Three.js binary .glb mesh; use ${DEFAULT_TRIPO_MODEL} with operation="rig_retarget" for animated humanoid .glb assets`,
+      `3d-asset operation=motion on ${modelId} produces non-GLB motion/skeleton data rather than a Three.js binary .glb mesh; use a GLB-rigging 3D model with operation="rig_retarget" for animated humanoid .glb assets`,
     );
   }
   if (effectiveOp === 'rig') {
-    if (!rigSchemaAdvertisesGlb(modelEntry?.inputSchema)) {
+    if (!modelAdvertisesGlbRig(modelEntry)) {
       throw new Error(
-        `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use ${DEFAULT_TRIPO_MODEL} for Mixamo .glb rigging`,
+        `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use a GLB-rigging 3D model for humanoid .glb rigging`,
       );
     }
   }
@@ -1514,6 +1555,147 @@ async function maybeOptimizeGlb(rawPath: string, optimizedPath: string): Promise
     // Graceful fallback to raw GLB if no WebP encoder is available.
   }
   return { file: rawPath, slimmed: false, bytes: rawBytes.length, convertedImages: 0, savedBytes: 0 };
+}
+
+export type Select3dModelIntent = {
+  operation?: string;
+  rigPreset?: string;
+  animation?: string;
+  animations?: readonly string[];
+  referencesCount?: number;
+  originalTaskId?: string;
+  options?: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+};
+
+function modelSupportsGlbRig(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  return ops.has('rig') && modelAdvertisesGlbRig(model);
+}
+
+function modelSupportsGlbRetarget(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  return ops.has('retarget') && isGlbCapable3dModel(model) && (modelAdvertisesGlbRig(model) || schemaAllowsGlbFormat(model.inputSchema, 'out_format') !== false);
+}
+
+function modelSupportsGlbRigRetarget(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  return (ops.has('rig_retarget') || (ops.has('rig') && ops.has('retarget'))) && modelAdvertisesGlbRig(model);
+}
+
+function modelSupportsExplicitGlbOperation(model: Cloud3dModelEntry, operation: string): boolean {
+  if (operation === 'motion') return false;
+  if (operation === 'rig') return modelSupportsGlbRig(model);
+  if (operation === 'retarget') return modelSupportsGlbRetarget(model);
+  if (operation === 'rig_retarget') return modelSupportsGlbRigRetarget(model);
+  if (isTripoModel(model.modelId)) {
+    return GENERIC_3D_BASE_OPERATIONS.has(operation) || TRIPO_TASK_CHAIN_OPERATIONS.has(operation) || TRIPO_MEDIA_PASSTHROUGH_OPERATIONS.has(operation);
+  }
+  if (!isGlbCapable3dModel(model)) return false;
+  if (GENERIC_3D_BASE_OPERATIONS.has(operation)) return true;
+  return collectAdvertised3dOperations(model).has(operation);
+}
+
+/**
+ * Capability-first dynamic 3D model selection:
+ * 1. Filters enabled live AMR 3D models by requested operation & GLB capability requirements
+ *    (e.g., rig_retarget/retarget/rig/rigPreset keep only GLB-compatible rigging/retarget models
+ *    or verified Tripo rig support; static generation keeps all enabled GLB-capable models).
+ * 2. Picks the first compatible model in server-returned order, honoring an optional explicit
+ *    numeric `defaultRank` (ascending; lower rank wins) when present.
+ */
+export function selectCompatible3dModel(
+  models: readonly Cloud3dModelEntry[],
+  intent: Select3dModelIntent = {},
+): Cloud3dModelEntry | undefined {
+  const enabled = models.filter(
+    m => Boolean(m && typeof m.modelId === 'string' && m.modelId.trim() && (m as { enabled?: unknown }).enabled !== false),
+  );
+  if (enabled.length === 0) return undefined;
+
+  const params = intent.parameters ?? {};
+  const options = intent.options ?? {};
+  const rawParamOp = typeof params.operation === 'string' && params.operation.trim() ? params.operation.trim() : undefined;
+  const rawOptOp = typeof options.operation === 'string' && options.operation.trim() ? options.operation.trim() : undefined;
+  const rawOp = (typeof intent.operation === 'string' && intent.operation.trim() ? intent.operation.trim() : undefined)
+    ?? rawParamOp
+    ?? rawOptOp
+    ?? 'auto';
+  const rigPreset = (typeof intent.rigPreset === 'string' && intent.rigPreset.trim() ? intent.rigPreset.trim() : undefined)
+    ?? (typeof options.rigPreset === 'string' && options.rigPreset.trim() ? options.rigPreset.trim() : undefined);
+  const rigOnlyPreset = rigPreset === 'mixamo-only';
+  const hasNonNoneRigPreset = Boolean(rigPreset && rigPreset !== 'none');
+  const hasRigPresetAnimation = Boolean(hasNonNoneRigPreset && !rigOnlyPreset);
+  const hasAnimation = Boolean(
+    (typeof intent.animation === 'string' && intent.animation.trim() && intent.animation.trim() !== 'none')
+    || (Array.isArray(intent.animations) && intent.animations.some(v => typeof v === 'string' && v.trim().length > 0))
+    || (typeof params.animation === 'string' && params.animation.trim())
+    || (Array.isArray(params.animations) && params.animations.some((v: unknown) => typeof v === 'string' && v.trim().length > 0))
+    || (typeof options.animation === 'string' && options.animation.trim() && options.animation !== 'none'),
+  );
+  const hasRetargetAnimation = hasRigPresetAnimation || hasAnimation;
+  const hasOriginalTaskId = Boolean(
+    (typeof intent.originalTaskId === 'string' && intent.originalTaskId.trim())
+    || (typeof params.original_model_task_id === 'string' && params.original_model_task_id.trim()),
+  );
+  const referencesCount = typeof intent.referencesCount === 'number' && Number.isFinite(intent.referencesCount) && intent.referencesCount >= 0
+    ? Math.floor(intent.referencesCount)
+    : 0;
+
+  const isImplicitStaticOp = rawOp === 'auto' || (!rawParamOp && (rawOp === 'text_to_model' || rawOp === 'image_to_model'));
+  const wantsRigRetarget = rawOp === 'rig_retarget'
+    || (rawOp === 'rig' && hasRetargetAnimation)
+    || (isImplicitStaticOp && hasRetargetAnimation);
+  const wantsRetarget = !wantsRigRetarget && rawOp === 'retarget';
+  const wantsRig = !wantsRigRetarget && !wantsRetarget && (
+    rawOp === 'rig'
+    || (isImplicitStaticOp && (rigOnlyPreset || (rawOp === 'auto' && hasOriginalTaskId)))
+  );
+
+  let compatible: Cloud3dModelEntry[];
+  if (wantsRigRetarget) {
+    compatible = enabled.filter(modelSupportsGlbRigRetarget);
+  } else if (wantsRetarget) {
+    compatible = enabled.filter(modelSupportsGlbRetarget);
+  } else if (wantsRig) {
+    compatible = enabled.filter(modelSupportsGlbRig);
+  } else if (rawOp === 'auto' || GENERIC_3D_BASE_OPERATIONS.has(rawOp)) {
+    const effectiveStaticOp = rawOp === 'auto'
+      ? (referencesCount >= 2 ? 'multiview_to_model' : referencesCount === 1 ? 'image_to_model' : 'text_to_model')
+      : rawOp;
+    compatible = enabled.filter(model => {
+      if (!isGlbCapable3dModel(model)) return false;
+      if (effectiveStaticOp === 'multiview_to_model' && referencesCount > 4 && isTripoModel(model.modelId)) {
+        return false;
+      }
+      return true;
+    });
+  } else {
+    compatible = enabled.filter(model => modelSupportsExplicitGlbOperation(model, rawOp));
+  }
+
+  if (compatible.length === 0) return undefined;
+
+  if (hasNonNoneRigPreset) {
+    const presetCapable = compatible.filter(model => isTripoModel(model.modelId) || model.capabilities?.rig_presets === true);
+    if (presetCapable.length > 0) {
+      compatible = presetCapable;
+    }
+  }
+
+  const ranked = compatible
+    .map((model, index) => ({
+      model,
+      index,
+      rank: typeof model.defaultRank === 'number' && Number.isFinite(model.defaultRank)
+        ? model.defaultRank
+        : Number.POSITIVE_INFINITY,
+    }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index));
+  return ranked[0]?.model;
 }
 
 const RIG_PRESET_MAP: Record<string, string | readonly string[]> = {
@@ -1700,16 +1882,24 @@ export async function preflightOpenDesign3dRequest(input: {
     throw new Error(
       requested.provider
         ? `CAPABILITY_UNAVAILABLE: Provider ${requested.provider} has no active 3D generation model`
-        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model (tripo-3.0) is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
+        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
     );
   }
-  if (requested.modelId && !resolvedConfig.models.some(m => m.modelId === requested.modelId)) {
-    throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);
+  const selectedModel = requested.modelId
+    ? resolvedConfig.models.find(m => m.modelId === requested.modelId)
+    : selectCompatible3dModel(resolvedConfig.models, {
+        referencesCount: input.referencesCount,
+        options: input.options,
+        parameters: params,
+      });
+  if (!selectedModel) {
+    throw new Error(
+      requested.modelId
+        ? `CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`
+        : `CAPABILITY_MODEL_INCOMPATIBLE: No active 3D generation model on provider ${resolvedConfig.provider} supports the requested GLB operation`,
+    );
   }
-  const modelId = requested.modelId
-    ?? resolvedConfig.models.find(m => m.modelId === DEFAULT_TRIPO_MODEL)?.modelId
-    ?? resolvedConfig.models[0]?.modelId
-    ?? DEFAULT_TRIPO_MODEL;
+  const modelId = selectedModel.modelId;
   const plan = resolve3dOperationPlan({
     modelId,
     models: resolvedConfig.models,
@@ -1908,7 +2098,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ? [requested.modelId]
       : [...new Set([
           ...(checkpoint.modelId ? [checkpoint.modelId] : []),
-          DEFAULT_TRIPO_MODEL,
+          TRIPO_MODEL_ID,
           ...liveModels.map(m => m.modelId),
         ])];
     for (const candidateModelId of candidateModels) {
@@ -1951,7 +2141,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       requested.provider
         ? `CAPABILITY_UNAVAILABLE: Provider ${requested.provider} has no active 3D generation model`
-        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model (tripo-3.0) is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
+        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
     );
   }
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
@@ -1965,14 +2155,26 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const fetcher = resolveFetcher(ctx.store);
   const redirectTransport = resolveSpatialRedirectTransport(ctx.store, fetcher);
   const pollMs = gateway.options.pollMs ?? POLL_INTERVAL_MS;
-  const modelId = requested.modelId
-    ?? resolvedTarget?.legacyMatchedModelId
+  const resumedCheckpointModelId =
+    resolvedTarget?.legacyMatchedModelId
     ?? (hasSubmittedCheckpointTask && checkpoint.modelId && (!checkpoint.origin || checkpoint.origin === resolvedConfig.baseUrl) && (!checkpoint.credentialFingerprint || checkpoint.credentialFingerprint === credFp)
       ? checkpoint.modelId
-      : undefined)
-    ?? resolvedConfig.models.find(m => m.modelId === DEFAULT_TRIPO_MODEL)?.modelId
-    ?? resolvedConfig.models[0]?.modelId
-    ?? DEFAULT_TRIPO_MODEL;
+      : undefined);
+  const autoSelectedModel = !requested.modelId && !resumedCheckpointModelId
+    ? selectCompatible3dModel(resolvedConfig.models, {
+        referencesCount: ctx.references.length,
+        options: ctx.options,
+        parameters: params,
+      })
+    : undefined;
+  if (!requested.modelId && !resumedCheckpointModelId && !autoSelectedModel) {
+    throw new Error(
+      `CAPABILITY_MODEL_INCOMPATIBLE: No active 3D generation model on provider ${resolvedConfig.provider} supports the requested GLB operation`,
+    );
+  }
+  const modelId = requested.modelId
+    ?? resumedCheckpointModelId
+    ?? autoSelectedModel!.modelId;
   const accountPlan = resolvedConfig.provider === 'account'
     ? (await gateway.status().catch(() => undefined))?.providers.find(p => p.id === 'account')?.plan
     : undefined;
@@ -2345,7 +2547,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       tripoModel
         ? `Unsupported 3d-asset operation: ${effectiveOp} (3d-asset only supports GLB-producing Tripo operations)`
-        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; choose a model advertising this operation via capabilities.operations / expand=schema)`,
     );
   }
 

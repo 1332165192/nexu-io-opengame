@@ -362,6 +362,7 @@ export type Cloud3dModelEntry = {
   recommendedCapabilities?: string[];
   tier?: 'flagship' | 'balanced' | 'fast';
   bestFor?: string[];
+  defaultRank?: number;
 };
 
 const SPATIAL_3D_LABELS: Record<string, string> = {
@@ -383,6 +384,14 @@ function filterSpatialEntries(
       const endpoints = parseMediaModelEndpoints(row.endpoints);
       const inputSchema = sanitizeInputSchema(row.input_schema);
       const operations = extractSchemaOperations(row, inputSchema);
+      const rawDefaultRank = typeof row.default_rank === 'number'
+        ? row.default_rank
+        : typeof row.defaultRank === 'number'
+          ? row.defaultRank
+          : undefined;
+      const defaultRank = typeof rawDefaultRank === 'number' && Number.isFinite(rawDefaultRank)
+        ? rawDefaultRank
+        : undefined;
       return {
         modelId: row.model,
         label: publishedDisplayName(row) ?? labels[row.model] ?? row.model,
@@ -392,6 +401,7 @@ function filterSpatialEntries(
         ...(limits ? { limits } : {}),
         ...(endpoints ? { endpoints } : {}),
         ...(inputSchema ? { inputSchema } : {}),
+        ...(defaultRank !== undefined ? { defaultRank } : {}),
       };
     });
 }
