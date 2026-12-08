@@ -1,95 +1,112 @@
-export class SiegeAudio {
-  unlock() {
-    try {
-      if (!this.context) {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        this.context = new AudioContext();
-        this.master = this.context.createGain();
-        this.master.gain.value = 0.38;
-        this.master.connect(this.context.destination);
-        this.grit = this.context.createBuffer(1, this.context.sampleRate * 0.42, this.context.sampleRate);
-        const samples = this.grit.getChannelData(0);
-        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-      }
-      if (this.context.state === 'suspended') this.context.resume().catch(() => {});
-    } catch {
-      // Gameplay remains available on devices that decline audio.
-    }
+export class OutpostAudio {
+  constructor() {
+    this.enabled = true;
+    this.lastShot = -1;
   }
 
-  tone(time, duration, shape, start, end, volume) {
-    const context = this.context;
+  unlock() {
+    if (!this.enabled) return;
+    if (!this.context) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      this.context = new Audio();
+      const { context } = this;
+      this.bus = context.createGain();
+      this.bus.gain.value = 0.31;
+      const limiter = context.createDynamicsCompressor();
+      this.bus.connect(limiter).connect(context.destination);
+      const length = Math.round(context.sampleRate * 0.42);
+      this.noise = context.createBuffer(1, length, context.sampleRate);
+      const data = this.noise.getChannelData(0);
+      let seed = 621;
+      for (let i = 0; i < length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        data[i] = seed / 2147483648 - 1;
+      }
+    }
+    if (this.context.state === 'suspended') this.context.resume().catch(() => {});
+  }
+
+  toggle() {
+    this.enabled = !this.enabled;
+    if (this.enabled) this.unlock();
+    if (this.bus) this.bus.gain.setTargetAtTime(this.enabled ? 0.31 : 0, this.context.currentTime, 0.016);
+    return this.enabled;
+  }
+
+  tone(type, frequency, end, duration, gain, delay = 0) {
+    const { context } = this;
+    const start = context.currentTime + delay;
     const osc = context.createOscillator();
     const envelope = context.createGain();
-    osc.type = shape;
-    osc.frequency.setValueAtTime(start, time);
-    osc.frequency.exponentialRampToValueAtTime(end, time + duration);
-    envelope.gain.setValueAtTime(0.001, time);
-    envelope.gain.exponentialRampToValueAtTime(volume, time + 0.008);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + duration);
-    osc.connect(envelope).connect(this.master);
-    osc.start(time);
-    osc.stop(time + duration + 0.006);
+    osc.type = type;
+    osc.frequency.setValueAtTime(frequency, start);
+    osc.frequency.exponentialRampToValueAtTime(end, start + duration);
+    envelope.gain.setValueAtTime(0.001, start);
+    envelope.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.025, duration / 4));
+    envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    osc.connect(envelope).connect(this.bus);
+    osc.start(start);
+    osc.stop(start + duration + 0.01);
   }
 
-  noise(time, duration, frequency, volume) {
-    const context = this.context;
+  grit(frequency, duration, gain) {
+    const { context } = this;
+    const start = context.currentTime;
     const source = context.createBufferSource();
+    source.buffer = this.noise;
     const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(frequency, start);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(100, frequency * 0.28), start + duration);
     const envelope = context.createGain();
-    source.buffer = this.grit;
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(frequency, time);
-    filter.frequency.exponentialRampToValueAtTime(frequency * 0.23, time + duration);
-    envelope.gain.setValueAtTime(volume, time);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + duration);
-    source.connect(filter).connect(envelope).connect(this.master);
-    source.start(time);
-    source.stop(time + duration);
+    envelope.gain.setValueAtTime(gain, start);
+    envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    source.connect(filter).connect(envelope).connect(this.bus);
+    source.start(start);
+    source.stop(start + duration);
   }
 
-  play(type) {
-    if (this.context?.state !== 'running') return;
-    const t = this.context.currentTime;
-    switch (type) {
+  event(evt) {
+    if (!this.enabled || this.context?.state !== 'running') return;
+    switch (evt.type) {
       case 'shot':
-        this.noise(t, 0.105, 3300, 0.4);
-        this.tone(t, 0.095, 'triangle', 166, 53, 0.25);
+        if (this.context.currentTime - this.lastShot < 0.065) break;
+        this.lastShot = this.context.currentTime;
+        this.grit(evt.source === 'tower' ? 3600 : 1800, 0.075, 0.20);
+        this.tone('triangle', evt.source === 'tower' ? 258 : 123, 47, 0.088, 0.13);
         break;
-      case 'tower':
-        this.noise(t, 0.073, 2200, 0.23);
-        this.tone(t, 0.07, 'square', 112, 75, 0.07);
-        break;
-      case 'breach':
-        if (t < (this.lastBreach || 0) + 0.13) break;
-        this.lastBreach = t;
-        this.noise(t, 0.19, 730, 0.48);
-        this.tone(t, 0.25, 'sine', 111, 37, 0.36);
+      case 'impact':
+        this.grit(470, 0.13, evt.core ? 0.31 : 0.15);
+        this.tone('sine', 75, 34, 0.22, evt.core ? 0.30 : 0.12);
         break;
       case 'collect':
-        this.tone(t, 0.09, 'triangle', 580, 850, 0.15);
-        this.tone(t + 0.042, 0.15, 'sine', 1104, 920, 0.16);
-        break;
-      case 'trap':
-      case 'pulse':
-        this.noise(t, 0.23, 5400, 0.23);
-        this.tone(t, 0.35, 'sawtooth', type === 'pulse' ? 235 : 480, 41, 0.18);
+        this.tone('triangle', 740, 925, 0.09, 0.10);
+        this.tone('sine', 1165, 1380, 0.10, 0.08, 0.04);
         break;
       case 'build':
-        this.noise(t, 0.12, 1350, 0.23);
-        [196, 294, 392].forEach((note, i) => this.tone(t + i * 0.055, 0.22, 'triangle', note, note * 1.06, 0.2));
+        this.grit(1350, 0.16, 0.18);
+        [196, 294, 392].forEach((note, i) => this.tone('triangle', note, note * 1.03, 0.24, 0.14, i * 0.074));
+        break;
+      case 'pulse':
+        this.grit(2390, 0.32, 0.25);
+        this.tone('sawtooth', 360, 42, 0.39, 0.20);
+        this.tone('sine', 82, 26, 0.54, 0.40);
+        break;
+      case 'trap':
+        this.tone('square', 175, 76, 0.065, 0.035);
         break;
       case 'wave':
-        this.tone(t, 0.58, 'sawtooth', 85, 133, 0.085);
-        this.tone(t + 0.16, 0.52, 'triangle', 128, 94, 0.2);
+        [164, 164, 222].forEach((note, i) => this.tone('triangle', note, note * 1.5, 0.23, 0.19, i * 0.23));
         break;
+      case 'clear':
       case 'win':
-      case 'loss': {
-        const notes = type === 'win' ? [196, 247, 294, 392] : [165, 139, 98];
-        notes.forEach((note, i) => this.tone(t + i * 0.14, 0.4, 'triangle', note, note * 0.98, 0.18));
+        [220, 277, 330, 440].forEach((note, i) => this.tone('triangle', note, note, 0.36, 0.17, i * 0.095));
         break;
-      }
+      case 'loss':
+        this.grit(565, 0.36, 0.22);
+        this.tone('sawtooth', 139, 34, 0.62, 0.12);
+        break;
     }
   }
 }

@@ -1,96 +1,106 @@
-export class BarricadeAudio {
-  constructor() {
-    this.context = null;
-    this.muted = false;
-  }
+export class AudioDesk {
+  muted = false;
+  lastShot = -Infinity;
+  lastCash = -Infinity;
 
   unlock() {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return;
+    if (this.muted) return;
     if (!this.context) {
-      const context = new Audio();
-      this.context = context;
-      this.master = context.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.46;
-      const limiter = context.createDynamicsCompressor();
-      limiter.threshold.value = -18;
-      this.master.connect(limiter).connect(context.destination);
-      this.grit = context.createBuffer(1, Math.floor(context.sampleRate * 0.4), context.sampleRate);
-      const data = this.grit.getChannelData(0);
-      for (let index = 0; index < data.length; index++) data[index] = Math.random() * 2 - 1;
+      const AudioEngine = window.AudioContext || window.webkitAudioContext;
+      if (!AudioEngine) return;
+      this.context = new AudioEngine();
+      this.master = this.context.createGain();
+      this.master.gain.value = .42;
+      this.master.connect(this.context.destination);
+      const frames = Math.ceil(this.context.sampleRate * .2);
+      this.grit = this.context.createBuffer(1, frames, this.context.sampleRate);
+      const samples = this.grit.getChannelData(0);
+      for (let i = 0; i < frames; i++) samples[i] = Math.random() * 2 - 1;
     }
     if (this.context.state === 'suspended') this.context.resume().catch(() => {});
   }
 
-  setMuted(value) {
-    this.muted = value;
-    if (this.context) this.master.gain.setTargetAtTime(value ? 0 : 0.46, this.context.currentTime, 0.02);
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : .42, this.context.currentTime, .026);
+    this.unlock();
   }
 
-  tone(from, to, length, volume, shape = 'triangle', delay = 0) {
-    const context = this.context;
-    const at = context.currentTime + delay;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = shape;
-    oscillator.frequency.setValueAtTime(from, at);
-    oscillator.frequency.exponentialRampToValueAtTime(to, at + length);
-    gain.gain.setValueAtTime(0.001, at);
-    gain.gain.linearRampToValueAtTime(volume, at + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
-    oscillator.connect(gain).connect(this.master);
-    oscillator.start(at);
-    oscillator.stop(at + length + 0.01);
+  tone(at, start, end, length, volume, wave = 'sine') {
+    const osc = this.context.createOscillator();
+    const amp = this.context.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(start, at);
+    osc.frequency.exponentialRampToValueAtTime(end, at + length);
+    amp.gain.setValueAtTime(.001, at);
+    amp.gain.exponentialRampToValueAtTime(volume, at + .009);
+    amp.gain.exponentialRampToValueAtTime(.001, at + length);
+    osc.connect(amp).connect(this.master);
+    osc.start(at);
+    osc.stop(at + length + .03);
   }
 
-  noise(frequency, length, volume, shape = 'bandpass') {
-    const context = this.context;
-    const at = context.currentTime;
-    const source = context.createBufferSource();
-    const filter = context.createBiquadFilter();
-    const gain = context.createGain();
-    source.buffer = this.grit;
-    filter.type = shape;
-    filter.frequency.value = frequency;
-    filter.Q.value = 0.75;
-    gain.gain.setValueAtTime(volume, at);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
-    source.connect(filter).connect(gain).connect(this.master);
-    source.start(at, Math.random() * 0.025);
-    source.stop(at + length + 0.01);
+  scrape(at, frequency, length, volume, type = 'bandpass') {
+    const noise = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const amp = this.context.createGain();
+    noise.buffer = this.grit;
+    filter.type = type;
+    filter.frequency.setValueAtTime(frequency, at);
+    filter.frequency.exponentialRampToValueAtTime(frequency * .55, at + length);
+    filter.Q.value = .76;
+    amp.gain.setValueAtTime(volume, at);
+    amp.gain.exponentialRampToValueAtTime(.001, at + length);
+    noise.connect(filter).connect(amp).connect(this.master);
+    noise.start(at);
+    noise.stop(at + length);
   }
 
-  play(event) {
-    if (!this.context || this.context.state !== 'running' || this.muted) return;
-    switch (event.type) {
+  play(type, event = {}) {
+    if (this.muted || this.context?.state !== 'running') return;
+    const at = this.context.currentTime;
+    switch (type) {
       case 'shot':
-        this.noise(event.sentry ? 3100 : 1040, event.sentry ? 0.055 : 0.095, event.sentry ? 0.22 : 0.43);
-        this.tone(event.sentry ? 226 : 124, 46, 0.085, 0.22);
+        if (at - this.lastShot < .057) break;
+        this.lastShot = at;
+        this.scrape(at, event.turret ? 1640 : 1100, .117, event.turret ? .22 : .32, 'lowpass');
+        this.tone(at, event.turret ? 215 : 118, 43, .103, .17, 'triangle');
+        this.scrape(at + .067, 3840, .042, .13);
         break;
       case 'kill':
-        this.noise(event.variant === 'brute' ? 240 : 490, 0.13, 0.17, 'lowpass');
+        this.scrape(at, 695, .13, .17, 'lowpass');
+        this.tone(at, 82, 37, .121, .14, 'triangle');
         break;
       case 'cash':
-        this.tone(720, 910, 0.065, 0.11, 'sine');
-        this.tone(1080, 1190, 0.10, 0.09, 'sine', 0.043);
+        if (at - this.lastCash < .079) break;
+        this.lastCash = at;
+        this.tone(at, 1100, 1490, .078, .1, 'triangle');
+        this.tone(at + .049, 1460, 1980, .093, .1);
         break;
       case 'build':
-        this.noise(1400, 0.17, 0.23);
-        this.tone(145, 63, 0.25, 0.34);
-        this.tone(490, 780, 0.23, 0.18, 'triangle', 0.11);
+        this.scrape(at, 2250, .16, .17);
+        this.tone(at + .075, 124, 248, .16, .17, 'triangle');
+        this.tone(at + .19, 392, 587, .21, .13, 'triangle');
         break;
+      case 'dash':
+        this.scrape(at, 1290, .19, .17);
+        this.tone(at, 284, 80, .155, .14);
+        break;
+      case 'hurt':
+      case 'breach':
+        this.scrape(at, 365, .19, .24, 'lowpass');
+        this.tone(at, 98, 33, .23, .23, 'triangle');
+        break;
+      case 'start':
       case 'wave':
-        this.tone(180, 93, 0.29, 0.23, 'sawtooth');
-        this.tone(180, 89, 0.42, 0.21, 'sawtooth', 0.34);
+        this.tone(at, 141, 141, .32, .12, 'triangle');
+        this.tone(at + .13, 149, 135, .29, .095, 'sawtooth');
         break;
-      case 'damage':
-        this.noise(event.player ? 520 : 290, 0.16, 0.22, 'lowpass');
+      case 'win':
+        [196, 247, 329, 392].forEach((pitch, i) => this.tone(at + i * .11, pitch, pitch, .37, .13, 'triangle'));
         break;
-      case 'end':
-        [196, event.win ? 294 : 156, event.win ? 392 : 98].forEach((pitch, index) =>
-          this.tone(pitch, pitch * 0.98, 0.38, 0.16, 'triangle', index * 0.13));
-        break;
-      default:
+      case 'loss':
+        [171, 126, 66].forEach((pitch, i) => this.tone(at + i * .12, pitch, pitch * .75, .32, .19, 'triangle'));
         break;
     }
   }

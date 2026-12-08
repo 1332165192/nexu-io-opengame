@@ -24,49 +24,49 @@
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "c0db1d0d0aa76a324fa77145a0662d9b2712db3b4cce0443eaf684857a09a03b"
+      "sha256": "cb3aeb8c133e9fb8f428d7162ec2f1ea7b419ab03a4e12ce798f90450790aff6"
     },
     {
       "path": "src/audio.js",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "665ae4d10e2affe973b272f129fd024ec545c08feccb98c70fa8f5cb61424cce"
+      "sha256": "884f9408bbdd4e373d0195d1c377cc852787c0651ea108b86466475b38b5b322"
     },
     {
       "path": "src/config.js",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "9540548e86af4961f81655d986e96e63d74a44cfb3fa1ca4c05e78335fdfd114"
+      "sha256": "cd3a6b0c558d450b3bf963c653d76b6bd8d9749f84ed1447f58425ce0b7cd65d"
     },
     {
       "path": "src/game.js",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "626ebeec8838de02845a7c9421a8ef08c168844e2957998ca397d9a71c244171"
+      "sha256": "b6b6d119b5c8260cfcf4e51a4878a9f99ed3bdd75d76a77e5537cf9cc6d7fe2c"
     },
     {
       "path": "src/main.js",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "b2ecf5f99e32e163004366abadb5bebe5e2c84e775803d2e8cfb765d05802901"
+      "sha256": "f344103e8c576994158736fdd9a0bd827b66e8605d769e392cfd46099294e0ca"
     },
     {
       "path": "src/renderer.js",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "311fec4de0151047fa6392172c70574473359b4f5520a6f81c34b3f01109d8da"
+      "sha256": "eb40cd0576e3941a955add0c01771d8cdf20ec77bc96cde38662b42e65e2da59"
     },
     {
       "path": "style.css",
       "origin": "original-authored",
       "license": "MIT",
       "category": "code",
-      "sha256": "8f4d4bc8408ccca8ad1f6466a05b636434e44b0fc417f296a31ef8f2497e7dfb"
+      "sha256": "3cbe4ef16822351cf07ce8db1ad765ad8ccbc585c46286a6091587bbc1547da5"
     },
     {
       "path": "vendor/LICENSE-three.txt",

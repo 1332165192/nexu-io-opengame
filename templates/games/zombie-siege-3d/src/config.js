@@ -1,32 +1,77 @@
-export const FIELD = { radius: 12.5, coreRadius: 2.2, hull: 100, prep: 6, intermission: 7 };
-export const PLAYER = { speed: 6.5, range: 11.5, damage: 20, cadence: 0.29, collectRadius: 1.35 };
-export const PADS = [
-  { id: 'tower', name: 'Sentry', x: -5, z: -2.7, cost: 24, color: 0x66e7dc },
-  { id: 'wall', name: 'Barricade', x: 5, z: -2.7, cost: 20, color: 0xffc16d },
-  { id: 'trap', name: 'Shock grid', x: 0, z: 5.8, cost: 22, color: 0xd7a4ff }
+export const ARENA = {
+  edge: 9.15,
+  spawn: 11.5,
+  wallRadius: 3.75,
+  coreRadius: 1.65,
+  coreHealth: 100,
+  playerSpeed: 6.8,
+  pickupRadius: 2.3,
+  openingTime: 3.8,
+  breakTime: 4.6,
+  initialCharge: 45,
+  pulseRadius: 5.2,
+};
+
+export const COLORS = {
+  sky: 0x192c3a,
+  foundation: 0x172933,
+  concrete: 0x40525a,
+  steel: 0x253640,
+  trim: 0x778a8d,
+  amber: 0xffc363,
+  mint: 0x75f6c1,
+  cyan: 0x56e7ff,
+  violet: 0xcb9aff,
+  enemy: 0xfc7365,
+};
+
+export const ZONES = [
+  { id: 'tower', name: 'Sentinel', x: -3.6, z: 2.7, cost: [25, 45, 65], color: 'cyan' },
+  { id: 'trap', name: 'Shock traps', x: 3.6, z: 2.7, cost: [20, 35, 55], color: 'violet' },
+  { id: 'wall', name: 'Barricades', x: 3.6, z: -2.7, cost: [18, 35, 55], color: 'mint' },
+  { id: 'weapon', name: 'Armory', x: -3.6, z: -2.7, cost: [25, 45, 70], color: 'amber' },
 ];
 
 export const ENEMIES = {
-  walker: { hp: 42, speed: 1.7, damage: 5, scrap: 4, score: 75, color: 0x9abd64, scale: 1 },
-  runner: { hp: 30, speed: 3, damage: 4, scrap: 5, score: 110, color: 0xd9a86c, scale: 0.85 },
-  brute: { hp: 120, speed: 1.17, damage: 13, scrap: 9, score: 240, color: 0xd57857, scale: 1.46 }
+  walker: { health: 27, speed: 1.46, damage: 7, scrap: 6, score: 100, scale: 1 },
+  runner: { health: 17, speed: 2.66, damage: 5, scrap: 5, score: 140, scale: 0.82 },
+  brute: { health: 108, speed: 0.96, damage: 15, scrap: 14, score: 320, scale: 1.5 },
 };
 
-// Wave entries are [walkers, runners, brutes, entry pattern] in spawn order rotations.
+// Each group has a type, count, and clockwise entry lanes starting at north.
 export const LEVELS = [
-  { name: 'First Contact', scrap: 24, cadence: 0.83, waves: [[6, 0, 0, 'N'], [7, 3, 0, 'NS'], [9, 4, 1, 'NESW']] },
-  { name: 'Broken Perimeter', scrap: 24, cadence: 0.77, waves: [[7, 2, 0, 'WE'], [8, 4, 0, 'WEN'], [10, 3, 2, 'WENS']] },
-  { name: 'Dead Freight', scrap: 26, cadence: 0.72, waves: [[8, 1, 1, 'E'], [8, 6, 0, 'ES'], [11, 4, 2, 'ESWN']] },
-  { name: 'Night Shift', scrap: 26, cadence: 0.68, waves: [[5, 7, 0, 'SSN'], [10, 4, 2, 'SNE'], [9, 8, 2, 'SWEN']] },
-  { name: 'Ash Corridor', scrap: 29, cadence: 0.64, waves: [[9, 4, 1, 'NW'], [7, 9, 1, 'WSE'], [11, 5, 4, 'NWSE']] },
-  { name: 'Black Signal', scrap: 30, cadence: 0.62, waves: [[6, 7, 2, 'ENE'], [10, 7, 2, 'ESW'], [9, 10, 3, 'EWNS']] },
-  { name: 'Hammer Street', scrap: 31, cadence: 0.59, waves: [[8, 5, 3, 'WWN'], [12, 8, 1, 'WSES'], [10, 8, 4, 'WNEW']] },
-  { name: 'Red Horizon', scrap: 32, cadence: 0.56, waves: [[11, 6, 1, 'SNE'], [8, 10, 3, 'SWE'], [9, 8, 5, 'SEWN']] },
-  { name: 'No Evacuation', scrap: 34, cadence: 0.53, waves: [[8, 10, 2, 'NSWE'], [12, 8, 3, 'WNES'], [12, 9, 5, 'ENWS']] },
-  { name: 'Last Light', scrap: 36, cadence: 0.49, waves: [[10, 9, 3, 'NEWS'], [10, 11, 4, 'SWNE'], [12, 12, 5, 'NESW']] }
+  { name: 'Last Light', note: 'The north road is breached.', scrap: 30, interval: 0.7, tint: 0xffc083, waves: [
+    [['walker', 8, '071']], [['walker', 9, '204'], ['runner', 3, '62']], [['walker', 12, '7135'], ['brute', 1, '0']],
+  ] },
+  { name: 'Broken Road', note: 'Fast packs cross the east flank.', scrap: 32, interval: 0.63, tint: 0xf2ae78, waves: [
+    [['walker', 9, '12'], ['runner', 4, '2']], [['walker', 9, '135'], ['runner', 7, '24']], [['walker', 12, '026'], ['brute', 2, '24'], ['runner', 5, '13']],
+  ] },
+  { name: 'Slag Crossing', note: 'The west gate takes the first hit.', scrap: 33, interval: 0.61, tint: 0xf99176, waves: [
+    [['walker', 11, '567'], ['brute', 1, '6']], [['runner', 10, '62'], ['walker', 8, '57']], [['brute', 3, '462'], ['walker', 13, '571'], ['runner', 5, '6']],
+  ] },
+  { name: 'Blackout', note: 'Runners approach from all sides.', scrap: 36, interval: 0.57, tint: 0x83baff, waves: [
+    [['runner', 12, '0246']], [['walker', 15, '1357'], ['brute', 2, '04']], [['runner', 16, '01234567'], ['walker', 10, '0246'], ['brute', 2, '15']],
+  ] },
+  { name: 'Iron Teeth', note: 'Heavy mutants lead the assault.', scrap: 40, interval: 0.56, tint: 0xf89a60, waves: [
+    [['brute', 3, '024'], ['walker', 8, '146']], [['brute', 4, '3571'], ['runner', 12, '2460']], [['walker', 15, '3062'], ['brute', 5, '0246'], ['runner', 7, '7531']],
+  ] },
+  { name: 'Ash Mile', note: 'Four waves with alternating flanks.', scrap: 42, interval: 0.54, tint: 0xf0b48b, waves: [
+    [['walker', 13, '012'], ['runner', 5, '2']], [['brute', 3, '456'], ['runner', 12, '46']], [['runner', 16, '17'], ['walker', 8, '0']], [['brute', 4, '0624'], ['walker', 12, '1357'], ['runner', 8, '0246']],
+  ] },
+  { name: 'Dead Frequency', note: 'Pincer waves split the defense.', scrap: 48, interval: 0.51, tint: 0xbea1ff, waves: [
+    [['walker', 16, '26'], ['runner', 8, '37']], [['brute', 4, '04'], ['walker', 10, '26']], [['runner', 18, '37'], ['brute', 3, '15']], [['brute', 5, '2604'], ['walker', 16, '3715'], ['runner', 10, '0624']],
+  ] },
+  { name: 'Red Sector', note: 'Short gaps between dense rushes.', scrap: 50, interval: 0.48, tint: 0xff8668, waves: [
+    [['runner', 14, '123'], ['walker', 12, '456']], [['brute', 5, '12345'], ['runner', 10, '70']], [['walker', 18, '01234567'], ['brute', 4, '2460']], [['brute', 6, '6420'], ['runner', 16, '7513'], ['walker', 14, '0264']],
+  ] },
+  { name: 'Perimeter Zero', note: 'Every road feeds the swarm.', scrap: 54, interval: 0.46, tint: 0x88e9cf, waves: [
+    [['runner', 18, '01234567'], ['brute', 2, '26']], [['walker', 18, '76543210'], ['brute', 5, '0156']], [['brute', 6, '723614'], ['runner', 14, '041526']], [['walker', 18, '02461357'], ['runner', 18, '13570246'], ['brute', 6, '642075']],
+  ] },
+  { name: 'Final Signal', note: 'Keep the relay alive until dawn.', scrap: 60, interval: 0.43, tint: 0xffaa78, waves: [
+    [['walker', 18, '72165034'], ['runner', 10, '4062']], [['brute', 6, '637214'], ['runner', 14, '0246']], [['runner', 22, '01234567'], ['brute', 5, '7135']], [['brute', 7, '0135746'], ['runner', 20, '75316420'], ['walker', 20, '02461357']],
+  ] },
 ];
 
-export const PALETTE = {
-  night: 0x222c3b, concrete: 0x333c46, steel: 0x263745, panel: 0x586775,
-  light: 0x71f9e5, amber: 0xffac52, danger: 0xff6844, scrap: 0xffd27c
-};
+export const TAU = Math.PI * 2;
+export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

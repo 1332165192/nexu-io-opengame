@@ -1,392 +1,292 @@
-import { FIELD, LEVELS, PADS } from './config.js';
-import { Game } from './game.js';
+import { LEVELS, ARENA, clamp } from './config.js';
+import { Siege, selfTests } from './game.js';
 import { SiegeRenderer } from './renderer.js';
-import { SiegeAudio } from './audio.js';
+import { OutpostAudio } from './audio.js';
 
 const byId = id => document.getElementById(id);
-const shell = byId('game-shell');
-const canvas = byId('battlefield');
-const joystick = byId('joystick');
-const game = new Game();
-const audio = new SiegeAudio();
-const controls = { pointer: null, keys: new Set(), drag: { x: 0, z: 0 }, remote: null };
-const directions = {
-  arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
-  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0]
+const canvas = byId('scene');
+const stage = byId('stage');
+const title = byId('title-screen');
+const hud = byId('hud');
+const modal = byId('modal');
+const pulse = byId('pulse');
+const audio = new OutpostAudio();
+const game = new Siege();
+const keys = new Set();
+const heldInput = { pointer: null, origin: null, player: null };
+const headings = {
+  paused: ['Battle paused', 'The outpost is holding. Resume when you’re ready.', 'RESUME'],
+  victory: ['Relay secured', 'The outpost survived every wave.', 'NEXT OPERATION'],
+  gameover: ['Relay lost', 'The swarm overran the outpost.', 'TRY AGAIN'],
 };
-const publicPhase = { title: 'ready', playing: 'playing', paused: 'paused', victory: 'win', gameover: 'loss' };
-const hud = Object.fromEntries(['title-header', 'title-panel', 'hud', 'game-controls', 'overlay',
-  'overlay-tag', 'overlay-title', 'overlay-summary', 'continue', 'retry', 'prev-stage', 'next-stage',
-  'stage-index', 'stage-name', 'hud-stage', 'wave-count', 'hull-number', 'hull-meter', 'scrap', 'score',
-  'announcement', 'build-message', 'goal', 'pulse', 'pulse-charge'].map(id => [id, byId(id)]));
-const number = new Intl.NumberFormat('en-US');
-let selected = 0;
-let view;
-let announcement = null;
-let padLabels = [];
+const phaseNames = { title: 'ready', victory: 'win', gameover: 'loss' };
+let renderer;
+let lastPhase;
+let signal = { text: '', until: 0 };
 
-function setText(element, text) {
-  if (element.textContent !== text) element.textContent = text;
+function releaseInput() {
+  keys.clear();
+  if (heldInput.pointer !== null && canvas.hasPointerCapture(heldInput.pointer)) canvas.releasePointerCapture(heldInput.pointer);
+  heldInput.pointer = null;
+  game.player.target = null;
+  game.player.moving = false;
 }
 
-function release() {
-  if (controls.pointer !== null && canvas.hasPointerCapture(controls.pointer)) {
-    canvas.releasePointerCapture(controls.pointer);
-  }
-  controls.pointer = null;
-  controls.keys.clear();
-  controls.drag = { x: 0, z: 0 };
-  controls.remote = null;
-  joystick.classList.remove('active');
-}
-
-function reset(stage, phase) {
-  game.reset(stage, phase);
-  selected = game.level;
-  announcement = null;
-  release();
-  view?.reset();
-}
-
-function updateInterface() {
-  const phase = game.phase;
-  const changed = shell.dataset.phase !== phase;
-  if (changed) shell.dataset.phase = phase;
-  const title = phase === 'title';
-  const playing = phase === 'playing';
-  hud['title-header'].hidden = title === false;
-  hud['title-panel'].hidden = title === false;
-  hud.hud.hidden = title;
-  hud['game-controls'].hidden = !playing;
-  hud.overlay.hidden = title || playing;
-  if (title) {
-    setText(hud['stage-index'], 'STAGE ' + String(selected + 1).padStart(2, '0') + ' / ' + LEVELS.length);
-    setText(hud['stage-name'], LEVELS[selected].name);
-    hud['prev-stage'].disabled = selected === 0;
-    hud['next-stage'].disabled = selected === LEVELS.length - 1;
-  } else {
-    const level = LEVELS[game.level];
-    setText(hud['hud-stage'], 'STAGE ' + String(game.level + 1).padStart(2, '0') + '  /  ' + level.name.toUpperCase());
-    setText(hud['wave-count'], 'WAVE ' + game.wave + ' / ' + level.waves.length);
-    setText(hud['hull-number'], Math.ceil(game.hull) + '%');
-    hud['hull-meter'].style.setProperty('--charge', game.hull + '%');
-    hud['hull-meter'].parentElement.dataset.low = game.hull < 35;
-    setText(hud.scrap, String(game.scrap));
-    setText(hud.score, number.format(game.score));
-  }
-  if (playing) {
-    setText(hud['pulse-charge'], game.pulse === 100 ? 'READY' : game.pulse + '%');
-    hud.pulse.disabled = game.pulse < 100;
-    hud.pulse.classList.toggle('ready', game.pulse === 100);
-    setText(hud.goal, game.delay >= 0 ? 'Collect scrap and build defenses' :
-      (game.enemies.length + game.queue.length) + ' HOSTILES REMAINING');
-  }
-  const countdown = game.delay >= 0 && playing;
-  hud.announcement.hidden = !playing || (!announcement && !countdown);
-  if (!hud.announcement.hidden) setText(hud.announcement, announcement ? announcement.text :
-    (game.wave === 0 ? 'FIRST WAVE IN ' : 'NEXT WAVE IN ') + Math.ceil(game.delay) + 's');
-  const pad = playing && game.pads.find(item => Math.hypot(item.x - game.player.x, item.z - game.player.z) <= 1.4);
-  hud['build-message'].hidden = !pad;
-  if (pad) {
-    const cost = game.cost(pad);
-    let message = pad.name + ' · ' + cost + ' scrap';
-    if (pad.rank === 3) message = pad.name + ' · MAX RANK';
-    else if (pad.latched) message = pad.name + ' built · Step off to upgrade';
-    else if (game.scrap < cost) message = pad.name + ' · Need ' + (cost - game.scrap) + ' more scrap';
-    else if (pad.charge > 0) message = pad.name + ' · BUILDING ' + Math.min(99, Math.round(pad.charge / .55 * 100)) + '%';
-    setText(hud['build-message'], message);
-  }
-  if (!hud.overlay.hidden && changed) {
-    const won = phase === 'victory';
-    const paused = phase === 'paused';
-    const final = game.level === LEVELS.length - 1;
-    setText(hud['overlay-tag'].querySelector('span'), paused ? 'TACTICAL HOLD' : won ? 'MISSION COMPLETE' : 'MISSION FAILED');
-    setText(hud['overlay-title'], paused ? 'Siege paused' : won ? (final ? 'Campaign secured' : 'Outpost secured') : 'Outpost overrun');
-    setText(hud['overlay-summary'], paused ? LEVELS[game.level].name + ' · Drag or use WASD to move.' :
-      number.format(game.score) + ' points · ' + game.kills + ' hostiles down');
-    setText(hud.continue, paused ? 'RESUME' : won ? (final ? 'STAGE SELECT' : 'NEXT STAGE') : 'TRY AGAIN');
-    hud.retry.hidden = phase === 'gameover';
-    hud.continue.focus();
-  }
-}
-
-function sendAction(action) {
-  const message = typeof action === 'string' ? { type: action } : action;
-  if (!message || typeof message.type !== 'string') return false;
-  switch (message.type) {
-    case 'start':
-      if (game.phase !== 'title') return false;
-      audio.unlock();
-      reset(selected);
-      break;
-    case 'restart':
-      audio.unlock();
-      reset(game.phase === 'title' ? selected : game.level);
-      break;
-    case 'pause':
-      if (game.phase !== 'playing') return false;
-      release();
-      game.phase = 'paused';
-      break;
-    case 'resume':
-      if (game.phase !== 'paused') return false;
-      audio.unlock();
-      game.phase = 'playing';
-      break;
-    case 'next_level':
-      if (game.phase !== 'victory' || game.level + 1 >= LEVELS.length) return false;
-      reset(game.level + 1);
-      break;
-    case 'title':
-      reset(game.phase === 'title' ? selected : game.level, 'title');
-      break;
-    case 'select_level':
-      if (game.phase !== 'title' || !Number.isInteger(message.level) || message.level < 1 || message.level > LEVELS.length) return false;
-      selected = message.level - 1;
-      break;
-    case 'move': {
-      if (game.phase !== 'playing') return false;
-      const x = message.x ?? message.dx;
-      const z = message.z ?? message.dz ?? message.y;
-      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
-      controls.remote = { x: Math.max(-1, Math.min(1, x)), z: Math.max(-1, Math.min(1, z)) };
-      return true;
-    }
-    case 'stop':
-      controls.remote = null;
-      return true;
-    case 'pulse':
-      return game.activatePulse();
-    default:
-      return false;
-  }
-  updateInterface();
+function launch(level = game.level) {
+  releaseInput();
+  game.reset(level);
+  stage.value = String(level);
+  signal = { text: '', until: 0 };
+  renderer?.clear();
   return true;
 }
 
-function runSelfTests() {
-  const report = {};
-  const check = (name, detail, test) => {
-    try {
-      const pass = Boolean(test(new Game(() => 0.5)));
-      report[name] = { pass, detail: pass ? detail : 'Failed: ' + detail };
-    } catch (error) {
-      report[name] = { pass: false, detail: String(error.message || error) };
-    }
-  };
-  check('campaign', 'Ten escalating stages contain three playable waves each.', () =>
-    LEVELS.length === 10 && LEVELS.every((level, i) => level.waves.length === 3 &&
-      level.waves.every(wave => wave[0] + wave[1] + wave[2] > 0) &&
-      (!i || level.cadence < LEVELS[i - 1].cadence)));
-  check('liveTick', 'Ready and paused states leave the simulation tick unchanged.', test => {
-    test.step(0.01);
-    test.reset(0);
-    test.step(0.01);
-    test.phase = 'paused';
-    test.step(0.01);
-    return test.tick === 1;
-  });
-  check('movement', 'Movement is live and stays inside the patrol perimeter.', test => {
-    test.reset(0);
-    for (let i = 0; i < 200; i++) test.step(0.02, { x: 1, z: 0 });
-    return test.player.x > 10 && Math.hypot(test.player.x, test.player.z) <= FIELD.radius + 0.001;
-  });
-  check('salvageAndBuild', 'Salvage funds a sentry and standing still only buys one rank.', test => {
-    test.reset(0);
-    const pad = test.pads[0];
-    const initial = test.scrap;
-    test.drop(pad.x, pad.z, 20);
-    Object.assign(test.player, { x: pad.x, z: pad.z });
-    for (let i = 0; i < 72; i++) test.step(0.025);
-    return pad.rank === 1 && test.scrap === initial + 20 - pad.cost;
-  });
-  check('combatAndPulse', 'Auto-fire awards points and a charged pulse hits several enemies.', test => {
-    test.reset(0);
-    test.pattern = 'S';
-    test.spawn('walker');
-    Object.assign(test.enemies[0], { x: 0, z: 7 });
-    for (let i = 0; i < 40; i++) test.step(0.025);
-    for (const x of [-2.5, 2.5]) {
-      test.spawn('runner');
-      Object.assign(test.enemies.at(-1), { x, z: 4 });
-    }
-    test.pulse = 100;
-    return test.score > 0 && test.activatePulse() && test.enemies.every(enemy => enemy.hp <= 0) && test.pulse < 100;
-  });
-  check('victory', 'Clearing the final wave banks a hull bonus and wins the stage.', test => {
-    test.reset(0);
-    test.wave = 3;
-    test.delay = -1;
-    test.step(0.02);
-    return publicPhase[test.phase] === 'win' && test.score === FIELD.hull * 20;
-  });
-  check('defeat', 'A core breach can destroy the outpost and end the stage.', test => {
-    test.reset(0);
-    test.pattern = 'N';
-    test.spawn('brute');
-    Object.assign(test.enemies[0], { x: 0, z: -2.5, attack: 0 });
-    test.hull = 8;
-    test.step(0.02);
-    return publicPhase[test.phase] === 'loss' && test.hull === 0;
-  });
-  return report;
+function operations() {
+  releaseInput();
+  game.reset(game.level, 'title');
+  signal = { text: '', until: 0 };
+  renderer?.clear();
+  updateStage();
+}
+
+function sendAction(action) {
+  const type = typeof action === 'string' ? action : action?.type;
+  switch (type) {
+    case 'start':
+    case 'restart':
+      return launch();
+    case 'next_level':
+      return game.level + 1 < LEVELS.length && launch(game.level + 1);
+    case 'pause':
+      if (game.phase !== 'playing') return false;
+      releaseInput();
+      game.phase = 'paused';
+      return true;
+    case 'resume':
+      if (game.phase !== 'paused') return false;
+      game.phase = 'playing';
+      return true;
+    case 'move':
+      return game.move(action?.x, action?.z);
+    case 'pulse':
+    case 'fire':
+      return game.pulse();
+    default:
+      return false;
+  }
 }
 
 window.__omGame = {
   getState() {
-    const phase = publicPhase[game.phase];
+    const phase = phaseNames[game.phase] || game.phase;
     return {
       selfId: 'player-1',
-      players: { 'player-1': { connected: true, x: game.phase === 'title' ? 0 : game.player.x,
-        z: game.phase === 'title' ? 0 : game.player.z } },
-      phase, result: phase === 'win' || phase === 'loss' ? phase : null
+      players: { 'player-1': { connected: true, x: game.player.x, z: game.player.z } },
+      phase,
+      result: phase === 'win' || phase === 'loss' ? phase : null,
     };
   },
   getStats() {
-    return { score: game.score, level: (game.phase === 'title' ? selected : game.level) + 1,
-      tick: game.tick, wave: game.wave, hull: Math.ceil(game.hull), scrap: game.scrap,
-      kills: game.kills, combo: game.combo, pulse: game.pulse, hostiles: game.enemies.length + game.queue.length };
+    return {
+      tick: game.tick, score: game.score, level: game.level + 1, wave: game.wave,
+      waves: game.stage.waves.length, health: game.core, scrap: game.scrap, kills: game.kills,
+      enemies: game.enemies.length, combo: game.combo, charge: game.charge, time: game.time,
+      tower: game.builds[0].rank, trap: game.builds[1].rank,
+      wall: game.builds[2].rank, weapon: game.builds[3].rank,
+    };
   },
   sendAction,
-  runSelfTests
+  runSelfTests: selfTests,
 };
 
-function inputVector() {
-  let { x, z } = controls.remote || controls.drag;
-  for (const key of controls.keys) {
-    const [dx, dz] = directions[key];
-    x += dx;
-    z += dz;
-  }
-  return { x, z };
+try {
+  renderer = new SiegeRenderer(canvas, byId('world-ui'));
+  window.addEventListener('resize', () => renderer.resize());
+} catch (error) {
+  const notice = byId('notice');
+  notice.textContent = 'The battlefield needs WebGL 2 to display.';
+  notice.hidden = false;
+  console.error(error);
 }
+
+const stageText = (item, index) => String(index + 1).padStart(2, '0') + ' / ' + item.name;
+LEVELS.forEach((item, i) => stage.add(new Option(stageText(item, i), i)));
+
+function updateStage() {
+  byId('stage-note').textContent = game.stage.note + ' · ' + game.stage.waves.length + ' waves';
+}
+
+stage.addEventListener('change', () => {
+  game.reset(Number(stage.value), 'title');
+  updateStage();
+});
+updateStage();
+
+function toggleSound() {
+  const on = audio.toggle();
+  for (const id of ['title-sound', 'modal-sound']) {
+    const button = byId(id);
+    button.textContent = on ? 'SOUND ON' : 'SOUND OFF';
+    button.setAttribute('aria-pressed', String(on));
+  }
+}
+
+byId('title-sound').addEventListener('click', toggleSound);
+byId('modal-sound').addEventListener('click', toggleSound);
+byId('play').addEventListener('click', () => {
+  audio.unlock();
+  launch(Number(stage.value));
+});
+byId('pause').addEventListener('click', () => sendAction('pause'));
+byId('modal-restart').addEventListener('click', () => launch());
+byId('modal-title-back').addEventListener('click', operations);
+byId('modal-primary').addEventListener('click', () => {
+  if (game.phase === 'paused') sendAction('resume');
+  else if (game.phase === 'victory' && !sendAction('next_level')) operations();
+  else if (game.phase === 'gameover') launch();
+});
+pulse.addEventListener('click', () => sendAction('pulse'));
 
 canvas.addEventListener('pointerdown', event => {
-  if (game.phase !== 'playing' || controls.pointer !== null || event.button !== 0) return;
+  if (game.phase !== 'playing' || !renderer || event.button !== 0 || heldInput.pointer !== null) return;
   audio.unlock();
-  controls.remote = null;
-  controls.pointer = event.pointerId;
+  heldInput.pointer = event.pointerId;
+  heldInput.origin = renderer.worldPoint(event.clientX, event.clientY);
+  heldInput.player = { x: game.player.x, z: game.player.z };
   canvas.setPointerCapture(event.pointerId);
-  const rect = canvas.getBoundingClientRect();
-  controls.originX = event.clientX;
-  controls.originY = event.clientY;
-  joystick.style.left = event.clientX - rect.left + 'px';
-  joystick.style.top = event.clientY - rect.top + 'px';
-  joystick.style.setProperty('--stick-x', '0px');
-  joystick.style.setProperty('--stick-y', '0px');
-  joystick.classList.add('active');
 });
 canvas.addEventListener('pointermove', event => {
-  if (event.pointerId !== controls.pointer) return;
-  const x = event.clientX - controls.originX;
-  const z = event.clientY - controls.originY;
-  const denominator = Math.max(33, Math.hypot(x, z));
-  controls.drag = { x: x / denominator, z: z / denominator };
-  joystick.style.setProperty('--stick-x', controls.drag.x * 26 + 'px');
-  joystick.style.setProperty('--stick-y', controls.drag.z * 26 + 'px');
+  if (event.pointerId !== heldInput.pointer) return;
+  const pointer = renderer.worldPoint(event.clientX, event.clientY);
+  const { origin, player } = heldInput;
+  game.move(player.x + (pointer.x - origin.x), player.z + (pointer.z - origin.z));
 });
-for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  canvas.addEventListener(eventName, event => {
-    if (event.pointerId !== controls.pointer) return;
-    controls.pointer = null;
-    controls.drag = { x: 0, z: 0 };
-    joystick.classList.remove('active');
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(type, event => {
+    if (heldInput.pointer !== event.pointerId) return;
+    heldInput.pointer = null;
+    if (type !== 'pointerup') game.player.target = null;
   });
 }
-window.addEventListener('keydown', event => {
-  const key = event.key.toLowerCase();
-  if (game.phase === 'playing' && Object.hasOwn(directions, key)) {
-    event.preventDefault();
-    controls.keys.add(key);
-  }
-  if (event.repeat) return;
-  if (key === 'escape' || key === 'p') sendAction(game.phase === 'paused' ? 'resume' : 'pause');
-  if (key === ' ' && game.phase === 'playing' && event.target?.tagName !== 'BUTTON') {
-    event.preventDefault();
-    sendAction('pulse');
-  }
-});
-window.addEventListener('keyup', event => controls.keys.delete(event.key.toLowerCase()));
-window.addEventListener('blur', () => {
-  if (game.phase === 'playing') sendAction('pause');
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game.phase === 'playing') sendAction('pause');
-});
 
-byId('play').onclick = () => sendAction('start');
-hud['prev-stage'].onclick = () => sendAction({ type: 'select_level', level: selected });
-hud['next-stage'].onclick = () => sendAction({ type: 'select_level', level: selected + 2 });
-byId('pause').onclick = () => sendAction('pause');
-hud.pulse.onclick = () => sendAction('pulse');
-hud.retry.onclick = () => sendAction('restart');
-byId('return').onclick = () => sendAction('title');
-hud.continue.onclick = () => {
-  if (game.phase === 'paused') sendAction('resume');
-  else if (game.phase === 'victory') sendAction(game.level + 1 < LEVELS.length ? 'next_level' : 'title');
-  else sendAction('restart');
+const directions = {
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
 };
-
-function labelPads() {
-  for (const [index, label] of padLabels.entries()) {
-    label.hidden = game.phase !== 'playing';
-    if (label.hidden) continue;
-    const pad = game.pads[index];
-    const point = view.project(pad.x, 0.12, pad.z + 1.37);
-    label.style.transform = 'translate(' + point.x + 'px,' + point.y + 'px) translateX(-50%)';
-    setText(label, pad.name.toUpperCase() + '  ·  ' + (pad.rank === 0 ? game.cost(pad) : 'MK ' + pad.rank));
+window.addEventListener('keydown', event => {
+  if (event.code === 'Escape') {
+    if (!event.repeat) sendAction(game.phase === 'paused' ? 'resume' : 'pause');
+    return;
   }
+  if (game.phase !== 'playing') return;
+  if (directions[event.code]) {
+    event.preventDefault();
+    keys.add(event.code);
+  } else if (event.code === 'Space' && !event.target.closest?.('button')) {
+    event.preventDefault();
+    if (!event.repeat) sendAction('pulse');
+  }
+});
+window.addEventListener('keyup', event => {
+  if (keys.delete(event.code) && !keys.size && heldInput.pointer === null) game.player.target = null;
+});
+window.addEventListener('blur', releaseInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sendAction('pause');
+});
+
+function keyboardMove() {
+  if (!keys.size || heldInput.pointer !== null) return;
+  let x = 0;
+  let z = 0;
+  for (const code of keys) {
+    x += directions[code][0];
+    z += directions[code][1];
+  }
+  const length = Math.hypot(x, z);
+  if (length) game.move(game.player.x + 1.5 * x / length, game.player.z + 1.5 * z / length);
+  else game.player.target = null;
+}
+
+const view = Object.fromEntries([
+  'callsign', 'integrity', 'health-fill', 'wave', 'scrap', 'score', 'mission', 'hint', 'signal',
+  'charge', 'modal-label', 'modal-title', 'modal-copy', 'modal-primary', 'modal-restart',
+  'result-stats', 'final-score', 'final-kills', 'final-core',
+].map(id => [id, byId(id)]));
+
+function display(node, value) {
+  const text = String(value);
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function updateHud() {
+  if (game.phase !== lastPhase) {
+    const isTitle = game.phase === 'title';
+    const wasTitle = lastPhase === 'title';
+    const outcome = headings[game.phase];
+    title.hidden = view.callsign.hidden = !isTitle;
+    hud.hidden = isTitle;
+    modal.hidden = !outcome;
+    hud.inert = Boolean(outcome);
+    if (outcome) {
+      const paused = game.phase === 'paused';
+      display(view['modal-title'], outcome[0]);
+      display(view['modal-copy'], outcome[1]);
+      display(view['modal-primary'].firstElementChild,
+        game.phase === 'victory' && game.level === LEVELS.length - 1 ? 'OPERATIONS' : outcome[2]);
+      view['modal-restart'].hidden = game.phase === 'gameover';
+      view['result-stats'].hidden = paused;
+      display(view['final-score'], game.score.toLocaleString('en'));
+      display(view['final-kills'], game.kills);
+      display(view['final-core'], game.core + '%');
+      view['modal-primary'].focus({ preventScroll: true });
+    } else if (isTitle && lastPhase) {
+      byId('play').focus({ preventScroll: true });
+    } else if (!isTitle && (wasTitle || headings[lastPhase])) {
+      document.activeElement?.blur();
+    }
+    lastPhase = game.phase;
+  }
+  if (game.phase === 'title') return;
+  display(view.mission, stageText(game.stage, game.level));
+  display(view.integrity, game.core + '%');
+  view['health-fill'].style.transform = `scaleX(${game.core / ARENA.coreHealth})`;
+  view['health-fill'].classList.toggle('danger', game.core <= 30);
+  display(view.wave, 'WAVE ' + Math.max(1, game.wave) + ' / ' + game.stage.waves.length);
+  display(view.scrap, game.scrap);
+  display(view.score, String(game.score).padStart(6, '0'));
+  display(view.charge, game.charge >= 100 ? 'READY' : Math.floor(game.charge) + '%');
+  pulse.disabled = game.charge < 100 || game.phase !== 'playing';
+  const zone = game.zone;
+  const cost = zone?.cost[zone.rank];
+  let hint = 'Drag to move · Stand on a pad to build';
+  if (zone && game.builtHere) hint = zone.name + ' upgraded · Leave pad to build again';
+  else if (zone && cost === undefined) hint = zone.name + ' fully upgraded';
+  else if (zone && game.scrap < cost) hint = zone.name + ' needs ' + (cost - game.scrap) + ' more scrap';
+  else if (zone) hint = 'Building ' + zone.name + '…';
+  display(view.hint, hint);
+  const message = signal.until > game.time ? signal.text :
+    game.timer > 0 ? 'INCOMING WAVE IN ' + Math.ceil(game.timer) : '';
+  display(view.signal, message);
 }
 
 let previous = performance.now();
-let hudBudget = 0;
 function frame(now) {
-  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.05));
+  const dt = clamp((now - previous) / 1000, 0, 0.05);
   previous = now;
-  if (game.phase === 'playing') game.step(dt, inputVector());
-  const events = game.events.splice(0);
-  let signal = false;
-  if (events.length) {
-    view?.ingest(events);
-    for (const event of events) {
-      audio.play(event.type);
-      if (event.type === 'wave' || event.type === 'clear') {
-        announcement = { time: 1.65, text: 'WAVE ' + event.wave + (event.type === 'wave' ? ' · INCOMING' : ' · CLEAR') };
-        signal = true;
-      }
-    }
+  if (game.phase === 'playing') {
+    keyboardMove();
+    game.step(dt);
   }
-  if (announcement && game.phase === 'playing') {
-    announcement.time -= dt;
-    if (announcement.time <= 0) announcement = null;
+  for (const event of game.events.splice(0)) {
+    if (event.type === 'wave') signal = { text: 'WAVE ' + event.wave + ' · CONTACT', until: game.time + 1.8 };
+    if (event.type === 'clear') signal = { text: 'WAVE CLEARED · +12 SCRAP', until: game.time + 2.3 };
+    renderer?.event(event);
+    audio.event(event);
   }
-  hudBudget -= dt;
-  if (hudBudget <= 0 || signal || shell.dataset.phase !== game.phase) {
-    updateInterface();
-    hudBudget = 0.085;
-  }
-  if (view) {
-    view.draw(game, game.phase === 'paused' ? 0 : dt);
-    labelPads();
-  }
+  updateHud();
+  renderer?.render(game, game.phase === 'paused' ? 0 : dt, now / 1000);
   requestAnimationFrame(frame);
 }
 
-try {
-  view = new SiegeRenderer(canvas, byId('popups'));
-  const resize = () => view.resize(shell.clientWidth, shell.clientHeight);
-  resize();
-  new ResizeObserver(resize).observe(shell);
-  padLabels = PADS.map(pad => {
-    const label = document.createElement('span');
-    label.className = 'pad-label';
-    label.style.color = '#' + pad.color.toString(16).padStart(6, '0');
-    label.hidden = true;
-    byId('pads').append(label);
-    return label;
-  });
-} catch {
-  byId('render-error').hidden = false;
-}
-updateInterface();
 requestAnimationFrame(frame);

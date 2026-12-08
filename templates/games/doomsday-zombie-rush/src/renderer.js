@@ -1,539 +1,569 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { ENEMIES, FIELD, PALETTE } from './config.js';
+import { BUILD, ENEMIES, FIELD, PALETTE } from './config.js';
 
-const box = new THREE.BoxGeometry(1, 1, 1);
-const cylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
-const sphere = new THREE.SphereGeometry(0.5, 10, 7);
-const ring = new THREE.RingGeometry(0.86, 1, 40);
-const plane = new THREE.PlaneGeometry(1, 1);
+const { amber, mint, road, shoulder, steel, concrete, ember, sky } = PALETTE;
+const boxGeometry = new THREE.BoxGeometry();
+const ballGeometry = new THREE.IcosahedronGeometry(1, 1);
+const cylinderGeometry = new THREE.CylinderGeometry(1, 1, 1, 12);
 const materials = new Map();
 
-function material(color, metalness = 0.12, emissive = 0) {
-  const signature = [color, metalness, emissive].join('/');
-  if (!materials.has(signature)) {
-    materials.set(signature, new THREE.MeshStandardMaterial({
-      color, metalness, roughness: 0.48, emissive: color, emissiveIntensity: emissive,
-    }));
-  }
-  return materials.get(signature);
+function material(color, glow = 0) {
+  const id = color * 10 + glow;
+  if (!materials.has(id)) materials.set(id, new THREE.MeshStandardMaterial({
+    color, roughness: .58, metalness: .16, emissive: glow ? color : 0, emissiveIntensity: glow * .7,
+  }));
+  return materials.get(id);
 }
 
-function piece(parent, geometry, color, x, y, z, w, h, d, metalness, emissive) {
-  const mesh = new THREE.Mesh(geometry, material(color, metalness, emissive));
+function piece(parent, geometry, color, x, y, z, w, h, d, glow = 0) {
+  const mesh = new THREE.Mesh(geometry, material(color, glow));
   mesh.position.set(x, y, z);
   mesh.scale.set(w, h, d);
   parent.add(mesh);
   return mesh;
 }
 
-const block = (parent, color, ...values) => piece(parent, box, color, ...values);
-const tube = (parent, color, ...values) => piece(parent, cylinder, color, ...values);
+const box = (parent, ...args) => piece(parent, boxGeometry, ...args);
+const ball = (parent, ...args) => piece(parent, ballGeometry, ...args);
+const cylinder = (parent, ...args) => piece(parent, cylinderGeometry, ...args);
 
-function graphic(width, height, draw) {
+function group(parent, x = 0, y = 0, z = 0) {
+  const node = new THREE.Group();
+  node.position.set(x, y, z);
+  parent.add(node);
+  return node;
+}
+
+function gradientTexture(inner, outer) {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'));
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gradient.addColorStop(0, inner);
+  gradient.addColorStop(1, outer);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
 }
 
-function roadTexture() {
-  return graphic(512, 512, ctx => {
-    ctx.fillStyle = '#63696b';
-    ctx.fillRect(0, 0, 512, 512);
-    let seed = 1077;
-    const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
-    for (let index = 0; index < 10500; index++) {
-      ctx.fillStyle = index % 2 ? '#17232637' : '#c3b59e34';
-      ctx.fillRect(random() * 512, random() * 512, random() * 4 + 1, random() * 2 + 1);
-    }
-    for (let index = 0; index < 24; index++) {
-      let x = random() * 512;
-      let y = random() * 512;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      for (let step = 0; step < 5; step++) ctx.lineTo(x += random() * 11 - 4, y += random() * 10);
-      ctx.strokeStyle = '#23292c7e';
-      ctx.stroke();
-    }
+function seededRandom(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function character(parent, kind, shadowMaterial) {
+  const person = group(parent);
+  const body = group(person);
+  const spec = ENEMIES[kind];
+  const survivor = !spec;
+  const coat = spec?.coat ?? 0x41767b;
+  const skin = spec?.skin ?? 0xce986e;
+  const dark = survivor ? 0x273341 : 0x343637;
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.55), shadowMaterial);
+  shadow.position.y = .025;
+  shadow.rotation.x = -Math.PI / 2;
+  person.add(shadow);
+
+  const torso = box(body, coat, 0, 1.09, 0, .63, .62, .39);
+  torso.castShadow = survivor;
+  box(body, dark, 0, .8, .01, .59, .15, .43);
+  box(body, skin, 0, 1.59, .016, .42, .43, .38);
+  box(body, survivor ? 0x32515c : 0x464638, 0, 1.83, -.013, .47, .15, .45);
+  box(body, survivor ? 0x17272f : 0x26312a, 0, 1.63, .212, .31, .065, .025);
+  if (survivor) {
+    box(body, 0x193a40, 0, 1.09, -.265, .51, .63, .22);
+    box(body, amber, 0, 1.17, -.39, .24, .09, .03, 1);
+    box(body, 0x243942, 0, 1.13, .22, .48, .45, .11);
+    box(body, mint, -.13, 1.26, .285, .12, .055, .025, 1);
+    box(body, 0x203b45, 0, 1.8, .14, .48, .1, .37);
+    box(body, 0x162227, .25, 1.22, .55, .17, .2, .86);
+    box(body, steel, .25, 1.23, 1.00, .08, .085, .28);
+    box(body, amber, .25, 1.33, .55, .12, .04, .16, 1);
+  } else {
+    box(body, ember, -.1, 1.63, .231, .07, .042, .03, 2);
+    box(body, ember, .1, 1.63, .231, .07, .042, .03, 2);
+    const tear = box(body, dark, -.12, .98, .208, .13, .31, .023);
+    tear.rotation.z = -.65;
+  }
+
+  const arms = [-1, 1].map(side => {
+    const arm = group(body, side * .4, 1.29, 0);
+    box(arm, coat, 0, -.15, 0, .22, .36, .26);
+    box(arm, skin, 0, -.4, .035, .17, .24, .21);
+    return arm;
   });
-}
-
-function shadowTexture() {
-  return graphic(64, 64, ctx => {
-    const fade = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-    fade.addColorStop(0, '#000b');
-    fade.addColorStop(0.55, '#0006');
-    fade.addColorStop(1, '#0000');
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, 64, 64);
-  });
-}
-
-function shadow(parent, texture, x, z, width, depth) {
-  const mesh = new THREE.Mesh(plane, texture);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(x, 0.028, z);
-  mesh.scale.set(width, depth, 1);
-  parent.add(mesh);
-}
-
-function billboard(texture, width, height, x, y, z) {
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, fog: false, toneMapped: false }));
-  sprite.position.set(x, y, z);
-  sprite.scale.set(width, height, 1);
-  return sprite;
-}
-
-function actor(style, shadowMaterial, human = false) {
-  const root = new THREE.Group();
-  shadow(root, shadowMaterial, 0, 0, 2.4, 1.8);
-  const body = new THREE.Group();
-  root.add(body);
-  const { skin, coat, scale } = style;
-  body.scale.setScalar(scale);
-  const trousers = human ? 0x253c48 : 0x454445;
   const legs = [-1, 1].map(side => {
-    const leg = new THREE.Group();
-    leg.position.set(side * 0.25, 0.95, 0);
-    body.add(leg);
-    block(leg, trousers, 0, -0.35, 0, 0.34, 0.7, 0.34);
-    block(leg, 0x242a2e, 0, -0.76, 0.10, 0.37, 0.25, 0.57);
+    const leg = group(body, side * .17, .76, 0);
+    box(leg, dark, 0, -.28, 0, .26, .59, .28);
+    box(leg, 0x1d2428, 0, -.65, .08, .26, .17, .39);
     return leg;
   });
-  block(body, trousers, 0, 0.98, 0, 0.84, 0.25, 0.47);
-  block(body, coat, 0, 1.42, 0, 1.03, 0.77, 0.58);
-  block(body, human ? 0x263942 : 0x423a35, 0, 1.39, 0.31, 0.67, 0.48, 0.12);
-  block(body, skin, 0, 2.01, 0.04, 0.61, 0.57, 0.59);
-  if (human) {
-    block(body, 0x182831, 0, 2.30, 0.01, 0.72, 0.22, 0.67);
-    block(body, 0x83e1dc, 0, 2.095, 0.36, 0.47, 0.105, 0.08, 0.4, 0.5);
-    block(body, 0x233e45, 0, 1.46, -0.43, 0.73, 0.79, 0.37);
-    block(body, 0xe3aa63, 0, 1.60, -0.63, 0.49, 0.11, 0.06, 0.2, 0.25);
-    block(body, coat, -0.62, 1.47, 0.10, 0.28, 0.52, 0.43).rotation.x = -0.72;
-    block(body, coat, 0.63, 1.49, 0.25, 0.30, 0.42, 0.60).rotation.x = -0.7;
-    block(body, 0x18232a, 0.36, 1.44, 0.68, 0.32, 0.29, 1.08, 0.58);
-    block(body, 0x788e95, 0.36, 1.44, 1.32, 0.13, 0.13, 0.5, 0.65);
-  } else {
-    block(body, 0x514e42, 0, 2.29, 0.02, 0.62, 0.15, 0.6);
-    for (const side of [-1, 1]) {
-      block(body, 0xffb779, side * 0.15, 2.09, 0.35, 0.105, 0.074, 0.035, 0, 0.8);
-      block(body, coat, side * 0.63, 1.48, 0.21, 0.29, 0.65, 0.30).rotation.x = -1.19;
-      block(body, skin, side * 0.65, 1.53, 0.59, 0.24, 0.23, 0.46).rotation.y = side * 0.12;
+
+  if (spec) {
+    person.scale.setScalar(spec.scale);
+    if (kind === 'brute') {
+      box(body, 0x777583, -.37, 1.29, 0, .29, .28, .49);
+      box(body, 0x777583, .37, 1.29, 0, .29, .28, .49);
     }
-    block(body, 0x423731, 0.03, 1.94, 0.35, 0.25, 0.08, 0.04);
   }
-  return { root, body, legs };
+  return { person, body, arms, legs, torso };
 }
 
-function barrier() {
-  const group = new THREE.Group();
-  for (const side of [-1, 1]) {
-    for (let index = 0; index < 2; index++) {
-      const x = side * (4.47 + index * 1.85);
-      block(group, PALETTE.concrete, x, 0.24, 0, 1.78, 0.48, 0.88);
-      block(group, 0xa1a09a, x, 0.64, 0, 1.74, 0.53, 0.56);
-      block(group, 0x302c29, x, 0.71, 0.291, 1.63, 0.24, 0.02);
-      for (let stripe = 0; stripe < 4; stripe++) {
-        block(group, PALETTE.amber, x - 0.62 + stripe * 0.4, 0.71, 0.31, 0.18, 0.26, 0.025).rotation.z = -0.43;
-      }
-    }
-    block(group, PALETTE.metal, side * 3.45, 0.59, 0, 0.24, 1.18, 0.26);
-    block(group, PALETTE.amber, side * 3.45, 1.22, 0, 0.26, 0.17, 0.26, 0.25, 1.3);
-  }
-  for (let x = -3; x <= 3; x += 0.43) block(group, PALETTE.amber, x, 0.026, 0, 0.25, 0.023, 0.105, 0.1, 0.4);
-  return group;
+function pose(model, unit, time, stride, survivor = false) {
+  model.person.position.set(unit.x, 0, unit.z);
+  model.body.rotation.y = unit.yaw;
+  const swing = Math.sin(time * (survivor ? 13 : 8) + (unit.id ?? 0));
+  model.body.position.y = Math.abs(swing) * .075 * stride;
+  model.body.rotation.z = swing * .065 * stride;
+  model.legs[0].rotation.x = swing * .59 * stride;
+  model.legs[1].rotation.x = -swing * .59 * stride;
+  model.arms[0].rotation.x = survivor ? -1.21 : -.94 + swing * .22;
+  model.arms[1].rotation.x = survivor ? -1.4 : -1.27 - swing * .24;
+  const color = survivor ? 0x41767b : ENEMIES[unit.kind].coat;
+  model.torso.material = (survivor ? unit.hit > .58 : unit.stun > .03) ? material(0xd69069, 1) : material(color);
 }
 
-function sentry() {
-  const base = new THREE.Group();
-  tube(base, PALETTE.metal, 0, 0.15, 0, 1.14, 0.30, 1.14, 0.6);
-  tube(base, 0x6f868d, 0, 0.43, 0, 0.67, 0.30, 0.67, 0.6);
-  const head = new THREE.Group();
-  head.position.y = 0.82;
-  base.add(head);
-  block(head, 0x426e71, 0, 0, 0, 0.87, 0.52, 0.76, 0.55);
-  block(head, PALETTE.mint, 0, 0.08, 0.397, 0.32, 0.09, 0.045, 0.2, 1);
-  for (const side of [-1, 1]) {
-    block(head, 0x64777c, side * 0.38, 0.06, 0.28, 0.25, 0.25, 0.90, 0.68);
-    block(head, 0x283139, side * 0.38, 0.06, 0.83, 0.12, 0.13, 0.36, 0.6);
-  }
-  return { base, head };
-}
-
-function batchScenery(scene, root) {
-  const groups = new Map();
-  root.updateMatrixWorld(true);
-  root.traverse(mesh => {
-    if (!mesh.isMesh || mesh.material.transparent) return;
-    const signature = mesh.geometry.id + '/' + mesh.material.id;
-    if (!groups.has(signature)) groups.set(signature, []);
-    groups.get(signature).push(mesh);
-  });
-  for (const meshes of groups.values()) {
-    if (meshes.length < 2) continue;
-    const { geometry, material } = meshes[0];
-    const batch = new THREE.InstancedMesh(geometry, material, meshes.length);
-    meshes.forEach((mesh, index) => {
-      batch.setMatrixAt(index, mesh.matrixWorld);
-      mesh.removeFromParent();
-    });
-    scene.add(batch);
-  }
-}
-
-function padLabel(label, cost, color, state) {
-  return graphic(320, 104, ctx => {
-    const ink = '#' + color.toString(16).padStart(6, '0');
-    ctx.fillStyle = '#101918ee';
-    ctx.beginPath();
-    ctx.roundRect(8, 8, 304, 88, 20);
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 30px system-ui';
-    ctx.fillStyle = '#eef2e9';
-    ctx.fillText(label, 160, 45);
-    ctx.font = 'bold 24px system-ui';
-    ctx.fillStyle = ink;
-    ctx.fillText(state === 'built' ? 'ONLINE' : '$' + cost, 160, 76);
-  });
-}
-
-export class GameRenderer {
-  constructor(canvas, effects) {
+export class Renderer {
+  constructor(canvas, labels, game) {
     this.canvas = canvas;
-    this.effects = effects;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setClearColor(0x26313d);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.labels = labels;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x535861, 0.017);
+    this.scene.background = new THREE.Color(0x1d2636);
+    this.scene.fog = new THREE.FogExp2(sky, .018);
     new THREE.TextureLoader().load('./assets/bg.jpg', texture => {
       texture.colorSpace = THREE.SRGBColorSpace;
       this.scene.background = texture;
-      this.resize();
+      this.scene.backgroundIntensity = .74;
     });
-    this.camera = new THREE.OrthographicCamera(-9, 9, 16, -16, 0.1, 145);
-    this.scene.add(new THREE.HemisphereLight(0xf4e6cf, 0x56717d, 2.20));
-    const sun = new THREE.DirectionalLight(0xffbe82, 3.0);
-    sun.position.set(-9, 15, -18);
-    this.scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x80c5e9, 1.15);
-    rim.position.set(8, 8, 8);
-    this.scene.add(rim);
-    this.softShadow = new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-    this.dynamic = new THREE.Group();
-    this.scene.add(this.dynamic);
-    this.enemyMeshes = new Map();
-    this.dropMeshes = new Map();
-    this.enemyPool = { walker: [], runner: [], brute: [] };
-    this.dropPool = [];
-    this.actor = actor({ skin: 0xdba774, coat: PALETTE.player, scale: 1.1 }, this.softShadow, true);
-    this.scene.add(this.actor.root);
-    this.titleActors = Array.from({ length: 13 }, (_, index) => {
-      const view = actor(ENEMIES[index % 5 === 0 ? 'brute' : index % 3 ? 'walker' : 'runner'], this.softShadow);
-      this.scene.add(view.root);
-      return view;
+    this.camera = new THREE.PerspectiveCamera(38, 1, .1, 135);
+    this.webgl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.webgl.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+    this.webgl.outputColorSpace = THREE.SRGBColorSpace;
+    this.webgl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.webgl.toneMappingExposure = 1.15;
+    this.webgl.shadowMap.enabled = true;
+    this.webgl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.shadowMaterial = new THREE.MeshBasicMaterial({
+      map: gradientTexture('rgba(0,0,0,.74)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
     });
-    this.barricade = barrier();
-    this.scene.add(this.barricade);
-    this.padViews = [];
-    this.fx = [];
+    this.hazeTexture = gradientTexture('rgba(255,255,255,.72)', 'rgba(255,255,255,0)');
+    this.projected = new THREE.Vector3();
     this.time = 0;
     this.shake = 0;
-    this.vector = new THREE.Vector3();
-    this.setupRoad();
-    this.resize();
-  }
-
-  setupRoad() {
-    const scenery = new THREE.Group();
-    this.scene.add(scenery);
-    const roadMap = roadTexture();
-    roadMap.wrapS = roadMap.wrapT = THREE.RepeatWrapping;
-    roadMap.repeat.set(2, 10);
-    const asphalt = block(scenery, PALETTE.road, 0, -0.095, -6, 14.2, 0.18, 50);
-    asphalt.material = new THREE.MeshStandardMaterial({ color: 0x7a8589, map: roadMap, roughness: 0.83 });
-    block(scenery, PALETTE.ground, 0, -0.38, -6.5, 66, 0.44, 49);
-    for (const side of [-1, 1]) {
-      block(scenery, PALETTE.shoulder, side * 7.65, -0.09, -6, 1.12, 0.16, 50);
-      block(scenery, PALETTE.paint, side * 6.83, 0.006, -6, 0.095, 0.013, 50);
-      block(scenery, 0x5f6260, side * 8.18, 0.14, -7, 0.25, 0.20, 48);
-      for (let index = 0; index < 10; index++) {
-        const z = 12 - index * 4.7;
-        block(scenery, 0x7a7e78, side * 8.25, 0.22, z, 0.26, 0.55, 0.21);
-        block(scenery, index % 2 ? 0x59605a : 0x676456, side * (9.4 + (index % 4) * 0.61), 0.03, z - 1.15, 0.36 + (index % 3) * 0.47, 0.22, 1.28).rotation.y = index * 1.2;
-      }
-      for (const z of [-28, -14, 7]) {
-        block(scenery, 0x374148, side * 8.65, 2.1, z, 0.16, 4.3, 0.18);
-        block(scenery, 0x505c61, side * 8.00, 4.12, z, 1.4, 0.14, 0.18);
-        block(scenery, PALETTE.amber, side * 7.43, 4.05, z, 0.45, 0.12, 0.29, 0.2, 1);
-      }
-      this.wreck(scenery, side * 8.3, side < 0 ? -7.9 : -16.6, side < 0 ? -0.33 : 0.22, side < 0 ? 0xa25334 : 0x3d6c70);
-    }
-    for (let z = 16; z >= -30; z -= 4) block(scenery, 0xceaf74, 0, 0.009, z, 0.13, 0.015, 1.65);
-    for (const [x, z, size] of [[-6.1, 9, 1.2], [6.1, 8.6, 1], [-6.1, -3.2, 0.73], [6.1, -8.9, 0.9]]) {
-      shadow(scenery, this.softShadow, x, z, size * 2.1, size * 1.65);
-      block(scenery, 0x4b5c54, x, size * 0.38, z, size, size * 0.76, size * 0.77, 0.4);
-      block(scenery, 0x71816b, x, size * 0.76, z, size * 1.02, size * 0.15, size * 0.8, 0.4);
-      block(scenery, PALETTE.amber, x, size * 0.4, z + size * 0.4, size * 0.35, size * 0.1, 0.035);
-    }
-    const stencil = graphic(512, 128, ctx => {
-      ctx.font = '900 44px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#b0a892a6';
-      ctx.fillText('S A F E   Z O N E', 256, 78);
-      ctx.fillRect(36, 91, 440, 4);
+    this.particles = [];
+    this.popups = [];
+    this.enemies = new Map();
+    this.drops = new Map();
+    this.light();
+    this.scenery();
+    this.player = character(this.scene, 'survivor', this.shadowMaterial);
+    this.demo = Array.from({ length: 15 }, (_, id) => {
+      const kind = id % 6 === 3 ? 'brute' : id % 4 === 2 ? 'runner' : 'walker';
+      return { id, kind, model: character(this.scene, kind, this.shadowMaterial) };
     });
-    const legend = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: stencil, transparent: true, depthWrite: false }));
-    legend.rotation.x = -Math.PI / 2;
-    legend.position.set(0, 0.018, 9.2);
-    legend.scale.set(6.2, 1.55, 1);
-    scenery.add(legend);
-    batchScenery(this.scene, scenery);
+    this.pads = game.pads.map(pad => this.makePad(pad));
   }
 
-  wreck(scenery, x, z, angle, color) {
-    const car = new THREE.Group();
-    scenery.add(car);
-    car.rotation.y = angle;
-    car.position.set(x, 0, z);
-    shadow(car, this.softShadow, 0, 0, 3.7, 5.6);
-    block(car, color, 0, 0.54, 0, 1.95, 0.69, 4.1, 0.56);
-    block(car, 0x27353b, 0, 1.05, -0.25, 1.61, 0.54, 1.88, 0.6);
-    block(car, color, 0, 1.34, -0.36, 1.61, 0.16, 1.43, 0.55);
-    block(car, 0x889a99, 0, 0.48, 2.1, 1.94, 0.15, 0.14, 0.7);
-    for (const side of [-1, 1]) {
-      block(car, 0xf6d094, side * 0.65, 0.64, 2.08, 0.39, 0.19, 0.09, 0.3, 0.48);
-      for (const axle of [-1.39, 1.38]) {
-        tube(car, 0x20262b, side * 0.93, 0.35, axle, 0.76, 0.34, 0.76).rotation.z = Math.PI / 2;
+  light() {
+    this.scene.add(new THREE.HemisphereLight(0xffdbbd, 0x586889, 1.9));
+    const keyLight = new THREE.DirectionalLight(0xffcc96, 2.35);
+    keyLight.position.set(-9, 15, -10);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    Object.assign(keyLight.shadow.camera, { left: -13, right: 13, top: 20, bottom: -12, far: 55 });
+    keyLight.shadow.normalBias = .07;
+    this.scene.add(keyLight);
+    const fill = new THREE.DirectionalLight(0x84cfff, 1.25);
+    fill.position.set(7, 8, 10);
+    this.scene.add(fill);
+  }
+
+  scenery() {
+    const random = seededRandom(951);
+    const world = group(this.scene);
+    box(world, shoulder, 0, -.53, -7, 22, .8, 45);
+    const asphalt = box(world, road, 0, -.24, -7, 12.35, .46, 45);
+    asphalt.receiveShadow = true;
+    box(world, 0x293d41, 0, -.023, 3.7, 11.65, .04, 9.4).receiveShadow = true;
+    for (let z = -27; z < 14; z += 3.8) {
+      box(world, 0x8d8071, 0, .012, z, .12, .021, 1.7);
+      for (const side of [-1, 1]) {
+        box(world, 0xd9aa6a, side * 5.97, .015, z, .09, .021, 3.55);
       }
     }
+    for (const side of [-1, 1]) {
+      box(world, 0x514a4b, side * 6.65, .06, -6.8, .95, .29, 43);
+      box(world, steel, side * 6.63, .56, -6.8, .13, .23, 43);
+      box(world, 0x252d35, side * 6.65, .36, -6.8, .09, .15, 43);
+      for (let z = -26; z <= 14; z += 2.4) {
+        box(world, 0x46474b, side * 6.63, .29, z, .29, .7, .28);
+        if (z % 5 < 2) box(world, amber, side * 6.55, .71, z, .17, .1, .28, 1);
+      }
+      for (let i = 0; i < 15; i++) {
+        const x = side * (8.4 + random() * 7);
+        const z = -29 + i * 3.1;
+        const w = 1.2 + random() * 3;
+        const h = .38 + random() * 4.2;
+        const prop = group(world, x, 0, z);
+        prop.rotation.y = random() * .95;
+        const concreteBlock = box(prop, i % 3 === 0 ? 0x52434a : 0x393944, 0, h / 2 - .1, 0, w, h, 2.3);
+        concreteBlock.castShadow = i % 3 === 0;
+        box(prop, 0x242a35, 0, h - .1, 0, w * .87, .16, 2.12);
+        for (let k = 1; k < h; k += .71) {
+          box(prop, k > 1 && i % 3 === 0 ? 0xe78b54 : 0x171e2a, 0, k, 1.17, w * .65, .11, .03, i % 3 === 0 ? 1 : 0);
+        }
+      }
+    }
+    for (let i = 0; i < 65; i++) {
+      const x = (random() - .5) * 12;
+      const z = random() * 43 - 29;
+      const fleck = box(world, i % 3 ? 0x414049 : 0x5c5455, x, .015, z, .11 + random() * .53, .02, .065 + random() * .34);
+      fleck.rotation.y = random() * 8;
+    }
+    this.wreck(world, -4.15, -18.1, -.28, 0x85524b);
+    this.wreck(world, 4.6, -12.1, .36, 0x48676e);
+    this.wreck(world, -7.6, 3, .28, 0x737273);
+    this.wreck(world, 7.8, -6.3, -.4, 0x6e595a);
+    this.wreck(world, 4.4, -23.9, -.31, 0x616459);
+    this.barricade(world);
+    this.gate(world);
+    this.perimeter = this.makePerimeter(world);
+    for (const [x, z, h] of [[-7.8, -15, 2.1], [8, -9, 1.2], [-7, 5, 1.8], [6, -23, 2.7], [0, -29, 3.1]]) {
+      const haze = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.hazeTexture, color: x > 0 ? 0xf3a282 : 0x7b91ae, transparent: true, depthWrite: false, opacity: .22,
+      }));
+      haze.position.set(x, h, z);
+      haze.scale.set(10, 5, 1);
+      world.add(haze);
+    }
+    this.embers = Array.from({ length: 30 }, () => {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.hazeTexture, color: ember, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      const x = (random() - .5) * 24;
+      const z = -26 + random() * 34;
+      const seed = random() * 9;
+      world.add(sprite);
+      return { sprite, x, z, seed };
+    });
+  }
+
+  wreck(parent, x, z, yaw, color) {
+    const car = group(parent, x, 0, z);
+    car.rotation.y = yaw;
+    box(car, 0x222630, 0, .31, 0, 1.84, .33, 3.4);
+    box(car, color, 0, .59, 0, 1.84, .49, 3.3).castShadow = true;
+    box(car, 0x263239, 0, .98, -.18, 1.55, .44, 1.59);
+    box(car, color, 0, 1.23, -.18, 1.52, .13, 1.52);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        const tire = cylinder(car, 0x191e26, side * .87, .27, end * 1.07, .36, .25, .36);
+        tire.rotation.z = Math.PI / 2;
+      }
+      box(car, 0xd36c52, side * .62, .62, -1.66, .31, .13, .055, 1);
+    }
+  }
+
+  barricade(parent) {
+    const barrier = group(parent, 0, 0, FIELD.barricadeZ + .27);
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 1.64;
+      box(barrier, 0x404a4e, x, .26, 0, 1.56, .53, .84);
+      box(barrier, concrete, x, .62, 0, 1.48, .37, .53).castShadow = true;
+      box(barrier, 0x222b33, x, .86, 0, 1.43, .12, .51);
+      for (let j = -2; j <= 2; j++) {
+        const stripe = box(barrier, j % 2 ? 0x2e3339 : amber, x + j * .249, .63, .288, .143, .31, .035);
+        stripe.rotation.z = -.43;
+      }
+      if (!(i % 2)) box(barrier, mint, x, .99, 0, .26, .12, .26, 2);
+    }
+  }
+
+  gate(parent) {
+    const gantry = group(parent, 0, 0, -18.9);
+    for (const side of [-1, 1]) {
+      box(gantry, 0x474955, side * 5.9, 1.95, 0, .47, 4.1, .51);
+      box(gantry, concrete, side * 5.9, .4, 0, .99, .8, .99);
+      box(gantry, ember, side * 5.9, 3.29, .29, .28, .27, .15, 2);
+    }
+    box(gantry, 0x535059, 0, 4.03, 0, 12.2, .42, .5);
+    box(gantry, 0x253438, 0, 3.47, .2, 4.2, .93, .18);
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#263836';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#78928a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(7, 7, 498, 114);
+    ctx.fillStyle = '#e0c08c';
+    ctx.font = 'bold 38px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('HIGHWAY  07', 256, 58);
+    ctx.font = '22px monospace';
+    ctx.fillText('QUARANTINE DISTRICT', 256, 94);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.09, .85), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }));
+    sign.position.set(0, 3.47, .306);
+    gantry.add(sign);
+  }
+
+  makePerimeter(parent) {
+    const rail = group(parent);
+    for (let x = -5.7; x <= 5.7; x += .59) {
+      box(rail, mint, x, .04, 0, .29, .022, .055, 1);
+    }
+    for (const x of [-5.7, 5.7]) {
+      box(rail, steel, x, .33, 0, .35, .65, .38);
+      box(rail, mint, x, .65, 0, .25, .14, .25, 2);
+    }
+    return rail;
+  }
+
+  makePad(pad) {
+    const platform = group(this.scene, pad.x, 0, pad.z);
+    cylinder(platform, 0x192929, 0, .045, 0, .91, .09, .91);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.75, .84, 32), new THREE.MeshBasicMaterial({ color: mint, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = .098;
+    platform.add(ring);
+    const corners = group(platform, 0, .11);
+    for (let i = 0; i < 4; i++) {
+      const axis = group(corners);
+      axis.rotation.y = i * Math.PI / 2;
+      box(axis, mint, 0, 0, .88, .39, .035, .07, 1);
+    }
+    if (pad.kind === 'turret') {
+      box(platform, steel, 0, .14, 0, .48, .06, .33);
+      box(platform, mint, 0, .16, .15, .14, .04, .29, 1);
+    } else {
+      box(platform, mint, 0, .15, 0, .49, .04, .105, 1);
+      box(platform, mint, 0, .15, 0, .105, .04, .49, 1);
+    }
+    const turret = group(platform);
+    cylinder(turret, 0x425963, 0, .32, 0, .5, .44, .5);
+    box(turret, steel, 0, .65, 0, .67, .39, .7);
+    box(turret, 0x263b49, 0, .74, .56, .23, .22, .77);
+    box(turret, amber, 0, .84, -.04, .36, .055, .33, 2);
+    turret.visible = false;
+    const label = document.createElement('div');
+    label.className = 'pad-label';
+    const name = document.createElement('span');
+    name.textContent = pad.label;
+    const cost = document.createElement('b');
+    label.append(name, cost);
+    this.labels.append(label);
+    return { platform, corners, ring, turret, label, cost };
   }
 
   resize() {
-    const { clientWidth: width, clientHeight: height } = this.canvas;
-    if (!width || !height) return;
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (!width || !height || (this.width === width && this.height === height)) return;
     this.width = width;
     this.height = height;
-    const aspect = width / height;
-    const halfWidth = Math.max(8.35, 12.9 * aspect);
-    const halfHeight = halfWidth / aspect;
-    Object.assign(this.camera, { left: -halfWidth, right: halfWidth, top: halfHeight, bottom: -halfHeight });
+    this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
-    this.renderer.setSize(width, height, false);
+    this.webgl.setSize(width, height, false);
   }
 
-  setupPads(pads) {
-    this.padViews = pads.map(pad => {
-      const root = new THREE.Group();
-      root.position.set(pad.x, 0, pad.z);
-      this.scene.add(root);
-      shadow(root, this.softShadow, 0, 0, 3.4, 3.3);
-      tube(root, PALETTE.metal, 0, 0.09, 0, 2.04, 0.17, 2.04, 0.5);
-      tube(root, 0x44605e, 0, 0.20, 0, 1.81, 0.08, 1.81, 0.48);
-      const halo = piece(root, ring, pad.color, 0, 0.25, 0, 0.90, 0.90, 1, 0.1, 0.9);
-      halo.rotation.x = -Math.PI / 2;
-      const tower = sentry();
-      root.add(tower.base);
-      const labels = Object.fromEntries(['open', 'built'].map(state => {
-        const tag = billboard(padLabel(pad.label, pad.cost, pad.color, state), 2.5, 0.81, 0, 0.66, 1.06);
-        root.add(tag);
-        return [state, tag];
-      }));
-      return { root, halo, labels, tower };
-    });
+  placeLabel(element, x, y, z) {
+    this.projected.set(x, y, z).project(this.camera);
+    const sx = (this.projected.x + 1) * this.width * .5;
+    const sy = (1 - this.projected.y) * this.height * .5;
+    element.style.transform = `translate3d(${sx}px,${sy}px,0) translate(-50%,-50%)`;
   }
 
-  placeActor(view, state, time, speed = 1) {
-    view.root.position.set(state.x, 0, state.z);
-    view.body.rotation.y = state.angle;
-    view.body.position.y = Math.abs(Math.sin(time * 11 * speed)) * 0.10 * state.moving;
-    view.legs[0].rotation.x = Math.sin(time * 11 * speed) * 0.66 * state.moving;
-    view.legs[1].rotation.x = -view.legs[0].rotation.x;
-    view.body.rotation.z = state.flash > 0 ? 0.12 : Math.sin(time * 4) * 0.023;
-  }
-
-  syncActors(game, title) {
-    this.titleActors.forEach((view, index) => {
-      view.root.visible = title;
-      if (title) this.placeActor(view, {
-        x: (index % 4 - 1.5) * 2.35 + Math.sin(index * 4) * 0.49,
-        z: -7.7 - Math.floor(index / 4) * 4.0 + Math.sin(this.time * 0.91 + index) * 0.4,
-        angle: Math.sin(index) * 0.32, moving: 0.52,
-      }, this.time + index * 0.27);
-    });
-    this.placeActor(this.actor, title ? { x: -0.4, z: 5.2, angle: 2.63 + Math.sin(this.time) * 0.12, moving: 0.14 } : game.player, this.time);
-    const active = new Set(game.enemies);
-    for (const [enemy, view] of this.enemyMeshes) {
-      if (active.has(enemy)) continue;
-      this.dynamic.remove(view.root);
-      this.enemyPool[enemy.type].push(view);
-      this.enemyMeshes.delete(enemy);
+  burst(x, y, z, color, count, speed) {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= 200) break;
+      const mesh = ball(this.scene, color, x, y, z, .07, .07, .07, 2);
+      const phase = Math.random() * Math.PI * 2;
+      const force = speed * (.35 + Math.random() * .65);
+      const life = .16 + Math.random() * .36;
+      const dx = Math.cos(phase) * force;
+      const dz = Math.sin(phase) * force;
+      this.particles.push({ mesh, life, total: life, dx, dz, dy: force * .7, size: .065 + Math.random() * .05 });
     }
+  }
+
+  shot(event) {
+    const y = event.turret ? .77 : 1.2;
+    const from = new THREE.Vector3(event.x + Math.sin(event.yaw) * .88, y, event.z + Math.cos(event.yaw) * .88);
+    const to = new THREE.Vector3(event.tx, 1.12 * event.scale, event.tz);
+    const length = from.distanceTo(to);
+    const tracer = box(this.scene, event.turret ? mint : amber, 0, 0, 0, .061, .061, length, 3);
+    tracer.position.copy(from).lerp(to, .5);
+    tracer.lookAt(to);
+    this.particles.push({ mesh: tracer, life: .059, total: .059 });
+    const flash = ball(this.scene, amber, from.x, y, from.z, .24, .17, .24, 3);
+    this.particles.push({ mesh: flash, life: .065, total: .065 });
+    this.burst(event.tx, 1.1 * event.scale, event.tz, event.turret ? mint : amber, 3, 2.5);
+  }
+
+  popup(event, text, className) {
+    if (this.popups.length >= 20) return;
+    const label = document.createElement('span');
+    label.textContent = text;
+    label.className = `float-label ${className}`;
+    this.labels.append(label);
+    this.popups.push({ label, x: event.x, z: event.z, life: .95 });
+  }
+
+  effect(event) {
+    switch (event.type) {
+      case 'shot': this.shot(event); break;
+      case 'kill':
+        this.burst(event.x, .9, event.z, ember, event.kind === 'brute' ? 14 : 8, 4.8);
+        this.popup(event, event.combo > 1 ? `+${event.points}  ×${event.combo}` : `+${event.points}`, 'points');
+        this.shake = Math.max(this.shake, event.kind === 'brute' ? .16 : .058);
+        break;
+      case 'cash': this.popup(event, `+$${event.value}`, 'money'); break;
+      case 'build':
+        this.burst(event.x, .4, event.z, mint, 21, 5.5);
+        this.popup(event, 'ONLINE', 'money');
+        this.shake = .15;
+        break;
+      case 'dash': this.burst(event.x, .25, event.z, mint, 8, 3.8); break;
+      case 'hurt':
+      case 'breach':
+        this.shake = .32;
+        this.burst(event.x, .6, event.z, ember, 8, 3.8);
+        break;
+    }
+  }
+
+  reset() {
+    for (const model of this.enemies.values()) this.scene.remove(model.person);
+    for (const mesh of this.drops.values()) this.scene.remove(mesh);
+    for (const particle of this.particles) this.scene.remove(particle.mesh);
+    for (const popup of this.popups) popup.label.remove();
+    this.enemies.clear();
+    this.drops.clear();
+    this.particles = [];
+    this.popups = [];
+    this.shake = 0;
+  }
+
+  syncUnits(game, ready) {
+    if (ready) {
+      pose(this.player, { x: 0, z: 1.5, yaw: Math.PI - Math.sin(this.time * 1.6) * .41 }, this.time, .2, true);
+    } else {
+      pose(this.player, game.player, this.time, game.player.moving, true);
+    }
+    for (const unit of this.demo) {
+      unit.model.person.visible = ready;
+      if (!ready) continue;
+      unit.x = Math.sin(unit.id * 2.4) * 4.55 + Math.sin(this.time + unit.id) * .18;
+      unit.z = -2.3 - ((unit.id * 1.39 - this.time * .52 + 120) % 15);
+      unit.yaw = Math.atan2(-unit.x * .25, 2.8);
+      pose(unit.model, unit, this.time, .76);
+    }
+    if (ready && Math.floor(this.time * 2.6) !== this.demoBeat) {
+      this.demoBeat = Math.floor(this.time * 2.6);
+      const target = this.demo[this.demoBeat % 7];
+      this.shot({ x: 0, z: 1.5, yaw: Math.atan2(target.x, target.z - 1.5), tx: target.x, tz: target.z, scale: 1 });
+    }
+
+    const live = new Set();
     for (const enemy of game.enemies) {
-      if (!this.enemyMeshes.has(enemy)) {
-        const view = this.enemyPool[enemy.type].pop() || actor(ENEMIES[enemy.type], this.softShadow);
-        this.dynamic.add(view.root);
-        this.enemyMeshes.set(enemy, view);
+      live.add(enemy.id);
+      let model = this.enemies.get(enemy.id);
+      if (!model) {
+        model = character(this.scene, enemy.kind, this.shadowMaterial);
+        this.enemies.set(enemy.id, model);
       }
-      this.placeActor(this.enemyMeshes.get(enemy), enemy, this.time + enemy.id * 0.41, enemy.type === 'runner' ? 1.45 : 1);
+      pose(model, enemy, this.time, enemy.stun > 0 ? .28 : 1);
+    }
+    for (const [id, model] of this.enemies) {
+      if (live.has(id)) continue;
+      this.scene.remove(model.person);
+      this.enemies.delete(id);
+    }
+    live.clear();
+    for (const drop of game.loot) {
+      live.add(drop.id);
+      let mesh = this.drops.get(drop.id);
+      if (!mesh) {
+        mesh = box(this.scene, mint, 0, 0, 0, .34, .15, .25, 2);
+        this.drops.set(drop.id, mesh);
+      }
+      mesh.position.set(drop.x, .25 + Math.sin(this.time * 6 + drop.id) * .08, drop.z);
+      mesh.rotation.y = this.time * 3.7 + drop.id;
+    }
+    for (const [id, mesh] of this.drops) {
+      if (live.has(id)) continue;
+      this.scene.remove(mesh);
+      this.drops.delete(id);
     }
   }
 
-  syncLoot(loot) {
-    const active = new Set(loot);
-    for (const [drop, mesh] of this.dropMeshes) {
-      if (active.has(drop)) continue;
-      this.dynamic.remove(mesh);
-      this.dropPool.push(mesh);
-      this.dropMeshes.delete(drop);
-    }
-    for (const drop of loot) {
-      if (!this.dropMeshes.has(drop)) {
-        const mesh = this.dropPool.pop() || new THREE.Group();
-        if (mesh.children.length === 0) {
-          block(mesh, 0x58b797, 0, 0, 0, 0.48, 0.39, 0.22, 0.43, 0.43);
-          block(mesh, 0xd0ffc2, 0, 0, 0.12, 0.14, 0.39, 0.04, 0.16, 0.85);
-        }
-        this.dynamic.add(mesh);
-        this.dropMeshes.set(drop, mesh);
-      }
-      const mesh = this.dropMeshes.get(drop);
-      mesh.position.set(drop.x, 0.48 + Math.sin(this.time * 5 + drop.id) * 0.14, drop.z);
-      mesh.rotation.set(0.23, this.time * 2.9 + drop.id, 0.13);
-    }
-  }
+  draw(game, dt) {
+    this.resize();
+    if (!this.width) return;
+    const ready = game.phase === 'ready';
+    const motion = game.phase === 'paused' ? 0 : dt;
+    this.time += motion;
+    this.shake = Math.max(0, this.shake - motion * 1.8);
+    const portrait = Math.min(this.camera.aspect, 1);
+    const distance = Math.max(1, .52 / portrait);
+    const shake = Math.sin(this.time * 103) * this.shake;
+    this.camera.position.set(shake, 14.5 * distance, 18.6 * distance);
+    this.camera.lookAt(shake * .35, 0, -3.1);
+    this.camera.updateMatrixWorld();
+    this.perimeter.position.z = (game.expanded ? FIELD.expandedFront : FIELD.front) - .2;
 
-  addEffects(events) {
-    for (const event of events) {
-      if (event.type === 'shot') {
-        this.fx.push({ ...event, life: 0.105, max: 0.105 });
-        continue;
-      }
-      if (!['kill', 'cash', 'build', 'damage'].includes(event.type)) continue;
-      const color = event.type === 'kill' ? '#ffb35d' : event.type === 'damage' ? '#ff6555' : '#91f4c4';
-      const count = event.type === 'build' ? 22 : event.type === 'kill' ? 12 : 6;
-      for (let index = 0; index < count; index++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.55 + Math.random() * 2.7;
-        const life = 0.22 + Math.random() * 0.42;
-        this.fx.push({ type: 'particle', x: event.x, z: event.z, y: 0.8, vx: Math.sin(angle) * speed,
-          vz: Math.cos(angle) * speed, vy: 1.2 + Math.random() * 3, color, life, max: life });
-      }
-      const label = event.type === 'kill' ? '+' + event.points + (event.combo > 2 ? '  ×' + event.combo : '') :
-        event.type === 'cash' ? '+$' + event.value : event.type === 'build' ? event.label + ' ONLINE' : '';
-      if (label) this.fx.push({ ...event, type: 'pop', label, color, life: 0.95, max: 0.95 });
-      this.shake = Math.max(this.shake, event.type === 'damage' ? 0.28 : event.type === 'build' ? 0.19 : event.variant === 'brute' ? 0.15 : 0);
-    }
-  }
-
-  project(x, y, z) {
-    this.vector.set(x, y, z).project(this.camera);
-    return [(this.vector.x * 0.5 + 0.5) * this.width, (0.5 - this.vector.y * 0.5) * this.height];
-  }
-
-  drawEffects(dt, title) {
-    if (this.effects.width !== this.width || this.effects.height !== this.height) {
-      this.effects.width = this.width;
-      this.effects.height = this.height;
-    }
-    const ctx = this.effects.getContext('2d');
-    ctx.clearRect(0, 0, this.width, this.height);
-    for (let index = 0; index < 21; index++) {
-      const x = (index * 91.7 + this.time * (9 + index % 3)) % (this.width + 32) - 16;
-      const y = (index * 107.9 - this.time * (13 + index % 5)) % this.height;
-      ctx.globalAlpha = 0.13 + (Math.sin(this.time * 2 + index) + 1) * 0.20;
-      ctx.fillStyle = index % 3 ? '#ffc276' : '#fff0c4';
-      ctx.fillRect(x, y < 0 ? y + this.height : y, index % 4 ? 2 : 3, 2);
-    }
-    const age = this.time * 2.9 % 1;
-    if (title && age < 0.29) {
-      const [x, y] = this.project(-0.12, 1.44, 4.1);
-      ctx.globalAlpha = (0.29 - age) * 2.4;
-      ctx.fillStyle = '#ffb55c';
-      ctx.beginPath();
-      ctx.arc(x, y, 7 + age * 23, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const effect of this.fx) {
-      effect.life -= dt;
-      if (effect.life <= 0) continue;
-      const fraction = effect.life / effect.max;
-      ctx.globalAlpha = fraction;
-      if (effect.type === 'shot') {
-        const dx = effect.tx - effect.x;
-        const dz = effect.tz - effect.z;
-        const gap = Math.hypot(dx, dz) || 1;
-        const [x, y] = this.project(effect.x + dx / gap * 0.8, effect.sentry ? 0.9 : 1.45, effect.z + dz / gap * 0.8);
-        const [tx, ty] = this.project(effect.tx, 1.4, effect.tz);
-        ctx.strokeStyle = effect.sentry ? '#9dfbe0' : '#ffbe64';
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-        ctx.fillStyle = '#fff3c4';
-        ctx.beginPath();
-        ctx.arc(x, y, 4 + fraction * 3, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (effect.type === 'particle') {
-        effect.x += effect.vx * dt;
-        effect.z += effect.vz * dt;
-        effect.y = Math.max(0.1, effect.y + effect.vy * dt);
-        effect.vy -= 8 * dt;
-        const [x, y] = this.project(effect.x, effect.y, effect.z);
-        ctx.fillStyle = effect.color;
-        ctx.fillRect(x, y, 1.5 + fraction * 3, 1.5 + fraction * 2);
-      } else {
-        const [x, y] = this.project(effect.x, 2.2 + (1 - fraction) * 1.8, effect.z);
-        ctx.font = '800 15px system-ui';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#161d22';
-        ctx.fillStyle = effect.color;
-        ctx.strokeText(effect.label, x, y);
-        ctx.fillText(effect.label, x, y);
+    this.syncUnits(game, ready);
+    for (const [i, visual] of this.pads.entries()) {
+      const pad = game.pads[i];
+      const affordable = game.cash >= pad.cost;
+      visual.turret.visible = pad.built && pad.kind === 'turret';
+      visual.turret.rotation.y = pad.yaw;
+      visual.corners.rotation.y = pad.progress * Math.PI * .5;
+      visual.ring.material.color.setHex(pad.built || affordable ? mint : amber);
+      visual.label.hidden = game.phase !== 'playing' || pad.built;
+      if (!visual.label.hidden) {
+        visual.label.classList.toggle('funded', affordable);
+        visual.cost.textContent = pad.progress ? `${Math.min(99, Math.floor(pad.progress * 100))}%` : `$${pad.cost}`;
+        this.placeLabel(visual.label, pad.x, .48, pad.z + .74);
       }
     }
-    ctx.globalAlpha = 1;
-    this.fx = this.fx.filter(effect => effect.life > 0);
-  }
 
-  render(game, dt, events, reducedMotion) {
-    const title = game.phase === 'title';
-    if (game.phase !== 'paused') this.time += dt;
-    if (!this.width || !this.height) return;
-    if (this.padViews.length === 0) this.setupPads(game.pads);
-    this.addEffects(events);
-    this.shake = Math.max(0, this.shake - dt * 2.2);
-    const shake = reducedMotion ? 0 : this.shake;
-    const focus = title ? -8.8 : -6.4 + Math.min(0, game.player.z) * 0.39;
-    this.camera.position.set(2.3 + Math.sin(this.time * 74) * shake, 26, focus + 30 + Math.cos(this.time * 63) * shake);
-    this.camera.lookAt(0, 0, focus);
-    this.barricade.position.z = game.front;
-    this.syncActors(game, title);
-    this.syncLoot(game.loot);
-    game.pads.forEach((pad, index) => {
-      const { root, halo, labels, tower } = this.padViews[index];
-      const locked = pad.id === 'forward' && !game.expanded;
-      root.visible = !locked;
-      halo.scale.setScalar(0.88 + Math.sin(this.time * 3.3 + index) * 0.035);
-      tower.base.visible = pad.built && (pad.id === 'turret' || pad.id === 'forward');
-      tower.head.rotation.y = pad.angle;
-      Object.entries(labels).forEach(([state, tag]) => { tag.visible = !title && state === (pad.built ? 'built' : 'open'); });
+    for (const { sprite, x, z, seed } of this.embers) {
+      const drift = (this.time * .35 + seed) % 3.8;
+      sprite.position.set(x + Math.sin(this.time * .5 + seed) * .5, .6 + drift, z);
+      sprite.scale.setScalar(.1 + seed * .021);
+      sprite.material.opacity = Math.sin(drift / 3.8 * Math.PI) * .85;
+    }
+    this.particles = this.particles.filter(particle => {
+      particle.life -= motion;
+      if (particle.life <= 0) {
+        this.scene.remove(particle.mesh);
+        return false;
+      }
+      if (particle.size) {
+        particle.mesh.position.x += particle.dx * motion;
+        particle.mesh.position.z += particle.dz * motion;
+        particle.mesh.position.y = Math.max(.055, particle.mesh.position.y + particle.dy * motion);
+        particle.dy -= 12 * motion;
+        particle.mesh.scale.setScalar(particle.size * (particle.life / particle.total + .2));
+      }
+      return true;
     });
-    this.renderer.render(this.scene, this.camera);
-    this.drawEffects(game.phase === 'paused' ? 0 : dt, title);
+    this.popups = this.popups.filter(popup => {
+      popup.life -= motion;
+      if (popup.life <= 0) {
+        popup.label.remove();
+        return false;
+      }
+      this.placeLabel(popup.label, popup.x, 1.7 + (1 - popup.life) * 1.5, popup.z);
+      popup.label.style.opacity = Math.min(1, popup.life * 2.8);
+      return true;
+    });
+    this.webgl.render(this.scene, this.camera);
   }
-
-  resetEffects() { this.fx.length = 0; this.shake = 0; }
 }
