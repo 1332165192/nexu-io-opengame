@@ -473,7 +473,7 @@ function defaultModeForRef(ref: CapabilityResourceRef): SuperAgentHandoffPayload
   }
 }
 
-function buildCompactResourceDirective(ref: CapabilityResourceRef): string {
+export function buildCompactResourceDirective(ref: CapabilityResourceRef): string {
   switch (ref.kind) {
     case 'motion-template':
       return `Use Motion Studio template "${ref.title}" (id="${ref.id}"). Read workflow "${ref.workflow || 'template'}" if needed, build an editable Motion project inspired by this template, and present it with opendesign_present(target="artifact", studio="motion", ...).`;

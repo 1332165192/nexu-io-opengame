@@ -1,5 +1,6 @@
 import { Button } from 'open-design-ui/button';
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
+import type { GalleryTemplate } from '../../../shared/catalog';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -22,12 +23,16 @@ const topBrandsLimit = 100;
 
 /** `maxItems` caps the shelf (home preview): no scroll loading, a "View all" button opens the library instead. */
 /** `tracking` says where the shelf sits: Motion Studio by default, the Explore home when it passes its own. */
-export function MotionTemplateShelf({ root, active, maxItems, tracking = { page: 'creative_studio', area: 'studio_bar' } }: {
+/** `onTemplates` receives the entries loaded so far (first page, then the full catalogue) so the page can reuse them. */
+export function MotionTemplateShelf({ root, active, maxItems, tracking = { page: 'creative_studio', area: 'studio_bar' }, onTemplates }: {
   root: RefObject<HTMLElement | null>; active: boolean; maxItems?: number; tracking?: { page: CreativePage; area: CreativeArea };
+  onTemplates?: (items: readonly GalleryTemplate[]) => void;
 }) {
   const { locale, t } = useI18n();
   const { openLibrary, workspace, switchingDisabled } = useWorkspaceChrome();
   const { catalog, firstPage, failed, retry } = useCoveredTemplates(locale, true, { showFirstPage: true });
+  const loaded = catalog ?? firstPage?.items;
+  useEffect(() => { if (loaded) onTemplates?.(loaded); }, [loaded, onTemplates]);
   const [collection, setCollection] = useState<TemplateCollection | null>(null);
   const [limit, setLimit] = useState(maxItems ?? batchSize);
   const [priority, setPriority] = useState<string | null>(null);
