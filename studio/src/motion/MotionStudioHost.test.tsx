@@ -238,7 +238,7 @@ it('shows the workspace without a separate rail on direct editor links', async (
   await waitForMount(() => container.querySelector('.om-home-topnav button[aria-label="账户菜单"]'), 'home top bar account menu');
   expect(container.querySelector('.om-app-sidebar-toggle')).toBeNull();
   expect(container.querySelector('.om-app-rail')).toBeNull();
-  expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(false);
+  expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(true);
   expect(container.querySelector('.om-home-topnav button[aria-label="账户菜单"]')).not.toBeNull();
 });
 
@@ -253,10 +253,6 @@ it.each([false, true])('restores the workspace from the Super Agent editor toolb
     const sidebar = container.querySelector<HTMLElement>('#om-project-navigation')!;
     const toolbarToggle = container.querySelector<HTMLElement>('.motion-project-navigation-trigger')!;
     const close = sidebar.querySelector<HTMLButtonElement>('[aria-label="关闭项目列表"]')!;
-    expect(sidebar.hasAttribute('inert')).toBe(automaticallyOpened);
-    expect(toolbarToggle.hidden).toBe(!automaticallyOpened);
-
-    if (!automaticallyOpened) act(() => close.click());
     expect(sidebar.hasAttribute('inert')).toBe(true);
     expect(toolbarToggle.hidden).toBe(false);
     const reopen = toolbarToggle.querySelector<HTMLButtonElement>('[aria-label="打开项目列表"]')!;
@@ -266,6 +262,10 @@ it.each([false, true])('restores the workspace from the Super Agent editor toolb
     act(() => reopen.click());
     expect(sidebar.hasAttribute('inert')).toBe(false);
     expect(toolbarToggle.hidden).toBe(true);
+
+    act(() => close.click());
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(toolbarToggle.hidden).toBe(false);
   } finally {
     parent.mockRestore();
   }
@@ -291,7 +291,7 @@ it.each([true, false])('preserves the desktop sidebar when opening and dismissin
   ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
   document.head.append(layoutStyle);
   render(false, <AssetImportMenu projectId="demo" importing={false} onUpload={vi.fn()} onImported={vi.fn()} />);
-  if (!expanded) openSidebar();
+  if (expanded) openSidebar();
   const sidebar = container.querySelector('.om-project-navigation')!;
   const editor = container.querySelector('.motion-studio-header');
   const assertLayout = () => {
@@ -367,7 +367,7 @@ it.each(['pinned', 'drawer', 'hover'] as const)('keeps the %s project list open 
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: surface === 'drawer' ? 700 : 1440 });
   await act(async () => render());
   const editor = container.querySelector('.motion-studio-header');
-  if (surface !== 'pinned') openSidebar();
+  if (surface !== 'hover') openSidebar();
   if (surface === 'hover') await hoverProjects();
   const selector = surface === 'pinned' ? '.om-project-navigation' : surface === 'drawer' ? '.motion-sidebar-drawer' : '.om-project-flyout';
   const sidebar = document.querySelector<HTMLElement>(selector)!;
@@ -387,8 +387,6 @@ it('toggles Projects and previews the searchable project list without expanding 
   const editor = container.querySelector('.motion-studio-header');
   const sidebar = container.querySelector('.om-project-navigation')!;
   const home = container.querySelector<HTMLButtonElement>('.motion-project-navigation-trigger button')!;
-  expect(home.getAttribute('aria-expanded')).toBe('true');
-  act(() => home.click());
   expect(sidebar.hasAttribute('inert')).toBe(true);
   expect(home.getAttribute('aria-expanded')).toBe('false');
   expect(document.querySelector('.om-project-flyout')).toBeNull();
@@ -419,7 +417,6 @@ it('dismisses the hover preview with Escape and preserves project switching guar
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   state.workspaceBusy = true;
   render();
-  openSidebar();
   await hoverProjects();
   const preview = document.querySelector('.om-project-flyout')!;
   expect(preview.querySelector<HTMLButtonElement>('.motion-session')!.disabled).toBe(true);
@@ -434,7 +431,6 @@ it('dismisses the hover preview with Escape and preserves project switching guar
 it.each(['panel', 'search'])('dismisses pointer departure unless the %s focus is an interactive control', async focus => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   render();
-  openSidebar();
   await hoverProjects();
   const preview = document.querySelector<HTMLElement>('.om-project-flyout')!;
   const focused = focus === 'search' ? preview.querySelector<HTMLElement>('input')! : preview;

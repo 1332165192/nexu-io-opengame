@@ -460,7 +460,7 @@ it('restores a rejected project history entry without losing the later Forward d
   expect(document.querySelector('[data-feedback-layer] [role=alert]')).not.toBeNull();
   editor.fail = false;
   await traverse(-1); expect(container.querySelector('[data-project]')?.getAttribute('data-project')).toBe(first);
-  await traverse(-1); expect(page().motion).toBe(true);
+  await traverse(-1); expect(page()).toMatchObject({ superAgent: true, superAgentMode: 'motion' });
   await traverse(2); expect(container.querySelector('[data-project]')?.getAttribute('data-project')).toBe(second);
 });
 
@@ -577,13 +577,13 @@ it('switches studios and restores a scene through history while retaining the ed
   await traverse(-1);
   expect(page().designScene).toBe('deck');
   await click('Motion Studio');
-  expect(page().motion).toBe(true);
-  expect(container.querySelector('main[aria-label="Motion templates"]')).toBeTruthy();
+  expect(page()).toMatchObject({ superAgent: true, superAgentMode: 'motion' });
+  expect(container.querySelector('.om-sa-motion-deck')).toBeTruthy();
   expect(container.querySelector('.motion-sidebar')).toBeNull();
   expect(container.querySelector('.motion-session-list [aria-current="page"]')).toBeNull();
   expect(container.querySelector<HTMLElement>('.motion-workspace-content')?.hidden).toBe(true);
   await click('Open Motion Editor');
-  expect(page().motion).toBe(false);
+  expect(page().superAgent).toBe(false);
   expect(container.querySelector('[aria-label="Editor draft"]')).toBe(draft);
   expect(location.hash).toContain('t=12');
 });
@@ -605,39 +605,28 @@ it('opens the Template library directly from sidebar Motion templates and return
   await click('Close template library');
   expect(page()).toMatchObject({ motion: false, templates: false, template: null });
   expect(container.querySelector<HTMLElement>('.motion-workspace-content')?.hidden).toBe(false);
-  expect(container.querySelector('#om-project-navigation')?.getAttribute('aria-hidden')).toBe('false');
+  expect(container.querySelector('#om-project-navigation')?.getAttribute('aria-hidden')).toBe('true');
   expect(container.querySelector('[aria-label="Editor draft"]')).toBe(draft);
   expect(draft.value).toBe('Keep this edit');
   expect(location.hash).toContain('t=12');
 });
 
-it('shows Motion Studio landing from the header, opens templates, and returns to the retained editor', async () => {
+it('opens Motion Studio directly in Super Agent motion mode and returns to the retained editor', async () => {
   await mount();
   const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]')!;
   draft.value = 'Keep this edit';
   await click('Motion Studio');
-  expect(page()).toMatchObject({ motion: true, templates: false });
+  expect(page()).toMatchObject({ superAgent: true, superAgentMode: 'motion', templates: false });
   expect(container.querySelector('#om-project-navigation')).toBeNull();
   expect(button('Open project list')).toBeUndefined();
-  expect(container.querySelector('main[aria-label="Motion templates"] .om-motion-hero h1')?.textContent).toBe('Everyone can make motion videos');
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Direct an editable Motion film');
+  expect(container.querySelectorAll('.om-sa-motion-deck button')).toHaveLength(6);
   // Unified top nav stays persistently visible alongside the docked workspace rail in studios.
   expect(container.querySelector('.om-app-sidebar')).not.toBeNull();
   expect(container.querySelector('.om-home-topnav')).not.toBeNull();
-  expect(fetcher.mock.calls.some(([input]) => {
-    const url = new URL(input, location.origin);
-    return url.pathname.endsWith('/template-catalog') && url.searchParams.get('category') === 'all';
-  })).toBe(true);
-  await click('Template library');
-  expect(page()).toMatchObject({ templates: true, templateCollection: null });
-  await traverse(-1);
-  expect(page()).toMatchObject({ motion: true, templates: false });
-  const template = container.querySelector<HTMLButtonElement>('[aria-label="Motion templates"] [data-template-id="product-promo"] button')!;
-  await act(async () => template.click());
-  expect(page()).toMatchObject({ motion: true, templates: false, template: 'product-promo' });
-  await traverse(-1);
   await click('Open Motion Editor');
   expect(container.querySelector<HTMLElement>('.motion-workspace-content')?.hidden).toBe(false);
-  expect(container.querySelector('#om-project-navigation')?.getAttribute('aria-hidden')).toBe('false');
+  expect(container.querySelector('#om-project-navigation')?.getAttribute('aria-hidden')).toBe('true');
   expect(container.querySelector('[aria-label="Editor draft"]')).toBe(draft);
   expect(draft.value).toBe('Keep this edit');
   expect(location.hash).toContain('t=12');
@@ -691,8 +680,8 @@ it('browses the complete Motion catalog in batches and filters by its existing t
     return Promise.resolve(Response.json({ items: firstPage ? entries.slice(0, 9) : entries.slice(9), next: firstPage ? 9 : null, catalogVersion: 'test' }));
   });
   const scrollToShelfEnd = stubShelfScrolling();
+  history.replaceState(null, '', firstUrl.replace('#', '&page=motion#'));
   await mount();
-  await click('Motion Studio');
   const shelf = container.querySelector('[aria-label="Motion templates"] .om-explore-shelf')!;
   const cards = () => [...shelf.querySelectorAll('[data-template-id]')];
   expect(shelf.querySelector('[role="status"]')?.textContent).toBe('19 templates');

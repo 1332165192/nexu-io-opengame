@@ -6138,24 +6138,27 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
     const moduleLabels = [...container.querySelectorAll('.om-sa-design-module-card')].map(el => el.textContent?.trim());
     expect(moduleLabels).toEqual([
       'Image design',
-      'Prototype',
       'Mobile App',
       'Slide deck',
-      'Document',
       'Website clone',
       'Live artifact',
+      'Prototype',
+      'Document',
       'WebGL',
     ]);
 
-    // Default active module is Image design with rich floating option pills
-    const topBar = container.querySelector('.om-sa-composer-top-bar')!;
-    expect(topBar).toBeTruthy();
-    expect(topBar.textContent).toContain('Image design');
-    expect(topBar.textContent).toContain('Text to image');
-    expect(topBar.textContent).toContain('GPT Image 1.5');
-    expect(topBar.textContent).toContain('Style & Mood');
-    expect(topBar.textContent).toContain('Reference');
-    expect(topBar.textContent).toContain('Brand Kit');
+    // Default active module is Image design with integrated in-composer controls
+    const activeDeckCard = container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]');
+    expect(activeDeckCard?.textContent?.trim()).toBe('Image design');
+    const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
+    const footerControls = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
+    expect(innerHead).toBeTruthy();
+    expect(footerControls).toBeTruthy();
+    expect(innerHead.textContent).toContain('Image design');
+    expect(footerControls.textContent).toContain('Text to image');
+    expect(footerControls.textContent).toContain('GPT Image 1.5');
+    expect(footerControls.textContent).toContain('Options');
+    expect(container.querySelector('.om-sa-mode-ideas[data-design-strip]')?.textContent).toContain('Try:');
     expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 
     const imageTabs = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tab')];
@@ -6192,12 +6195,11 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
     await act(async () => protoCard.click());
     await flushMore();
 
-    expect(topBar.textContent).toContain('HTML Design');
-    expect(topBar.textContent).toContain('Prototype');
-    expect(topBar.textContent).toContain('Responsive');
-    expect(topBar.textContent).toContain('Style & Theme');
-    expect(topBar.textContent).toContain('Brand Kit');
-    expect(topBar.textContent).toContain('Import from…');
+    expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('Prototype');
+    const htmlFooter = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
+    expect(htmlFooter.textContent).toContain('Responsive');
+    expect(htmlFooter.textContent).toContain('Style & Theme');
+    expect(htmlFooter.textContent).toContain('Options');
     expect(container.textContent).toContain('Fintech Interactive Landing');
     expect(container.textContent).not.toContain('3D Shader Stage');
     expect(container.querySelector('.om-sa-showcase-iframe-wrap .om-design-card-thumb iframe')?.getAttribute('src')).toContain('?thumb=1');
@@ -6209,8 +6211,8 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
     await act(async () => webglCard.click());
     await flushMore();
 
-    expect(topBar.textContent).toContain('WebGL');
-    expect(topBar.textContent).toContain('Particle field · Pointer');
+    expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('WebGL');
+    expect(container.querySelector('.om-sa-composer .om-sa-design-footer-controls')?.textContent).toContain('Particle field · Pointer');
     expect(getComposerEditor(container).getAttribute('data-placeholder')).toContain('WebGL');
     expect(container.textContent).toContain('Reactive particle hero');
     expect(container.textContent).toContain('3D Shader Stage');
@@ -6266,9 +6268,10 @@ it('switches HTML Design modules via floating pill dropdown and updates contextu
   });
   await flushMore();
 
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+  const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
+  const footerControls = () => container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
   const pickModule = async (currentPillText: string, nextModuleLabel: string) => {
-    const trigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes(currentPillText)) as HTMLButtonElement;
+    const trigger = [...innerHead.querySelectorAll('button')].find(b => b.textContent?.includes(currentPillText)) as HTMLButtonElement;
     expect(trigger).toBeTruthy();
     await act(async () => trigger.click());
     await flush();
@@ -6282,28 +6285,31 @@ it('switches HTML Design modules via floating pill dropdown and updates contextu
 
   // Mobile App -> automatically selects Mobile viewport
   await pickModule('Prototype', 'Mobile App');
-  expect(topBar.textContent).toContain('Mobile App');
-  expect(topBar.textContent).toContain('Mobile');
+  expect(innerHead.textContent).toContain('Mobile App');
+  expect(footerControls().textContent).toContain('Mobile');
 
   // Slide deck -> swaps Viewport pill for Slides · 8-12 pill
   await pickModule('Mobile App', 'Slide deck');
-  expect(topBar.textContent).toContain('Slides');
-  expect(topBar.textContent).not.toContain('Responsive');
+  expect(innerHead.textContent).toContain('Slide deck');
+  expect(footerControls().textContent).toContain('Slides');
+  expect(footerControls().textContent).not.toContain('Responsive');
 
   // Document -> shows A4 Portrait format pill
   await pickModule('Slide deck', 'Document');
-  expect(topBar.textContent).toContain('A4 Portrait');
+  expect(innerHead.textContent).toContain('Document');
+  expect(footerControls().textContent).toContain('A4 Portrait');
 
-  // Website clone -> promotes Reference URL pill immediately beside module selector + Faithful clone
+  // Website clone -> promotes Reference URL pill immediately beside module options + Faithful clone
   await pickModule('Document', 'Website clone');
-  const pillLabels = [...topBar.querySelectorAll('.om-sa-composer-top-pill')].map(el => el.textContent?.trim());
-  expect(pillLabels[1]).toContain('Website clone');
-  expect(pillLabels[2]).toContain('Reference URL');
-  expect(pillLabels[3]).toContain('Faithful clone');
+  expect(innerHead.textContent).toContain('Website clone');
+  const pillLabels = [...footerControls().querySelectorAll('.om-sa-composer-top-pill')].map(el => el.textContent?.trim());
+  expect(pillLabels[0]).toContain('Reference URL');
+  expect(pillLabels[1]).toContain('Faithful clone');
 
   // Live artifact -> shows KPI Dashboard pill
   await pickModule('Website clone', 'Live artifact');
-  expect(topBar.textContent).toContain('KPI Dashboard');
+  expect(innerHead.textContent).toContain('Live artifact');
+  expect(footerControls().textContent).toContain('KPI Dashboard');
 });
 
 it('configures rich Image design scene/style/lighting/background options and sends clean visible prompts with hiddenInstructions', async () => {
@@ -6333,17 +6339,19 @@ it('configures rich Image design scene/style/lighting/background options and sen
   });
   await flushMore();
 
-  // Default Design Studio entry opens on Image design with rich configuration pills
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
-  expect(topBar.textContent).toContain('Image design');
-  expect(topBar.textContent).toContain('GPT Image 1.5');
-  expect(topBar.textContent).toContain('Standard · 1×');
-  expect(topBar.textContent).toContain('Reference');
-  expect(topBar.textContent).toContain('Brand Kit');
+  // Default Design Studio entry opens on Image design with integrated composer controls
+  const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
+  const footerControls = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
+  expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe('Image design');
+  expect(innerHead.textContent).toContain('Image design');
+  expect(footerControls.textContent).toContain('Text to image');
+  expect(footerControls.textContent).toContain('GPT Image 1.5');
+  expect(footerControls.textContent).toContain('Standard · 1×');
+  expect(footerControls.textContent).toContain('Options');
   expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 
   // Pick Image scene -> Relight
-  const sceneTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Text to image')) as HTMLButtonElement;
+  const sceneTrigger = [...footerControls.querySelectorAll('button')].find(b => b.textContent?.includes('Text to image')) as HTMLButtonElement;
   await act(async () => sceneTrigger.click());
   await flush();
   const relightOption = [...document.querySelectorAll('.om-sa-game-choice-row')].find(
@@ -6351,19 +6359,21 @@ it('configures rich Image design scene/style/lighting/background options and sen
   ) as HTMLButtonElement;
   await act(async () => relightOption.click());
   await flushMore();
-  expect(topBar.textContent).toContain('Relight');
+  expect(footerControls.textContent).toContain('Relight');
 
-  // Pick Style & Mood -> Editorial + Neon + Transparent
-  const styleTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Style & Mood')) as HTMLButtonElement;
-  await act(async () => styleTrigger.click());
+  // Pick Style & Mood inside Options -> Editorial + Neon + Transparent
+  const optionsTrigger = [...footerControls.querySelectorAll('button')].find(b => b.textContent?.includes('Options')) as HTMLButtonElement;
+  await act(async () => optionsTrigger.click());
   await flush();
+  expect(document.body.textContent).toContain('Reference');
+  expect(document.body.textContent).toContain('Brand Kit');
   for (const label of ['Editorial', 'Neon', 'Transparent']) {
     const pill = [...document.querySelectorAll('.om-sa-popover-pill')].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
     expect(pill).toBeTruthy();
     await act(async () => pill.click());
     await flush();
   }
-  expect(topBar.textContent).toContain('Editorial · Neon');
+  expect(footerControls.querySelector('.om-sa-design-option-dot')).toBeTruthy();
 
   await typeInComposer(getComposerEditor(container), 'Neon product hero artwork');
   await flush();
@@ -6474,11 +6484,11 @@ it('preserves legacy website/deck/image requested modes, Explore more shortcuts,
     await flush();
   };
 
-  const cases: Array<{ mode: 'website' | 'deck' | 'document' | 'image'; designModule?: 'webgl'; expectedPill: string }> = [
-    { mode: 'website', expectedPill: 'Prototype' },
-    { mode: 'deck', expectedPill: 'Slide deck' },
-    { mode: 'document', expectedPill: 'Document' },
-    { mode: 'image', expectedPill: 'Image design' },
+  const cases: Array<{ mode: 'website' | 'deck' | 'document' | 'image'; designModule?: 'webgl'; expectedCard: string }> = [
+    { mode: 'website', expectedCard: 'Prototype' },
+    { mode: 'deck', expectedCard: 'Slide deck' },
+    { mode: 'document', expectedCard: 'Document' },
+    { mode: 'image', expectedCard: 'Image design' },
   ];
 
   for (const item of cases) {
@@ -6501,7 +6511,7 @@ it('preserves legacy website/deck/image requested modes, Explore more shortcuts,
       );
     });
     await flushMore();
-    expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain(item.expectedPill);
+    expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe(item.expectedCard);
   }
 
   // Queued handoff from Design Studio (WebGL template) opens Design Studio WebGL with attachment
@@ -6572,7 +6582,8 @@ it('opens Design Studio Image design from Explore more -> Generate image', async
   await act(async () => imageStarter.click());
   await flushMore();
 
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Image design');
+  expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe('Image design');
+  expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('Image design');
   expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 });
 
@@ -6918,7 +6929,7 @@ it('drives Image SSOT model switching, collapsible advanced parameters, paramete
   });
   await flushMore();
 
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+  const topBar = container.querySelector('.om-sa-design-footer-controls') ?? container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBar.textContent).toContain('Nano Banana 2');
 
   // Switch model to FLUX Schnell and verify SSOT primary pill adapts to FLUX output count
@@ -8966,7 +8977,7 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   await flushMore();
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Document');
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('A4 Portrait');
+  expect(container.querySelector('.om-sa-composer')?.textContent).toContain('A4 Portrait');
   expect(container.querySelector('.om-sa-showcase-tabs [data-active="true"]')?.textContent).toContain('Document');
   expect(container.textContent).toContain('Executive Finance Report');
 });

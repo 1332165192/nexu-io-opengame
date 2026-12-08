@@ -253,12 +253,16 @@ export function buildMarkdownPages(data) {
     '',
     `提交新需求：${wishlist.githubIssuesUrl}/new`,
     '',
-    '| 类别 | 需求 | 区域 | 状态 | 说明 |',
-    '| :--- | :--- | :--- | :--- | :--- |',
-    ...wishlist.items.map(
-      (w) =>
-        `| ${w.category === 'platform' ? '新平台' : 'SDK 能力'} | ${escMdProseCell(w.title)} | ${escMdProseCell(w.region)} | ${escMdProseCell(statusText(w.status))} | ${escMdProseCell(w.summary)} |`,
-    ),
+    ...(wishlist.items.length > 0
+      ? [
+          '| 类别 | 需求 | 区域 | 状态 | 说明 |',
+          '| :--- | :--- | :--- | :--- | :--- |',
+          ...wishlist.items.map(
+            (w) =>
+              `| ${w.category === 'platform' ? '新平台' : 'SDK 能力'} | ${escMdProseCell(w.title)} | ${escMdProseCell(w.region)} | ${escMdProseCell(statusText(w.status))} | ${escMdProseCell(w.summary)} |`,
+          ),
+        ]
+      : ['当前暂无已收录的候选许愿，欢迎直接提交你想支持的游戏平台或 SDK 能力。']),
     '',
   ].join('\n');
 
