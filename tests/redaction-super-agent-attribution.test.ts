@@ -8,7 +8,7 @@ import { pluginRoot } from '../hyperframes.ts';
 import { Phase1Service } from '../phase1.ts';
 import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
-import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../shared/super-agent.ts';
+import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../shared/pilot-errors.ts';
 import { createTracker, type PendingEvent } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
 import { superAgentHostContext } from '../tracking/host.ts';

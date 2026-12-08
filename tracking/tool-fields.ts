@@ -1,5 +1,5 @@
 import { templateEntries } from '../shared/template-attribution.ts';
-import { isPilotModelAuthFailedMessage } from '../shared/super-agent.ts';
+import { isPilotModelAuthFailedMessage } from '../shared/pilot-errors.ts';
 import { uuid } from './core.ts';
 import {
   actionSets,

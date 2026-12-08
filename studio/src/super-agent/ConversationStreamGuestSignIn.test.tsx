@@ -284,6 +284,30 @@ it('joins a pending account probe when a correlated popup callback arrives', asy
   }
 });
 
+it('syncs from the server after a correlated callback if its pending close probe was signed out', async () => {
+  let completeProbe!: (value: null) => void;
+  probeHostedAccountAfterSignIn.mockImplementation(() => new Promise(resolve => { completeProbe = resolve; }));
+  openAuthPopup.mockImplementation(async (_url, options) => {
+    void options!.verifySessionOnClose!();
+    return { kind: 'success' };
+  });
+  const listener = vi.fn();
+  window.addEventListener('motion:account-changed', listener);
+  try {
+    render('Build a simple puzzle game');
+    await flush();
+    await act(async () => { sendButton()!.click(); });
+    await flush();
+    expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
+    await act(async () => { completeProbe(null); });
+    await flush();
+    expect(syncHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener('motion:account-changed', listener);
+  }
+});
+
 it.each(['error', 'timeout'] as const)('shows an error for an active popup %s and allows retry', async kind => {
   openAuthPopup.mockResolvedValue({ kind });
   const { onError } = render('Build a simple puzzle game');

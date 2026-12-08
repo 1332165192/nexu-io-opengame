@@ -4,7 +4,8 @@ import { Dialog } from '@base-ui/react/dialog';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PILOT_MODEL_AUTH_FAILED_MESSAGE, type SuperAgentArtifact, type SuperAgentChat } from '../../../shared/super-agent';
+import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../../../shared/pilot-errors';
+import type { SuperAgentArtifact, SuperAgentChat } from '../../../shared/super-agent';
 import { I18nProvider, translate } from '../i18n/I18n';
 import { ComposerMentionMenu } from './ComposerMentionMenu';
 import { selectPrimaryDeliverableArtifact } from './ConversationStream';
@@ -261,7 +262,10 @@ describe('formatConsumerChatError and interrupted session error banner', () => {
     expect(formatConsumerChatError(newError, tZh)).toEqual({ summary: '云端模型服务鉴权失败。如果问题持续，请联系支持。' });
   });
 
-  it('renders the paused cloud model message even if a persisted error was classified as local auth', async () => {
+  it.each([
+    PILOT_MODEL_AUTH_FAILED_MESSAGE,
+    'The cloud model could not verify your account. Sign in again, then try again.',
+  ])('renders the paused cloud model message even if a persisted error was classified as local auth: %s', async error => {
     const chat: SuperAgentChat = {
       id: 'pilot-auth-error',
       title: 'Cloud task',
@@ -270,7 +274,7 @@ describe('formatConsumerChatError and interrupted session error banner', () => {
       reasoning: 'default',
       permissionMode: 'on-request',
       state: 'failed',
-      error: PILOT_MODEL_AUTH_FAILED_MESSAGE,
+      error,
       errorCode: 'AUTH_ERROR',
       createdAt: 1,
       updatedAt: 1,
