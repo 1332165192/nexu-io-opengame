@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "id": "doomsday-zombie-rush",
+    "title": "Doomsday Zombie Rush"
+  },
+  "files": [
+    {
+      "path": "assets/bg.jpg",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "2d35ddf6934e93b2e195d311a9c40e51533e3cd603ebc5174d17ee8bbd6f8e4d"
+    },
+    {
+      "path": "cover.webp",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "7b1e2e328d199bc312a1d1b95e5a26614c5d0694c44476bd7b6ebb366e8c5073"
+    },
+    {
+      "path": "index.html",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "c0db1d0d0aa76a324fa77145a0662d9b2712db3b4cce0443eaf684857a09a03b"
+    },
+    {
+      "path": "src/audio.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "665ae4d10e2affe973b272f129fd024ec545c08feccb98c70fa8f5cb61424cce"
+    },
+    {
+      "path": "src/config.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "9540548e86af4961f81655d986e96e63d74a44cfb3fa1ca4c05e78335fdfd114"
+    },
+    {
+      "path": "src/game.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "626ebeec8838de02845a7c9421a8ef08c168844e2957998ca397d9a71c244171"
+    },
+    {
+      "path": "src/main.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "b2ecf5f99e32e163004366abadb5bebe5e2c84e775803d2e8cfb765d05802901"
+    },
+    {
+      "path": "src/renderer.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "311fec4de0151047fa6392172c70574473359b4f5520a6f81c34b3f01109d8da"
+    },
+    {
+      "path": "style.css",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "8f4d4bc8408ccca8ad1f6466a05b636434e44b0fc417f296a31ef8f2497e7dfb"
+    },
+    {
+      "path": "vendor/LICENSE-three.txt",
+      "origin": "open-source-licensed",
+      "license": "MIT",
+      "category": "license",
+      "sha256": "4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454"
+    },
+    {
+      "path": "vendor/three.module.min.js",
+      "origin": "open-source-licensed",
+      "license": "MIT",
+      "category": "library",
+      "sha256": "08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7"
+    }
+  ]
+}

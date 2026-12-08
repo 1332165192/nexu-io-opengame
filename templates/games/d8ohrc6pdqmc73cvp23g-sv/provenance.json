@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "id": "d8ohrc6pdqmc73cvp23g-sv",
+    "title": "Catl"
+  },
+  "files": [
+    {
+      "path": "assets/bg.jpg",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "63091d7e8411672719e6e32781800d84542d1a8025d6e0daf89efd90dfbf8ee0"
+    },
+    {
+      "path": "assets/cat-banana.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "d063d4f83b2b5140146a7cd59f26b32f4c3fdbd005cac92c30a5a0fec445bf81"
+    },
+    {
+      "path": "assets/cat-crying.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "4109bc10b1d96cbe66383e691868eee731703241f8e24cf14511a847f05f791d"
+    },
+    {
+      "path": "assets/cat-miso.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "1a643a20e0d1d6e504544ad39c547d26eda4f0e5e70078d359bdbb46a07b8f7c"
+    },
+    {
+      "path": "assets/cat-nyan.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "6eac4a76aa881e080a99d471b91466207733aa8cc05f71c0674ba4fdcc7cd25a"
+    },
+    {
+      "path": "assets/cat-popcat.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "bf697e69eaf3b2caba04f8a16cca9ff92e239a284d875e50bbebdee326d01329"
+    },
+    {
+      "path": "assets/spark.png",
+      "origin": "original-generated-ai",
+      "license": "MIT",
+      "category": "image",
+      "sha256": "ac3509e57bb573bedc252d771988f82b79aef2c8539d7e42d1700f0b95c97624"
+    },
+    {
+      "path": "index.html",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "bafb5a88c8d54a0657254400fae01d1e5729b40887a681213e4476377e2fa5ff"
+    },
+    {
+      "path": "src/audio.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "7154bbd92d840524200abaa82aea970c6dab645e785b093f01aa2144a76a3e35"
+    },
+    {
+      "path": "src/config.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "50763df546b4250de8f01f4b3adcf23e54f12240a481fa01e3e3bb5085c50656"
+    },
+    {
+      "path": "src/game.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "3acb9519aacf96626958799d10b82ece55cda2bd77835642403c98dbdd98d9b5"
+    },
+    {
+      "path": "src/main.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "5328b35a938ec6b9c240deab9d7244e5910e284883b724b9fd3863dca7623d82"
+    },
+    {
+      "path": "src/renderer.js",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "e88eebf103ddd3c3a4e93d0c0e28954787070e7a5f7b34591a8792d6479cccaa"
+    },
+    {
+      "path": "style.css",
+      "origin": "original-authored",
+      "license": "MIT",
+      "category": "code",
+      "sha256": "002c6cb2fb32b299fb5f51d4912c5f9fd05e076b5808b22b978c67e9b81dd8ae"
+    }
+  ]
+}

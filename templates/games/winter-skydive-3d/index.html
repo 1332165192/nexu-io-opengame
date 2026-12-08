@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#112538">
+  <title>Winter Skydive 3D</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="stage" aria-label="Winter Skydive 3D">
+    <canvas id="flight" aria-label="Falling through an alpine valley"></canvas>
+    <div id="effects" aria-hidden="true"></div>
+    <div id="hud" hidden>
+      <div class="telemetry">
+        <div class="stat"><span>Score</span><strong id="score">0000</strong></div>
+        <div class="stat"><span>Altitude</span><strong id="altitude">178 <small>m</small></strong></div>
+        <div class="stat"><span>Rings</span><strong id="rings">0 / 7</strong></div>
+      </div>
+      <div id="cue" class="flight-cue" aria-hidden="true"><b id="cue-icon"></b><span id="cue-text"></span></div>
+      <div class="altitude-track" aria-hidden="true"><i id="altitude-fill"></i></div>
+      <div class="inflight-controls">
+        <button id="pause" type="button" aria-label="Pause" title="Pause"><span class="pause-icon" aria-hidden="true"></span></button>
+        <p id="flight-hint">Drag to steer</p>
+        <button id="sound" type="button" aria-label="Sound" aria-pressed="true" title="Toggle sound"><span class="sound-icon" aria-hidden="true"></span></button>
+      </div>
+    </div>
+
+    <section id="title-screen" class="screen title-screen" aria-labelledby="game-title">
+      <header class="title-heading">
+        <div class="club"><i aria-hidden="true"></i> Alpine Air Club</div>
+        <h1 id="game-title">WINTER <span>SKYDIVE <small>3D</small></span></h1>
+      </header>
+      <div class="glass launch">
+        <div class="course-row">
+          <button type="button" id="previous" class="arrow previous" aria-label="Previous stage"></button>
+          <div class="course">
+            <label for="course-select" id="course-meta">Stage 01 / 10 · Easy</label>
+            <div class="select-wrap"><select id="course-select" aria-label="Select stage"></select></div>
+          </div>
+          <button type="button" id="next" class="arrow next" aria-label="Next stage"></button>
+        </div>
+        <button type="button" id="play" class="primary"><i class="play-icon" aria-hidden="true"></i> Play</button>
+        <p class="instructions">Drag to steer through rings and land on the bullseye.</p>
+      </div>
+    </section>
+
+    <section id="overlay" class="screen scrim" aria-labelledby="result-title" hidden>
+      <div class="glass results">
+        <p id="result-meta" class="eyebrow"></p>
+        <h2 id="result-title"></h2>
+        <div id="result-stats" class="result-stats">
+          <div class="stat"><span>Score</span><strong id="result-score"></strong></div>
+          <div class="stat"><span>Rings</span><strong id="result-rings"></strong></div>
+          <div class="stat"><span id="result-metric-label">Best streak</span><strong id="result-metric"></strong></div>
+        </div>
+        <button id="result-primary" class="primary" type="button"></button>
+        <div class="result-actions">
+          <button id="retry" class="secondary" type="button">Retry</button>
+          <button id="courses" class="secondary" type="button">Stages</button>
+        </div>
+      </div>
+    </section>
+
+    <p id="renderer-error" class="glass error" role="alert" hidden>3D rendering requires WebGL 2. Enable hardware acceleration or open the game in a WebGL-capable browser.</p>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
