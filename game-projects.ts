@@ -1952,7 +1952,7 @@ export function normalizeSelfTestAssertions(raw: unknown, required = false): Arr
     });
   } else {
     for (const [key, value] of Object.entries(obj)) {
-      if (key === 'passed' || key === 'pass') continue;
+      if ((key === 'passed' || key === 'pass') && (!required || typeof value === 'boolean')) continue;
       pushItem(key, value);
     }
   }
