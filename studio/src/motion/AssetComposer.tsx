@@ -37,6 +37,7 @@ import { setPendingAttribution } from './entitlementAttribution';
 import { detectMonetizationGateFromError, openMonetizationGate, openResolutionGate } from './monetization/monetizationGateBus';
 import { StudioFreeGateCard } from './monetization/StudioFreeGateCard';
 import { send } from './reporting';
+import { getStudioRandomInspirations, pickNextRandomInspiration } from '../super-agent/studioPromptStarters';
 
 export interface AssetGuideExample { title: string; prompt: string; poster: string; clip?: string; posterAspect?: number }
 export interface AssetDraft { modality: Modality; prompt: string; capabilityOptions?: Record<string, string>; relight?: RelightChoices; videoChoices?: Record<string, string>; shotPreferences?: { aspect: string; duration?: number }; preferredModel?: string; model?: string; parameters?: Record<string, unknown>; target?: { asset: LibraryAsset; versionId: string }; guideExample?: AssetGuideExample; references: { reference: AssetReference; name: string }[] }
@@ -50,7 +51,7 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
   onUploadFiles?: (files: File[], source?: 'drop' | 'paste') => void; uploadingReferences?: boolean;
   onCreated: (job: GenerationJob) => void; onResume?: (job: GenerationJob) => Promise<void>; onError: (message: string) => void; onInfo?: (message: string) => void; onClose: () => void;
 }) {
-  const { t } = useI18n(), { openModelSettings, openProviderSettings, openAccountSettings, openSubscriptionSettings } = useWorkspaceChrome();
+  const { t, locale } = useI18n(), { openModelSettings, openProviderSettings, openAccountSettings, openSubscriptionSettings } = useWorkspaceChrome();
   const trackingPage = studio ? 'creative_studio' as const : 'assets' as const;
   const studioId = studio?.destination.studio.id;
   const effectiveStudioId = studioId ?? 'assets';
@@ -71,6 +72,26 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
   const videoFeatureRule = videoFeature ? videoFeatures[videoFeature] : undefined;
   const activeCapabilityId = feature ?? videoFeature ?? scene?.id;
   const promptId = useId();
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const lastRandomPromptRef = useRef<string | null>(null);
+  const mediaRandomInspirations = useMemo(
+    () => getStudioRandomInspirations(
+      draft.modality === 'video'
+        ? 'video'
+        : draft.modality === 'audio'
+          ? (scene?.id === 'speech' ? 'speech' : scene?.id === 'sfx' ? 'sfx' : 'music')
+          : 'image',
+      locale,
+    ),
+    [draft.modality, scene?.id, locale],
+  );
+  const handlePickRandomMediaStarter = () => {
+    const picked = pickNextRandomInspiration(mediaRandomInspirations, draft.prompt, lastRandomPromptRef.current);
+    if (!picked) return;
+    lastRandomPromptRef.current = picked;
+    setDraft(current => ({ ...current, prompt: picked }));
+    promptRef.current?.focus();
+  };
   const libraryCatalog = useMediaCatalog(active && !studio);
   const { catalog: gateway, failed, retry } = studio?.catalog ?? libraryCatalog;
   const runtimeCapabilities = gateway?.capabilities ?? defaultCapabilities;
@@ -349,13 +370,19 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
     onChange: event => setDraft({ ...draft, prompt: event.target.value }),
   };
   const promptField = mediaWorkspace ? <div className="om-label">
-    <label className="om-eyebrow" htmlFor={promptId}>{t('Detailed description')}</label>
+    <div className="om-creation-row">
+      <label className="om-eyebrow" htmlFor={promptId}>{t('Detailed description')}</label>
+      <Button type="button" variant="plain" className="om-nav-item" onClick={handlePickRandomMediaStarter}><RemixIcon name="sparkling-line" size={14} /><span>{t('Random inspiration')}</span></Button>
+    </div>
     <div className="om-field" data-form-field="intrinsic">
-      <FieldTextarea {...promptInput} appearance="embedded" className="om-media-prompt" />
+      <FieldTextarea ref={promptRef} {...promptInput} appearance="embedded" className="om-media-prompt" />
     </div>
   </div> : <div className="om-creation-prompt">
-    <label className="om-eyebrow" htmlFor={promptId}><RemixIcon name="pen-nib-line" size={14} />{t(speechPrompt ? 'Speech text' : 'Your idea')}</label>
-    <textarea {...promptInput} />
+    <div className="om-creation-row">
+      <label className="om-eyebrow" htmlFor={promptId}><RemixIcon name="pen-nib-line" size={14} />{t(speechPrompt ? 'Speech text' : 'Your idea')}</label>
+      <Button type="button" variant="plain" className="om-nav-item" onClick={handlePickRandomMediaStarter}><RemixIcon name="sparkling-line" size={14} /><span>{t('Random inspiration')}</span></Button>
+    </div>
+    <textarea ref={promptRef} {...promptInput} />
     {!scene && (maximumReferences > 0 || draft.references.length > 0) && references}
     {!mediaWorkspace && <div className="om-creation-prompt-footer">
       <span className="om-eyebrow">{t(draft.references.length ? 'References stay linked to their versions' : 'Start with a few words. Make it your own.')}</span>

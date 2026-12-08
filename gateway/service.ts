@@ -173,7 +173,7 @@ const CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS = 2_000;
 const DEFAULT_AGENT_PROBE_GRACE_MS = 120_000;
 const DEFAULT_CLOUD_CATALOG_TTL_MS = 5 * 60_000;
 /** Bump whenever parsed Cloud media model fields change so upgraded installs refresh stale caches once automatically. */
-const CLOUD_CATALOG_SCHEMA_VERSION = 2;
+const CLOUD_CATALOG_SCHEMA_VERSION = 4;
 const CLOUD_MISS_RECHECK_COOLDOWN_MS = 30_000;
 const DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS = 10 * 60_000;
 const CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES = new Set<string>([
@@ -981,7 +981,6 @@ export class ModelGateway {
           maxInputImages: live.maxInputImages,
           nativeOptions: live.nativeOptions,
           ...(live.limits ? { limits: live.limits } : {}),
-          ...(live.schemaVoices?.length ? { schemaVoices: live.schemaVoices } : {}),
           ...(live.description ? { description: live.description } : {}),
           ...(live.recommendedCapabilities?.length ? { recommendedCapabilities: live.recommendedCapabilities } : {}),
         } : {}),

@@ -53,7 +53,7 @@ import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalo
 import { ORIGINAL_SKIN_ID, buildRemixStateInput, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy, remixTemplateFor } from '../motion/game/gameSkins';
 import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
-import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
+import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
 import { buildWaitTitleFrom, finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
@@ -757,10 +757,6 @@ export function SuperAgentWorkspace({
     [previewArtifacts],
   );
   const activeChatRunning = activeChat?.state === 'running' || activeChat?.state === 'waiting';
-  const gameEdit = useMemo(
-    () => (activeChatRunning && activeChat ? gameEditProgress(activeChat.messages) : null),
-    [activeChatRunning, activeChat],
-  );
   const previewBrowserSessionIdRef = useRef(
     `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
       .toLowerCase()
@@ -3584,7 +3580,6 @@ export function SuperAgentWorkspace({
               previewBrowserSessionId={previewBrowserSessionIdRef.current}
               localPreviewArtifactIds={localPreviewArtifactIds}
               chatRunning={activeChatRunning}
-              gameEdit={gameEdit}
               workingDir={activeChat?.workingDir}
               artifacts={viewerArtifacts}
               openTabIds={openTabIds}

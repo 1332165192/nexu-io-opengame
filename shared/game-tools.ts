@@ -65,10 +65,12 @@ export const gameTools = [
       version:{type:'string',pattern:'^\\d+\\.\\d+\\.\\d+$'}, desc:{type:'string',maxLength:200},
       confirmMissing:{type:'boolean'}, present:{type:'boolean'} },['id','action']), annotations:externalDestructiveActionAnnotations },
   { name:'openmotion_game_tune', title:'OpenMotion · Live Game Tuning',
-    description:'Inspect or live-tune numeric and boolean feel parameters declared in a game\'s tuning.json without reloading the preview or rewriting source JS. Use action="get" to inspect schema/current values, action="apply_draft" with patch (and optional focusIds/note) to push live values and render an inline focused tuning card in chat, action="propose_presets" to offer 2–3 named feel presets for instant A/B testing, action="commit" to save tuning.json atomically to disk, or action="reset" to restore saved values.',
+    description:'Inspect or live-tune numeric and boolean feel parameters declared in a game\'s tuning.json without reloading the preview or rewriting source JS. Use action="get" to inspect schema/current values, action="apply_draft" with patch (and optional focusIds/note) to push live values and render an inline focused tuning card in chat, action="propose_presets" to offer 2–3 named feel presets for instant A/B testing, action="commit" to save tuning.json atomically to disk, or action="reset" to restore saved values. For supported Remix templates or copies, action="mechanic" reads presets and action="mechanic_verify" checks replays and proposed numbers without saving.',
     inputSchema:object({
       id,
-      action:{enum:['get','apply_draft','propose_presets','commit','reset']},
+      action:{enum:['get','apply_draft','propose_presets','commit','reset','mechanic','mechanic_verify']},
+      params:{type:'object',additionalProperties:{type:'number'},description:'Remix parameter values for mechanic_verify.'},
+      simulateBroken:{type:'boolean',description:'Inject a simulated rule failure into the mechanic report.'},
       patch:{type:'object',additionalProperties:{oneOf:[{type:'number'},{type:'boolean'}]},description:'Parameter id to target value map (clamped to tuning.json min/max).'},
       focusIds:{type:'array',maxItems:8,items:{type:'string',maxLength:64},description:'Focused 2–5 parameter ids to surface in the inline chat tuning card.'},
       presets:{type:'object',additionalProperties:{type:'object',properties:{label:{type:'string',minLength:1,maxLength:48},description:{type:'string',maxLength:160},values:{type:'object',additionalProperties:{oneOf:[{type:'number'},{type:'boolean'}]}}},required:['label','values'],additionalProperties:false},description:'Named feel presets for instant A/B switching.'},
@@ -221,7 +223,7 @@ export function normalizePlaytestScripts(rawScripts: unknown, singleClient: bool
 export function gameToolAnnotations(name: string, args: unknown) {
   if (name === 'openmotion_game_tune') {
     const action = (args as { action?: unknown } | null)?.action;
-    return action === 'get' ? reads : destructiveActionAnnotations;
+    return ['get', 'mechanic', 'mechanic_verify'].includes(String(action)) ? reads : destructiveActionAnnotations;
   }
   if (name !== 'openmotion_game_wechat') return undefined;
   const action = (args as { action?: unknown } | null)?.action;
