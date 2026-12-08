@@ -252,6 +252,15 @@ describe('ComposerMentionMenu command localization', () => {
 });
 
 describe('formatConsumerChatError and interrupted session error banner', () => {
+  it('does not instruct signed-in users to sign in again for a persisted Pilot model authentication failure', () => {
+    const oldError = 'The cloud model could not verify your account. Sign in again, then try again.';
+    const newError = 'The cloud model could not be authorized. Contact support if the problem persists.';
+    const tEn = (msg: string) => translate('en', msg);
+    const tZh = (msg: string) => translate('zh-CN', msg);
+    expect(formatConsumerChatError(oldError, tEn)).toEqual({ summary: newError });
+    expect(formatConsumerChatError(newError, tZh)).toEqual({ summary: '云端模型服务鉴权失败。如果问题持续，请联系支持。' });
+  });
+
   it('localizes known interrupted-session errors in zh-CN, preserves en, and passes custom errors through untouched', async () => {
     const interruptedError = 'Agent session was interrupted. Send a message to continue.';
     const turnInterruptedError = 'Agent interrupted the turn before finishing. Click Continue to resume.';

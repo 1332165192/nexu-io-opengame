@@ -3,6 +3,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { editorProjectIdFromPath } from '../../../shared/spa-routes';
 import {
+  PILOT_MODEL_AUTH_FAILED_MESSAGE,
   describeSuperAgentApproval,
   gameValidationPassed,
   matchesSuperAgentMonetizationError,
@@ -484,6 +485,10 @@ function stripRedundantMotionEditorLinks(text: string, deliverables: SuperAgentA
 
 export function formatConsumerChatError(rawError: string, t: Translate): { summary: string; detail?: string } {
   const trimmed = rawError.trim();
+  // Conversations persisted before OPEND-6438 may still contain the old misleading message.
+  if (trimmed === 'The cloud model could not verify your account. Sign in again, then try again.') {
+    return { summary: t(PILOT_MODEL_AUTH_FAILED_MESSAGE) };
+  }
   if (/thread\s+[0-9a-f-]+\s+already has an active writer/i.test(trimmed)) {
     return {
       summary: t('The previous step is still wrapping up in the background. Click Continue in a moment to resume.'),
