@@ -926,20 +926,21 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
     const showDockRefTile = Boolean(showReferenceSection && attachableReferences > 0);
     const hasDockCapabilityControls = Boolean(feature === 'relight' || (!feature && !videoFeatureRule && capabilityControls.length > 0));
     const hasDockNotices = Boolean(providerNotice || unconfiguredPreferred || accountNotIncluded || (studio && gateway && !available.length && compatible.length > 0) || (gateway && modelId && !selected) || unknownReferences || cloudModelMissing || (accountGuide === 'upgrade'));
+    const hasDockAboveTray = Boolean(hasDockNotices || hasDockCapabilityControls || showDockReferenceStrip);
     return <aside className="om-asset-composer om-creation-surface om-image-dock-composer" data-active={active} data-mode={mode} data-layout="dock"
       data-form-surface="subtle" aria-label={t('Create asset')}
       onDragOver={handleComposerDragOver} onDrop={handleComposerDrop}>
-      {dockHeader && <div className="om-image-dock-scenes">{dockHeader}</div>}
-      {hasDockNotices && (
+      {hasDockAboveTray && (
         <div className="om-dock-above-tray">
+          {hasDockCapabilityControls && <div className="om-dock-capability-bar">{renderCapabilityControls()}</div>}
+          {showDockReferenceStrip && renderReferenceSection()}
           {providerNotice}
           {setup}
           {(unknownReferences || cloudModelMissing) && modelNotice}
         </div>
       )}
+      {dockHeader && <div className="om-image-dock-scenes">{dockHeader}</div>}
       <div className="om-image-dock-card" data-dragging={draggingFiles || undefined}>
-        {hasDockCapabilityControls && <div className="om-dock-capability-bar">{renderCapabilityControls()}</div>}
-        {showDockReferenceStrip && renderReferenceSection()}
         <div className="om-dock-body">
           <div className="om-dock-main">
             <div className="om-dock-prompt-row">
