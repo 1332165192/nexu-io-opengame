@@ -17,6 +17,10 @@ import {
   createMcpHttpRoutes,
 } from '../../src/mcp/index.ts';
 const KERNEL_NAMES = ['opendesign_project_read', 'opendesign_verify', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_publish'];
+const MOTION_NAMES = [
+  'openmotion_get_skill', 'openmotion_get_template', 'openmotion_create_project', 'openmotion_edit_project',
+  'openmotion_get_project', 'openmotion_open_preview', 'openmotion_export_request',
+];
 
 const SECRET = '0'.repeat(32);
 const GAME_ID = 'game-1';
@@ -43,6 +47,7 @@ function makeConfig(): AppConfig {
 function seedGrant(store: InMemoryAuthStore, claims: PilotTurnClaims): void {
   store.pilotTurnGrants.set(claims.turnId, {
     ...claims,
+    gameId: claims.gameId ?? null,
     refreshNonceHash: '0'.repeat(64),
     generation: 0,
     rotatedAt: null,
@@ -54,19 +59,20 @@ function seedGrant(store: InMemoryAuthStore, claims: PilotTurnClaims): void {
 
 type BridgeCall = { claims: PilotTurnClaims; call: { name: string; args: Record<string, unknown>; revision: string } };
 
-function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: Error } = {}) {
+function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: Error; gameless?: boolean } = {}) {
   const config = makeConfig();
   const store = new InMemoryAuthStore();
   const tenant = store.seedWorkspace({ displayName: 'Pilot Tester' });
   const claims: PilotTurnClaims = {
     workspaceId: tenant.workspace.id,
     userId: tenant.user.id,
-    gameId: GAME_ID,
+    ...(options.gameless ? {} : { gameId: GAME_ID }),
     chatId: 'chat-1',
     turnId: 'turn-1',
   };
   const activeChecks: PilotTurnClaims[] = [];
   const bridgeCalls: BridgeCall[] = [];
+  const motionCalls: Array<{ name: string; auth: AuthContext; args: Record<string, unknown> }> = [];
   const withBridge = options.withBridge ?? true;
   const auth = {
     config,
@@ -80,7 +86,18 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
         }
       : {}),
   };
+  const motion = (name: string) => async (auth: AuthContext, args: Record<string, unknown>) => {
+    motionCalls.push({ name, auth, args });
+    return { ok: true, name };
+  };
   const dispatcher = new McpToolDispatcher(config, {
+    catalog: {
+      listTemplates: motion('listTemplates'),
+      getTemplate: motion('getTemplate'),
+      listSkills: motion('listSkills'),
+      getSkill: motion('getSkill'),
+    },
+    exports: { exportRequest: motion('exportRequest'), exportCancel: motion('exportCancel') },
     pilotGames: {
       async callGameTool(c, call) {
         bridgeCalls.push({ claims: c, call });
@@ -92,7 +109,7 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
   seedGrant(store, claims);
-  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls };
+  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls, motionCalls };
 }
 
 async function rpc(
@@ -233,7 +250,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
   it('keeps the Pilot turn contract separate from the hosted project and media tools available to a PAT', async () => {
     const { app, token, store, tenant, bridgeCalls } = setup();
     const pilotNames = await listToolNames(app, token);
-    assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES].sort());
+    assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES, ...MOTION_NAMES].sort());
 
     const pat = await createPat(
       store,
@@ -261,12 +278,34 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('rejects media, asset-library and other non-game tools in a Pilot turn with 404', async () => {
     const { app, token, bridgeCalls } = setup();
-    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_open_preview', 'openmotion_game_write_files', 'openmotion_game_get', 'opendesign_file_write', 'opendesign_capability_run']) {
+    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_list_skills', 'openmotion_import_assets', 'openmotion_game_write_files', 'openmotion_game_get', 'opendesign_file_write', 'opendesign_capability_run']) {
       const body = await callTool(app, token, name, {});
       assert.equal(body.result.isError, true, name);
       assert.equal(body.result.structuredContent.error?.status, 404, name);
     }
     assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('gives every turn the Motion Skill, template, project and export tools (OPEND-6350)', async () => {
+    const { app, token, bridgeCalls, motionCalls } = setup();
+    const skill = await callTool(app, token, 'openmotion_get_skill', { skillId: 'brand-promo' }, null);
+    assert.equal(skill.result.isError, undefined);
+    const exported = await callTool(app, token, 'openmotion_export_request', { projectId: '00000000-0000-4000-8000-000000000001', requestId: 'req-1' }, null);
+    assert.equal(exported.result.isError, undefined, JSON.stringify(exported.result.structuredContent));
+    assert.deepEqual(motionCalls.map(call => [call.name, call.auth.authMethod]), [['getSkill', 'pilot_turn'], ['exportRequest', 'pilot_turn']]);
+    assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('lists only the Motion tools and refuses game tools in a conversation without a game', async () => {
+    const { app, token, bridgeCalls, activeChecks } = setup({ gameless: true });
+    assert.deepEqual((await listToolNames(app, token)).sort(), [...MOTION_NAMES].sort());
+    assert.equal(activeChecks[0]?.gameId, undefined);
+    const body = await callTool(app, token, 'opendesign_project_read', { ...project, action: 'get' });
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent.error?.status, 404);
+    assert.equal(bridgeCalls.length, 0);
+    const skill = await callTool(app, token, 'openmotion_get_skill', { skillId: 'brand-promo' }, null);
+    assert.equal(skill.result.isError, undefined);
   });
 
   it('requires the X-Shelf-Revision header without calling the bridge', async () => {

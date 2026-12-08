@@ -92,6 +92,21 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
   });
 
+  it('issues and refreshes the tokens of a turn without a game, which cannot name one (OPEND-6350)', async () => {
+    const store = new InMemoryAuthStore();
+    const { gameId: _gameId, ...gameless } = CLAIMS;
+    const first = await issuePilotTurnTokens(store, SECRET, gameless);
+    assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)?.gameId, null);
+    assert.deepEqual(verifyPilotTurnToken(first.accessToken, SECRET), gameless);
+    const second = await refreshPilotTurnTokens(store, SECRET, first.refreshToken, active);
+    assert.deepEqual(verifyPilotTurnToken(second.accessToken, SECRET), gameless);
+    assert.equal(await isPilotTurnGrantLive(store, gameless), true);
+    assert.equal(await isPilotTurnGrantLive(store, CLAIMS), false);
+    const refresh = verifyPilotTurnRefreshToken(second.refreshToken, SECRET)!;
+    const withGame = signPilotTurnRefreshToken({ ...refresh, gameId: 'game-1' }, SECRET);
+    await invalidGrant(refreshPilotTurnTokens(store, SECRET, withGame, active), /invalid or expired/);
+  });
+
   it('refuses an earlier refresh token right after a rotation without revoking the turn', async () => {
     const store = new InMemoryAuthStore();
     const first = await issuePilotTurnTokens(store, SECRET, CLAIMS);

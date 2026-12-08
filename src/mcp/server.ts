@@ -20,7 +20,7 @@ import {
 import { CloudError } from '../contracts/errors.ts';
 import { canDiscoverExternalGameTool, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { formatErrorResult, type McpToolDispatcher } from './tool-dispatcher.ts';
-import { pilotTurnGameTools } from './pilot-game-kernel.ts';
+import { pilotTurnTools } from './pilot-turn-tools.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 export interface McpSessionState {
@@ -150,15 +150,21 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     ...(options.dispatcher.supportsGameCustomize ? [gameCustomizeTool] : []),
     ...extensions,
   ]);
-  // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
-  // assets itself and writes them into the game project, so media and asset-library tools are not offered.
+  // A cloud Pilot turn gets the Motion Skill, template, project and export tools (OPEND-6350), plus the workspace
+  // game tools for its one game when the conversation has one (OPEND-6188). Pilot generates media itself, so media
+  // and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
-  const tools = options.hostedOpenGame ? discoverExternalTools(options.auth) : pilotTurn ? pilotTurnGameTools : registry.tools;
+  const tools = options.hostedOpenGame
+    ? discoverExternalTools(options.auth)
+    : pilotTurn ? pilotTurnTools(registry.tools, pilotTurn) : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = (pilotTurn
     ? [
         envLine,
-        `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`,
+        'Motion tools read Skills and templates and create, edit, preview and export Motion video projects in this workspace.',
+        pilotTurn.gameId
+          ? `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`
+          : '',
       ]
     : options.hostedOpenGame ? [envLine, ...tools.map(tool => tool.description)] : [
         registry.instructions,

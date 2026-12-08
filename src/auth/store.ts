@@ -218,7 +218,8 @@ export interface PilotTurnGrantRecord {
   turnId: string;
   workspaceId: string;
   userId: string;
-  gameId: string;
+  /** Null for a conversation without a game (OPEND-6350). */
+  gameId: string | null;
   chatId: string;
   refreshNonceHash: string;
   generation: number;
@@ -374,7 +375,7 @@ export interface AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -1017,7 +1018,7 @@ export class InMemoryAuthStore implements AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -1032,6 +1033,7 @@ export class InMemoryAuthStore implements AuthStore {
     }
     this.pilotTurnGrants.set(input.turnId, {
       ...input,
+      gameId: input.gameId ?? null,
       generation: 0,
       rotatedAt: null,
       revokedAt: null,
@@ -1902,7 +1904,7 @@ export function createPgAuthStore(db: Database): AuthStore {
             turnId: input.turnId,
             workspaceId: input.workspaceId,
             userId: input.userId,
-            gameId: input.gameId,
+            gameId: input.gameId ?? null,
             chatId: input.chatId,
             refreshNonceHash: input.refreshNonceHash,
             expiresAt: input.expiresAt,

@@ -4,7 +4,8 @@
  * For each Pilot turn OpenGame issues a short-lived access token and a refresh token and hands both to Pilot
  * with `sendInput`. Pilot sends the access token as `Authorization: Bearer` when the Agent calls OpenGame's
  * cloud MCP during that turn, and exchanges the refresh token at `POST /oauth/token` for a new pair before the
- * access token expires. Both tokens name the user, the workspace, the game and the turn. The access token is
+ * access token expires. Both tokens name the user, the workspace, the turn and, in a game conversation, the game
+ * (OPEND-6350: a conversation without a game still gets tokens for the Motion tools). The access token is
  * never stored; the verifier also confirms the turn is still running, so it stops working as soon as its turn
  * ends. The refresh token carries the generation of the turn's grant (`pilot-turn-grants.ts`), which stores
  * only a hash of the current one.
@@ -45,7 +46,8 @@ const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 export interface PilotTurnClaims {
   readonly workspaceId: string;
   readonly userId: string;
-  readonly gameId: string;
+  /** The conversation's game; absent in a conversation without one, whose turns get no game tools. */
+  readonly gameId?: string;
   readonly chatId: string;
   /** The Pilot input request ID of the turn. */
   readonly turnId: string;
@@ -65,7 +67,7 @@ export interface PilotTurnTokens {
   readonly expiresIn: number;
 }
 
-type ClaimPayload = { wid: string; uid: string; gid: string; cid: string; tid: string };
+type ClaimPayload = { wid: string; uid: string; gid?: string; cid: string; tid: string };
 
 type Payload = ClaimPayload & {
   typ: typeof PILOT_TURN_TOKEN_TYPE;
@@ -84,18 +86,33 @@ export function isPilotTurnToken(token: string | null | undefined): boolean {
 }
 
 function claimPayload(claims: PilotTurnClaims): ClaimPayload {
-  for (const value of [claims.workspaceId, claims.userId, claims.gameId, claims.chatId, claims.turnId]) {
+  const ids = [claims.workspaceId, claims.userId, claims.chatId, claims.turnId];
+  if (claims.gameId !== undefined) ids.push(claims.gameId);
+  for (const value of ids) {
     if (!ID_RE.test(value)) throw new Error('Invalid Pilot turn token claim');
   }
-  return { wid: claims.workspaceId, uid: claims.userId, gid: claims.gameId, cid: claims.chatId, tid: claims.turnId };
+  return {
+    wid: claims.workspaceId,
+    uid: claims.userId,
+    ...(claims.gameId !== undefined ? { gid: claims.gameId } : {}),
+    cid: claims.chatId,
+    tid: claims.turnId,
+  };
 }
 
 function readClaims(raw: Record<string, unknown>): PilotTurnClaims | null {
   const { wid, uid, gid, cid, tid } = raw;
-  for (const value of [wid, uid, gid, cid, tid]) {
+  for (const value of [wid, uid, cid, tid]) {
     if (typeof value !== 'string' || !ID_RE.test(value)) return null;
   }
-  return { workspaceId: wid as string, userId: uid as string, gameId: gid as string, chatId: cid as string, turnId: tid as string };
+  if (gid !== undefined && (typeof gid !== 'string' || !ID_RE.test(gid))) return null;
+  return {
+    workspaceId: wid as string,
+    userId: uid as string,
+    ...(gid !== undefined ? { gameId: gid as string } : {}),
+    chatId: cid as string,
+    turnId: tid as string,
+  };
 }
 
 export function signPilotTurnToken(
