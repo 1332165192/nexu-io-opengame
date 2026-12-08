@@ -204,7 +204,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_verify',
     title: 'OpenDesign · Verify',
     description:
-      'Verify a project in the given studio. Game: validate/playtest/simulate/compliance. Motion: lint/info. Design: static check or Chromium verify with steps, overflow, console, screenshots and PPTX audit.',
+      'Verify a project. Game: validate/playtest/simulate/compliance. Strict playtest fails invalid self-tests. Studio authoring also gates ready. Motion: lint/info. Design: check or Chromium verify with steps and PPTX audit.',
     inputSchema: obj(
       {
         studio: studioEnum,

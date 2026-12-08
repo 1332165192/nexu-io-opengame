@@ -75,6 +75,19 @@ test('Authoring requires a passing playtest for the current source revision', as
   await assert.rejects(reopened.status(game.id, 'ready'), { code: 'GAME_SELF_TEST_FAILED' });
 });
 
+test('Strict reports fail independently of the Studio authoring gate', async t => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'opengame-external-self-test-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const service = new GameProjects(workspace, templates);
+  const { game } = await service.create({ prompt: 'Existing workspace game', multiplayer: false });
+  t.mock.method(service as any, 'runBrowser', async () => {
+    throw new GameError('selfTest:score failed', 422, 'GAME_SELF_TEST_FAILED', false);
+  });
+
+  await assert.rejects(service.playtest(game.id, { requireSelfTests: true }), { code: 'GAME_SELF_TEST_FAILED' });
+  assert.equal((await service.status(game.id, 'ready')).status, 'ready');
+});
+
 test('Source templates ship working browser self-tests and deterministic rule checkpoints', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'opengame-template-rules-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
