@@ -264,7 +264,7 @@ test('bindCocosEngine and bindLayaEngine manage ref-counted pause/mute and prese
   disposeLaya();
 });
 
-test('lintGameAds tracks ESM @opendesign/game-sdk & @opengame/sdk imports, GameGlobal, QuickGame AD001, and engine binders for SDK002', () => {
+test('lintGameAds tracks ESM @opendesignai/game-sdk & @opengame/sdk imports, GameGlobal, QuickGame AD001, and engine binders for SDK002', () => {
   const manifest = { placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }] };
 
   // 1. Unguarded ESM sdk.ads.showRewarded triggers AD002
@@ -274,7 +274,7 @@ test('lintGameAds tracks ESM @opendesign/game-sdk & @opengame/sdk imports, GameG
       [
         'main.js',
         `
-        import { sdk } from '@opendesign/game-sdk';
+        import { sdk } from '@opendesignai/game-sdk';
         async function revive() {
           await sdk.ads.showRewarded('revive');
           grantLife();
@@ -294,8 +294,8 @@ test('lintGameAds tracks ESM @opendesign/game-sdk & @opengame/sdk imports, GameG
       [
         'main.js',
         `
-        import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-        import { bindCocosEngine } from '@opendesign/game-sdk/cocos';
+        import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+        import { bindCocosEngine } from '@opendesignai/game-sdk/cocos';
         const sdk = getOrCreateGameBridge();
         bindCocosEngine(sdk, { director: null });
         sdk.lifecycle.ready();
@@ -399,8 +399,8 @@ test('Built dist artifacts (ESM, CJS, UMD, CLI) run cleanly end-to-end', async (
     await fs.writeFile(
       path.join(tmpDir, 'main.js'),
       `
-      import { sdk } from '@opendesign/game-sdk';
-      import { bindCocosEngine } from '@opendesign/game-sdk/cocos';
+      import { sdk } from '@opendesignai/game-sdk';
+      import { bindCocosEngine } from '@opendesignai/game-sdk/cocos';
       bindCocosEngine(sdk, {});
       sdk.lifecycle.ready();
       sdk.lifecycle.gameplayStart();

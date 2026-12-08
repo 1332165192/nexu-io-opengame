@@ -1,11 +1,11 @@
-# `@opendesign/game-sdk` Agent Integration Guide
+# `@opendesignai/game-sdk` Agent Integration Guide
 
-Follow these hard rules whenever integrating `@opendesign/game-sdk` (`window.OpenDesignGameSDK`) into a Web, Cocos Creator, or LayaAir game:
+Follow these hard rules whenever integrating `@opendesignai/game-sdk` (`window.OpenDesignGameSDK`) into a Web, Cocos Creator, or LayaAir game:
 
 ## 1. Quick Integration
 
 ```ts
-import { sdk } from '@opendesign/game-sdk';
+import { sdk } from '@opendesignai/game-sdk';
 
 await sdk.init?.();
 sdk.lifecycle.firstFrameReady();
@@ -32,8 +32,8 @@ async function revivePlayer(currentRoundId: number) {
 ```ts
 // Cocos Creator 3.x
 import { director, game } from 'cc';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindCocosEngine } from '@opendesign/game-sdk/cocos';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindCocosEngine } from '@opendesignai/game-sdk/cocos';
 
 const sdk = getOrCreateGameBridge();
 bindCocosEngine(sdk, { director, game, setMuted: (m) => audioManager.setMuted(m) });
@@ -42,8 +42,8 @@ bindCocosEngine(sdk, { director, game, setMuted: (m) => audioManager.setMuted(m)
 ```ts
 // LayaAir 3.x
 import { Laya } from 'Laya';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindLayaEngine } from '@opendesign/game-sdk/laya';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindLayaEngine } from '@opendesignai/game-sdk/laya';
 
 const sdk = getOrCreateGameBridge();
 bindLayaEngine(sdk, { Laya });
@@ -55,4 +55,4 @@ bindLayaEngine(sdk, { Laya });
 2. **Double-file isolation**: Keep semantic ad placements in `game.json` (`id`, `kind`, `label`, `minIntervalSec`) and channel IDs strictly in `publish/ads-config.json`.
 3. **Gate rewards on `res.rewarded === true` (`AD002`)**: Always guard with an `adInFlight` lock and stale-round check.
 4. **Pair lifecycle hooks (`AD004`)**: Call `ready()` once after boot and pair `gameplayStart()` / `gameplayStop()` around active rounds.
-5. **Verify before shipping**: Run `npx @opendesign/game-sdk check` and test all 3 branches (`rewarded`, `dismissed`, `unavailable`) via `@opendesign/game-sdk/mock`.
+5. **Verify before shipping**: Run `npx @opendesignai/game-sdk check` and test all 3 branches (`rewarded`, `dismissed`, `unavailable`) via `@opendesignai/game-sdk/mock`.

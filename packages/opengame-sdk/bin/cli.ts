@@ -1,5 +1,5 @@
 /**
- * Standalone CLI for `@opendesign/game-sdk` (`npx @opendesign/game-sdk check` / `init`).
+ * Standalone CLI for `@opendesignai/game-sdk` (`npx @opendesignai/game-sdk check` / `init`).
  * Lives outside `src/` so `packages/opengame-sdk/src/**` remains 100% zero-Node-builtin.
  * Bundled into a self-contained `dist/cli.mjs` by `scripts/build.mjs`.
  */
@@ -83,7 +83,7 @@ async function runCheck(args: string[]): Promise<number> {
     console.log(JSON.stringify(result, null, 2));
   } else {
     const statusLabel = result.passed ? 'PASSED' : 'FAILED';
-    console.log(`[@opendesign/game-sdk check] ${statusLabel} (${moduleSources.size} JS file(s) scanned, target=${target})`);
+    console.log(`[@opendesignai/game-sdk check] ${statusLabel} (${moduleSources.size} JS file(s) scanned, target=${target})`);
     for (const d of result.diagnostics) {
       console.log(`  [${d.severity.toUpperCase()}] ${d.code} ${d.path}:${d.line} — ${d.message}`);
       console.log(`    Fix: ${d.fix}`);
@@ -99,7 +99,7 @@ async function runCheck(args: string[]): Promise<number> {
 function printInitTemplate(engine: string): void {
   const templates: Record<string, string> = {
     web: `// Web / Vite / Three.js / Phaser
-import { sdk } from '@opendesign/game-sdk';
+import { sdk } from '@opendesignai/game-sdk';
 
 await sdk.init?.();
 sdk.lifecycle.firstFrameReady();
@@ -111,8 +111,8 @@ if (res.rewarded === true) {
 }`,
     cocos: `// Cocos Creator 3.x
 import { director, game } from 'cc';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindCocosEngine } from '@opendesign/game-sdk/cocos';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindCocosEngine } from '@opendesignai/game-sdk/cocos';
 
 export const sdk = getOrCreateGameBridge();
 bindCocosEngine(sdk, {
@@ -124,18 +124,18 @@ bindCocosEngine(sdk, {
 });`,
     laya: `// LayaAir 3.x
 import { Laya } from 'Laya';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindLayaEngine } from '@opendesign/game-sdk/laya';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindLayaEngine } from '@opendesignai/game-sdk/laya';
 
 export const sdk = getOrCreateGameBridge();
 bindLayaEngine(sdk, { Laya });`,
     cocos2: `// Cocos Creator 2.x (Plugin Script)
-// 1. Copy node_modules/@opendesign/game-sdk/dist/umd/opengame-sdk.min.js into assets/plugins/
+// 1. Copy node_modules/@opendesignai/game-sdk/dist/umd/opengame-sdk.min.js into assets/plugins/
 //    and check "Import As Plugin" in the Inspector.
-// 2. Copy node_modules/@opendesign/game-sdk/dist/types-only.d.ts into your typings folder.
+// 2. Copy node_modules/@opendesignai/game-sdk/dist/types-only.d.ts into your typings folder.
 // 3. Call window.OpenDesignGameSDK & window.OpenGameSdkHelpers.bindCocosEngine(...)`,
     laya2: `// LayaAir 2.x
-// 1. Copy node_modules/@opendesign/game-sdk/dist/umd/opengame-sdk.min.js into bin/libs/
+// 1. Copy node_modules/@opendesignai/game-sdk/dist/umd/opengame-sdk.min.js into bin/libs/
 //    and load it in bin/index.js before your game bundle.
 // 2. Call window.OpenDesignGameSDK & window.OpenGameSdkHelpers.bindLayaEngine(...)`,
   };

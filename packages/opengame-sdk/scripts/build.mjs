@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Multi-format builder for `@opendesign/game-sdk`:
+ * Multi-format builder for `@opendesignai/game-sdk`:
  * - ESM (`dist/*.mjs`) + CJS (`dist/*.cjs`) targeting ES2019 (Cocos 3.x / Laya 3.x / Vite / Node)
  * - Single-file UMD/IIFE (`dist/umd/opengame-sdk.min.js`) for Cocos 2.x / Laya 2.x / `<script>`
  * - Self-contained CLI (`dist/cli.mjs`) bundling `shared/game-sdk/lint.ts` + vendored Acorn
@@ -139,7 +139,7 @@ const minigameGzipKb = (gzipSync(minigameProbe.outputFiles[0].contents).length /
 const umdBytes = await fs.readFile(path.join(distDir, 'umd/opengame-sdk.min.js'));
 const umdGzipKb = (gzipSync(umdBytes).length / 1024).toFixed(2);
 
-console.log(`[@opendesign/game-sdk build] Done.`);
+console.log(`[@opendesignai/game-sdk build] Done.`);
 console.log(`  - Core Host-First facade (minified + gzip): ${facadeGzipKb} KB`);
 console.log(`  - MiniGame preset (minified + gzip):        ${minigameGzipKb} KB`);
 console.log(`  - UMD single-file (minified + gzip):        ${umdGzipKb} KB`);

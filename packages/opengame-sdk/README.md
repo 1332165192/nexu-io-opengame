@@ -1,17 +1,17 @@
-# `@opendesign/game-sdk` (`OpenDesignGameSDK`)
+# `@opendesignai/game-sdk` (`OpenDesignGameSDK`)
 
 Zero-dependency modular client SDK, multi-platform MiniGame/QuickGame drivers, and thin engine adapters for OpenGame projects.
 
 ## Install & Usage
 
 ```bash
-npm install @opendesign/game-sdk
+npm install @opendesignai/game-sdk
 ```
 
 ### Web / Three.js / Phaser / Vite
 
 ```ts
-import { sdk } from '@opendesign/game-sdk';
+import { sdk } from '@opendesignai/game-sdk';
 
 await sdk.init?.();
 sdk.lifecycle.firstFrameReady();
@@ -28,8 +28,8 @@ if (res.rewarded === true) {
 ```ts
 // Cocos Creator 3.x
 import { director, game } from 'cc';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindCocosEngine } from '@opendesign/game-sdk/cocos';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindCocosEngine } from '@opendesignai/game-sdk/cocos';
 
 export const sdk = getOrCreateGameBridge();
 bindCocosEngine(sdk, { director, game, setMuted: (m) => AudioManager.setMuted(m) });
@@ -38,8 +38,8 @@ bindCocosEngine(sdk, { director, game, setMuted: (m) => AudioManager.setMuted(m)
 ```ts
 // LayaAir 3.x
 import { Laya } from 'Laya';
-import { getOrCreateGameBridge } from '@opendesign/game-sdk';
-import { bindLayaEngine } from '@opendesign/game-sdk/laya';
+import { getOrCreateGameBridge } from '@opendesignai/game-sdk';
+import { bindLayaEngine } from '@opendesignai/game-sdk/laya';
 
 export const sdk = getOrCreateGameBridge();
 bindLayaEngine(sdk, { Laya });
@@ -60,9 +60,9 @@ Copy `dist/umd/opengame-sdk.min.js` into `assets/plugins/` (Cocos 2.x, mark **Im
 - **`src/drivers/`**:
   - `wx-like/`: Shared `createWxLikeDriver` + declarative profiles (`sud`, `tt`, `qq`, `ks`, `bl`, `xhs`, `my`, `swan`, `wx`).
   - `quickgame/`: `createQuickGameDriver` + brand disambiguation for `qg` / `hbs` (OPPO, VIVO, Xiaomi, Huawei).
-- **`src/engines/`**: Zero-engine-dependency adapters (`@opendesign/game-sdk/cocos`, `@opendesign/game-sdk/laya`).
+- **`src/engines/`**: Zero-engine-dependency adapters (`@opendesignai/game-sdk/cocos`, `@opendesignai/game-sdk/laya`).
 - **`src/modules/`**: Opt-in modules (`ads`, `storage`, `device`, `share`, `ui`, `engagement`).
-- **`bin/cli.ts` (`dist/cli.mjs`)**: Standalone CLI (`npx @opendesign/game-sdk check` for `AD001–AD004` & `SDK001–SDK002` compliance; `npx @opendesign/game-sdk init --engine <engine>`).
+- **`bin/cli.ts` (`dist/cli.mjs`)**: Standalone CLI (`npx @opendesignai/game-sdk check` for `AD001–AD004` & `SDK001–SDK002` compliance; `npx @opendesignai/game-sdk init --engine <engine>`).
 
 ## Build
 

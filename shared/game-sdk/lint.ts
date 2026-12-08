@@ -189,7 +189,7 @@ function readPropertyName(node: AstNode): string | null {
   return null;
 }
 
-const SDK_PACKAGE_SPECIFIERS = ['@opengame/sdk', '@opendesign/game-sdk'] as const;
+const SDK_PACKAGE_SPECIFIERS = ['@opendesignai/game-sdk', '@opengame/sdk'] as const;
 
 const SDK_IMPORTED_FACTORY_NAMES = new Set<string>([
   'getOrCreateGameBridge',

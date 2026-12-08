@@ -1,5 +1,5 @@
 {
-  "name": "@opendesign/game-sdk",
+  "name": "@opendesignai/game-sdk",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "bin": {
+    "game-sdk": "./dist/cli.mjs",
     "opendesign-game-sdk": "./dist/cli.mjs",
     "opengame-sdk": "./dist/cli.mjs"
   },
