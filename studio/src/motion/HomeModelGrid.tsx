@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/I18n';
 import { ModelAvatar } from './settingsPrimitives';
 import { mediaEditorDestination, modelDestination, type StudioDestination } from './creativeStudios';
 import { useMediaCatalog } from './useMediaCatalog';
+import { providerReady } from './imageMenuModels';
 import { modelFields, send } from './reporting';
 import {
   BLACK_FRIDAY_CAMPAIGN,
@@ -101,15 +102,20 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
   // Resolve a restored sign-in's plan first, so the grid picks account models (billed to credits), not an API key.
   const { catalog } = useMediaCatalog(active, true);
   // Every visitor sees all six tiles (guests, accounts without Cloud media, a catalogue that failed to load): the
-  // catalogue only decides where a click lands. A served model opens with that exact entry picked; otherwise the
-  // editor opens on the Cloud model's account ID, and sign-in or upgrade is handled there.
+  // catalogue only decides where a click lands. A served model opens with that exact entry picked. Otherwise the tile
+  // pins the Cloud model only where the editor can resolve it: a signed-out picker previews the built-in Cloud
+  // placeholders (with its own sign-in prompt). A model it cannot resolve opens the same editor unpinned, so the
+  // editor picks its default model instead of showing nothing selected.
   const open = (entry: typeof GRID_MODELS[number], position: number) => {
-    const model = cloudModel(catalog?.models, entry.modelId);
-    let target: StudioDestination;
-    try { target = model ? modelDestination(model) : mediaEditorDestination(`text-to-${entry.medium}`, `account:${entry.modelId}`); }
-    catch { target = mediaEditorDestination(`text-to-${entry.medium}`, `account:${entry.modelId}`); }
+    const scene = `text-to-${entry.medium}` as const;
+    const served = cloudModel(catalog?.models, entry.modelId);
+    const previewable = !providerReady([...(catalog?.status.providers ?? [])], 'account')
+      && openDesignModels.some(model => model.modelId === entry.modelId && model.placeholder !== false);
+    let target: StudioDestination | undefined;
+    if (served) { try { target = modelDestination(served); } catch { /* fall through to the editor scene */ } }
+    target ??= mediaEditorDestination(scene, served?.id ?? (previewable ? `account:${entry.modelId}` : null));
     send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'media-editor',
-      medium: entry.medium, position, ...modelFields(model?.id ?? `account:${entry.modelId}`) });
+      medium: entry.medium, position, ...modelFields(served?.id ?? `account:${entry.modelId}`) });
     onNavigate(target);
   };
   return (
