@@ -1207,14 +1207,15 @@ export function ModeResourceShowcase({
 
   useEffect(() => {
     if (!active || mode.id !== 'game' || !browseGameTemplates) return;
-    setGameShowcaseTab('templates');
-    // An entry elsewhere (the Explore banner) may have asked for the Community tab.
-    setActiveFilter(consumeCommunityTabRequest() ? 'community' : 'all');
+    // An entry elsewhere (such as Explore News) may have asked for the News/Community feed.
+    const openCommunity = consumeCommunityTabRequest();
+    setGameShowcaseTab(openCommunity && gameDiscoveryAvailable ? 'news' : 'templates');
+    setActiveFilter(openCommunity && !gameDiscoveryAvailable ? 'community' : 'all');
     commitGameQuery('');
     setGameSort('relevance');
     const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
     return () => cancelAnimationFrame(frame);
-  }, [active, mode.id, browseGameTemplates, commitGameQuery, scrollToShowcase]);
+  }, [active, mode.id, browseGameTemplates, gameDiscoveryAvailable, commitGameQuery, scrollToShowcase]);
 
   const publishedGameTemplates = useMemo(
     () => gameCatalog.filter(isMarketGame),
@@ -1427,12 +1428,13 @@ export function ModeResourceShowcase({
 
   // Reset active tab when switching mode.
   useEffect(() => {
+    const openCommunity = mode.id === 'game' && consumeCommunityTabRequest();
     if (mode.id !== 'design' && !isVideoMode) {
       // On entering game mode this runs after the browse effect above, so it has to honour the same request.
-      setActiveFilter(mode.id === 'game' ? (consumeCommunityTabRequest() ? 'community' : 'all') : filters[0]?.id ?? 'all');
+      setActiveFilter(mode.id === 'game' ? (openCommunity && !gameDiscoveryAvailable ? 'community' : 'all') : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
-    setGameShowcaseTab('templates');
+    setGameShowcaseTab(openCommunity && gameDiscoveryAvailable ? 'news' : 'templates');
     setDesignQuery('');
     commitGameQuery('');
     setGameSort('relevance');
