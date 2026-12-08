@@ -435,7 +435,7 @@ export class McpToolDispatcher {
         (typeof argsObj.projectId === 'string' ? argsObj.projectId : undefined) ??
         (typeof webPublishInput?.targetId === 'string' ? webPublishInput.targetId : undefined) ??
         (typeof argsObj.templateId === 'string' ? argsObj.templateId : undefined) ??
-        (typeof argsObj.id === 'string' ? argsObj.id : undefined) ??
+        (name === 'openmotion_game_get' && typeof argsObj.id === 'string' ? argsObj.id : undefined) ??
         ctx.boundProjectId;
       const workId = sanitizeV2EntityId(rawWorkId);
       const studioArg = typeof argsObj.studio === 'string' ? argsObj.studio : undefined;

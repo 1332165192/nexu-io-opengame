@@ -239,6 +239,8 @@ describe('Game Studio tracking v2', () => {
     tracking.reportGameNewsShown(game, 2, false);
     tracking.reportLeaderboardClick(hot, 3, game);
     tracking.reportLeaderboardRemix(social, 4, game);
+    tracking.reportLeaderboardClick({ id: 'trend_board', data: 'live' }, 2, game);
+    tracking.reportLeaderboardRemix({ id: 'trend_board', data: 'live' }, 6, game);
     tracking.reportLeaderboardChipClick(social, 2);
     tracking.reportLeaderboardRegionChange('North-America');
     tracking.reportLeaderboardOpportunityClick('Stone-Gacha', 1);
@@ -253,6 +255,8 @@ describe('Game Studio tracking v2', () => {
     expect(properties('element_clicked')).toMatchObject([
       { area: 'game_leaderboard', element: 'open', option_value: 'hot', position: 3, work_id: game.id },
       { area: 'game_leaderboard', element: 'remix', option_value: 'social', position: 4, work_id: game.id },
+      { area: 'trend_board', element: 'open', option_value: 'trend_board', position: 2, work_id: game.id },
+      { area: 'trend_board', element: 'remix', option_value: 'trend_board', position: 6, work_id: game.id },
       { area: 'game_leaderboard', element: 'filter', option_value: 'social', position: 2 },
       { area: 'game_leaderboard', element: 'filter', option_value: 'north_america' },
       { area: 'game_leaderboard', element: 'create', option_value: 'stone_gacha', position: 1 },

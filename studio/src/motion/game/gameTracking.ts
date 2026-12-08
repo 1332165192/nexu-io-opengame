@@ -275,7 +275,8 @@ export function reportLeaderboardShown(board: Leaderboard) {
 export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
-  trackV2ElementClicked(gameElementProps('game_leaderboard', 'open', game, board.id, rank), v2GameContext);
+  const area = board.id === 'trend_board' ? 'trend_board' : 'game_leaderboard';
+  trackV2ElementClicked(gameElementProps(area, 'open', game, board.id, rank), v2GameContext);
 }
 
 /** The Leaderboards tab of Discover templates was opened; reported once each time the tab is shown. */
@@ -294,7 +295,8 @@ export function reportLeaderboardChipClick(board: Leaderboard, position?: number
 export function reportLeaderboardRemix(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'remix_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
-  trackV2ElementClicked(gameElementProps('game_leaderboard', 'remix', game, board.id, rank), v2GameContext);
+  const area = board.id === 'trend_board' ? 'trend_board' : 'game_leaderboard';
+  trackV2ElementClicked(gameElementProps(area, 'remix', game, board.id, rank), v2GameContext);
 }
 
 /** Region selector changed on the Leaderboards tab (slug id only, never free text). */
