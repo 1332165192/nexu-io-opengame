@@ -29,7 +29,7 @@ vi.mock('./SettingsCenter', () => ({
   SettingsCenter: ({ onBack }: { onBack: () => void }) => <section data-testid="settings-center"><button type="button" onClick={onBack}>返回</button></section>,
 }));
 
-beforeAll(() => preloadAllWorkspacePages());
+beforeAll(() => Promise.all([preloadAllWorkspacePages(), import('./HomeTopNav')]));
 
 const state = vi.hoisted(() => ({
   connectionError: '',
@@ -96,6 +96,13 @@ function render(historyBusy = false, children?: React.ReactNode) {
   act(() => root.render(<MotionStudioHost><HistoryOperationState busy={historyBusy} /><MotionEditorFrame><StudioHeader captureFrameHref="/frame.png" captureFrameFilename="frame.png"
     handleCaptureFrameClick={vi.fn()} refreshCaptureFrameTime={vi.fn()} inspectorButtonActive={false}
     inspectorPanelActive={false} onExport={state.export} />{children}</MotionEditorFrame></MotionStudioHost>));
+}
+async function waitForMount(query: () => unknown, message: string, attempts = 150) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (query()) return;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  }
+  throw new Error(`Missing mounted element: ${message}`);
 }
 function openSidebar() {
   act(() => container.querySelector<HTMLButtonElement>('.motion-project-navigation-trigger button')!.click());
@@ -228,7 +235,7 @@ it('shows the workspace without a separate rail on direct editor links', async (
   history.replaceState(null, '', '/?embed=1#project/demo');
   localStorage.setItem('motion.workspace.navigation.v1', 'collapsed');
   render();
-  await act(async () => { await Promise.resolve(); });
+  await waitForMount(() => container.querySelector('.om-home-topnav button[aria-label="账户菜单"]'), 'home top bar account menu');
   expect(container.querySelector('.om-app-sidebar-toggle')).toBeNull();
   expect(container.querySelector('.om-app-rail')).toBeNull();
   expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(false);
@@ -320,6 +327,9 @@ it.each([[1440, '探索'], [800, '探索'], [1440, '返回'], [800, '返回']] a
   await act(async () => document.querySelector<HTMLButtonElement>('.motion-sidebar-utilities [aria-label="设置"]')!.click());
   expect(container.querySelector('[data-testid="settings-center"]')).not.toBeNull();
   expect(container.querySelector('.om-app-rail')).toBeNull();
+  if (label !== '返回' && width >= 1024) {
+    await waitForMount(() => container.querySelector('.om-home-topnav'), 'home top bar');
+  }
   await act(async () => {
     if (label === '返回') {
       button(label).click();
@@ -642,7 +652,7 @@ it('renders non-overlapping desktop window controls while the app sidebar is exp
   } as unknown as typeof window.__OPENMOTION_DESKTOP__;
   try {
     render();
-    await act(async () => { await Promise.resolve(); });
+    await waitForMount(() => container.querySelector('.om-home-topnav [role="group"][aria-label="窗口控制"]'), 'desktop window controls');
     expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
     expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
     const topNav = container.querySelector<HTMLElement>('.om-home-topnav')!;
@@ -689,7 +699,10 @@ it('reserves a non-overlapping titlebar strip on Windows desktop while the app s
   } as unknown as typeof window.__OPENMOTION_DESKTOP__;
   try {
     render();
-    await act(async () => { await Promise.resolve(); });
+    await waitForMount(
+      () => container.querySelector('.om-home-topnav') && !container.querySelector('.om-home-topnav [role="group"][aria-label="窗口控制"]'),
+      'Windows desktop top bar',
+    );
     expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
     expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
     const topNav = container.querySelector<HTMLElement>('.om-home-topnav')!;

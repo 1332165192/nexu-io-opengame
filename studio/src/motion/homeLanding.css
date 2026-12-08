@@ -1,5 +1,6 @@
 /* Persistent global top bar + landscape home shelves. Colours come from design tokens only. */
-.om-home-topnav {
+.om-home-topnav,
+.om-home-topnav-placeholder {
   position: relative;
   flex: 0 0 auto;
   z-index: 35;

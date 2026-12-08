@@ -784,7 +784,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-navigation-collapsed={navigationCollapsed}>
       <div className="om-app-shell" data-unified-nav={unifiedTopNav || undefined}>
         {unifiedTopNav && (
-          <Suspense fallback={<header className="om-home-topnav" aria-hidden="true" />}>
+          <Suspense fallback={<div className="om-home-topnav-placeholder" aria-hidden="true" />}>
             <LazyHomeTopNav
               {...appNavProps}
               sidebarDocked={dockWorkspaceRail}
