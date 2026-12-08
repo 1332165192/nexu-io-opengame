@@ -51,7 +51,7 @@ export function normalizeMcpTokenLabel(raw: unknown, fallback = 'Remote MCP Clie
 
 export function normalizeMcpTokenScope(raw: unknown): McpTokenScope {
   if (raw === 'read' || raw === 'write' || raw === 'admin') return raw;
-  return 'write';
+  return 'read';
 }
 
 export function buildRemoteMcpConfigs(endpoint: string, token = '<YOUR_OM_MCP_TOKEN>'): RemoteMcpConfigSnippets {

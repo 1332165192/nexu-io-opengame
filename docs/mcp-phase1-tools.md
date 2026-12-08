@@ -17,6 +17,35 @@ Every catalog `preview.html` URL uses the maintained guide interface. It preserv
 
 Both stdio and Streamable HTTP at `/mcp` support the `2026-07-28` stateless protocol. Clients use `server/discover` and declare capabilities on each request. Streamable HTTP also requires the version and method headers, plus the name header when the method calls for one. Older clients can continue using `initialize` and the existing HTTP session flow on the same endpoint. Game and project IDs should be supplied explicitly when the protocol is stateless.
 
+### Local gateway HTTP authorization
+
+Direct loopback connections to the default local gateway can use ordinary workspace tools without a token. Non-loopback listeners, cloud and hybrid modes, public origins and requests with proxy headers require a Bearer token. Set `MOTION_MCP_REQUIRE_AUTH=1` whenever a reverse proxy fronts the gateway, including a proxy on the same host. Forwarding headers cannot establish local access. Create client tokens in the direct local Studio or use a management credential for a gateway that requires authentication.
+
+- **Read** lists standalone read-only tools. Explicit calls also retain the mixed actions that were already allowed by the gateway, such as Kernel v2 publish status and the legacy game tune query. Other mixed legacy tools retain their existing Write requirement. An omitted or unrecognized token scope is treated as Read.
+- **Write** adds ordinary workspace operations. It excludes release and automation tools from discovery, and privileged operations on mixed tools are rejected on invocation.
+- **Admin** also permits publishing changes, permanent Design or Motion project or comment deletion, Design source restoration, explicit Design or Game source removal or replacement, Brand Kit removal and automation batches or triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
+
+These scopes apply to the local gateway over HTTP in both supported protocol flows. Local stdio keeps the same tool names and operations.
+
+#### Provision tokens for an authenticated gateway
+
+Generate 32 random bytes as lowercase hex with `openssl rand -hex 32`, saving them to an owner-readable file outside the application checkout. Set `MOTION_MCP_MANAGEMENT_TOKEN_FILE` to the file path before starting the standalone gateway. For Docker, mount the file read-only and set the variable to its container path. The gateway reads the credential at startup and accepts it only on MCP token management routes. An operator can use it to list, issue or revoke client tokens. Restart after replacing the management file.
+
+Issue a client token from the gateway host or through its configured HTTPS origin. The output contains the new client credential and should stay in a private file.
+
+```sh
+umask 077
+mcp_origin=http://127.0.0.1:4173
+mcp_response=$(mktemp)
+{ printf 'Authorization: Bearer '; cat "$MOTION_MCP_MANAGEMENT_TOKEN_FILE"; } |
+  curl --fail --silent --show-error --header @- \
+    --header "Origin: $mcp_origin" --header 'Content-Type: application/json' \
+    --data '{"label":"Remote Agent","scope":"read"}' \
+    --output "$mcp_response" "$mcp_origin/motion-api/mcp/tokens"
+```
+
+Use the same management credential with `GET /motion-api/mcp/tokens` to list token metadata, or `DELETE /motion-api/mcp/tokens/<id>` to revoke a client token. Send the gateway origin header on write requests as shown above.
+
 ## Optional native template presentation
 
 The forty-two registered public names (four capability/asset meta-tools, eighteen video/workspace names including compatibility aliases, five `openmotion_design_*` Design Studio HTML tools, and fifteen Game Studio tools — including twenty-three video/workspace and Design Studio domain names) share the same HTTP authority; `openmotion_assets_use` with its `openmotion_assets` compatibility name provides workspace assets without changing existing project calls. A phase-one stdio connection may additionally discover `openmotion_show_template_recommendations` when its client capabilities declare `extensions["io.modelcontextprotocol/ui"].mimeTypes` containing `text/html;profile=mcp-app`, the feature is enabled and the local presentation assets are valid. Do not infer this capability from a client name or protocol date. Clients without that declaration, including the installed direct CLI client, still discover exactly forty-two names; the legacy profile exposes forty-three.
