@@ -148,10 +148,10 @@ import {
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
 import { getCachedCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
-import { startAccountLogin } from '../motion/accountLogin';
+import { startGuestSendSignIn } from '../motion/guestSendSignIn';
 import { newTrackingId, send as sendMotionReport } from '../motion/reporting';
 
-// A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277).
+// A cloud guest's draft, kept only when Send falls back to a full-page sign-in (OPEND-6277 / OPEND-6476).
 const GUEST_SEND_DRAFT_KEY = 'om:sa-guest-send-draft';
 type GuestSendDraft = { text: string; example: boolean; gameTemplate: GameCard | null };
 
@@ -985,7 +985,9 @@ export function ConversationStream({
   const signInToSend = cloudGuest && !editingQueuedId;
   const canSubmit = hasDraft && !signInToSend && !waitingForBriefRuntime && !sending && !stopping && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
   const [startingSignIn, setStartingSignIn] = useState(false);
+  const signInAttempt = useRef(0);
   async function startSignInToSend() {
+    const attempt = ++signInAttempt.current;
     const hookId = 'studio_generate';
     const entryId = newTrackingId();
     const studioId = activeMode?.id === 'game' ? 'game' : undefined;
@@ -997,22 +999,29 @@ export function ConversationStream({
       entry_id: entryId,
       ...(studioId ? { studio_id: studioId } : {}),
     });
-    try {
-      const draft: GuestSendDraft = {
-        text,
-        example: Boolean(text.trim()) && text === gameExampleDraftRef.current,
-        gameTemplate: activeMode?.id === 'game' ? modeOptions.gameTemplate : null,
-      };
-      if (draft.text.trim() || draft.gameTemplate) sessionStorage.setItem(GUEST_SEND_DRAFT_KEY, JSON.stringify(draft));
-    } catch { /* storage unavailable: sign in without keeping the draft */ }
+    const saveRedirectDraft = () => {
+      try {
+        const draft: GuestSendDraft = {
+          text,
+          example: Boolean(text.trim()) && text === gameExampleDraftRef.current,
+          gameTemplate: activeMode?.id === 'game' ? modeOptions.gameTemplate : null,
+        };
+        if (draft.text.trim() || draft.gameTemplate) sessionStorage.setItem(GUEST_SEND_DRAFT_KEY, JSON.stringify(draft));
+      } catch { /* storage unavailable: sign in without keeping the draft */ }
+    };
+    const unlockSend = () => {
+      if (signInAttempt.current === attempt) setStartingSignIn(false);
+    };
     setStartingSignIn(true);
     try {
-      await startAccountLogin({ hookId, entryId, ...(studioId ? { studioId } : {}) });
+      await startGuestSendSignIn({ hookId, entryId, ...(studioId ? { studioId } : {}) }, saveRedirectDraft, unlockSend);
     } catch {
-      const message = t('Could not update account');
-      if (onNotify) onNotify(message, 'error'); else onError(message);
+      if (signInAttempt.current === attempt) {
+        const message = t('Could not update account');
+        if (onNotify) onNotify(message, 'error'); else onError(message);
+      }
     } finally {
-      setStartingSignIn(false);
+      unlockSend();
     }
   }
 

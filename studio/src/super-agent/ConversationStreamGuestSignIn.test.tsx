@@ -18,9 +18,21 @@ vi.mock('../utils/cloudRuntime', async importOriginal => ({
 }));
 
 const startAccountLogin = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('../motion/accountLogin', () => ({ startAccountLogin }));
+const openAuthPopup = vi.hoisted(() => vi.fn<typeof import('../motion/popupAuth').openAuthPopup>(async () => ({ kind: 'blocked' })));
+const syncHostedAccountAfterSignIn = vi.hoisted(() => vi.fn(async () => ({ state: 'signed-in' })));
+const probeHostedAccountAfterSignIn = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('../motion/accountLogin', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/accountLogin')>()), startAccountLogin,
+}));
+vi.mock('../motion/popupAuth', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/popupAuth')>()), openAuthPopup,
+}));
+vi.mock('../motion/AccountSettings', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/AccountSettings')>()),
+  syncHostedAccountAfterSignIn, probeHostedAccountAfterSignIn,
+}));
 
-vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
+vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued'), isBrowserTrackingSuppressed: () => true }));
 
 const DRAFT_KEY = 'om:sa-guest-send-draft';
 let container: HTMLDivElement | null = null;
@@ -36,6 +48,10 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   cloudState.guest = true;
   startAccountLogin.mockClear();
+  openAuthPopup.mockReset();
+  openAuthPopup.mockResolvedValue({ kind: 'blocked' });
+  syncHostedAccountAfterSignIn.mockClear();
+  probeHostedAccountAfterSignIn.mockClear();
   sessionStorage.clear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
@@ -110,6 +126,43 @@ function render(
 }
 
 const sendButton = () => container!.querySelector<HTMLButtonElement>('.om-sa-send-btn');
+
+it('opens a sign-in popup from guest Send, keeps the original composer, and never auto-sends', async () => {
+  openAuthPopup.mockResolvedValue({ kind: 'success' });
+  const listener = vi.fn();
+  window.addEventListener('motion:account-changed', listener);
+  try {
+    const { onSend } = render('Build a simple puzzle game');
+    await flush();
+    const composer = container!.querySelector('[contenteditable="true"]');
+    await act(async () => { sendButton()!.click(); });
+    await flush();
+    expect(openAuthPopup).toHaveBeenCalledTimes(1);
+    expect(openAuthPopup).toHaveBeenCalledWith(expect.stringContaining('popup=1'), expect.any(Object));
+    expect(startAccountLogin).not.toHaveBeenCalled();
+    expect(syncHostedAccountAfterSignIn).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(container!.querySelector('[contenteditable="true"]')).toBe(composer);
+    expect(container!.textContent).toContain('Build a simple puzzle game');
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('motion:account-changed', listener);
+  }
+});
+
+it('keeps the current draft and allows retry when the popup is cancelled', async () => {
+  openAuthPopup.mockResolvedValue({ kind: 'cancelled' });
+  const { onSend } = render('Build a simple puzzle game');
+  await flush();
+  await act(async () => { sendButton()!.click(); });
+  expect(startAccountLogin).not.toHaveBeenCalled();
+  expect(syncHostedAccountAfterSignIn).not.toHaveBeenCalled();
+  expect(sendButton()!.disabled).toBe(false);
+  expect(container!.textContent).toContain('Build a simple puzzle game');
+  expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+  expect(onSend).not.toHaveBeenCalled();
+});
 
 it('lets a cloud guest press send to sign in, keeping the prompt for the return trip', async () => {
   const { onSend } = render('Make a game like Turbo Kart');
