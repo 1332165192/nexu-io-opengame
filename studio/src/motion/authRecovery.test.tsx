@@ -17,6 +17,11 @@ import {
   saveAuthPendingDraft,
   savePersistedStudioDraft,
 } from './authRecovery';
+import {
+  armGuestStudioAutoSubmit,
+  clearGuestStudioAutoSubmit,
+  hasPendingGuestStudioAutoSubmit,
+} from './authRecoveryStore';
 import { WORKSPACE_LOCATION_CHANGED } from '../utils/workspaceHistory';
 import { assetRequest } from './assetClient';
 import { AssetBrowserContent, useAssetBrowser } from './AssetBrowser';
@@ -279,5 +284,34 @@ describe('authRecovery (A01 / A03)', () => {
     } finally {
       window.removeEventListener('motion:auth-recovery', listener);
     }
+  });
+
+  it('arms, verifies, expires, and cancels one-shot guest studio auto-submit intents cleanly', () => {
+    armGuestStudioAutoSubmit('design/text-to-image');
+    expect(hasPendingGuestStudioAutoSubmit('design/text-to-image')).toBe(true);
+    expect(hasPendingGuestStudioAutoSubmit('sound/music')).toBe(false);
+
+    clearGuestStudioAutoSubmit('sound/music');
+    expect(hasPendingGuestStudioAutoSubmit('design/text-to-image')).toBe(true);
+    clearGuestStudioAutoSubmit('design/text-to-image');
+    expect(hasPendingGuestStudioAutoSubmit('design/text-to-image')).toBe(false);
+
+    armGuestStudioAutoSubmit('sound/music');
+    expect(hasPendingGuestStudioAutoSubmit('sound/music', Date.now() + 31 * 60 * 1000)).toBe(false);
+
+    armGuestStudioAutoSubmit('cinema/text-to-video');
+    savePersistedStudioDraft('cinema/text-to-video', {
+      modality: 'video',
+      prompt: 'drone shot over neon city',
+      capabilityOptions: { camera: 'fpv' },
+      references: [],
+    });
+    window.history.replaceState({}, '', '/studios/cinema?auth_cancelled=1');
+    expect(consumeAuthCancelledFromUrl()).toBe(true);
+    expect(hasPendingGuestStudioAutoSubmit('cinema/text-to-video')).toBe(false);
+    expect(readPersistedStudioDrafts<{ prompt: string; capabilityOptions?: Record<string, string> }>()['cinema/text-to-video']).toMatchObject({
+      prompt: 'drone shot over neon city',
+      capabilityOptions: { camera: 'fpv' },
+    });
   });
 });
