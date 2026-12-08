@@ -1,10 +1,6 @@
 {
   "schemaVersion": 1,
   "games": {
-    "3d-mahjong": {
-      "sha256": "86cff25be14a9caa6d30895c56cab9cace971bc9051a0062b6e3b31bbd7feb86",
-      "bytes": 3483571
-    },
     "3ix3eq7jt7nfxngibmkhvh-sv": {
       "sha256": "ae457a2b0bbb8d3e65540ad24351b42b4902dcf1521948b4c316bd8ef89967a5",
       "bytes": 3486771,
@@ -29,14 +25,6 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/807071e4b8b2b311a9236e268bae2e405d497872616f58f647bd79f5a8c04f07"
     },
-    "alien-sniper-3d": {
-      "sha256": "cf611ed9f86b21334984ac63ffbd70c50c0163c5f7157ead2dada16a477c4d8b",
-      "bytes": 24592442
-    },
-    "archero-bow-legend": {
-      "sha256": "551cda3dfb6403abc1c8834f0b4d337a2095c708a4b1cd87a64b649446ae2fac",
-      "bytes": 3812035
-    },
     "arrow-pop-clear": {
       "sha256": "624f1090e5bd24556525f87fce7846f0af5b3bcde096905dca608079b7c5bab8",
       "bytes": 11996187
@@ -47,39 +35,15 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/c57a00b37e73c07c5bfdb3c8e1725896448cb0e91414401a8bab92265a2eba4b"
     },
-    "assault-duel-combat": {
-      "sha256": "9c5b8619d378abb81fbcc3bb290aa2b9bd96c7357df1c8f878d3ab175e6e6b1b",
-      "bytes": 8116179
-    },
     "b2wi5bsrgeusgdtgsx171o-sv": {
       "sha256": "2839911a1982edc5382dc630a5d39c777c904089893d772bc8b9a6336a63d53e",
       "bytes": 3158033,
       "format": "html",
       "url": "https://r.open-design.ai/files/2839911a1982edc5382dc630a5d39c777c904089893d772bc8b9a6336a63d53e"
     },
-    "ball-match": {
-      "sha256": "14532d82cde870978469be57eb07c548d9a7a5543f3717ab23a4683f9e01cc1d",
-      "bytes": 3516206
-    },
     "base-defense-battle": {
       "sha256": "c453846bd6d840f398cacd29ba08db0926e5b17a294afcb04b1af3639d33fc0b",
       "bytes": 13218235
-    },
-    "battle-cars-arena": {
-      "sha256": "694e97dbc24f3e0f9d4b1ef7245ed38f49811aae391c9725b0d492f6c2579e63",
-      "bytes": 8083716
-    },
-    "battle-cats-clash": {
-      "sha256": "4f9d6248c6901e8fcc4291b54ad5722e4c17c1a0c04e1432edbe6fee6edc18b7",
-      "bytes": 5303927
-    },
-    "beach-soccer-pro": {
-      "sha256": "db0ffbc2327586f55279ac2671fc3800789a5a5f025ed6b3bec15334a8832bfa",
-      "bytes": 5465763
-    },
-    "bear-dash-runner": {
-      "sha256": "da984e54bdab5fda9752be5470ff23e54cb26c4f6d7090706b0f680520645e78",
-      "bytes": 5749684
     },
     "beardie-craft-survival": {
       "sha256": "8dab7936d366dd732393c3b2312db2078922a4222679c89be8a21a415f734172",
@@ -91,21 +55,9 @@
       "sha256": "75e806d8bcb15b320a7c5d0a61ebee8a684b8a1bf7508246d7874c85ec48f4f6",
       "bytes": 6691244
     },
-    "billiards-3d-pro": {
-      "sha256": "85aba6dee113c411353551c9ce160ff28798ca502db68b0c0994c1f7749173d1",
-      "bytes": 11949537
-    },
     "billiards-trick-shot": {
       "sha256": "563d884ea0c768f6ef480bd730785215dcea33862d9f70170be4a47cd5d9969e",
       "bytes": 9097717
-    },
-    "bistro-match-pop": {
-      "sha256": "a1af6a19c0d466d1e6533abb7c15afa23501946b1e42996a51113d28963cc1a7",
-      "bytes": 5841840
-    },
-    "blade-clash-arena": {
-      "sha256": "bc8785e714dc0598a530b8eeba79dceee58d67d4ca22d02165f287edca9680be",
-      "bytes": 4182311
     },
     "blade-spin-survivor": {
       "sha256": "947775cfa633586930dbcc159163140847f1e7d313e7b8b49cecb456f437b973",
