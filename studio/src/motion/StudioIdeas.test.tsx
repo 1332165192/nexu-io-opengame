@@ -80,11 +80,16 @@ it('renders the interactive 3-step AI VFX storyboard, switches presets, and popu
   expect(onPrompt).toHaveBeenCalledExactlyOnceWith(videoGuidePresets[1].fullPrompt);
 });
 
-it('renders the curated 3-card editorial deck in Image Studio', async () => {
+it('renders the curated 5-card editorial exhibition deck in Image Studio', async () => {
   const onPrompt = vi.fn();
   await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('text-to-image')} onPrompt={onPrompt} />));
-  const cards = container.querySelectorAll('.om-canvas-deck button');
-  expect(cards).toHaveLength(3);
+  const cards = [...container.querySelectorAll<HTMLButtonElement>('.om-canvas-deck button')];
+  expect(cards).toHaveLength(5);
+  expect(cards[0].getAttribute('aria-pressed')).toBe('true');
+
+  await act(async () => cards[2].click());
+  expect(cards[2].getAttribute('aria-pressed')).toBe('true');
+
   await act(async () => container.querySelector<HTMLButtonElement>('.om-canvas-idea-prompt')!.click());
   expect(onPrompt).toHaveBeenCalledTimes(1);
 });

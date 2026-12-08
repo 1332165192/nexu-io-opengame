@@ -12,9 +12,11 @@ import { isXVideoUrl, xVideoDocument } from './xVideoEmbed';
 import sofaCutout from './scene-art/sofa-cutout.webp';
 import sofaEdit from './scene-art/sofa-edit.webp';
 import sofaRelight from './scene-art/sofa-relight.webp';
-import videoGuidePortrait from './scene-art/video-guide-portrait.jpg';
-import videoGuideStreet from './scene-art/video-guide-street.jpg';
-import videoGuidePerfume from './scene-art/video-guide-perfume.jpg';
+import imageCuratedTrench from './scene-art/image-curated-trench.webp';
+import imageCuratedPowder from './scene-art/image-curated-powder.webp';
+import imageCuratedMonolith from './scene-art/image-curated-monolith.webp';
+import imageCuratedFencers from './scene-art/image-curated-fencers.webp';
+import imageCuratedCameras from './scene-art/image-curated-cameras.webp';
 import videoVfxBullet from './scene-art/video-vfx-bullet.jpg';
 import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
 import videoVfxLiquid from './scene-art/video-vfx-liquid.jpg';
@@ -125,27 +127,56 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   },
 ];
 
-const atelierImageIdeas: readonly [SceneExample, ...SceneExample[]] = [
+interface CuratedImageIdea extends SceneExample {
+  readonly tag: string;
+  readonly spec: string;
+}
+
+const atelierImageIdeas: readonly [CuratedImageIdea, ...CuratedImageIdea[]] = [
   {
-    title: 'Emerald crystal flacon',
-    prompt: 'Sculpted deep emerald faceted glass perfume bottle with a brushed gold cap on dark basalt slate, museum sidelight and crisp caustic reflections.',
-    poster: videoGuidePerfume,
+    title: 'Fire escape emerald trench',
+    tag: '35mm Cinema',
+    spec: '16:9 · 2K',
+    prompt: 'A dramatic low-angle 35mm film portrait of a young East Asian woman on a wet iron fire escape at night in an avant-garde geometric trench coat, deep emerald ambient lighting and warm amber key beam.',
+    poster: imageCuratedTrench,
     posterAspect: 16 / 9,
+    posterPosition: 'center 18%',
+  },
+  {
+    title: 'Exploding gold powder stage',
+    tag: 'Kinetic Motion',
+    spec: '1:1 · 2K',
+    prompt: 'A performer standing on a pitch-black stage with arms outstretched inside an exploding cloud of fine golden dust illuminated by one diagonal warm spotlight beam, high-contrast chiaroscuro frozen with fast shutter.',
+    poster: imageCuratedPowder,
+    posterAspect: 1,
     posterPosition: 'center center',
   },
   {
-    title: 'Noir atrium portrait',
-    prompt: '35mm editorial portrait of a woman in a tailored obsidian coat with an emerald silk collar inside a shadowed atrium, warm tungsten rim light and emerald bokeh.',
-    poster: videoGuidePortrait,
-    posterAspect: 16 / 9,
-    posterPosition: 'center 22%',
+    title: 'Monolith over misty ocean',
+    tag: 'Architecture',
+    spec: '1:1 · 2K',
+    prompt: 'A monolithic brutalist concrete block hovering above a calm misty dark ocean, warm glowing glass interior cutout and cantilevered deck with a tiny silhouetted figure, hyper-minimalist architectural composition.',
+    poster: imageCuratedMonolith,
+    posterAspect: 1,
+    posterPosition: 'center center',
   },
   {
-    title: 'Twilight colonnade',
-    prompt: 'Monolithic brutalist concrete colonnade in emerald twilight mist, glowing warm amber wall sconces reflected across rain-slicked dark stone.',
-    poster: videoGuideStreet,
-    posterAspect: 16 / 9,
-    posterPosition: 'center 42%',
+    title: 'Prismatic magenta fencers',
+    tag: 'Prismatic Light',
+    spec: '2:3 · 2K',
+    prompt: 'Two white-clad fencers dueling in thick fog washed in deep magenta light, an intense white backlight piercing between them and casting iridescent rainbow lens flares across the foreground.',
+    poster: imageCuratedFencers,
+    posterAspect: 2 / 3,
+    posterPosition: 'center center',
+  },
+  {
+    title: 'Suspended silver cameras',
+    tag: 'Industrial Design',
+    spec: '2:3 · 2K',
+    prompt: 'Two brushed silver compact digital cameras suspended by thin black cords against a dark seamless studio backdrop, front and side profile views showing extended black zoom lenses and soft metallic highlights.',
+    poster: imageCuratedCameras,
+    posterAspect: 2 / 3,
+    posterPosition: 'center center',
   },
 ];
 
@@ -540,17 +571,68 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
   }
   const [heroBefore, heroAfter] = t('Start creating with {model}').split('{model}');
   const designImage = destination.studio.id === 'design';
+  const curatedDeck = designImage && scene.id === 'text-to-image';
   const canvas = sceneLayout(scene) === 'canvas';
-  return canvas ? <section className="om-canvas-ideas">
-    <div className="om-canvas-deck" role="group" aria-label={t('Try an idea')}>{options.map((item, index) =>
-      <Button variant="plain" key={item.title} aria-label={t(item.title)} aria-pressed={index === selected} data-current={index === selected} onClick={() => { setSelected(index); if (!designImage) onPrompt(t(item.prompt)); }}>
-        <img src={item.poster} alt="" style={{ objectPosition: item.posterPosition }} />{item.credit && <small className="om-scene-credit">{item.credit}</small>}
-      </Button>)}</div>
-    <h2 className="om-title">{modelName ? <>{heroBefore}<strong>{modelName}</strong>{heroAfter}</> : t(scene.label)}</h2>
-    <p className="om-muted">{t('Describe a scene, subject, mood, or style and bring it to life')}</p>
-    <Button variant="plain" className="om-canvas-pill om-canvas-idea-prompt" aria-label={designImage ? undefined : t('Use prompt')} title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
-      <RemixIcon name="add-line" size={15} />{t(designImage ? 'Use this example' : idea.title)}
-    </Button>
+  return canvas ? <section className="om-canvas-ideas" data-curated={curatedDeck || undefined}>
+    {curatedDeck && (
+      <header className="om-canvas-head">
+        <span className="om-canvas-kicker">{t('Curated visual studio')}</span>
+        <h2 className="om-title">{modelName ? <>{heroBefore}<strong>{modelName}</strong>{heroAfter}</> : t(scene.label)}</h2>
+        <p className="om-muted">{t('Describe a scene, subject, mood, or style and bring it to life')}</p>
+      </header>
+    )}
+    <div className="om-canvas-deck" data-curated={curatedDeck || undefined} role="group" aria-label={t('Try an idea')}>{options.map((item, index) => {
+      const curatedItem = curatedDeck ? (item as CuratedImageIdea) : undefined;
+      let rel = index - selected;
+      if (curatedDeck && options.length >= 5) {
+        if (rel > 2) rel -= options.length;
+        if (rel < -2) rel += options.length;
+      }
+      const cardStyle = curatedDeck ? ({ '--rel': rel } as CSSProperties) : undefined;
+      return <Button
+        variant="plain"
+        key={item.title}
+        className={curatedDeck ? 'om-canvas-card' : undefined}
+        style={cardStyle}
+        aria-label={t(item.title)}
+        aria-pressed={index === selected}
+        data-current={index === selected}
+        data-rel={curatedDeck ? String(rel) : undefined}
+        onClick={() => { setSelected(index); if (!designImage) onPrompt(t(item.prompt)); }}
+      >
+        <img src={item.poster} alt="" style={{ objectPosition: item.posterPosition }} />
+        {curatedItem && <>
+          <span className="om-canvas-card-scrim" aria-hidden="true" />
+          <span className="om-canvas-card-top" aria-hidden="true">
+            <span className="om-canvas-card-tag">{t(curatedItem.tag)}</span>
+            <span className="om-canvas-card-spec">{curatedItem.spec}</span>
+          </span>
+          <span className="om-canvas-card-meta" aria-hidden="true">
+            <strong>{t(curatedItem.title)}</strong>
+          </span>
+        </>}
+        {item.credit && <small className="om-scene-credit">{item.credit}</small>}
+      </Button>;
+    })}</div>
+    {!curatedDeck && <>
+      <h2 className="om-title">{modelName ? <>{heroBefore}<strong>{modelName}</strong>{heroAfter}</> : t(scene.label)}</h2>
+      <p className="om-muted">{t('Describe a scene, subject, mood, or style and bring it to life')}</p>
+    </>}
+    {curatedDeck ? (
+      <div className="om-canvas-prompt-bar">
+        <div className="om-canvas-prompt-copy">
+          <span className="om-canvas-prompt-badge">{t(idea.title)}</span>
+          <span className="om-canvas-prompt-preview">{t(idea.prompt)}</span>
+        </div>
+        <Button variant="plain" className="om-canvas-pill om-canvas-idea-prompt" title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
+          <RemixIcon name="add-line" size={15} />{t('Use this example')}
+        </Button>
+      </div>
+    ) : (
+      <Button variant="plain" className="om-canvas-pill om-canvas-idea-prompt" aria-label={designImage ? undefined : t('Use prompt')} title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
+        <RemixIcon name="add-line" size={15} />{t(designImage ? 'Use this example' : idea.title)}
+      </Button>
+    )}
   </section> : <section className="om-scene-guide om-scene-hero">
     <div className="om-scene-hero-stage">
       {scene.id === 'speech'

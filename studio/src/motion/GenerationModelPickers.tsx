@@ -235,6 +235,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
         <ProviderAvatar name={providerName(currentProvider)} provider={{ id: currentProvider, custom: selected?.source === 'custom' }} />
       </span>
       <span className="om-picker-trigger-label" data-placeholder={!currentReady || undefined}>{providerName(currentProvider)}</span>
+      {layout === 'dock' && currentReady && <span className="om-hero-ready-dot" aria-hidden="true" />}
       {signInStatus && <span className="om-badge">{signInStatus}</span>}
     </>, signInStatus, 'provider')}>
     {providerIds.length > 5 && search(t('Filter providers…'), t('Filter providers'))}

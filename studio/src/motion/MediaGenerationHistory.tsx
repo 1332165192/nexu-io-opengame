@@ -843,6 +843,16 @@ export function MediaGenerationHistory({
               <Tooltip label={promptText || asset.name} wrap>
                 <span className="om-gen-image-prompt">{promptText || asset.name}</span>
               </Tooltip>
+              {onUseFirstFrame && (
+                <Button
+                  variant="plain"
+                  className="om-gen-animate-pill"
+                  onClick={() => onUseFirstFrame({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
+                >
+                  <RemixIcon name="film-line" size={12} />
+                  <span>{t('Image to video')}</span>
+                </Button>
+              )}
             </div>
           )}
         </div>

@@ -620,7 +620,11 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
         }));
         return mediaWorkspace ? (gridReferences ? <div key={key} className="om-scene-source-file" data-layout="grid" title={item.name}>
           <img src={assetMediaUrl(assetId, versionId)} alt="" />
-          {feature === 'image-blend' && <span className="om-scene-source-index">{t('Image {index}', { index: index + 1 })}</span>}
+          {feature === 'image-blend' ? (
+            <span className="om-scene-source-index">{t('Image {index}', { index: index + 1 })}</span>
+          ) : isDock ? (
+            <span className="om-video-ref-index" aria-hidden="true">@{index + 1}</span>
+          ) : null}
           <span className="om-sr-only">{item.name}</span>
           <IconButton variant="plain" className="om-scene-source-remove" aria-label={removeLabel} icon={removeIcon} onClick={remove} />
         </div> : <div key={key} className="om-scene-source-file">
@@ -850,7 +854,14 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
         onDragEnter={handleReferenceDragEnter} onDragOver={handleReferenceDragOver} onDragLeave={handleReferenceDragLeave} onDrop={handleReferenceDrop}>
         <div className="om-scene-source-header">
           <h3 className="om-eyebrow">{t(imageWorkspace ? 'Reference media' : scene.modality === 'video' ? 'First frame' : needsImage(scene) ? 'Reference asset' : 'Reference image')}</h3>
-          {attachableReferences > 1 && <span className="om-eyebrow om-scene-source-count">{draft.references.length} / {attachableReferences}</span>}
+          <div className="om-video-card-actions">
+            {attachableReferences > 1 && <span className="om-eyebrow om-scene-source-count">{draft.references.length} / {attachableReferences}</span>}
+            {isDock && draft.references.length > 0 && (
+              <Button variant="plain" className="om-video-card-reset" onClick={() => setDraft(current => ({ ...current, references: [] }))}>
+                {t('Reset')}
+              </Button>
+            )}
+          </div>
         </div>
         {renderReferenceThumbnails()}
         {missingBlendReferences && <p className="om-muted om-scene-source-status" role="status">
@@ -946,6 +957,23 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
               )}
               <label className="sr-only" htmlFor={promptId}>{t('Prompt')}</label>
               <FieldTextarea ref={promptRef} {...promptInput} appearance="embedded" className="om-media-prompt om-dock-prompt-input" rows={2} />
+              {draft.references.length > 0 && (
+                <Button
+                  variant="plain"
+                  className="om-mention-trigger om-dock-mention-btn"
+                  onClick={() => {
+                    const nextIndex = Math.min(draft.references.length, (draft.prompt.match(/@\d+/g)?.length ?? 0) + 1);
+                    setDraft(current => {
+                      const trimmed = current.prompt.trimEnd();
+                      return { ...current, prompt: `${trimmed}${trimmed ? ' ' : ''}@${nextIndex} ` };
+                    });
+                    promptRef.current?.focus();
+                  }}
+                >
+                  <RemixIcon name="at-line" size={12} />
+                  <span>{t('Ref')}</span>
+                </Button>
+              )}
             </div>
             <div className="om-dock-controls-row">
               <div className="om-creation-model om-dock-model-slot">{modelPicker}</div>

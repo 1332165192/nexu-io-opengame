@@ -455,7 +455,19 @@
     "Continue from last frame": "取尾帧续写下一镜",
     "Extracting last frame…": "正在提取尾帧…",
     "Last frame loaded as first frame": "已截取尾帧并载入首帧，可直接续写下一镜",
-    "Could not extract the video last frame.": "未能提取该视频尾帧，请重试。"
+    "Could not extract the video last frame.": "未能提取该视频尾帧，请重试。",
+    "Curated visual studio": "策展级视觉工坊",
+    "Ref": "引用",
+    "35mm Cinema": "35mm 电影人像",
+    "Kinetic Motion": "高张力瞬间",
+    "Architecture": "先锋极简建筑",
+    "Prismatic Light": "实验光影大片",
+    "Industrial Design": "博朗风工业设计",
+    "Fire escape emerald trench": "夜雨消防梯先锋风衣",
+    "Exploding gold powder stage": "金粉爆裂舞台光束",
+    "Monolith over misty ocean": "海雾悬空粗野主义巨石",
+    "Prismatic magenta fencers": "雾中品红击剑对决",
+    "Suspended silver cameras": "悬吊拉丝银色卡片机"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -1428,7 +1440,19 @@
     "Continue from last frame": "Continuar do último quadro",
     "Extracting last frame…": "Extraindo último quadro…",
     "Last frame loaded as first frame": "Último quadro carregado como quadro inicial",
-    "Could not extract the video last frame.": "Não foi possível extrair o último quadro do vídeo."
+    "Could not extract the video last frame.": "Não foi possível extrair o último quadro do vídeo.",
+    "Curated visual studio": "Estúdio visual curado",
+    "Ref": "Ref.",
+    "35mm Cinema": "Cinema 35 mm",
+    "Kinetic Motion": "Movimento cinético",
+    "Architecture": "Arquitetura",
+    "Prismatic Light": "Luz prismática",
+    "Industrial Design": "Design industrial",
+    "Fire escape emerald trench": "Trench esmeralda na escada de incêndio",
+    "Exploding gold powder stage": "Explosão de pó dourado no palco",
+    "Monolith over misty ocean": "Monólito sobre oceano enevoado",
+    "Prismatic magenta fencers": "Duelo de esgrima magenta na névoa",
+    "Suspended silver cameras": "Câmeras compactas prateadas suspensas"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
