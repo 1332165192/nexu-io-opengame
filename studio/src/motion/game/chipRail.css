@@ -77,14 +77,24 @@
 }
 
 :root .om-chip-rail-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: var(--motion-control);
+  height: var(--motion-control);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   border: 0;
   border-radius: var(--motion-radius-md);
   background: transparent;
   color: var(--motion-muted);
   transition: color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+:root .om-chip-rail-arrow svg {
+  display: block;
 }
 
 :root .om-chip-rail-arrow:hover {
