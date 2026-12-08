@@ -8,7 +8,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/nexu-io/opengame.git",
+    "url": "git+https://github.com/nexu-io/opengame.git",
     "directory": "packages/opengame-sdk"
   },
   "homepage": "https://github.com/nexu-io/opengame/tree/main/packages/opengame-sdk",
@@ -19,9 +19,9 @@
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "bin": {
-    "game-sdk": "./dist/cli.mjs",
-    "opendesign-game-sdk": "./dist/cli.mjs",
-    "opengame-sdk": "./dist/cli.mjs"
+    "game-sdk": "dist/cli.mjs",
+    "opendesign-game-sdk": "dist/cli.mjs",
+    "opengame-sdk": "dist/cli.mjs"
   },
   "files": [
     "dist",
