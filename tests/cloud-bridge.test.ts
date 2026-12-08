@@ -8,8 +8,8 @@ import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, it } from 'node:test';
-import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { after, before, describe, it, mock } from 'node:test';
+import { createCloudBridge, CloudBridgeConfigError, PILOT_TURN_SCAN_MS, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 import { createMemorySuperAgentClusterHub } from '../src/services/super-agent-cluster.ts';
 import { sharedConversations } from './shared-conversations.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
@@ -91,6 +91,25 @@ describe('cloud bridge requests', () => {
 
   it('runs server.ts in the cloud deployment mode', () => {
     assert.equal(process.env.APP_DEPLOYMENT_MODE, 'cloud');
+  });
+
+  it('ends open event streams for a drain while still serving conversation requests (OPEND-6399)', async () => {
+    const created = await request(WORKSPACE_A, '/motion-api/super-agent/chats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(created.status, 200, await created.clone().text());
+    const { conversation } = (await created.json()) as { conversation: { id: string } };
+    const stream = await request(WORKSPACE_A, `/motion-api/super-agent/chats/${conversation.id}/events`);
+    assert.equal(stream.status, 200);
+    const body = stream.text();
+
+    bridge.drain();
+    await body;
+
+    const list = await request(WORKSPACE_A, '/motion-api/super-agent/chats');
+    assert.equal(list.status, 200, 'requests that reach the server during the drain still complete');
   });
 
   it('keeps conversations of different workspaces apart', async () => {
@@ -432,6 +451,70 @@ describe('cloud bridge pickup of cloud turns', () => {
       assert.deepEqual(sessions, ['session-hash']);
     } finally {
       await bridge.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops picking up other servers\' turns once draining, before it closes (OPEND-6399)', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-drain-scan-'));
+    let scans = 0;
+    let grantReads = 0;
+    const turns = {
+      listDetached: async () => { scans += 1; return []; },
+      forOwner: () => ({ readGrant: async () => { grantReads += 1; return null; } }),
+    } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['turns']>;
+    const amrPilotAuth = { revokePilotGrant: async () => {} } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>;
+    const hub = createMemorySuperAgentClusterHub();
+    const otherServer = hub.replica('pod-b');
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    mock.timers.enable({ apis: ['setInterval'] });
+    let bridge: Awaited<ReturnType<typeof createCloudBridge>> | undefined;
+    try {
+      bridge = await createCloudBridge({
+        dataDir, publicOrigin: PUBLIC_ORIGIN, amrPilotAuth, turns, cluster: hub.replica('pod-a'),
+        pilotSession: key => ({ key, readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }) }),
+      });
+      for (let i = 0; i < 100 && scans < 1; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 1, 'turns are picked up at startup');
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      mock.timers.tick(PILOT_TURN_SCAN_MS);
+      for (let i = 0; i < 100 && scans < 2; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 2, 'and on every scan interval');
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      await otherServer.publishTurnDetached(owner, 'chat-before-drain');
+      for (let i = 0; i < 100 && grantReads < 1; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(grantReads, 1, 'a turn another server hands over is picked up');
+      bridge.drain();
+      mock.timers.tick(PILOT_TURN_SCAN_MS * 3);
+      await otherServer.publishTurnDetached(owner, 'chat-during-drain');
+      for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(scans, 2, 'no turn is picked up while the server drains');
+      assert.equal(grantReads, 1, 'nor one another server hands over');
+    } finally {
+      mock.timers.reset();
+      await bridge?.close();
+      await otherServer.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('answers conversation requests with 503 SHUTTING_DOWN only once closed', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-closed-'));
+    const bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
+    const server = createServer((req, res) => {
+      bridge.handleRequest(req, res, { workspaceId: WORKSPACE_A, userId: USER_1 }).catch(error => res.writeHead(500).end(String(error)));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/motion-api/super-agent/chats`;
+    try {
+      bridge.drain();
+      assert.equal((await fetch(url, { headers: { origin: PUBLIC_ORIGIN } })).status, 200);
+      await bridge.close();
+      const closed = await fetch(url, { headers: { origin: PUBLIC_ORIGIN } });
+      assert.equal(closed.status, 503);
+      assert.deepEqual(await closed.json(), { code: 'SHUTTING_DOWN' });
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(dataDir, { recursive: true, force: true });
     }
   });
