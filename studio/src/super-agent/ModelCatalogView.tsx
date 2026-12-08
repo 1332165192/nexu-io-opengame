@@ -59,7 +59,12 @@ function providerName(model: CatalogModel) {
   return source && providersByHost[source.hostname.replace(/^www\./, '')] || model.provider;
 }
 
-function ModelThumbnail({ model, preview }: { model: CatalogModel; preview: boolean }) {
+function ModelThumbnail({ model, preview, audioPlaying, onToggleAudio }: {
+  model: CatalogModel;
+  preview: boolean;
+  audioPlaying?: boolean;
+  onToggleAudio?: () => void;
+}) {
   const { t } = useI18n();
   const [imageState, setImageState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const ready = imageState === 'ready';
@@ -72,7 +77,12 @@ function ModelThumbnail({ model, preview }: { model: CatalogModel; preview: bool
         catch { setImageState('failed'); }
       }} onError={() => setImageState('failed')} />
     </> : <span className="om-model-image-fallback"><RemixIcon name="stack-line" size={24} />{t('Preview unavailable')}</span>}
-    {preview && ready && <Dialog.Root>
+    {model.audioPreviewUrl && onToggleAudio && <Button type="button" variant="secondary" size="sm" className="om-model-preview-button"
+      aria-pressed={Boolean(audioPlaying)} onClick={onToggleAudio}>
+      <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={13} />
+      {audioPlaying ? t('Pause') : t('Listen')}
+    </Button>}
+    {preview && !model.audioPreviewUrl && ready && <Dialog.Root>
       <Dialog.Trigger render={<Button variant="secondary" size="sm" className="om-model-preview-button" />}>
         {t('Preview image')}
       </Dialog.Trigger>
@@ -128,6 +138,37 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
   const [appendCount, setAppendCount] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [failedImports, setFailedImports] = useState<Set<string>>(() => new Set());
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    setPlayingAudioId(null);
+  };
+  useEffect(() => stopAudio, [dimension, query]);
+  const toggleAudio = (model: CatalogModel) => {
+    if (!model.audioPreviewUrl) return;
+    if (playingAudioId === model.id) {
+      stopAudio();
+      return;
+    }
+    stopAudio();
+    const el = new Audio(model.audioPreviewUrl);
+    audioRef.current = el;
+    setPlayingAudioId(model.id);
+    el.addEventListener('ended', () => { if (audioRef.current === el) setPlayingAudioId(null); });
+    el.addEventListener('error', () => {
+      if (audioRef.current === el) setPlayingAudioId(null);
+      notify?.(t('Could not play audio preview'), 'error');
+    });
+    void el.play().catch(() => {
+      if (audioRef.current === el) setPlayingAudioId(null);
+      notify?.(t('Could not play audio preview'), 'error');
+    });
+  };
   const is2d = dimension === '2d';
   const browseQueries = dimension === '2d' ? spriteQueries : dimension === 'texture' ? textureQueries : dimension === 'audio' ? audioQueries : modelQueries;
   useEffect(() => {
@@ -275,7 +316,9 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
     {results === 'failed' ? <div role="status">{t('Could not load assets')} <Button type="button" variant="ghost" onClick={() => setAttempt(value => value + 1)}>{t('Retry')}</Button></div>
       : Array.isArray(results) && !results.length && more === 'end' ? <p role="status">{t('No assets found')}</p>
       : <ul ref={grid} className="om-model-grid" data-discovery={!query || undefined} aria-busy={results === 'loading' || more === 'loading'}>{Array.isArray(results) && results.map(model => <li key={model.id}>
-        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d || dimension === 'texture' || dimension === 'audio' || model.provider === 'opengame-kits'} />
+        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d || dimension === 'texture' || model.provider === 'opengame-kits'}
+          audioPlaying={playingAudioId === model.id}
+          onToggleAudio={model.audioPreviewUrl ? () => toggleAudio(model) : undefined} />
         <div className="om-model-details">
         <strong>{model.title}</strong>
         <div className="om-model-credit">

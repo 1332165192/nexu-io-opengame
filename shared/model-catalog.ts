@@ -5,6 +5,7 @@ export interface CatalogModel {
   title: string;
   provider: string;
   thumbnailUrl?: string;
+  audioPreviewUrl?: string;
   sourceUrl?: string;
   license?: string;
   author?: string;

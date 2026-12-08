@@ -168,12 +168,22 @@ function cmsDownloadAllowed(item: PrismGameAssetItem): boolean {
   return /\.(jpe?g|png|webp)$/i.test(new URL(url).pathname);
 }
 
+function cmsAudioPreviewUrl(item: PrismGameAssetItem): string | undefined {
+  if (item.assetType !== 'audio' || !item.downloadUrl) return undefined;
+  const url = publicUrl(item.downloadUrl, ogaHost);
+  if (!url) return undefined;
+  const pathname = new URL(url).pathname;
+  return pathname.startsWith('/sites/default/files/') && /\.(mp3|ogg|wav)$/i.test(pathname) ? url : undefined;
+}
+
 function cmsListing(item: PrismGameAssetItem, dimension: Dimension): Listing {
+  const audioPreviewUrl = cmsAudioPreviewUrl(item);
   return {
     id: `cms:${item.id}`,
     title: item.name.slice(0, 200),
     provider: item.provider.slice(0, 80),
     thumbnailUrl: item.previewUrl,
+    ...(audioPreviewUrl ? { audioPreviewUrl } : {}),
     sourceUrl: item.sourceUrl,
     author: item.author?.slice(0, 200),
     license: item.license.slice(0, 120),
