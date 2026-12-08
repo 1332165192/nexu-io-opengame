@@ -171,6 +171,8 @@ function GenerationLightbox({
   onReusePrompt,
   onUseReference,
   onUseFirstFrame,
+  onContinueFromLastFrame,
+  extendingAssetId,
   onOpenDetail,
   onDownload,
 }: {
@@ -182,6 +184,8 @@ function GenerationLightbox({
   onReusePrompt: (prompt: string) => void;
   onUseReference?: (item: { reference: AssetReference; name: string }) => void;
   onUseFirstFrame?: (item: { reference: AssetReference; name: string }) => void;
+  onContinueFromLastFrame?: (asset: LibraryAsset, versionId: string) => void | Promise<void>;
+  extendingAssetId?: string | null;
   onOpenDetail: (asset: LibraryAsset) => void;
   onDownload?: () => void;
 }) {
@@ -331,6 +335,22 @@ function GenerationLightbox({
                 {t('Use as first frame')}
               </Button>
             )}
+            {asset.modality === 'video' && onContinueFromLastFrame && (
+              <Button
+                variant="ghost"
+                className="om-button h-auto"
+                data-primary
+                disabled={extendingAssetId === asset.id}
+                onClick={() => { void Promise.resolve(onContinueFromLastFrame(asset, version.id)).then(() => onClose()); }}
+              >
+                <RemixIcon
+                  name={extendingAssetId === asset.id ? 'loader-4-line' : 'clapperboard-line'}
+                  size={15}
+                  className={extendingAssetId === asset.id ? 'animate-spin motion-reduce:animate-none' : undefined}
+                />
+                {t(extendingAssetId === asset.id ? 'Extracting last frame…' : 'Continue from last frame')}
+              </Button>
+            )}
           </div>
         </footer>
       </div>
@@ -362,6 +382,8 @@ export function MediaGenerationHistory({
   onReusePrompt,
   onUseReference,
   onUseFirstFrame,
+  onContinueFromLastFrame,
+  extendingAssetId,
   onCancelJob,
   onViewJob,
   onRetrySave,
@@ -382,6 +404,8 @@ export function MediaGenerationHistory({
   onReusePrompt: (prompt: string) => void;
   onUseReference?: (item: { reference: AssetReference; name: string }) => void;
   onUseFirstFrame?: (item: { reference: AssetReference; name: string }) => void;
+  onContinueFromLastFrame?: (asset: LibraryAsset, versionId: string) => void | Promise<void>;
+  extendingAssetId?: string | null;
   onCancelJob: (job: GenerationJob) => void;
   onViewJob: (job: GenerationJob) => void;
   onRetrySave?: (job: GenerationJob) => Promise<void>;
@@ -774,6 +798,23 @@ export function MediaGenerationHistory({
           </Button>
 
           <div className="om-gen-card-top">
+            {asset.modality === 'video' && onContinueFromLastFrame && (
+              <Tooltip label={t('Continue from last frame')} wrap>
+                <Button
+                  variant="plain"
+                  className="om-gen-icon-pill"
+                  aria-label={t('Continue from last frame')}
+                  disabled={extendingAssetId === asset.id}
+                  onClick={() => { void onContinueFromLastFrame(asset, version.id); }}
+                >
+                  <RemixIcon
+                    name={extendingAssetId === asset.id ? 'loader-4-line' : 'clapperboard-line'}
+                    size={14}
+                    className={extendingAssetId === asset.id ? 'animate-spin motion-reduce:animate-none' : undefined}
+                  />
+                </Button>
+              </Tooltip>
+            )}
             {asset.modality === 'image' && (
               <Tooltip label={t('Zoom preview')} wrap>
                 <Button variant="plain" className="om-gen-icon-pill" aria-label={t('Zoom preview')} onClick={() => setLightboxAssetId(asset.id)}>
@@ -887,6 +928,8 @@ export function MediaGenerationHistory({
           onReusePrompt={onReusePrompt}
           onUseReference={onUseReference}
           onUseFirstFrame={onUseFirstFrame}
+          onContinueFromLastFrame={onContinueFromLastFrame}
+          extendingAssetId={extendingAssetId}
           onOpenDetail={onOpenDetail}
           onDownload={onDownload}
         />
@@ -1195,6 +1238,14 @@ export function MediaGenerationHistory({
                   onClick={() => onUseFirstFrame({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
                 >
                   {t('Use as first frame')}
+                </MenuItem>
+              )}
+              {asset.modality === 'video' && onContinueFromLastFrame && (
+                <MenuItem
+                  icon={<RemixIcon name="clapperboard-line" size={14} />}
+                  onClick={() => { void onContinueFromLastFrame(asset, version.id); }}
+                >
+                  {t('Continue from last frame')}
                 </MenuItem>
               )}
               <MenuItem icon={<RemixIcon name="history-line" size={14} />} onClick={() => onOpenDetail(asset)}>

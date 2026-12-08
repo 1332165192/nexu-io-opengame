@@ -19,6 +19,7 @@ let lastComposerUploadingReferences: boolean | undefined;
 vi.mock('./AssetComposer', () => ({ AssetComposer: ({ draft, onReference, onUploadFiles, uploadingReferences, onCreated, showCurrentJob }: { draft: AssetDraft; onReference: () => void; onUploadFiles?: (files: File[]) => void; uploadingReferences?: boolean; onCreated: (job: import('../../../shared/gateway').GenerationJob) => void; showCurrentJob?: boolean }) => { lastComposerOnCreated = onCreated; lastShowCurrentJob = showCurrentJob; lastComposerOnUploadFiles = onUploadFiles; lastComposerUploadingReferences = uploadingReferences; return <><input aria-label="Creation draft" data-reference-count={draft.references.length} /><button onClick={onReference}>References</button></>; } }));
 vi.mock('./AssetTaskHistory', () => ({ AssetTaskMenu: () => null }));
 vi.mock('./assetClient', () => ({ assetRequest: vi.fn(), uploadLibraryAsset: vi.fn() }));
+vi.mock('./videoLastFrame', () => ({ captureVideoLastFrame: vi.fn(async () => new File(['jpg'], 'clip-last-frame.jpg', { type: 'image/jpeg' })) }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: async () => ({ conversations: [] }) }));
 vi.mock('./game/gameCatalog', async importOriginal => {
   const actual = await importOriginal<typeof import('./game/gameCatalog')>();
@@ -1631,5 +1632,58 @@ it('uploads a local file directly from inside the unified AssetPicker modal and 
   await act(async () => pickerInput.dispatchEvent(new Event('change', { bubbles: true }))); await flush();
   expect(remember.mock.lastCall?.[0].references).toEqual([
     { name: uploaded.name, reference: { assetId: uploaded.id, versionId: uploaded.currentVersionId } },
+  ]);
+});
+
+it('extracts a video last frame from the Video Generations card and loads it as first_frame', async () => {
+  const { captureVideoLastFrame } = await import('./videoLastFrame');
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const clip: LibraryAsset = {
+    id: 'vid-clip-1',
+    name: 'Orbit Shot',
+    modality: 'video',
+    createdAt: 1000,
+    updatedAt: 1000,
+    currentVersionId: 'vid-v1',
+    versions: [{
+      id: 'vid-v1',
+      createdAt: 1000,
+      source: 'generate',
+      filename: 'orbit.mp4',
+      mimeType: 'video/mp4',
+      bytes: 8000,
+      sha256: 'vidsha',
+      width: 1280,
+      height: 720,
+      duration: 5,
+      prompt: '360 orbit',
+      references: [],
+    }],
+  };
+  records.set(clip.id, clip);
+  const extractedAsset = { ...fixture('last-frame-1'), name: 'Orbit Shot Last Frame' };
+  vi.mocked(uploadLibraryAsset).mockResolvedValueOnce(extractedAsset);
+
+  const remember = vi.fn();
+  const studio = {
+    destination: mediaEditorDestination('text-to-video'),
+    catalog: { catalog: undefined, failed: false, retry: vi.fn() },
+    remember,
+    chooseModel: vi.fn(),
+  };
+
+  await act(async () => root.render(<AssetsPage active studio={studio} />)); await flush();
+  await click('Generations'); await flush();
+  const continueBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Continue from last frame"]')!;
+  expect(continueBtn).not.toBeNull();
+  await act(async () => continueBtn.click()); await flush();
+
+  expect(captureVideoLastFrame).toHaveBeenCalledWith(
+    '/motion-api/assets/vid-clip-1/versions/vid-v1/file',
+    'Orbit Shot',
+  );
+  expect(uploadLibraryAsset).toHaveBeenCalledTimes(1);
+  expect(remember.mock.lastCall?.[0].references).toEqual([
+    { name: extractedAsset.name, reference: { assetId: extractedAsset.id, versionId: extractedAsset.currentVersionId, role: 'first_frame' } },
   ]);
 });

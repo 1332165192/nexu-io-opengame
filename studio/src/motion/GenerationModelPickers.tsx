@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { isModelRunnableOnProvider, type Model, type ProviderState } from '../../../shared/gateway';
+import { isModelRunnableOnProvider, modelReferenceLimit, type Model, type ProviderState } from '../../../shared/gateway';
 import { rankSearchResults } from '../../../shared/fuzzy-search';
 import { cn } from '../components/ui/cn';
 import { FieldInput, FieldTrigger } from '../components/ui/FormField';
@@ -37,6 +37,39 @@ function videoHeroVisual(model?: Model): HeroVisualSpec {
     return { poster: videoVfxFpv, clip: videoVfxFpvClip, position: 'center 52%', tag: 'IMAX FPV ACTION' };
   }
   return { poster: videoVfxBullet, clip: videoVfxBulletClip, position: 'center 26%', tag: '360° BULLET TIME' };
+}
+
+type ModelCapFilter = 'all' | 'endframe' | 'multiref' | 'audio' | 'transparent';
+
+function modelCapabilitySummary(model: Model) {
+  const maxRefs = modelReferenceLimit(model);
+  const fields = model.generationOptions?.fields ?? [];
+  const durField = fields.find(f => f.key === 'duration');
+  const resField = fields.find(f => f.key === 'resolution');
+  const bgField = fields.find(f => f.key === 'background');
+  const durRange = durField?.min !== undefined && durField?.max !== undefined
+    ? `${durField.min}–${durField.max}s`
+    : durField?.choices?.length
+      ? durField.choices.length > 1
+        ? `${durField.choices[0].value}–${durField.choices[durField.choices.length - 1].value}s`
+        : `${durField.choices[0].value}s`
+      : undefined;
+  const maxRes = resField?.choices?.length ? resField.choices[resField.choices.length - 1].label : undefined;
+  const hasAudio = model.modality === 'video' && fields.some(f => f.key === 'generate_audio' || f.key === 'audio');
+  const supportsEndFrame = model.modality === 'video' && maxRefs >= 2;
+  const hasMultiRef = maxRefs >= 2;
+  const hasTransparent = model.modality === 'image' && Boolean(bgField?.choices?.some(choice => choice.value === 'transparent'));
+  return { maxRefs, durRange, maxRes, hasAudio, supportsEndFrame, hasMultiRef, hasTransparent };
+}
+
+function modelMatchesCapFilter(model: Model, filter: ModelCapFilter): boolean {
+  if (filter === 'all') return true;
+  const cap = modelCapabilitySummary(model);
+  if (filter === 'endframe') return cap.supportsEndFrame;
+  if (filter === 'multiref') return cap.hasMultiRef;
+  if (filter === 'audio') return cap.hasAudio;
+  if (filter === 'transparent') return cap.hasTransparent;
+  return true;
 }
 
 function HeroStageMedia({ visual, active }: { visual: HeroVisualSpec; active: boolean }) {
@@ -134,6 +167,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   const menuPanel = boxed ? <MenuPanel data-form-surface="subtle" /> : undefined;
   const [open, setOpen] = useState<'model' | 'provider' | null>(null);
   const [query, setQuery] = useState('');
+  const [capFilter, setCapFilter] = useState<ModelCapFilter>('all');
   const providerIds = useMemo(() => {
     const tier = (id: string) => isOpenDesignProvider(id) ? (providerReady(providers, id) ? 0 : 1) : 2;
     const rank = (id: string) => accountPrompt && id === 'account' ? -1 : providerRank(id);
@@ -148,8 +182,8 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   const accountBadge = accountLabel && <AccountOfferBadge label={accountLabel} appearance="compact" />;
   const providerModels = models.filter(model => model.provider === currentProvider);
   const needle = query.trim();
-  const close = () => { setOpen(null); setQuery(''); };
-  const openChange = (which: 'model' | 'provider') => (next: boolean) => { setOpen(next ? which : null); if (!next) setQuery(''); };
+  const close = () => { setOpen(null); setQuery(''); setCapFilter('all'); };
+  const openChange = (which: 'model' | 'provider') => (next: boolean) => { setOpen(next ? which : null); if (!next) { setQuery(''); setCapFilter('all'); } };
   const providerName = (id: string) => providerDisplayName(id, providers);
   const search = (placeholder: string, label: string) => <label className="om-field om-picker-search">
     <RemixIcon name="search-line" size={14} />
@@ -228,9 +262,68 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   </Popover>;
 
   const label = (model: Model) => modelFamilyLabel(model);
-  const visibleModels = open === 'model' && needle
-    ? rankSearchResults(providerModels, needle, model => ({ id: model.modelId, title: label(model), aliases: [model.id, model.provider] })).map(r => r.item)
+  const modelFilterOptions = useMemo(() => {
+    if (providerModels.length < 2) return [] as Array<{ id: ModelCapFilter; label: string }>;
+    const modality = providerModels[0]?.modality;
+    const candidates: Array<{ id: ModelCapFilter; label: string }> = modality === 'video'
+      ? [
+          { id: 'endframe', label: 'First & end frames' },
+          { id: 'multiref', label: 'Multi-ref' },
+          { id: 'audio', label: 'Audio' },
+        ]
+      : modality === 'image'
+        ? [
+            { id: 'multiref', label: 'Multi-ref' },
+            { id: 'transparent', label: 'Transparent' },
+          ]
+        : [];
+    const matching = candidates.filter(opt => {
+      const count = providerModels.filter(model => modelMatchesCapFilter(model, opt.id)).length;
+      return count > 0 && count < providerModels.length;
+    });
+    return matching.length > 0 ? [{ id: 'all' as const, label: 'All' }, ...matching] : [];
+  }, [providerModels]);
+  const capFilteredModels = open === 'model' && capFilter !== 'all'
+    ? providerModels.filter(model => modelMatchesCapFilter(model, capFilter))
     : providerModels;
+  const visibleModels = open === 'model' && needle
+    ? rankSearchResults(capFilteredModels, needle, model => ({ id: model.modelId, title: label(model), aliases: [model.id, model.provider] })).map(r => r.item)
+    : capFilteredModels;
+
+  const renderModelCapabilityTags = (model: Model) => {
+    const cap = modelCapabilitySummary(model);
+    const tags: Array<{ text: string; accent?: boolean }> = [];
+    if (cap.supportsEndFrame) tags.push({ text: t('First & end frames'), accent: true });
+    if (cap.hasMultiRef) tags.push({ text: t('{count} refs', { count: cap.maxRefs }) });
+    if (cap.hasAudio) tags.push({ text: t('Audio') });
+    if (cap.hasTransparent) tags.push({ text: t('Transparent') });
+    if (cap.durRange) tags.push({ text: cap.durRange });
+    if (cap.maxRes) tags.push({ text: cap.maxRes });
+    if (!tags.length) return null;
+    return <span className="om-picker-option-tags" aria-hidden="true">
+      {tags.slice(0, 4).map(tag => (
+        <span key={tag.text} className="om-picker-cap-tag" data-accent={tag.accent || undefined}>{tag.text}</span>
+      ))}
+    </span>;
+  };
+
+  const renderModelFilterRow = () => modelFilterOptions.length > 0 && (
+    <div className="om-picker-cap-filters" role="group" aria-label={t('Filter models by capability')}>
+      {modelFilterOptions.map(opt => (
+        <Button
+          key={opt.id}
+          variant="plain"
+          className="om-picker-cap-filter"
+          aria-pressed={capFilter === opt.id}
+          data-active={capFilter === opt.id || undefined}
+          onClick={() => setCapFilter(opt.id)}
+        >
+          {t(opt.label)}
+        </Button>
+      ))}
+    </div>
+  );
+
   const modelPicker = <Popover side={popoverSide} align="start" open={open === 'model'} onOpenChange={openChange('model')}
     aria-label={t('Generation model')} tooltip={selected ? label(selected) : undefined} className={popupClass} renderPanel={menuPanel}
     trigger={trigger(t('Generation model'), selected ? <>
@@ -240,6 +333,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <span className="om-picker-trigger-label">{label(selected)}</span>{accountBadge}
     </> : <span className="om-picker-trigger-label" data-placeholder>{t('Choose model')}</span>, accountLabel, 'model')}>
     {providerModels.length > 6 && search(t('Search models…'), t('Search models'))}
+    {renderModelFilterRow()}
     <div className="om-picker-list" role="listbox" aria-label={t('Generation model')}>
       {visibleModels.length === 0 && <p className="om-muted om-picker-empty">{t('No matching models')}</p>}
       {visibleModels.map(model => {
@@ -250,7 +344,10 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
         return <Button key={model.id} variant="plain" role="option" aria-selected={chosen} className="om-nav-item om-picker-option" data-ready={currentReady || undefined}
           onClick={() => { close(); if (!chosen) onChoose(model.id); }}>
           <ModelAvatar name={label(model)} modelId={model.modelId} provider={{ id: model.provider, custom: model.source === 'custom' }} />
-          <span className="om-picker-option-copy"><strong>{label(model)}</strong></span>
+          <span className="om-picker-option-copy">
+            <strong>{label(model)}</strong>
+            {renderModelCapabilityTags(model)}
+          </span>
           {rowAccountBadge || (badge && <span className="om-image-menu-badge" data-tone={badge === 'New' ? 'new' : 'top'}>{t(badge)}</span>)}
           {chosen && <RemixIcon name="check-line" size={15} />}
         </Button>;
@@ -332,6 +429,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
             aria-label={t('Generation model')} tooltip={selected ? label(selected) : undefined} className={popupClass} renderPanel={menuPanel}
             trigger={heroModelTrigger}>
             {providerModels.length > 6 && search(t('Search models…'), t('Search models'))}
+            {renderModelFilterRow()}
             <div className="om-picker-list" role="listbox" aria-label={t('Generation model')}>
               {visibleModels.length === 0 && <p className="om-muted om-picker-empty">{t('No matching models')}</p>}
               {visibleModels.map(model => {
@@ -342,7 +440,10 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
                 return <Button key={model.id} variant="plain" role="option" aria-selected={chosen} className="om-nav-item om-picker-option" data-ready={currentReady || undefined}
                   onClick={() => { close(); if (!chosen) onChoose(model.id); }}>
                   <ModelAvatar name={label(model)} modelId={model.modelId} provider={{ id: model.provider, custom: model.source === 'custom' }} />
-                  <span className="om-picker-option-copy"><strong>{label(model)}</strong></span>
+                  <span className="om-picker-option-copy">
+                    <strong>{label(model)}</strong>
+                    {renderModelCapabilityTags(model)}
+                  </span>
                   {rowAccountBadge || (badge && <span className="om-image-menu-badge" data-tone={badge === 'New' ? 'new' : 'top'}>{t(badge)}</span>)}
                   {chosen && <RemixIcon name="check-line" size={15} />}
                 </Button>;

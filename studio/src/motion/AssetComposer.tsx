@@ -741,6 +741,25 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                       </Button>
                     )}
                   </div>
+                  {videoSupportsEndFrame && (videoFirstFrameItem || videoLastFrameItem) && (
+                    <Tooltip label={t('Swap first and end frames')} wrap>
+                      <IconButton
+                        variant="plain"
+                        className="om-video-frame-swap"
+                        aria-label={t('Swap first and end frames')}
+                        icon={<RemixIcon name="repeat-line" size={13} />}
+                        onClick={() => setDraft(current => {
+                          const first = current.references.find(item => item.reference.role !== 'last_frame');
+                          const last = current.references.find(item => item.reference.role === 'last_frame');
+                          if (!first && !last) return current;
+                          const next: AssetDraft['references'] = [];
+                          if (last) next.push({ ...last, reference: { ...last.reference, role: 'first_frame' } });
+                          if (first) next.push({ ...first, reference: { ...first.reference, role: 'last_frame' } });
+                          return { ...current, references: next };
+                        })}
+                      />
+                    </Tooltip>
+                  )}
                   {videoSupportsEndFrame || videoLastFrameItem ? (
                     <div className="om-video-frame-slot" data-filled={Boolean(videoLastFrameItem) || undefined}>
                       {videoLastFrameItem ? (
@@ -802,11 +821,12 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                     </Tooltip>
                   </div>
                 )}
-                {draft.references.map(item => {
+                {draft.references.map((item, index) => {
                   const { assetId, versionId } = item.reference;
                   return (
                     <div key={`${assetId}/${versionId}/${item.reference.role ?? ''}`} className="om-scene-source-file om-video-ref-thumb" title={item.name}>
                       <img src={assetMediaUrl(assetId, versionId)} alt="" />
+                      <span className="om-video-ref-index" aria-hidden="true">@{index + 1}</span>
                       <span className="om-sr-only">{item.name}</span>
                       <IconButton
                         variant="plain"

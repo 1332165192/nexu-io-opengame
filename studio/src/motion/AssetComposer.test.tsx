@@ -2711,3 +2711,101 @@ it('enables clickable end-frame slot for multi-frame video models, submits first
   />));
   expect(container.querySelector('.om-video-frame-slot-soon')?.textContent).toContain('First frame only');
 });
+
+it('swaps first and end frames, shows @1/@2 reference indices, and filters video models by capability tags', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const magi2: Model = {
+    id: 'account:magi-2',
+    provider: 'account',
+    modelId: 'magi-2',
+    label: 'Magi-2',
+    modality: 'video',
+    mode: 'generate',
+    source: 'preset',
+    maxInputImages: 5,
+    generationOptions: {
+      fields: [
+        { key: 'duration', label: 'Duration', kind: 'integer', min: 4, max: 5, default: 4, placement: 'quick' },
+        { key: 'resolution', label: 'Resolution', kind: 'enum', choices: [{ value: '1080p', label: '1080p' }], default: '1080p', placement: 'quick' },
+        { key: 'generate_audio', label: 'Audio', kind: 'boolean', default: true, placement: 'quick' },
+      ],
+    },
+  };
+  const wan27: Model = {
+    id: 'account:wan-2.7',
+    provider: 'account',
+    modelId: 'wan-2.7',
+    label: 'Wan 2.7',
+    modality: 'video',
+    mode: 'generate',
+    source: 'preset',
+    maxInputImages: 1,
+    generationOptions: {
+      fields: [
+        { key: 'duration', label: 'Duration', kind: 'integer', min: 2, max: 15, default: 5, placement: 'quick' },
+        { key: 'resolution', label: 'Resolution', kind: 'enum', choices: [{ value: '720p', label: '720p' }, { value: '1080p', label: '1080p' }], default: '1080p', placement: 'quick' },
+      ],
+    },
+  };
+  const catalog = {
+    catalog: {
+      status: {
+        routes: { image: '', video: magi2.id, audio: '' },
+        providers: [{ id: 'account', name: 'OpenDesign', custom: false, configured: true, verified: true, available: true, modelCount: 2, defaultModels: {} }],
+      },
+      models: [magi2, wan27],
+      capabilities: [],
+    },
+    failed: false,
+    retry: vi.fn(),
+  };
+
+  let currentDraft: AssetDraft = {
+    modality: 'video',
+    prompt: 'Orbit shot',
+    references: [
+      { name: 'Start', reference: { assetId: 'img-a', versionId: 'v1', role: 'first_frame' } },
+      { name: 'End', reference: { assetId: 'img-b', versionId: 'v2', role: 'last_frame' } },
+    ],
+  };
+  const setDraft = vi.fn((update: AssetDraft | ((prev: AssetDraft) => AssetDraft)) => {
+    currentDraft = typeof update === 'function' ? update(currentDraft) : update;
+  });
+
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    setDraft={setDraft}
+    draft={currentDraft}
+    studio={{ catalog, chooseModel: vi.fn(), remember: vi.fn(), destination: mediaEditorDestination('image-to-video', magi2.id) }}
+  />));
+
+  // Swap button flips first_frame <-> last_frame roles cleanly.
+  const swapBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Swap first and end frames"]')!;
+  expect(swapBtn).not.toBeNull();
+  await act(async () => swapBtn.click());
+  expect(currentDraft.references.map(r => [r.reference.assetId, r.reference.role])).toEqual([
+    ['img-b', 'first_frame'],
+    ['img-a', 'last_frame'],
+  ]);
+
+  // Switching to Reference media mode shows @1 / @2 numbered badges on thumbnails.
+  const refTab = [...container.querySelectorAll<HTMLButtonElement>('.om-video-mode-tab')].find(btn => btn.textContent === 'Reference media')!;
+  await act(async () => refTab.click());
+  const indices = [...container.querySelectorAll('.om-video-ref-index')].map(node => node.textContent);
+  expect(indices).toEqual(['@1', '@2']);
+
+  // Model picker displays capability tags and filters to end-frame models only.
+  const modelTrigger = container.querySelector<HTMLButtonElement>('.om-hero-model-trigger')!;
+  await act(async () => modelTrigger.click());
+  const capTags = [...document.querySelectorAll('.om-picker-cap-tag')].map(node => node.textContent);
+  expect(capTags).toContain('First & end frames');
+  expect(capTags).toContain('Audio');
+  expect(capTags).toContain('4–5s');
+  const filterBtns = [...document.querySelectorAll<HTMLButtonElement>('.om-picker-cap-filter')];
+  const endFrameFilter = filterBtns.find(btn => btn.textContent === 'First & end frames')!;
+  expect(endFrameFilter).not.toBeNull();
+  await act(async () => endFrameFilter.click());
+  const filteredOptions = [...document.querySelectorAll<HTMLButtonElement>('.om-picker-option[role="option"]')].map(node => node.textContent ?? '');
+  expect(filteredOptions).toHaveLength(1);
+  expect(filteredOptions[0]).toContain('Magi-2');
+});

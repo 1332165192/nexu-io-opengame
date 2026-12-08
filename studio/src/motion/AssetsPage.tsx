@@ -2,7 +2,7 @@ import { Button } from 'open-design-ui/button';
 import * as tracking from './pageTracking';
 import { destinationTarget, reportCreativePageView } from './exploreTracking';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { assetVersion, type AssetReferenceRole, type LibraryAsset } from '../../../shared/asset-library';
+import { assetMediaUrl, assetVersion, type AssetReferenceRole, type LibraryAsset } from '../../../shared/asset-library';
 import { findCapability } from '../../../shared/capability-registry';
 import { resumableJob, type GenerationJob } from '../../../shared/gateway';
 import { useI18n } from '../i18n/I18n';
@@ -22,6 +22,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { AssetGenerationPlaceholder } from './AssetGenerationPlaceholder';
 import { MediaGenerationHistory } from './MediaGenerationHistory';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
+import { captureVideoLastFrame } from './videoLastFrame';
 import { peekCachedAssetHistory, saveCachedAssetHistory } from './assetCache';
 import { AssetUploadError } from './assetUploadError';
 import { assetUploadMessage, type AssetUploadSummary } from '../i18n/assetUploadMessages';
@@ -134,6 +135,7 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
   const referenceUpload = useRef<HTMLInputElement>(null), soundReferenceUpload = useRef<HTMLInputElement>(null), upload = useRef<HTMLInputElement>(null), replace = useRef<HTMLInputElement>(null), knownJobs = useRef<GenerationJob[]>(initialHistory?.jobs ?? []);
   const mountedRef = useRef(true);
   const uploadingRef = useRef(false);
+  const [extendingVideoId, setExtendingVideoId] = useState<string | null>(null);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   const refresh = useCallback(() => setRevision(v => v + 1), []), onError = useCallback((message: string) => toast.showToast(message), [toast.showToast]), onInfo = useCallback((message: string) => toast.showToast(message, 'info'), [toast.showToast]);
   const missingVersion = t('Asset version unavailable');
@@ -604,6 +606,47 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
     setPickerMulti(Boolean(!isFrameSlot && studioForm && mode === 'direct' && studioAttachableReferences > 1 && remainingSlots > 1));
     setPicking(true);
   };
+  const continueFromVideoLastFrame = async (asset: LibraryAsset, targetVersionId?: string) => {
+    if (extendingVideoId) return;
+    const targetVersion = assetVersion(asset, targetVersionId) ?? assetVersion(asset);
+    if (!targetVersion || asset.modality !== 'video') return;
+    setExtendingVideoId(asset.id);
+    try {
+      const frameFile = await captureVideoLastFrame(assetMediaUrl(asset.id, targetVersion.id), asset.name);
+      const uploaded = await uploadLibraryAsset(frameFile);
+      if (!mountedRef.current) return;
+      refresh();
+      const firstFrameItem = {
+        reference: { assetId: uploaded.id, versionId: uploaded.currentVersionId, role: 'first_frame' as const },
+        name: uploaded.name,
+      };
+      if (studio?.destination.scene.modality === 'video') {
+        if (selected) closePreview();
+        setDraft(current => ({
+          ...current,
+          modality: 'video',
+          references: [firstFrameItem],
+        }));
+        setMobileView('create');
+      } else if (studio?.useAsFirstFrame) {
+        if (selected) closePreview();
+        studio.useAsFirstFrame({ reference: { assetId: uploaded.id, versionId: uploaded.currentVersionId }, name: uploaded.name });
+      } else {
+        if (selected) closePreview();
+        startDraft({
+          modality: 'video',
+          prompt: targetVersion.prompt ?? '',
+          references: [firstFrameItem],
+        });
+      }
+      toast.showToast(t('Last frame loaded as first frame'), 'info');
+    } catch (error) {
+      onError(error instanceof Error ? error.message : t('Could not extract the video last frame.'));
+    } finally {
+      if (mountedRef.current) setExtendingVideoId(null);
+    }
+  };
+
   const attachReference = (item: AssetDraft['references'][number]) => {
     if (draft.references.some(existing => existing.reference.assetId === item.reference.assetId && existing.reference.versionId === item.reference.versionId)) {
       setMobileView('create');
@@ -702,6 +745,8 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
         if (invalidReason) { onError(invalidReason); return; }
         studio.useAsFirstFrame?.({ reference: { assetId: selected.id, versionId: version.id }, name: selected.name });
       } : undefined}
+      onContinueFromLastFrame={selected.modality === 'video' && version ? () => { void continueFromVideoLastFrame(selected, version.id); } : undefined}
+      continuingLastFrame={extendingVideoId === selected.id}
       onOpenReference={reference => { void openReference(reference); }}
       onUpload={() => { tracking.reportAssetsClick('asset_detail', 'upload', { modality: selected.modality }); replace.current?.click(); }} onDownload={() => { tracking.reportAssetsClick('asset_detail', 'download_asset', { modality: selected.modality }); toast.showToast(t('Download started'), 'info'); }} /> : soundWorkbench && studio ? <SoundStudioWorkspace
         active={active}
@@ -767,6 +812,8 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
           onReusePrompt={applyPrompt}
           onUseReference={studio.destination.scene.modality === 'image' ? attachReference : undefined}
           onUseFirstFrame={studio.useAsFirstFrame}
+          onContinueFromLastFrame={studio.destination.scene.modality === 'video' ? continueFromVideoLastFrame : undefined}
+          extendingAssetId={extendingVideoId}
           onCancelJob={cancelJob}
           onViewJob={viewJob}
           onRetrySave={retrySave}
