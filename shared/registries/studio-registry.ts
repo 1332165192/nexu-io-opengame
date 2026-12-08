@@ -6,7 +6,13 @@ import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
 import { gameCustomizeFields } from '../game-tools.ts';
 import { canvasPresets } from '../composition-canvas.ts';
-import type { StudioOperationSpec, StudioSpec } from './types.ts';
+import type { StudioApprovalPolicy, StudioOperationSpec, StudioSpec } from './types.ts';
+import { webPublishReadOnlySubActions } from '../web-publish.ts';
+
+export const cloudWebPublishPolicy = {
+  approvalPolicy: 'external_action' satisfies StudioApprovalPolicy,
+  readOnlySubActions: webPublishReadOnlySubActions,
+} as const;
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], additionalProperties = false) => ({
   type: 'object',

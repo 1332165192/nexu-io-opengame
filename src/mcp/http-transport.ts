@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import {
   WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
   isInitializeRequest,
   isJsonContentType,
   readRequestBody,
@@ -24,6 +25,7 @@ import {
 } from '../auth/oauth21.ts';
 import { PILOT_SHELF_REVISION_HEADER } from '../auth/pilot-turn-token.ts';
 import type { AuthContext } from '../contracts/auth.ts';
+import { hasMcpEnvelope, modernMcpVersion } from '../../shared/mcp-modern.ts';
 import type { AppConfig } from '../infra/config.ts';
 import {
   mcpEventsChannel,
@@ -416,6 +418,8 @@ export class McpStreamableHttpHandler {
     if (shelfRevision === null) {
       return jsonRpcErrorResponse(400, -32602, 'Invalid X-Shelf-Revision header');
     }
+    const protocolVersion = request.headers.get('mcp-protocol-version');
+    const modern = hasMcpEnvelope(parsedBody) || Boolean(protocolVersion && protocolVersion >= modernMcpVersion);
     const incomingSessionId = request.headers.get('mcp-session-id')?.trim() || null;
     const isInit = isInitializeRequest(parsedBody);
     let sessionState: McpSessionState | null = null;
@@ -480,6 +484,14 @@ export class McpStreamableHttpHandler {
       ...(shelfRevision ? { shelfRevision } : {}),
     });
 
+    if (modern) {
+      const handler = createMcpHandler(() => server, { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0 });
+      try {
+        return await handler.fetch(request, { parsedBody, authInfo: toSdkAuthInfo(auth) });
+      } finally {
+        await handler.close();
+      }
+    }
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

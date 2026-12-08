@@ -89,6 +89,7 @@ function createMockWebPublishAccount() {
   ];
 
   const client: WebPublishAccountClient = {
+    async readLocalSessionState() { return { signedIn: true, identity: 'web-publish-test' }; },
     async isSignedIn() {
       return true;
     },
@@ -912,9 +913,15 @@ test('OpenDesignAccount Vela JSON error envelope parsing and signed-out workspac
 });
 
 test('WebPublish retries a new link without interrupting the old one and allows status and unpublish after local project deletion', () => fixture(async store => {
-  const { webPublishOperation } = await import('../gateway/web-publish-ops.ts');
+  const { webPublishOperation: dispatch } = await import('../gateway/web-publish-ops.ts');
+  const { approvePublishCall } = await import('./publish-approval-fixture.ts');
+  const webPublishOperation: typeof dispatch = (store, args, origin, service) =>
+    args?.command === 'publish' || args?.command === 'unpublish'
+      ? approvePublishCall(input => dispatch(store, input, origin, service), args, store.directory, 'web-publish-test')
+      : dispatch(store, args, origin, service);
   const { designProjectsFor } = await import('../design-projects.ts');
   const { client } = createMockWebPublishAccount();
+  const { localPublishApprovals } = await import('../gateway/publish-approval.ts');
   const calls: Array<{ args: string[]; workspaceId?: string }> = [];
   const origRun = client.runWithEnv.bind(client);
   let failSharePublish = false;
@@ -964,6 +971,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
   assert.equal(statusAfterFailure.active?.slug, firstSlug);
   assert.equal(statusAfterFailure.active?.status, 'published');
 
+  const stopArgs = { command: 'unpublish', targetKind: 'design', targetId: created.id };
+  const pendingStop = await dispatch(store, stopArgs, 'http://127.0.0.1:4173', service) as any;
+  assert.equal(pendingStop.code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(await localPublishApprovals.decide(pendingStop.approvalId, {
+    user: 'web-publish-test', workspace: store.directory,
+  }, true), true);
   failSharePublish = false;
   const rotated = await rotate();
   assert.equal(rotated.publication.status, 'published');
@@ -972,6 +985,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
   assert.equal(rotated.publication.cloudProjectId, failedPublish[failedPublish.indexOf('--project-id') + 1]);
   assert.deepEqual(calls.slice(-2).map(c => c.args.slice(0, 2)), [['share', 'publish'], ['share', 'stop']]);
   assert.equal(calls.at(-1)?.args[2], firstSlug);
+
+  const staleStop = await dispatch(store, { ...stopArgs, approvalId: pendingStop.approvalId },
+    'http://127.0.0.1:4173', service) as any;
+  assert.equal(staleStop.code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.notEqual(staleStop.approvalId, pendingStop.approvalId);
+  assert.equal((await service.status({ kind: 'design', id: created.id, entryPath: 'index.html' })).active?.slug, rotated.publication.slug);
 
   // 3. Delete the local design project; status & unpublish must still succeed from persisted records
   await design.trash(created.id, 'wp-rot-del-trash');
@@ -1001,7 +1020,12 @@ test('WebPublish retries a new link without interrupting the old one and allows 
 }));
 
 test('WebPublish deploys embeddable community games via an OpenDesign Cloud wrapper and rejects non-https embedUrl', () => fixture(async store => {
-  const { resolveWebPublishTarget, webPublishOperation } = await import('../gateway/web-publish-ops.ts');
+  const { resolveWebPublishTarget, webPublishOperation: dispatch } = await import('../gateway/web-publish-ops.ts');
+  const { approvePublishCall } = await import('./publish-approval-fixture.ts');
+  const webPublishOperation: typeof dispatch = (store, args, origin, service) =>
+    args?.command === 'publish' || args?.command === 'unpublish'
+      ? approvePublishCall(input => dispatch(store, input, origin, service), args, store.directory, 'web-publish-test')
+      : dispatch(store, args, origin, service);
   const { client } = createMockWebPublishAccount();
   const service = new WebPublishService(store.directory, client);
 
@@ -1754,3 +1778,51 @@ test('buildPublishBundle injects silent Web Fallback SDK only when injectWebSdk=
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Deploy approval binds the bundle and link state, and a changed account cannot publish', () => fixture(async store => {
+  const { webPublishOperation: dispatch, resolveWebPublishTarget } = await import('../gateway/web-publish-ops.ts');
+  const { localPublishApprovals } = await import('../gateway/publish-approval.ts');
+  const { client } = createMockWebPublishAccount();
+  let cloudCalls = 0;
+  let identity = 'web-publish-test';
+  let changeAccount = false;
+  const originalRun = client.runWithEnv.bind(client);
+  const originalList = client.listWorkspaces.bind(client);
+  client.readLocalSessionState = async () => ({ signedIn: true, identity });
+  client.listWorkspaces = async (...args) => {
+    cloudCalls++;
+    if (changeAccount) identity = 'different-account';
+    return originalList(...args);
+  };
+  client.runWithEnv = async (...args) => { cloudCalls++; return originalRun(...args); };
+  const service = new WebPublishService(store.directory, client);
+  const sourcePath = path.join(store.directory, 'source');
+  await mkdir(sourcePath, { recursive: true });
+  await writeFile(path.join(sourcePath, 'index.html'), '<!doctype html><script src="app.js"></script>');
+  await writeFile(path.join(sourcePath, 'app.js'), 'console.log("first")');
+  const origin = 'http://127.0.0.1:4173';
+  const args = { command: 'publish', targetKind: 'html', targetId: 'html-test', sourcePath, deployMode: 'new_link' };
+  const pending = async () => {
+    const result = await dispatch(store, args, origin, service) as { code: string; approvalId: string };
+    assert.equal(result.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal(await localPublishApprovals.decide(result.approvalId, { user: identity, workspace: store.directory }, true), true);
+    return result.approvalId;
+  };
+  const staleContent = await pending();
+  await writeFile(path.join(sourcePath, 'app.js'), 'console.log("other")');
+  assert.equal((await dispatch(store, { ...args, approvalId: staleContent }, origin, service) as any).code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(cloudCalls, 0);
+
+  const staleLink = await pending();
+  const target = await resolveWebPublishTarget(store, { ...args, targetKind: 'html' }, origin);
+  await service.publish(target);
+  const before = cloudCalls;
+  assert.equal((await dispatch(store, { ...args, approvalId: staleLink }, origin, service) as any).code, 'PUBLISH_APPROVAL_REQUIRED');
+  assert.equal(cloudCalls, before);
+  const fresh = await pending();
+  changeAccount = true;
+  await assert.rejects(dispatch(store, { ...args, approvalId: fresh }, origin, service), { code: 'PUBLISH_ACCOUNT_CHANGED', applied: false });
+  assert.equal(cloudCalls, before + 1);
+  await assert.rejects(dispatch(store, { ...args, deployMode: 'invalid' }, origin, service), /INVALID_ARGUMENT/);
+  await assert.rejects(dispatch(store, { ...args, filePath: 42 }, origin, service), /INVALID_ARGUMENT/);
+}));

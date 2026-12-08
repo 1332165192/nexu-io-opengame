@@ -30,6 +30,7 @@ export const ENV = {
   disableLocalDirect: 'APP_DISABLE_LOCAL_DIRECT',
   mcpRequireAuth: 'APP_MCP_REQUIRE_AUTH',
   mcpManagementTokenFile: 'APP_MCP_MANAGEMENT_TOKEN_FILE',
+  publishApprovalTokenFile: 'APP_PUBLISH_APPROVAL_TOKEN_FILE',
   headless: 'APP_HEADLESS',
   openBrowser: 'APP_OPEN_BROWSER',
   browserPath: 'APP_BROWSER_PATH',

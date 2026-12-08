@@ -754,12 +754,19 @@ export class OpenDesignAccount {
     timeoutMs: number,
     maxBuffer: number,
     signal?: AbortSignal,
+    expectedIdentity?: string,
   ) {
     // A workspace can be signed in through the shared account before its own connector is prepared.
     try {
       const binary = await this.resolveRuntime().catch(() => this.prepare());
+      const profile = expectedIdentity ? await this.approvedPublishProfile(expectedIdentity) : undefined;
+      const approvedEnv = profile ? {
+        VELA_CONTROL_KEY: profile.controlKey!,
+        VELA_RUNTIME_KEY: profile.runtimeKey!,
+        ...(profile.apiUrl ? { VELA_API_URL: profile.apiUrl } : {}),
+      } : {};
       const { stdout } = await execute(binary, args, {
-        env: envOverrides ? { ...this.env(), ...envOverrides } : this.env(),
+        env: { ...this.env(), ...envOverrides, ...approvedEnv },
         timeout: timeoutMs,
         signal,
         maxBuffer,
@@ -767,6 +774,7 @@ export class OpenDesignAccount {
       });
       return stdout;
     } catch (error) {
+      if ((error as { code?: string })?.code === 'PUBLISH_ACCOUNT_CHANGED') throw error;
       const mediaCommand = args[0] === 'image' || args[0] === 'video' || args[0] === 'audio' || args[0] === 'media';
       throw new AccountRequestError(String((error as { stderr?: unknown }).stderr ?? ''), { cause: error, media: mediaCommand });
     }
@@ -862,22 +870,26 @@ export class OpenDesignAccount {
   async runWithEnv(
     args: string[],
     extraEnv: Record<string, string> = {},
-    options: { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number; expectedIdentity?: string } = {},
   ): Promise<string> {
-    if (this.options.run) return this.options.run(args, options.signal);
+    if (this.options.run) {
+      if (options.expectedIdentity) await this.approvedPublishProfile(options.expectedIdentity);
+      return this.options.run(args, options.signal);
+    }
     return this.executeConnector(
       args,
       Object.keys(extraEnv).length ? extraEnv : undefined,
       options.timeoutMs ?? 120_000,
       options.maxBuffer ?? 16 * 1024 * 1024,
       options.signal,
+      options.expectedIdentity,
     );
   }
   async isSignedIn(): Promise<boolean> {
     return signedInProfile(await this.profile());
   }
-  async listWorkspaces(signal?: AbortSignal): Promise<OpenDesignWorkspaceInfo[]> {
-    const profile = await this.profile();
+  async listWorkspaces(signal?: AbortSignal, expectedIdentity?: string): Promise<OpenDesignWorkspaceInfo[]> {
+    const profile = expectedIdentity ? await this.approvedPublishProfile(expectedIdentity) : await this.profile();
     if (!signedInProfile(profile) || !profile?.controlKey) {
       throw new Error('OPENDESIGN_SIGN_IN_REQUIRED: Sign in to OpenDesign in Settings -> Account before deploying to the web.');
     }
@@ -1663,7 +1675,17 @@ export class OpenDesignAccount {
     const identity = session.id;
     const hasSession = signedInProfile(profile) && Boolean(identity);
     const rejected = hasSession && this.rejectedKeyId === profile!.controlKeyId;
-    return { identity, signedIn: !this.connecting && hasSession && !rejected };
+    return { identity, signedIn: !this.connecting && !this.signingOut && hasSession && !rejected };
+  }
+  private async approvedPublishProfile(expectedIdentity: string): Promise<Profile> {
+    const before = await this.readLocalSessionState();
+    const profile = await this.profile();
+    const after = await this.readLocalSessionState();
+    if (!before.signedIn || before.identity !== expectedIdentity || !after.signedIn || after.identity !== expectedIdentity
+        || !signedInProfile(profile) || !profile?.controlKey || !profile.runtimeKey) {
+      throw Object.assign(new Error('The approved OpenDesign account changed. Request a new approval.'), { code: 'PUBLISH_ACCOUNT_CHANGED', applied: false });
+    }
+    return profile;
   }
   async catalogVerifiedForPlan(plan?: string): Promise<boolean> {
     const target = plan?.trim().toLowerCase();

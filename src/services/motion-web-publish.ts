@@ -1,3 +1,4 @@
+import { cloudPublicationDigest } from './publish-approval.ts';
 import { randomUUID } from 'node:crypto';
 import { cloudDataKey } from '../../shared/cloud-data-dir.ts';
 import { isUuid } from '../../shared/project-validation.ts';
@@ -68,7 +69,15 @@ export class MotionWebPublishService {
     };
   }
 
-  async change(auth: AuthContext, id: string, mode: WebPublishMode | 'stop', expectedRevision?: string) {
+  async approvalSelection(auth: AuthContext, id: string, mode: WebPublishMode | 'stop') {
+    const project = await this.project(auth, id, true);
+    const row = await this.deps.store.byGame(publicationKey(auth, id));
+    checkOwner(row, auth);
+    const revision = mode === 'publish' || mode === 'new_link' ? (await buildMotionSnapshot(id, project)).contentFingerprint : undefined;
+    return { digest: cloudPublicationDigest(row), revision, publication: row ? publicationRecord({ ...row, status: 'published' }, 'motion', this.origin, id).url ?? undefined : undefined };
+  }
+
+  async change(auth: AuthContext, id: string, mode: WebPublishMode | 'stop', expectedRevision?: string, expectedPublication?: string) {
     const project = await this.project(auth, id, true);
     const key = publicationKey(auth, id);
     const freeze = mode === 'publish' || mode === 'new_link';
@@ -84,6 +93,9 @@ export class MotionWebPublishService {
     let updated = false;
     const row = await this.deps.store.mutate(key, async previous => {
       checkOwner(previous, auth);
+      if (expectedPublication && expectedPublication !== cloudPublicationDigest(previous)) {
+        throw new CloudError('REVISION_CONFLICT', 'The public link changed. Request another approval.', { applied: false });
+      }
       // Compilation and storage happen outside the database lock. A slow publish cannot undo a later stop or update.
       if (bundle && (
         previous?.version !== before?.version || previous?.status !== before?.status

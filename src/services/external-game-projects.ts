@@ -9,7 +9,7 @@ import { normalizeGameId } from './game-play-service.ts';
 import type { GameWebPublishService } from './game-web-publish.ts';
 
 type Args = Record<string, unknown>;
-export type ExternalGameProjectTool = (auth: AuthContext, name: ExternalGameToolName, args: Args) => Promise<Args>;
+export type ExternalGameProjectTool = (auth: AuthContext, name: ExternalGameToolName, args: Args, expectedPublication?: string) => Promise<Args>;
 export type CreateOwnedGame = (owner: CloudDataOwner, title: string, requestId: string) => Promise<{ projectId: string; versionId: string }>;
 
 type Options = {
@@ -128,7 +128,7 @@ export function requireExternalGameAccess(auth: AuthContext, name: ExternalGameT
   if (write && !canWriteExternalGame(auth)) throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
 }
 
-async function shareGame(publication: Options['publication'], auth: AuthContext, projectId: string, args: Args) {
+async function shareGame(publication: Options['publication'], auth: AuthContext, projectId: string, args: Args, expectedPublication?: string) {
   const { action, target, versionId } = args;
   if (target !== 'share' || (action !== 'status' && action !== 'publish' && action !== 'stop' && action !== 'resume')) {
     throw new CloudError('INVALID_ARGUMENT', 'Select target="share" and a share action.');
@@ -136,7 +136,7 @@ async function shareGame(publication: Options['publication'], auth: AuthContext,
   if (action !== 'publish' && versionId !== undefined) throw new CloudError('INVALID_ARGUMENT', 'Only publish accepts a versionId.');
   const record = action === 'status'
     ? (await publication.status(auth, projectId)).active
-    : (await publication.change(auth, projectId, action, action === 'publish' ? version(versionId) : undefined)).publication;
+    : (await publication.change(auth, projectId, action, action === 'publish' ? version(versionId) : undefined, expectedPublication)).publication;
   return { projectId, status: record?.status ?? 'unshared', versionId: record?.versionId ?? null, url: record?.url ?? null };
 }
 
@@ -158,7 +158,7 @@ function externalFailure(error: unknown, name: ExternalGameToolName): never {
 
 export function createExternalGameTool(options: Options): ExternalGameProjectTool {
   const { shelf, projects } = options;
-  return async (auth, name, args) => {
+  return async (auth, name, args, expectedPublication) => {
     requireExternalGameAccess(auth, name, args);
     if (args.studio !== 'game') throw new CloudError('INVALID_ARGUMENT', 'Select the game studio.');
     try {
@@ -204,7 +204,7 @@ export function createExternalGameTool(options: Options): ExternalGameProjectToo
         return { studio: 'game', projectId, ...await readSourceFile(shelf, location.projectId, args) };
       }
       if (name === 'opendesign_present') {
-        return await shareGame(options.publication, auth, projectId, args);
+        return await shareGame(options.publication, auth, projectId, args, expectedPublication);
       }
       throw new CloudError('INVALID_ARGUMENT', 'Unknown game operation.');
     } catch (error) { return externalFailure(error, name); }

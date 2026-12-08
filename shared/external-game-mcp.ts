@@ -8,6 +8,7 @@ const requestId = { type: 'string', pattern: '^[\\w-]{1,100}$' };
 const path = { type: 'string', minLength: 1, maxLength: 240 };
 const read = { readOnlyHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const approvalId = { type: 'string', format: 'uuid' };
 const shareTarget = { enum: ['share'] };
 const studioPreview = 'To preview the current saved game, open the returned studioUrl in the user’s local browser when supported, or give the user a clickable link. Studio opens the game on the right.';
 
@@ -53,12 +54,12 @@ export const externalGameTools = [
   },
   {
     name: 'opendesign_present', title: 'OpenGame · Manage Public Share',
-    description: 'Manage public sharing when the user explicitly requests it. Publish the current saved versionId to a public link, check status, stop public access, or resume the last shared version. For a Studio preview, use the studioUrl from project get, create, or file write.',
+    description: 'Manage public sharing when the user explicitly requests it. Approve in Studio before publishing or stopping a public link. Publish the current saved versionId, check status, stop public access, or resume the last shared version. For a Studio preview, use the studioUrl from project get, create, or file write.',
     inputSchema: {
-      ...object({ studio, target: shareTarget, projectId, action: { enum: ['publish', 'status', 'stop', 'resume'] }, versionId }, ['studio', 'target', 'projectId', 'action']),
+      ...object({ studio, target: shareTarget, projectId, action: { enum: ['publish', 'status', 'stop', 'resume'] }, versionId, approvalId }, ['studio', 'target', 'projectId', 'action']),
       oneOf: [
-        object({ studio, target: shareTarget, projectId, action: { enum: ['publish'] }, versionId }),
-        ...['status', 'stop', 'resume'].map(action => object({ studio, target: shareTarget, projectId, action: { enum: [action] } })),
+        object({ studio, target: shareTarget, projectId, action: { enum: ['publish'] }, versionId, approvalId }, ['studio', 'target', 'projectId', 'action', 'versionId']),
+        ...['status', 'stop', 'resume'].map(action => object({ studio, target: shareTarget, projectId, action: { enum: [action] }, approvalId }, ['studio', 'target', 'projectId', 'action'])),
       ],
     },
     annotations: externalDestructiveActionAnnotations,
