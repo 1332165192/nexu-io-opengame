@@ -648,7 +648,8 @@ test('atomic weighted 3D spend slot guard prevents concurrent races, weights rig
     assert.equal(item.recoverable, true);
     assert.equal(item.code, 'BUDGET_3D_CAP_REACHED');
     assert.deepEqual(item.fallback.recommended, ['opengame-kits', 'procedural-pbr']);
-    assert.match(item.message, /opengame-kits|white-box/i);
+    assert.match(item.message, /opendesign_catalog\(kind="models_3d", action="search", query="opengame-kits"\)/);
+    assert.match(item.message, /opendesign_asset_write\(action="acquire_catalog", catalogId="opengame-kits:<id>"\)/);
     assert.match(item.message, /procedural/i);
   }
 
@@ -1200,6 +1201,10 @@ test('3D guidance removes static tripo-3.0 default bias and documents style-comp
     assert.match(text, /photorealistic.*hand-painted|hand-painted.*photorealistic/i, `${name} must distinguish photorealistic/hand-painted styles`);
     assert.match(text, /procedural.*PBR/i, `${name} must prefer procedural textured PBR for photorealistic/hand-painted styles`);
   }
+
+  // Verify exact Kernel v2 catalog search + acquire_catalog guidance with required action and catalogId arguments
+  assert.match(gameAssetInstructions, /opendesign_catalog\(kind="models_3d", action="search", query="opengame-kits"\)/);
+  assert.match(gameAssetInstructions, /opendesign_asset_write\(action="acquire_catalog", catalogId="opengame-kits:<id>"\)/);
 
   // Verify Free/Go upgrade-wall conversion policy in gameAssetInstructions remains untouched
   assert.match(gameAssetInstructions, /agent_media_upgrade_free \/ agent_media_upgrade_go/);

@@ -767,7 +767,8 @@ export function build3dBudgetCapResponse(input: {
       `3D generation soft budget cap reached (${input.usedUnits}/${input.capUnits} units used; `
       + `${input.operation} requires ${input.requestedUnits} unit(s), projected ${input.projectedUnits}/${input.capUnits}). `
       + 'Do not retry paid 3D generation without explicit user approval; fall back to built-in white-box kits '
-      + '(opengame-kits via opendesign_catalog kind="models_3d" query="opengame-kits" + opendesign_asset_write action="acquire_catalog") '
+      + '(opengame-kits via opendesign_catalog(kind="models_3d", action="search", query="opengame-kits") '
+      + '+ opendesign_asset_write(action="acquire_catalog", catalogId="opengame-kits:<id>")) '
       + 'or procedural textured PBR geometry in Three.js.',
     fallback: {
       recommended: ['opengame-kits', 'procedural-pbr'],
