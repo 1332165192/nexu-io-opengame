@@ -105,6 +105,13 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     const refresh = verifyPilotTurnRefreshToken(second.refreshToken, SECRET)!;
     const withGame = signPilotTurnRefreshToken({ ...refresh, gameId: 'game-1' }, SECRET);
     await invalidGrant(refreshPilotTurnTokens(store, SECRET, withGame, active), /invalid or expired/);
+
+    // Re-issued after the session was bound to a game, the grant names that game and only its tokens work.
+    const rebound = await issuePilotTurnTokens(store, SECRET, CLAIMS);
+    assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)?.gameId, 'game-1');
+    assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
+    assert.equal(await isPilotTurnGrantLive(store, gameless), false);
+    assert.deepEqual(verifyPilotTurnToken(rebound.accessToken, SECRET), CLAIMS);
   });
 
   it('refuses an earlier refresh token right after a rotation without revoking the turn', async () => {

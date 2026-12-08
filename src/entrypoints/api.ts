@@ -56,7 +56,7 @@ import {
   integrationConfig,
   integrationHost,
 } from '../../shared/integration.ts';
-import { loadLibrarySkills, skillNextStep } from '../../shared/library-skill-catalog.ts';
+import { loadLibrarySkills, loadSkillCards, skillNextStep } from '../../shared/library-skill-catalog.ts';
 import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud-phase1-tools.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
 import { assetMediaUrl } from '../../shared/asset-library.ts';
@@ -488,7 +488,7 @@ interface CloudBridgeModule {
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
     motionCatalog?: {
-      skill(id: string): Promise<{ title: string } | null>;
+      skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
       template(id: string): Promise<{ title: string } | null>;
     };
     library?: {
@@ -595,6 +595,11 @@ let cloudLibraryIndexer: AssetLibraryService | undefined;
 /** The catalog and runtime root the MCP Skill and template tools read; the cloud bridge checks attachments against them. */
 let cloudMotionCatalog: { catalog: CatalogService; runtimeRoot: string } | undefined;
 
+function motionCatalogOrThrow(): { catalog: CatalogService; runtimeRoot: string } {
+  if (!cloudMotionCatalog) throw new CloudError('SERVICE_UNAVAILABLE', 'The Motion catalog is not ready', { status: 503, applied: false });
+  return cloudMotionCatalog;
+}
+
 /** The bridge is enabled only when a persistent data disk is configured. */
 export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
   return Boolean(config.APP_DATA_DIR);
@@ -637,14 +642,19 @@ export function loadCloudBridge(config: Pick<AppConfig,
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
       motionCatalog: {
         skill: async (id) => {
-          if (!cloudMotionCatalog) return null;
-          const found = (await loadLibrarySkills(cloudMotionCatalog.runtimeRoot, false)).find((skill) => skill.id === id);
-          return found ? { title: found.title } : null;
+          const { runtimeRoot } = motionCatalogOrThrow();
+          const found = (await loadLibrarySkills(runtimeRoot, false)).find((skill) => skill.id === id);
+          if (found) return { title: found.title };
+          // A Skills page technique card has no library SKILL.md; the Agent gets its technique instead.
+          const card = (await loadSkillCards(runtimeRoot)).get(id);
+          return card?.technique
+            ? { title: card.title || id, technique: card.technique, ...(card.repository ? { repository: card.repository } : {}) }
+            : null;
         },
         template: async (id) => {
-          if (!cloudMotionCatalog) return null;
+          const { catalog } = motionCatalogOrThrow();
           try {
-            const detail = await cloudMotionCatalog.catalog.getTemplate(id);
+            const detail = await catalog.getTemplate(id);
             return { title: detail.title };
           } catch (error) {
             if (error instanceof CloudError && (error.status === 404 || error.status === 400)) return null;

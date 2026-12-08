@@ -17,6 +17,7 @@ import {
   type PilotAttachmentSources,
 } from '../gateway/cloud/pilot/attachments.ts';
 import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
+import { loadLibrarySkills, loadSkillCards } from '../shared/library-skill-catalog.ts';
 import { ATTACHMENT_MESSAGES, attachmentProjectRequestId, shelfAttachmentStore } from '../gateway/cloud/shelf/attachments.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { collectWorkspaceResources } from '../gateway/super-agent-resources.ts';
@@ -467,4 +468,31 @@ test('a Motion Skill or template is named by its ID and catalog title, with or w
   await rejects({ ...template, id: 'gone' }, withCatalog, 'template_not_found', PILOT_ATTACHMENT_MESSAGES.templateNotFound);
   // A deployment without the Motion catalog refuses them rather than dropping them.
   await rejects(skill, sources(), 'attachment_unsupported', PILOT_ATTACHMENT_MESSAGES.unsupported);
+  // A catalog that cannot be read is temporarily unavailable, not a missing Skill.
+  await assert.rejects(
+    preparePilotAttachments([skill], sources({ catalogEntry: async () => { throw new Error('catalog down'); } })),
+    (error: unknown) => error instanceof CloudTurnError && error.status === 503 && error.code === 'catalog_unavailable'
+      && error.message === PILOT_ATTACHMENT_MESSAGES.catalogUnavailable,
+  );
+});
+
+test('a Skills page technique card without a library SKILL.md hands the Agent its technique (OPEND-6350)', async () => {
+  const cards = await loadSkillCards();
+  const library = new Set((await loadLibrarySkills(undefined, false)).map(item => item.id));
+  const card = cards.get('godot');
+  assert.ok(card?.technique && card.title, 'godot is a technique card on the Skills page');
+  assert.equal(library.has('godot'), false, 'godot has no library SKILL.md');
+  for (const [id, entry] of cards) assert.ok(library.has(id) || entry.technique, `${id} is readable or has a technique`);
+
+  const withCards = sources({
+    catalogEntry: async (_kind, id) => {
+      const found = cards.get(id);
+      return found?.technique ? { title: found.title, technique: found.technique, repository: found.repository } : null;
+    },
+  });
+  const { text } = await handOver([{ id: 'godot', kind: 'skill', title: 'Godot' }], { sources: withCards });
+  assert.deepEqual(parse(text), [{
+    type: 'skill', skillId: 'godot', title: card.title, technique: card.technique,
+    ...(card.repository ? { repository: card.repository } : {}),
+  }]);
 });

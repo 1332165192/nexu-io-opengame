@@ -259,6 +259,14 @@ describe('cloud game tools', () => {
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false, 'a turn being stopped');
     await write({ session }, 'idle');
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false, 'an ended turn');
+
+    // A conversation without a game (OPEND-6350): its turn token names no game, and one naming a game is refused.
+    const { gameId: _gameId, ...gameless } = session;
+    await write({ session: gameless, activeInput: { requestId: turnId, sessionId: 's-1', startedAt: Date.now() } });
+    const { gameId: _claimGame, ...noGame } = claims({ chatId: chat.id, turnId });
+    assert.equal(await tools.isPilotTurnActive(noGame), true, 'a turn without a game');
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false, 'a game the session lacks');
+    await assert.rejects(tools.callGameTool(noGame, { name: 'openmotion_game_get', args: {}, revision: 'r-1' }), /no game/);
   });
 
   test('a revision Shelf does not show after the wait is a retryable 503', async () => {
