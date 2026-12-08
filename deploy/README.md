@@ -111,8 +111,8 @@ probe via `unshare`, and `chroot`, which still requires a kernel capability
 check. When updating the base profile, keep the namespace allowances scoped
 and run the Compose sandbox smoke test against the replacement.
 
-Design Studio visual export (PDF, PNG, PPTX) and game playtests verify the
-browser's Linux sandbox before opening project content. The host kernel and
+Design Studio visual export (PDF, PNG, PPTX), comment previews, and game
+playtests verify the browser's Linux sandbox before opening project content. The host kernel and
 its security policies must allow unprivileged user namespaces. If the browser
 cannot launch or the sandbox check fails, visual export returns `503 UNSUPPORTED`
 and playtest returns `GAME_BROWSER_LAUNCH_FAILED` with a diagnostic. Other

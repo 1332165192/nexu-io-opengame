@@ -730,7 +730,7 @@ export async function launchDesignHeadlessBrowser(
   };
   try {
     const browser = await puppeteer.launch(launchOpts);
-    if (platform === 'linux' && options.mode === 'export' && !noSandboxAllowed) {
+    if (platform === 'linux' && !noSandboxAllowed) {
       await requireLinuxChromiumSandbox(browser);
     }
     return browser;

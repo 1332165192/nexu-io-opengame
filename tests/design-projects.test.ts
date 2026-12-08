@@ -1205,6 +1205,7 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
     assert.ok(!args.includes('--disable-setuid-sandbox'));
   }
   launched.length = 0;
+  probes.length = 0;
   await launchDesignHeadlessBrowser(okPuppeteer, {
     executablePath: '/usr/bin/chrome',
     mode: 'comment-preview',
@@ -1214,6 +1215,19 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
   const previewArgs = launched[0].args as string[];
   assert.ok(!previewArgs.includes('--no-sandbox'), 'comment-preview on linux must never disable sandbox');
   assert.ok(!previewArgs.includes('--disable-setuid-sandbox'));
+  assert.deepEqual(probes, ['chrome://sandbox/']);
+
+  active = false;
+  await assert.rejects(
+    () => launchDesignHeadlessBrowser(okPuppeteer, {
+      executablePath: '/usr/bin/chrome',
+      mode: 'comment-preview',
+      env: { OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' },
+      platform: 'linux',
+    }),
+    /Could not verify active Chromium PID and network namespaces and Seccomp-BPF sandboxing/,
+  );
+  assert.equal(browserClosed, 2);
 });
 
 test('isAllowedVisualExportRequest enforces snapshot-only origins, single entry navigation, and CSP-scoped data/blob types', () => {
