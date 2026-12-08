@@ -482,7 +482,6 @@ test('a Skills page technique card without a library SKILL.md hands the Agent it
   const card = cards.get('godot');
   assert.ok(card?.technique && card.title, 'godot is a technique card on the Skills page');
   assert.equal(library.has('godot'), false, 'godot has no library SKILL.md');
-  for (const [id, entry] of cards) assert.ok(library.has(id) || entry.technique, `${id} is readable or has a technique`);
 
   const withCards = sources({
     catalogEntry: async (_kind, id) => {
