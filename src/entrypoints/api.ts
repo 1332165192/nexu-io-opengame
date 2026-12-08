@@ -202,6 +202,16 @@ import { createLogger, type Logger } from '../infra/logger.ts';
 import { WindowedRateLimiter, resolveTrustedClientIp } from '../infra/request-rate-limit.ts';
 import { QueueService } from '../infra/queues.ts';
 import {
+  METRICS_CONTENT_TYPE,
+  beginHttpInFlight,
+  elapsedSecondsSince,
+  isMetricsScrapeAuthorized,
+  normalizeHttpRouteLabel,
+  observeDependencyOp,
+  recordHttpRequest,
+  renderPrometheusMetrics,
+} from '../observability/metrics.ts';
+import {
   workspaceCatalogChannel,
   HotTextCache,
   RateLimiter,
@@ -476,7 +486,7 @@ interface CloudBridge {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
-  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession, trackingUserId?: string): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
@@ -508,6 +518,9 @@ interface CloudBridgeModule {
     library?: {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
+    };
+    tracking?: Pick<CloudTrackingHandle, 'isEnabled' | 'trackSuperAgentEvent'> & {
+      resolveUserId?: (owner: { workspaceId: string; userId: string }) => Promise<string | null | undefined>;
     };
   }): Promise<CloudBridge>;
 }
@@ -608,6 +621,8 @@ export function amrPilotPatSession(
 let cloudLibraryIndexer: AssetLibraryService | undefined;
 /** The catalog and runtime root the MCP Skill and template tools read; the cloud bridge checks attachments against them. */
 let cloudMotionCatalog: MotionAttachmentCatalogSource | undefined;
+/** Cloud telemetry handle bound by `createApiApp` for per-owner Super Agent events emitted from the bridge. */
+let cloudBridgeTracking: CloudTrackingHandle | undefined;
 
 
 /**
@@ -664,6 +679,20 @@ export function loadCloudBridge(config: Pick<AppConfig,
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
+      tracking: {
+        isEnabled: () => cloudBridgeTracking?.isEnabled() ?? false,
+        ...(authStore
+          ? {
+              resolveUserId: async (owner) => {
+                const membership = await authStore.findMembership(owner.workspaceId, owner.userId);
+                return membership?.user.appUserId ?? owner.userId;
+              },
+            }
+          : {}),
+        trackSuperAgentEvent: (params) => {
+          cloudBridgeTracking?.trackSuperAgentEvent(params);
+        },
+      },
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {
@@ -2614,6 +2643,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(config.APP_TRACERT_ENDPOINT ? { APP_TRACERT_ENDPOINT: config.APP_TRACERT_ENDPOINT } : {}),
   };
   const cloudTracking = createCloudTracking(VERSION, effectiveTrackingEnv, deps.trackingOptions);
+  cloudBridgeTracking = cloudTracking;
 
   const assetNames = new AssetNamesService({ db, files });
   const workRounds = new WorkRoundsService(db, { cloudTracking });
@@ -2917,6 +2947,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
 
+  app.use('*', async (c, next) => {
+    const endInFlight = beginHttpInFlight();
+    const startNs = process.hrtime.bigint();
+    try {
+      await next();
+    } finally {
+      endInFlight();
+      const status = c.res?.status ?? 500;
+      recordHttpRequest({
+        method: c.req.method,
+        route: normalizeHttpRouteLabel(routePath(c), c.req.path, status),
+        status,
+        durationSeconds: elapsedSecondsSince(startNs),
+      });
+    }
+  });
+
   // Structured audit/access log for API, Auth, OAuth & MCP traffic (spec §验收 2).
   app.use('*', async (c, next) => {
     const path = c.req.path;
@@ -3171,7 +3218,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       try {
         if (deps.checkStorageHealth) return await deps.checkStorageHealth();
         if (storage instanceof StorageService) {
-          await storage.internalClient.send(new HeadBucketCommand({ Bucket: storage.bucket }));
+          await observeDependencyOp('s3', 'head_bucket', () =>
+            storage.internalClient.send(new HeadBucketCommand({ Bucket: storage.bucket })),
+          );
           return true;
         }
         await storage.headObject('catalog/blobs/' + '0'.repeat(64));
@@ -3192,6 +3241,34 @@ export function createApiApp(deps: CreateApiAppDeps): {
       ...(errors.length > 0 ? { errors } : {}),
     };
   };
+
+  app.get('/metrics', async (c) => {
+    const bindings = c.env as Partial<HttpBindings> | undefined;
+    const remoteAddress = bindings?.incoming?.socket?.remoteAddress;
+    if (
+      !isMetricsScrapeAuthorized({
+        headers: c.req.raw.headers,
+        requestUrl: c.req.url,
+        remoteAddress,
+        authToken: config.METRICS_AUTH_TOKEN,
+      })
+    ) {
+      return c.json(
+        {
+          code: 'FORBIDDEN',
+          error: 'Metrics endpoint is restricted to internal network scraping or configured bearer auth.',
+        },
+        403,
+      );
+    }
+    return new Response(await renderPrometheusMetrics(), {
+      status: 200,
+      headers: {
+        'Content-Type': METRICS_CONTENT_TYPE,
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
 
   app.get('/api/health/live', (c) => {
     return c.json({ ok: true, status: 'live', service: 'api', version: VERSION, ts: Date.now() }, 200);
@@ -3820,7 +3897,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ? amrPilotPatSession(auth.tokenId!, authCache, authStore, bridgeAmrPilotAuth, { patAuthEnabled: config.PAT_AUTH_ENABLED })
           : undefined
       : undefined;
-    await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
+    await bridge.handleRequest(
+      bindings.incoming,
+      bindings.outgoing,
+      { workspaceId: auth.workspaceId, userId: auth.userId },
+      session,
+      auth.appUserId ?? auth.userId,
+    );
     return RESPONSE_ALREADY_SENT;
   };
   const guardedCloudBridge = async (c: Context<AuthEnv>) => {
@@ -4373,7 +4456,8 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     publishApprovalStore: new RedisPublishApprovalStore(redisCmd),
     logger,
     checkDbHealth: () => dbHandle.checkHealth(),
-    checkRedisHealth: async () => (await redisCmd.ping()) === 'PONG',
+    checkRedisHealth: async () =>
+      observeDependencyOp('redis', 'ping', async () => (await redisCmd.ping()) === 'PONG'),
     isShuttingDown: () => shutdown.isShuttingDown(),
   });
   shutdown.register('cloud-tracking', () => cloudTracking.shutdown({ timeoutMs: 3000 }));

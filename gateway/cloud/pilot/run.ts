@@ -24,12 +24,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
+import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../../../shared/pilot-errors.ts';
 import { SUPER_AGENT_TURN_TIMEOUT_MS, type SuperAgentChat, type SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
 import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
+import {
+  observePilotRequest,
+  trackPilotSseStream,
+  type PilotSseOutcome,
+} from '../../../src/observability/metrics.ts';
 import { buildPilotInput, pilotPublishInstructions, publishTurnAttachment, stripNul, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
@@ -177,7 +183,7 @@ export const PILOT_MESSAGES = {
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
   modelNotEntitled: 'Your plan does not include the selected cloud model. Choose another model or upgrade your plan.',
   quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
-  authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
+  authFailed: PILOT_MODEL_AUTH_FAILED_MESSAGE,
   noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
 } as const;
 
@@ -289,7 +295,7 @@ export async function cancelPilotInput(
   signal?: AbortSignal,
 ): Promise<'sent' | 'gone' | 'unreachable'> {
   try {
-    await client.cancel(record.sessionId).execute(signal);
+    await observePilotRequest('cancel', () => client.cancel(record.sessionId).execute(signal));
     return 'sent';
   } catch (error) {
     return errorCode(error) === 'not_found' ? 'gone' : 'unreachable';
@@ -313,16 +319,18 @@ export async function settlePilotInput(
   }
   let status: InputStatus;
   try {
-    status = await client.getInput(record.sessionId, record.requestId, signal);
+    status = await observePilotRequest('get_input', () => client.getInput(record.sessionId, record.requestId, signal));
   } catch (error) {
     return errorCode(error) === 'not_found' ? { kind: 'absent' } : { kind: 'unreachable' };
   }
   if ((status.state === 'queued' || status.state === 'processing') && options.waitMs) {
     try {
-      status = await client.waitForInput(
-        record.sessionId,
-        record.requestId,
-        AbortSignal.any([signal, AbortSignal.timeout(options.waitMs)]),
+      status = await observePilotRequest('wait_for_input', () =>
+        client.waitForInput(
+          record.sessionId,
+          record.requestId,
+          AbortSignal.any([signal, AbortSignal.timeout(options.waitMs!)]),
+        ),
       );
     } catch {
       return { kind: 'running' };
@@ -369,7 +377,9 @@ async function startCursor(
     let after: string | null = null;
     let last: string | null = null;
     for (let page = 0; page < HISTORY_PAGES; page += 1) {
-      const result = await client.readHistory(session.sessionId, { after, limit: HISTORY_PAGE, signal });
+      const result = await observePilotRequest('read_history', () =>
+        client.readHistory(session.sessionId, { after, limit: HISTORY_PAGE, signal }),
+      );
       if (result.items.length) last = result.items[result.items.length - 1].cursor;
       if (!result.next) return last;
       after = result.next;
@@ -418,18 +428,37 @@ export async function followPilotTurn(input: {
   const resubscribeMs = input.resubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS;
   const consume = translator ? (async () => {
     while (!streamSignal.aborted) {
+      const endSseStream = trackPilotSseStream();
+      let sseOutcome: PilotSseOutcome = 'completed';
       try {
         for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
-          if (streamSignal.aborted) return;
+          if (streamSignal.aborted) {
+            sseOutcome = signal.aborted ? 'aborted' : 'completed';
+            return;
+          }
           await translator.apply(update);
           if (update.kind === 'settled') {
             shown(update.event.cursor);
             if (target !== null && cursor === target) return;
           }
         }
+        if (signal.aborted) {
+          sseOutcome = 'aborted';
+          return;
+        }
       } catch (error) {
-        if (streamSignal.aborted) return;
+        if (signal.aborted) {
+          sseOutcome = 'aborted';
+          return;
+        }
+        if (stop.signal.aborted) {
+          sseOutcome = 'completed';
+          return;
+        }
+        sseOutcome = 'error';
         input.log('Pilot event stream ended early; subscribing again', { sessionId, after: cursor, error: (error as Error)?.message });
+      } finally {
+        endSseStream(sseOutcome);
       }
       await delay(resubscribeMs, undefined, { signal: streamSignal }).catch(() => {});
     }
@@ -437,7 +466,7 @@ export async function followPilotTurn(input: {
 
   let final: FinalInput;
   try {
-    final = await client.waitForInput(sessionId, requestId, signal);
+    final = await observePilotRequest('wait_for_input', () => client.waitForInput(sessionId, requestId, signal));
   } catch (error) {
     stop.abort();
     await consume;
@@ -456,7 +485,9 @@ export async function followPilotTurn(input: {
     try {
       let after = cursor;
       for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
-        const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
+        const result = await observePilotRequest('read_history', () =>
+          client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal }),
+        );
         for (const event of result.items) {
           signal.throwIfAborted();
           await translator.apply({ kind: 'settled', event });
@@ -575,7 +606,7 @@ export async function runPilotTurn(
     checkStopped();
     const deadline = AbortSignal.timeout(deadlineMs);
     try {
-      await command.execute(AbortSignal.any([signal, deadline]));
+      await observePilotRequest('send_input', () => command.execute(AbortSignal.any([signal, deadline])));
       return { kind: 'accepted' };
     } catch (error) {
       checkStopped();
@@ -641,7 +672,9 @@ export async function runPilotTurn(
     if (result.kind !== 'uncertain') return result;
     checkStopped();
     try {
-      await client.getInput(sessionId, requestId, AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]));
+      await observePilotRequest('get_input', () =>
+        client.getInput(sessionId, requestId, AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)])),
+      );
       return { kind: 'accepted' };
     } catch (error) {
       checkStopped();
