@@ -9,7 +9,7 @@
  * New sessions use the game operations advertised by OpenGame cloud MCP and Pilot’s mounted project files.
  */
 
-export const PILOT_INSTRUCTIONS_VERSION = 10;
+export const PILOT_INSTRUCTIONS_VERSION = 11;
 
 /** Pilot accepts up to 32768 bytes; stay well below so the game facts always fit. */
 export const PILOT_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
