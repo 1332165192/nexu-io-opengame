@@ -15,9 +15,23 @@ export const TRAILER_STALE_MS = 4 * TRAILER_HEARTBEAT_MS;
 
 const KIND = 'game_trailer';
 const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
+// Times are the database's, so replicas whose clocks differ agree on whether a run is still renewed.
+const dbNow = sql`now()`;
+const fresh = sql`${jobs.updatedAt} > now() - make_interval(secs => ${TRAILER_STALE_MS / 1000})`;
 
 function jobState(status: StoredGameTrailer['status']): JobState {
   return status === 'ready' ? 'completed' : status === 'failed' ? 'failed' : 'running';
+}
+
+function stateFields(trailer: StoredGameTrailer) {
+  return {
+    state: jobState(trailer.status),
+    stage: trailer.status,
+    progress: Math.min(100, Math.max(0, trailer.progress ?? 0)),
+    errorMessage: trailer.error ?? null,
+    updatedAt: dbNow,
+    ...(trailer.status === 'ready' || trailer.status === 'failed' ? { terminalAt: dbNow } : {}),
+  };
 }
 
 /**
@@ -26,9 +40,8 @@ function jobState(status: StoredGameTrailer['status']): JobState {
  * the studio reads is its result. A running replica renews the row's `updated_at`; without that renewal the run is
  * reported as interrupted.
  */
-export function createPgGameTrailerStores(db: Database, options: { workerId?: string; now?: () => Date } = {}): GameTrailerStoresByOwner {
+export function createPgGameTrailerStores(db: Database, options: { workerId?: string } = {}): GameTrailerStoresByOwner {
   const workerId = options.workerId ?? `${hostname()}:${process.pid}`;
-  const now = options.now ?? (() => new Date());
   return {
     forOwner(owner: GameOwner): GameTrailerStore {
       const gameRows = (gameId: string): SQL => and(
@@ -38,9 +51,9 @@ export function createPgGameTrailerStores(db: Database, options: { workerId?: st
         sql`${jobs.inputPayload}->>'gameId' = ${gameId}`,
       )!;
       const runRow = (gameId: string, runId: string): SQL => and(gameRows(gameId), eq(jobs.requestId, runId))!;
-      const latest = async (gameId: string) => {
-        const [row] = await db
-          .select({ result: jobs.resultJson, updatedAt: jobs.updatedAt })
+      const latest = async (executor: Pick<Database, 'select'>, gameId: string) => {
+        const [row] = await executor
+          .select({ result: jobs.resultJson, state: jobs.state, fresh: sql<boolean>`${fresh}` })
           .from(jobs)
           .where(gameRows(gameId))
           .orderBy(desc(jobs.createdAt))
@@ -49,46 +62,46 @@ export function createPgGameTrailerStores(db: Database, options: { workerId?: st
       };
       return {
         async read(gameId) {
-          return ((await latest(gameId))?.result as StoredGameTrailer | null | undefined) ?? null;
+          return ((await latest(db, gameId))?.result as StoredGameTrailer | null | undefined) ?? null;
+        },
+        async begin(gameId, trailer) {
+          return db.transaction(async tx => {
+            // One start at a time per game, across replicas.
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`game-trailer:${owner.workspaceId}:${owner.userId}:${gameId}`}, 0))`);
+            const current = await latest(tx, gameId);
+            if (current?.state === 'running' && current.fresh) return current.result as StoredGameTrailer;
+            // Runs nobody renews any more were left by a replica that stopped.
+            await tx.update(jobs)
+              .set(asUpdate(jobs, { state: 'failed', errorMessage: 'Trailer interrupted by a service restart.', updatedAt: dbNow, terminalAt: dbNow }))
+              .where(and(gameRows(gameId), eq(jobs.state, 'running')));
+            await tx.insert(jobs).values(asInsert(jobs, {
+              ...stateFields(trailer),
+              workspaceId: owner.workspaceId,
+              kind: KIND,
+              requestId: trailer.runId,
+              workerId,
+              inputPayload: jsonb({ userId: owner.userId, gameId }),
+              resultJson: jsonb(trailer),
+              startedAt: dbNow,
+            }));
+            return trailer;
+          });
         },
         async save(gameId, trailer) {
-          const at = now();
-          const fields = {
-            state: jobState(trailer.status),
-            stage: trailer.status,
-            progress: Math.min(100, Math.max(0, trailer.progress ?? 0)),
-            errorMessage: trailer.error ?? null,
-            updatedAt: at,
-            ...(trailer.status === 'ready' || trailer.status === 'failed' ? { terminalAt: at } : {}),
-          };
-          const updated = await db
+          await db
             .update(jobs)
-            .set(asUpdate(jobs, { ...fields, resultJson: jsonb(trailer) }))
-            .where(runRow(gameId, trailer.runId))
-            .returning({ id: jobs.id });
-          if (updated.length) return;
-          await db.insert(jobs).values(asInsert(jobs, {
-            ...fields,
-            workspaceId: owner.workspaceId,
-            kind: KIND,
-            requestId: trailer.runId,
-            workerId,
-            inputPayload: jsonb({ userId: owner.userId, gameId }),
-            resultJson: jsonb(trailer),
-            startedAt: at,
-          }));
+            .set(asUpdate(jobs, { ...stateFields(trailer), resultJson: jsonb(trailer) }))
+            .where(runRow(gameId, trailer.runId));
         },
         async ownerAlive(gameId, trailer) {
-          const row = await latest(gameId);
-          const record = row?.result as StoredGameTrailer | null | undefined;
-          if (!row || record?.runId !== trailer.runId) return false;
-          return now().getTime() - row.updatedAt.getTime() < TRAILER_STALE_MS;
+          const row = await latest(db, gameId);
+          return (row?.result as StoredGameTrailer | null | undefined)?.runId === trailer.runId && Boolean(row?.fresh);
         },
         keepAlive(gameId, runId) {
           const timer = setInterval(() => {
             void db
               .update(jobs)
-              .set(asUpdate(jobs, { updatedAt: now() }))
+              .set(asUpdate(jobs, { updatedAt: dbNow }))
               .where(and(runRow(gameId, runId), eq(jobs.state, 'running')))
               .catch(error => console.warn('[game-trailers] Could not renew a running trailer', { error: (error as Error)?.message }));
           }, TRAILER_HEARTBEAT_MS);

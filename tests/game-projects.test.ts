@@ -1195,6 +1195,7 @@ function sharedTrailerStores(){
   const trailers=new Map<string,StoredGameTrailer>(),media=new Map<string,Buffer>(),alive=new Set<string>();
   const trailerStore:GameTrailerStore={
     read:async gameId=>trailers.get(gameId)??null,
+    begin:async(gameId,trailer)=>{const current=trailers.get(gameId);if(current&&['recording','composing','rendering'].includes(current.status)&&alive.has(current.runId))return current;trailers.set(gameId,trailer);return trailer;},
     save:async(gameId,trailer)=>{trailers.set(gameId,trailer);},
     ownerAlive:async(_gameId,trailer)=>alive.has(trailer.runId),
     keepAlive:(_gameId,runId)=>{alive.add(runId);return()=>alive.delete(runId);},
@@ -1203,7 +1204,7 @@ function sharedTrailerStores(){
   const mediaStore:GameMediaStore={
     keep:async(gameId,name,file)=>{media.set(`${gameId}/${name}`,await readFile(file));},
     read:async(gameId,name)=>media.get(`${gameId}/${name}`)??null,
-    remove:async gameId=>{for(const key of [...media.keys()])if(key.startsWith(`${gameId}/`))media.delete(key);},
+    remove:async(gameId,which)=>{for(const key of [...media.keys()])if(key.startsWith(`${gameId}/`)&&(!which||which(key.slice(gameId.length+1))))media.delete(key);},
   };
   return {trailers,media,alive,trailerStore,mediaStore};
 }
@@ -1219,6 +1220,11 @@ test('cloud trailers are recorded in the trailer store and their files kept in t
   assert.equal(shared.trailers.get(game.id)?.status,'ready');
   await assert.rejects(readFile(path.join(service.root,game.id,'trailer/job.json')),{code:'ENOENT'},'no job file is written beside the game');
   assert.deepEqual([...shared.media.keys()].sort(),[...finished.clips!.map(url=>`${game.id}/${url.slice(`/api/games/${game.id}/play/`.length)}`),`${game.id}/trailer/trailer.mp4`].sort());
+  // A second run replaces the first run's clips.
+  const firstClips=[...shared.media.keys()].filter(key=>key.includes('/trailer/clips/'));
+  await service.startTrailer(game.id);const again=await waitTrailer(service,game.id);assert.equal(again.status,'ready');
+  const clips=[...shared.media.keys()].filter(key=>key.includes('/trailer/clips/'));
+  assert.equal(clips.length,3);assert(clips.every(key=>!firstClips.includes(key)),'earlier clips are removed');
   // Another server whose disk never held the trailer serves the same state and video.
   await rm(path.join(service.root,game.id,'trailer'),{recursive:true,force:true});
   const other=new GameProjects(workspace);other.setTrailerStore(shared.trailerStore);other.setMediaStore(shared.mediaStore);
@@ -1239,6 +1245,19 @@ test('playtest screenshots are served from the media store',()=>fixture(async(_,
   assert.equal((await service.staticFile(game.id,'assets/playtests/shot-1.png')).data.toString(),'png bytes');
   await assert.rejects(service.playtestDiagnosticFile(game.id,'missing.png'),/not found/);
   await assert.rejects(service.playtestDiagnosticFile(game.id,'../escape.png'),/Unsafe game file path/);
+}));
+
+test('a playtest keeps the screenshots it wrote in the media store, and a failed copy does not fail the playtest',()=>fixture(async(_,workspace)=>{
+  const shared=sharedTrailerStores(),service=new GameProjects(workspace);service.setMediaStore(shared.mediaStore);
+  const {game}=await service.create(brief);
+  const dir=service.playtestDiagnosticsDir(game.id);await mkdir(path.join(dir,'burst'),{recursive:true});
+  for(const name of ['shot.png','burst/frame-1.webp','sheet.jpg'])await writeFile(path.join(dir,name),name);
+  const outside=path.join(workspace,'outside.png');await writeFile(outside,'outside');
+  const keep=(clients:unknown[])=>(service as unknown as {keepPlaytestFiles(id:string,clients:unknown[]):Promise<void>}).keepPlaytestFiles(game.id,clients);
+  await keep([{screenshotPath:path.join(dir,'shot.png'),screenshots:[{path:path.join(dir,'burst/frame-1.webp')},{path:outside}],contactSheetPath:path.join(dir,'sheet.jpg')},{}]);
+  assert.deepEqual([...shared.media.keys()].sort(),[`${game.id}/playtests/burst/frame-1.webp`,`${game.id}/playtests/sheet.jpg`,`${game.id}/playtests/shot.png`],'files outside the playtest folder are not kept');
+  shared.mediaStore.keep=async()=>{throw new Error('Shelf project is full');};
+  await keep([{screenshotPath:path.join(dir,'shot.png')}]);
 }));
 
 test('template trailer jobs use a writable workspace overlay without modifying the bundled game',()=>fixture(async(_,workspace)=>{

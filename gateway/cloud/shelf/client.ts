@@ -4,7 +4,7 @@
  * In the cloud, a game's files (code and assets) live in one Shelf project. The OpenGame Server creates the
  * project when the game is created and reads it after each Agent turn and for play; the Agent sandbox writes
  * it. Game metadata is a row of PostgreSQL's `games` table, and playtest screenshots and trailer files are kept in
- * each person's media project (`game-media.ts`), so the server needs no data disk (OPEND-6399).
+ * the game's media project (`game-media.ts`), so the server needs no data disk (OPEND-6399).
  *
  * Configuration:
  * - `SHELF_BASE_URL`: the Shelf HTTP address, e.g. `http://amr-shelf.od-test.svc.cluster.local:18220`. Without it

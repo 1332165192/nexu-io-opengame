@@ -17,7 +17,12 @@ export type StoredGameTrailer = GameTrailer & {
 export interface GameTrailerStore {
   /** The latest trailer of the game, or null when none was started. */
   read(gameId: string): Promise<StoredGameTrailer | null>;
-  /** Records a run: a new run replaces the game's trailer, and a run's later writes update it. */
+  /**
+   * Records a new run as the game's trailer, unless another run of the game is still worked on; that run is returned
+   * instead, so two servers asked at once start one trailer.
+   */
+  begin(gameId: string, trailer: StoredGameTrailer): Promise<StoredGameTrailer>;
+  /** Records a later state of a run. */
   save(gameId: string, trailer: StoredGameTrailer): Promise<void>;
   /** Whether the service that runs an unfinished trailer may still be working on it. */
   ownerAlive(gameId: string, trailer: StoredGameTrailer): Promise<boolean>;
@@ -33,8 +38,8 @@ export interface GameMediaStore {
   keep(gameId: string, name: string, file: string, contentType: string): Promise<void>;
   /** The bytes kept under `name`, or null when there are none. */
   read(gameId: string, name: string): Promise<Buffer | null>;
-  /** Forgets every file of the game when the game is deleted. */
-  remove(gameId: string): Promise<void>;
+  /** Forgets the game's files whose name `which` accepts, or every file of the game when it is deleted. */
+  remove(gameId: string, which?: (name: string) => boolean): Promise<void>;
 }
 
 /** Each owner's trailer progress records in one place (the cloud's PostgreSQL). */

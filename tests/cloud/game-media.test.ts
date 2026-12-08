@@ -53,39 +53,42 @@ function fakeShelf() {
 const owner = { workspaceId: '00000000-0000-4000-8000-00000000000a', userId: '00000000-0000-4000-8000-000000000001' };
 const other = { workspaceId: owner.workspaceId, userId: '00000000-0000-4000-8000-000000000002' };
 
-test('game media is kept per person in one Shelf project that every server finds again', async () => {
+test('game media is kept per game in a Shelf project that every server finds again', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'og-game-media-'));
   try {
     const shelf = fakeShelf();
     const file = path.join(dir, 'shot.png');
-    const keep = async (store: ReturnType<typeof shelfGameMediaStore>, name: string, body: string) => {
+    const keep = async (store: ReturnType<typeof shelfGameMediaStore>, gameId: string, name: string, body: string) => {
       await writeFile(file, body);
-      await store.keep('game-1', name, file, 'image/png');
+      await store.keep(gameId, name, file, 'image/png');
     };
     const a = shelfGameMediaStore({ client: shelf.client, ownerKey: cloudDataKey(owner) });
-    await keep(a, 'playtests/shot.png', 'first');
+    await keep(a, 'game-1', 'playtests/shot.png', 'first');
     // Another server makes its own store and finds the same project.
     const b = shelfGameMediaStore({ client: shelf.client, ownerKey: cloudDataKey(owner) });
     assert.equal((await b.read('game-1', 'playtests/shot.png'))?.toString(), 'first');
-    assert.equal(shelf.projects.size, 1);
-    assert.ok(shelf.projects.has(gameMediaProjectRequestId(cloudDataKey(owner))));
+    assert.deepEqual([...shelf.projects.keys()], [gameMediaProjectRequestId(cloudDataKey(owner), 'game-1')]);
 
     // Keeping earlier bytes again after other bytes replaces them; it is not taken for the earlier request.
-    await keep(a, 'playtests/shot.png', 'second');
-    await keep(a, 'playtests/shot.png', 'first');
+    await keep(a, 'game-1', 'playtests/shot.png', 'second');
+    await keep(a, 'game-1', 'playtests/shot.png', 'first');
     assert.equal((await b.read('game-1', 'playtests/shot.png'))?.toString(), 'first');
 
-    // Each person has their own project.
+    // Each person, and each of their games, has its own project.
     const theirs = shelfGameMediaStore({ client: shelf.client, ownerKey: cloudDataKey(other) });
     assert.equal(await theirs.read('game-1', 'playtests/shot.png'), null);
+    await keep(a, 'game-2', 'playtests/shot.png', 'other game');
+    assert.equal(shelf.projects.size, 3);
 
-    // Removing a game removes only its files.
-    await keep(a, 'trailer/trailer.mp4', 'video');
-    await writeFile(file, 'other game');
-    await a.keep('game-2', 'playtests/shot.png', file, 'image/png');
+    // Removing some files of a game, then the whole game, leaves the other game alone.
+    await keep(a, 'game-1', 'trailer/clips/old-1.mp4', 'old clip');
+    await keep(a, 'game-1', 'trailer/clips/new-1.mp4', 'new clip');
+    await b.remove('game-1', name => name.startsWith('trailer/clips/') && !name.startsWith('trailer/clips/new-'));
+    assert.equal(await a.read('game-1', 'trailer/clips/old-1.mp4'), null);
+    assert.equal((await a.read('game-1', 'trailer/clips/new-1.mp4'))?.toString(), 'new clip');
     await b.remove('game-1');
     assert.equal(await a.read('game-1', 'playtests/shot.png'), null);
-    assert.equal(await a.read('game-1', 'trailer/trailer.mp4'), null);
+    assert.equal(await a.read('game-1', 'trailer/clips/new-1.mp4'), null);
     assert.equal((await a.read('game-2', 'playtests/shot.png'))?.toString(), 'other game');
     await b.remove('game-1');
   } finally {
@@ -93,7 +96,7 @@ test('game media is kept per person in one Shelf project that every server finds
   }
 });
 
-test('publishing reads a Shelf game\'s playtest screenshots from its owner\'s media project', async () => {
+test('publishing reads playtest screenshots from the game\'s media project', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'og-game-media-'));
   try {
     const shelf = fakeShelf();
@@ -105,6 +108,12 @@ test('publishing reads a Shelf game\'s playtest screenshots from its owner\'s me
     assert.equal((await bundle.playtestImage(game, 'shot.png'))?.toString(), 'png bytes');
     assert.equal(await bundle.playtestImage(game, 'missing.png'), null);
     assert.equal(await bundle.playtestImage({ ...game, ownerUserId: other.userId }, 'shot.png'), null);
+    // The bridge keeps every game's screenshots in Shelf, so a game without a Shelf project is read there too.
+    const { shelfProjectId: _project, ...withoutProject } = game;
+    assert.equal((await bundle.playtestImage(withoutProject, 'shot.png'))?.toString(), 'png bytes');
+    const before = shelf.projects.size;
+    await bundle.playtestImage(game, 'shot.png');
+    assert.equal(shelf.projects.size, before, 'the media project is looked up once');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
