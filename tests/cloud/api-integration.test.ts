@@ -1170,6 +1170,25 @@ describe('Cloud read ownership', () => {
       });
     }
 
+    await t.test('authorized projects with no media jobs or exports still return empty lists', async () => {
+      const project = await services.workspace.createProject(b.auth, {
+        title: 'Project without jobs',
+        selectActive: false,
+      });
+      for (const pathname of ['/motion-api/models/jobs', '/motion-api/generations']) {
+        const result = await b.get(`${pathname}?projectId=${project.projectId}`);
+        assert.equal(result.status, 200, pathname);
+        const body = await result.json();
+        assert.deepEqual(body.jobs, [], pathname);
+        assert.equal(body.total, 0, pathname);
+      }
+      for (const suffix of ['exports', 'renders']) {
+        const result = await b.get(`/motion-api/projects/${project.projectId}/${suffix}`);
+        assert.equal(result.status, 200, suffix);
+        assert.deepEqual(await result.json(), { exports: [], renders: [] }, suffix);
+      }
+    });
+
     await t.test('GET /api/render/:jobId/progress rejects a job in another workspace', async () => {
       const pathname = `/api/render/${b.jobId}/progress`;
       const own = await b.get(pathname);

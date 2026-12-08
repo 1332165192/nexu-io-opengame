@@ -437,7 +437,7 @@ jobs:
       - name: OpenGame read ownership
         if: matrix.suite == 'runtime'
         run: |
-          node --test --test-name-pattern='Cloud read ownership' tests/cloud/api-integration.test.ts
+          node --test --test-name-pattern='Cloud read ownership|OAuth Agent Workspace Access|OAuth Agent Project Visibility|Cloud game publication|Cloud Motion preview publication' tests/cloud/api-integration.test.ts
           node --test tests/cloud/game-search.test.ts tests/cloud/game-play.test.ts tests/cloud/game-interactions.test.ts tests/cloud/catalog-cas.test.ts tests/cloud/assets-cas.test.ts
       - name: Application diagnostics
         if: matrix.suite == 'runtime'
