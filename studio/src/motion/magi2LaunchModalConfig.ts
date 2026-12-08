@@ -294,6 +294,7 @@ export function buildMagi2ConsolePlanUrl(
     at?: Date;
     locationHref?: string;
     campaign?: boolean;
+    persistAuthContext?: boolean;
   },
 ): string {
   const at = options?.at ?? new Date();
@@ -335,6 +336,7 @@ export function buildMagi2ConsolePlanUrl(
     hookId: 'campaign_cta',
     entryId,
     studio: 'game',
+    persistAuthContext: options?.persistAuthContext,
   });
 
   return target.toString();

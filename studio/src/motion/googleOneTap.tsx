@@ -1154,6 +1154,7 @@ export function useMotionGoogleOneTap({
               campaignPricingHref(localeRef.current, productCampaignSource('onetap'), newCampaignEntryId(), useUpgradeHandoff, {
                 requireAuth: true,
                 expectedAppUserId: appUserId,
+                persistAuthContext: true,
               }),
             );
           })();

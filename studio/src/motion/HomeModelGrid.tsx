@@ -88,7 +88,9 @@ function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: bool
       hook_id: 'campaign_cta',
       entry_id: clickedId,
     });
-    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_grid', clickedId);
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_grid', clickedId, {
+      persistAuthContext: true,
+    });
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', {
       page_name: 'explore', area: 'campaign_banner', element: 'claim_offer', hook_id: 'explore_bf_grid',
       campaign_id: BLACK_FRIDAY_CAMPAIGN, entry_id: clickedId, destination, interaction_method: interactionMethod,

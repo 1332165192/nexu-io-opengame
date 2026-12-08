@@ -579,12 +579,20 @@ export function appendV2CheckoutParams(
     entryId?: string;
     studio?: string;
     workType?: string;
+    /**
+     * Write the short-lived `.open-design.ai` `od_v2_auth_ctx` cookie so multi-hop
+     * checkout redirects (e.g. Cloud Web -> Pricing -> AMR Console) preserve
+     * `surface=cloud_web` and studio context. Pass `true` strictly from click/action
+     * handlers, never during React render.
+     */
+    persistAuthContext?: boolean;
   },
 ): void {
   if (!isTrackingV2Active()) return;
   params.set('surface', 'cloud_web');
-  if (typeof window !== 'undefined') {
-    params.set('device_id', getOrCreateV2DeviceId());
+  const deviceId = typeof window !== 'undefined' ? getOrCreateV2DeviceId() : undefined;
+  if (deviceId) {
+    params.set('device_id', deviceId);
   }
   const hookId = normalizeHookId(options.hookId);
   const entryId = sanitizeV2EntityId(options.entryId);
@@ -596,6 +604,16 @@ export function appendV2CheckoutParams(
   if (workType && workType !== 'none') params.set('work_type', workType);
   const testRunId = resolveActiveTestRunId();
   if (testRunId) params.set('test_run_id', testRunId);
+  if (options.persistAuthContext) {
+    writeV2AuthContext({
+      device_id: deviceId,
+      studio: studio && studio !== 'none' ? studio : undefined,
+      work_type: workType && workType !== 'none' ? workType : undefined,
+      hook_id: hookId,
+      entry_id: entryId,
+      test_run_id: testRunId,
+    });
+  }
 }
 
 export function buildV2RequestHeaders(options?: {

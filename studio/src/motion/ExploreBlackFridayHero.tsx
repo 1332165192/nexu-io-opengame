@@ -951,7 +951,9 @@ export function ExploreBlackFridayHero({ active = true, onExpire, onMarkCheckout
       hook_id: 'campaign_cta',
       entry_id: clickedId,
     });
-    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_hero', clickedId);
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_hero', clickedId, {
+      persistAuthContext: true,
+    });
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', {
       page_name: 'explore',
       area: 'campaign_banner',

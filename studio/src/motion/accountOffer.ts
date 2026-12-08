@@ -3,6 +3,7 @@ import { isDesktopApp } from '../utils/platformHost';
 import type { EntryAttribution } from './entitlementAttribution';
 import { buildLoginUrl } from './accountLogin';
 import { isOdSilentSignInOptedOut } from './odSilentSignIn';
+import { appendV2CheckoutParams } from './trackingV2';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -36,14 +37,21 @@ export function buildSubscriptionUrl(
     targetPath?: string;
     requireAuth?: boolean;
     expectedAppUserId?: string | null;
+    persistAuthContext?: boolean;
   },
 ): string {
+  const entryId = crypto.randomUUID();
   const params = new URLSearchParams({
     billing: 'plan',
     od_origin: 'openmotion',
     od_entry_source: entrySource,
-    od_entry_id: crypto.randomUUID(),
+    od_entry_id: entryId,
     od_entry_at: new Date().toISOString(),
+  });
+  appendV2CheckoutParams(params, {
+    hookId: entrySource,
+    entryId,
+    persistAuthContext: options?.persistAuthContext,
   });
   if (options?.useUpgradeHandoff) {
     const baseOrigin =
@@ -99,7 +107,7 @@ export function getHostedSubscriptionAccount(): HostedSubscriptionAccount | null
 export function buildCloudSubscriptionUrl(
   attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
   account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
-  options?: { requireAuth?: boolean },
+  options?: { requireAuth?: boolean; persistAuthContext?: boolean },
 ): string {
   const params = new URLSearchParams({
     billing: 'plan',
@@ -115,6 +123,13 @@ export function buildCloudSubscriptionUrl(
     ),
     ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
     ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
+  });
+  appendV2CheckoutParams(params, {
+    hookId: attribution.hookId,
+    entryId: attribution.entryId,
+    studio: attribution.studioId,
+    workType: attribution.modality === 'video' ? 'motion' : attribution.studioId === 'game' ? 'game' : undefined,
+    persistAuthContext: options?.persistAuthContext ?? true,
   });
   const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';
   if (useUpgradeHandoff) {

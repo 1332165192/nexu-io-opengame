@@ -78,7 +78,7 @@ export type V2AmrEventName = (typeof V2_AMR_EVENT_NAMES)[number];
 export const V2_EMITTERS = ['client', 'server', 'offline'] as const;
 export type V2Emitter = (typeof V2_EMITTERS)[number];
 
-export const V2_SURFACES = ['cloud_web', 'desktop', 'external_mcp', 'cli'] as const;
+export const V2_SURFACES = ['cloud_web', 'desktop', 'external_mcp', 'cli', 'other'] as const;
 export type V2Surface = (typeof V2_SURFACES)[number];
 
 export const V2_ENVS = ['production', 'test', 'development'] as const;
@@ -715,7 +715,7 @@ interface EnumGroupSpec {
 
 const ENUM_GROUP_SPECS: readonly EnumGroupSpec[] = [
   { group: 'emitter', scope: 'global', owner: 'shared', values: V2_EMITTERS, labels: { client: '客户端', server: '服务端', offline: '离线任务' } },
-  { group: 'surface', scope: 'global', owner: 'shared', values: V2_SURFACES, labels: { cloud_web: '云端网页', desktop: '桌面端', external_mcp: '外部 MCP', cli: '命令行' } },
+  { group: 'surface', scope: 'global', owner: 'shared', values: V2_SURFACES, labels: { cloud_web: '云端网页', desktop: '桌面端', external_mcp: '外部 MCP', cli: '命令行', other: '其他' } },
   { group: 'env', scope: 'global', owner: 'shared', values: V2_ENVS, labels: { production: '生产环境', test: '测试环境', development: '开发环境' } },
   { group: 'workspace_type', scope: 'global', owner: 'shared', values: V2_WORKSPACE_TYPES, labels: { personal: '个人空间', team: '团队空间', none: '无空间/访客' } },
   { group: 'studio', scope: 'global', owner: 'opendesign', values: V2_STUDIOS, labels: { game: '游戏工作台', motion: '视频工作台', design: '设计工作台', super_agent: '综合助手', none: '非工作台' } },

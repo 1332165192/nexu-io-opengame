@@ -257,7 +257,8 @@ export function parseTrackingRuntimeConfigResponse(
     record.surface === 'cloud_web' ||
     record.surface === 'desktop' ||
     record.surface === 'external_mcp' ||
-    record.surface === 'cli'
+    record.surface === 'cli' ||
+    record.surface === 'other'
       ? record.surface
       : undefined;
   const appVersion = trimOptional(record.appVersion);

@@ -332,7 +332,9 @@ export function EntitlementPromoModal({
       return;
     }
     markExternalCheckoutPending(hookId, entryId, attribution);
-    const pricingUrl = campaignPricingUrl(locale, productCampaignSource('header_pricing'), entryId);
+    const pricingUrl = campaignPricingUrl(locale, productCampaignSource('header_pricing'), entryId, {
+      persistAuthContext: true,
+    });
     const page = window.open(pricingUrl, '_blank');
     if (page) page.opener = null;
     setBusy(false);

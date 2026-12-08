@@ -290,7 +290,9 @@ export function Magi2LaunchModal({
       hook_id: 'campaign_cta',
       entry_id: clickedEntryId,
     });
-    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId);
+    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId, {
+      persistAuthContext: true,
+    });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
     closeModal(false);
   };

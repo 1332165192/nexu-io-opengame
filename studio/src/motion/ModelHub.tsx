@@ -467,7 +467,9 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
       bfPillImpressionEntryRef.current = { hubId: hub.id, entryId: clickedId };
     }
     markBfPillCheckoutReturn(clickedId);
-    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId);
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId, {
+      persistAuthContext: true,
+    });
     routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, { report: destination => track('hub_header', 'claim_offer', {
       hookId: 'model_hub_bf_pill',
       entryId: clickedId,
@@ -519,7 +521,9 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
       entryId: clickedEntryId,
       interactionMethod: event.detail === 0 ? 'keyboard' : 'pointer',
     });
-    const targetUrl = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedEntryId);
+    const targetUrl = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedEntryId, {
+      persistAuthContext: true,
+    });
     event.currentTarget.href = targetUrl;
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
     if (isDesktopApp() && (event.button === 0 || event.button === 1)) {

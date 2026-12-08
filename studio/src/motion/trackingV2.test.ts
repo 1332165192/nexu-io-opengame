@@ -30,6 +30,9 @@ import {
   trackingV2PendingCount,
 } from './trackingV2';
 import { buildMagi2ConsolePlanUrl } from './magi2LaunchModalConfig';
+import { buildCloudSubscriptionUrl, buildSubscriptionUrl } from './accountOffer';
+import { campaignPricingHref, campaignPricingUrl } from './campaignAttribution';
+import { V2_SURFACES } from '../../../tracking/v2/enums.ts';
 import { reportSearchResult } from './templateLibraryTracking';
 import { trackStudioFeedback } from '../telemetry/events';
 import {
@@ -1075,5 +1078,130 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
     expect(events).toHaveLength(1);
     expect(events[0]!.event_name).toBe('page_viewed');
     expect(events[0]!.properties.work_id).toBeUndefined();
+  });
+
+  it('wires v2 checkout handoff params into subscription URLs, persists od_v2_auth_ctx strictly on click, and suppresses under DNT/GPC/disabled', () => {
+    expect(V2_SURFACES).toContain('other');
+
+    const readAuthCtxCookie = (): Record<string, unknown> | undefined => {
+      const match = document.cookie
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith('od_v2_auth_ctx='));
+      if (!match) return undefined;
+      const raw = match.slice('od_v2_auth_ctx='.length);
+      if (!raw) return undefined;
+      return JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>;
+    };
+
+    configureTrackingV2(v2RuntimeConfig());
+    const deviceId = getOrCreateV2DeviceId();
+
+    // 1. Render-time pricing/subscription/modal URL generation appends v2 query params
+    //    WITHOUT writing od_v2_auth_ctx cookie.
+    const renderSubUrl = new URL(buildSubscriptionUrl('https://open-design.ai', 'openmotion_manage_subscription'));
+    expect(renderSubUrl.searchParams.get('surface')).toBe('cloud_web');
+    expect(renderSubUrl.searchParams.get('device_id')).toBe(deviceId);
+    expect(renderSubUrl.searchParams.get('hook_id')).toBe('workspace_upgrade');
+    expect(renderSubUrl.searchParams.get('entry_id')).toBe(renderSubUrl.searchParams.get('od_entry_id'));
+    expect(renderSubUrl.searchParams.get('test_run_id')).toBe('55555555-5555-4555-8555-555555555555');
+
+    const renderPricingUrl = new URL(
+      campaignPricingUrl('zh-CN', 'opengame_bf_banner', 'ent_render_only', { studioId: 'game', modality: 'all' }),
+    );
+    expect(renderPricingUrl.searchParams.get('surface')).toBe('cloud_web');
+    expect(renderPricingUrl.searchParams.get('entry_id')).toBe('ent_render_only');
+    buildMagi2ConsolePlanUrl('ent_magi_render', { locationHref: 'https://app.open-design.ai/explore' });
+    expect(readAuthCtxCookie()).toBeUndefined();
+
+    // 2. Click-time buildCloudSubscriptionUrl appends all v2 checkout params AND writes od_v2_auth_ctx cookie.
+    const cloudSubUrl = new URL(
+      buildCloudSubscriptionUrl(
+        {
+          hookId: 'settings_subscription',
+          entryId: '11111111-2222-4333-8444-555555555555',
+          studioId: 'game',
+          modality: 'all',
+        },
+        { state: 'signed-in', authMode: 'oidc', appUserId: 'usr_1' },
+      ),
+    );
+    expect(cloudSubUrl.pathname).toBe('/auth/upgrade-handoff');
+    expect(cloudSubUrl.searchParams.get('surface')).toBe('cloud_web');
+    expect(cloudSubUrl.searchParams.get('device_id')).toBe(deviceId);
+    expect(cloudSubUrl.searchParams.get('hook_id')).toBe('workspace_upgrade');
+    expect(cloudSubUrl.searchParams.get('entry_id')).toBe('11111111-2222-4333-8444-555555555555');
+    expect(cloudSubUrl.searchParams.get('studio')).toBe('game');
+    expect(cloudSubUrl.searchParams.get('work_type')).toBe('game');
+    expect(readAuthCtxCookie()).toMatchObject({
+      surface: 'cloud_web',
+      device_id: deviceId,
+      hook_id: 'workspace_upgrade',
+      entry_id: '11111111-2222-4333-8444-555555555555',
+      studio: 'game',
+      work_type: 'game',
+      test_run_id: '55555555-5555-4555-8555-555555555555',
+    });
+
+    // 3. Click-time campaignPricingHref & buildSubscriptionUrl(persistAuthContext: true) write od_v2_auth_ctx.
+    clearAllCookies();
+    const clickPricingHref = new URL(
+      campaignPricingHref('zh-CN', 'opengame_header_pricing', 'ent_click_pricing', false, {
+        persistAuthContext: true,
+      }),
+    );
+    expect(clickPricingHref.searchParams.get('surface')).toBe('cloud_web');
+    expect(readAuthCtxCookie()).toMatchObject({
+      surface: 'cloud_web',
+      hook_id: 'pricing_cta',
+      entry_id: 'ent_click_pricing',
+    });
+
+    clearAllCookies();
+    const clickSubUrl = new URL(
+      buildSubscriptionUrl('https://open-design.ai', 'openmotion_manage_subscription', {
+        persistAuthContext: true,
+      }),
+    );
+    expect(readAuthCtxCookie()).toMatchObject({
+      surface: 'cloud_web',
+      hook_id: 'workspace_upgrade',
+      entry_id: clickSubUrl.searchParams.get('entry_id'),
+    });
+
+    // 4. Disabled mode and DNT/GPC suppress BOTH v2 params and od_v2_auth_ctx cookie even with persistAuthContext: true.
+    clearAllCookies();
+    resetTrackingV2ForTests();
+    configureTrackingV2(v2RuntimeConfig({ posthogEnabled: false, allowlistEnabled: false }));
+    const disabledCloudSub = new URL(
+      buildCloudSubscriptionUrl(
+        { hookId: 'settings_subscription', entryId: 'ent_disabled_sub', studioId: 'game', modality: 'all' },
+        { state: 'signed-in', authMode: 'oidc', appUserId: 'usr_1' },
+      ),
+    );
+    expect(disabledCloudSub.searchParams.get('surface')).toBeNull();
+    expect(disabledCloudSub.searchParams.get('device_id')).toBeNull();
+    expect(readAuthCtxCookie()).toBeUndefined();
+
+    clearAllCookies();
+    resetTrackingV2ForTests();
+    const origDnt = Object.getOwnPropertyDescriptor(navigator, 'doNotTrack');
+    Object.defineProperty(navigator, 'doNotTrack', { value: '1', configurable: true });
+    try {
+      configureTrackingV2(v2RuntimeConfig({ posthogEnabled: true, allowlistEnabled: true }));
+      const dntPricing = new URL(
+        campaignPricingUrl('en', 'opengame_bf_banner', 'ent_dnt_click', {
+          studioId: 'game',
+          modality: 'all',
+          persistAuthContext: true,
+        }),
+      );
+      expect(dntPricing.searchParams.get('surface')).toBeNull();
+      expect(dntPricing.searchParams.get('device_id')).toBeNull();
+      expect(readAuthCtxCookie()).toBeUndefined();
+    } finally {
+      if (origDnt) Object.defineProperty(navigator, 'doNotTrack', origDnt);
+      else delete (navigator as { doNotTrack?: unknown }).doNotTrack;
+    }
   });
 });

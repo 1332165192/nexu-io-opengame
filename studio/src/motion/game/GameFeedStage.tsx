@@ -1151,6 +1151,7 @@ export function GameFeedStage({
     event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_bf_banner', clickedEntryId, {
       studioId: 'game',
       modality: 'all',
+      persistAuthContext: true,
     });
     routeUpgradeClick(event, 'openmotion_bf_banner', clickedEntryId, {
       context: { studioId: 'game', modality: 'all' },

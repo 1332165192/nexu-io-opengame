@@ -58,9 +58,19 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings,
   // A pricing anchor (user gesture, so popup blockers allow it) instead of a button for upgrade CTAs.
   let plansAnchor: string | undefined;
   const reopenPlans = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (cloud) return;
-    const stored = new URL(event.currentTarget.href).searchParams.get('od_entry_id')?.replace(/^[a-z]+-(?=[0-9a-f]{8}-)/, '');
+    const parsed = new URL(event.currentTarget.href);
+    const stored =
+      parsed.searchParams.get('entry_id') ??
+      parsed.searchParams.get('od_entry_id')?.replace(/^[a-z]+-(?=[0-9a-f]{8}-)/, '');
     if (!stored) return;
+    if (cloud) {
+      event.currentTarget.href = campaignPricingUrl(locale, 'opengame_agent_upgrade', stored, {
+        studioId: 'game',
+        modality: 'all',
+        persistAuthContext: true,
+      });
+      return;
+    }
     routeUpgradeClick(event, 'opengame_agent_upgrade', stored, {
       context: { studioId: 'game', modality: 'all' },
       signedIn: true,
@@ -71,8 +81,14 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings,
   const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!pricingUrl) return;
     if (cloud) {
+      const clickPricingUrl = campaignPricingUrl(locale, 'opengame_agent_upgrade', entryId, {
+        studioId: 'game',
+        modality: 'all',
+        persistAuthContext: true,
+      });
+      event.currentTarget.href = clickPricingUrl;
       track('open_pricing', entryId);
-      openPlans(pricingUrl);
+      openPlans(clickPricingUrl);
       return;
     }
     routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, {

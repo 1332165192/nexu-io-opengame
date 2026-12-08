@@ -183,6 +183,7 @@ export type CampaignPricingContext = {
   templateId?: string;
   at?: Date;
   campaign?: boolean;
+  persistAuthContext?: boolean;
 };
 
 export function newCampaignEntryId() {
@@ -225,6 +226,7 @@ export function campaignPricingUrl(
     entryId,
     studio: context?.studioId ?? defaultStudioForSource[source],
     workType: context?.modality === 'video' ? 'motion' : context?.studioId === 'game' ? 'game' : undefined,
+    persistAuthContext: context?.persistAuthContext,
   });
   url.search = searchParams.toString();
   return url.toString();
@@ -235,9 +237,14 @@ export function campaignPricingHref(
   source: CampaignEntrySource,
   entryId: string,
   useUpgradeHandoff: boolean,
-  signedInBinding?: { requireAuth: boolean; expectedAppUserId?: string | null },
+  signedInBinding?: { requireAuth?: boolean; expectedAppUserId?: string | null; persistAuthContext?: boolean },
 ): string {
-  const direct = campaignPricingUrl(locale, source, entryId);
+  const direct = campaignPricingUrl(
+    locale,
+    source,
+    entryId,
+    signedInBinding?.persistAuthContext ? { persistAuthContext: true } : undefined,
+  );
   if (!useUpgradeHandoff) return direct;
   const parsedDirect = new URL(direct);
   const params = new URLSearchParams();
