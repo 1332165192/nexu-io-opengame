@@ -138,7 +138,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_project_read',
     title: 'OpenDesign · Project Read',
     description:
-      'Read projects and version histories across Game, Design, and Motion without mutating state. Use action=list (optional studio, trashed, cursor, limit) to browse, or action=get|versions with explicit studio and projectId for metadata, revision locks, files, or snapshots.',
+      'Read projects and version histories across Game, Design, and Motion without mutating state. Use action=list (optional studio, trashed, cursor, limit) to browse, or action=get|versions with explicit studio and projectId for metadata, revision locks, files, or snapshots. Pass includeAssetManifest=true with studio="game" action="get" for an on-demand asset manifest.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'get', 'versions'] },
@@ -151,6 +151,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         exportJobId: idStr,
         workId: uuid,
         expectedRevision: rev,
+        includeAssetManifest: { type: 'boolean' },
       },
       ['action'],
     ),
@@ -318,6 +319,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         deletes: { type: 'array', maxItems: 100, items: relPath },
         entry: relPath,
         summary: { type: 'string', maxLength: 300 },
+        replaceAll: { type: 'boolean' },
         assetId: uuid,
         versionId: uuid,
         path: relPath,

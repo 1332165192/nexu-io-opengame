@@ -1,0 +1,934 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WorkspaceStore } from '../workspace.ts';
+import { Phase1Service } from '../phase1.ts';
+import { GameProjects, gameProjectsFor } from '../game-projects.ts';
+import { AssetLibrary } from '../gateway/asset-library.ts';
+import {
+  extractOpenGameKitRefs,
+  extractWorkspaceAssetRefs,
+  scanGameAssetManifest,
+  type WorkspaceAssetMetaLookup,
+} from '../gateway/publish-asset-refs.ts';
+import {
+  analyzeChangePreservation,
+  extractProjectSemanticAnchors,
+} from '../shared/change-preservation.ts';
+import { distributionFiles } from '../scripts/distribution.ts';
+
+const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+// Minimal valid 1x1 PNG binary for local asset fixtures
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  'base64',
+);
+
+async function createKernelFixture(t: test.TestContext) {
+  const prevTemplateSource = process.env.MOTION_TEMPLATE_SOURCE;
+  const prevTelemetry = process.env.OPENMOTION_TELEMETRY;
+  process.env.MOTION_TEMPLATE_SOURCE = 'repository';
+  process.env.OPENMOTION_TELEMETRY = '0';
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pr2-asset-guard-'));
+  t.after(async () => {
+    if (prevTemplateSource === undefined) delete process.env.MOTION_TEMPLATE_SOURCE;
+    else process.env.MOTION_TEMPLATE_SOURCE = prevTemplateSource;
+    if (prevTelemetry === undefined) delete process.env.OPENMOTION_TELEMETRY;
+    else process.env.OPENMOTION_TELEMETRY = prevTelemetry;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, repoRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: task => task(),
+    cancel: async (_pid, jobId) => ({ id: jobId, state: 'cancelled' }),
+  });
+  return { dir, store, phase1 };
+}
+
+test('pure static scanner merges local assets/, literal /motion-api/assets/... URLs, remixState.assets, and opengame-kits without heavy bundler imports', async () => {
+  const scannerSource = await readFile(path.join(repoRoot, 'gateway/publish-asset-refs.ts'), 'utf8');
+  assert.doesNotMatch(scannerSource, /from\s+['"][^'"]*(?:web-publish-bundle|game-publish-bundler|glb-optimize)[^'"]*['"]/);
+  assert.doesNotMatch(scannerSource, /\bbuildPublishBundle\s*\(/);
+
+  const assetIdImg = '11111111-1111-4111-8111-111111111111';
+  const versionIdImg = '22222222-2222-4222-8222-222222222222';
+  const assetIdAudio = '33333333-3333-4333-8333-333333333333';
+  const versionIdAudio = '44444444-4444-4444-8444-444444444444';
+
+  const meta = new Map<string, WorkspaceAssetMetaLookup>([
+    [`${assetIdImg}:${versionIdImg}`, {
+      modality: 'image',
+      name: 'Boss Sprite',
+      filename: 'media.webp',
+      mimeType: 'image/webp',
+      bytes: 18432,
+      width: 512,
+      height: 512,
+    }],
+  ]);
+
+  const manifest = scanGameAssetManifest({
+    editableKind: 'source',
+    files: [
+      { path: 'index.html', bytes: 320 },
+      { path: 'client.js', bytes: 640 },
+      { path: 'assets/hero.png', bytes: 4096 },
+      { path: 'assets/models/ship.glb', bytes: 92160 },
+      { path: 'assets/sfx/jump.wav', bytes: 12000 },
+      { path: 'assets/playtests/frame-1.png', bytes: 8000 },
+      { path: 'remix-assets/theme-bg-abc123.webp', bytes: 24576 },
+    ],
+    textFiles: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html>
+<body>
+  <img src="./assets/hero.png" />
+  <img src="/motion-api/assets/${assetIdImg}/versions/${versionIdImg}/media" />
+</body>
+</html>`,
+      },
+      {
+        path: 'client.js',
+        content: `
+const SHIP = './assets/models/ship.glb';
+const JUMP_SFX = './assets/sfx/jump.wav?v=2';
+const BOSS_IMG = '/motion-api/assets/${assetIdImg}/versions/${versionIdImg}/media';
+const BGM_AUDIO = new Audio('/motion-api/assets/${assetIdAudio}/versions/${versionIdAudio}/media');
+// Built-in prop kit: opengame-kits:vehicles/sports_car
+const KIT_PREVIEW = '/motion-api/model-catalog/kit-preview/towers/cannon_tower.png';
+`,
+      },
+    ],
+    remixState: {
+      skinId: 'neon',
+      params: { speed: 1.2 },
+      hero: 'assets/hero.png',
+      heroAsset: 'player',
+      assets: {
+        backdrop: { src: 'remix-assets/theme-bg-abc123.webp', fit: 'cover' },
+      },
+    },
+    workspaceAssetMeta: meta,
+  });
+
+  assert.equal(manifest.skippedReason, undefined);
+  assert.equal(manifest.assets.some(a => a.path?.includes('playtests')), false, 'playtest diagnostic screenshots must be excluded');
+
+  // Local assets/ + remixState
+  const hero = manifest.assets.find(a => a.path === 'assets/hero.png');
+  assert.ok(hero);
+  assert.equal(hero.kind, 'image');
+  assert.equal(hero.source, 'local');
+  assert.equal(hero.replaceable, true);
+  assert.equal(hero.format, 'png');
+  assert.equal(hero.sizeBytes, 4096);
+  assert.equal(hero.remixSlot, 'player');
+  assert.deepEqual(hero.referencedIn, ['game.json#remixState', 'index.html']);
+
+  const ship = manifest.assets.find(a => a.path === 'assets/models/ship.glb');
+  assert.ok(ship);
+  assert.equal(ship.kind, 'model3d');
+  assert.equal(ship.source, 'local');
+  assert.equal(ship.format, 'glb');
+  assert.deepEqual(ship.referencedIn, ['client.js']);
+
+  const jump = manifest.assets.find(a => a.path === 'assets/sfx/jump.wav');
+  assert.ok(jump);
+  assert.equal(jump.kind, 'audio');
+  assert.equal(jump.source, 'local');
+  assert.deepEqual(jump.referencedIn, ['client.js']);
+
+  const backdrop = manifest.assets.find(a => a.path === 'remix-assets/theme-bg-abc123.webp');
+  assert.ok(backdrop);
+  assert.equal(backdrop.kind, 'image');
+  assert.equal(backdrop.source, 'local');
+  assert.equal(backdrop.remixSlot, 'backdrop');
+  assert.equal(backdrop.sizeBytes, 24576);
+  assert.deepEqual(backdrop.referencedIn, ['game.json#remixState']);
+
+  // Workspace literal /motion-api/assets/... URLs (merged across index.html + client.js)
+  const boss = manifest.assets.find(a => a.assetId === assetIdImg);
+  assert.ok(boss);
+  assert.equal(boss.source, 'workspace');
+  assert.equal(boss.kind, 'image');
+  assert.equal(boss.url, `/motion-api/assets/${assetIdImg}/versions/${versionIdImg}/media`);
+  assert.equal(boss.format, 'webp');
+  assert.equal(boss.sizeBytes, 18432);
+  assert.equal(boss.width, 512);
+  assert.equal(boss.height, 512);
+  assert.deepEqual(boss.referencedIn, ['client.js', 'index.html']);
+
+  // Workspace audio inferred from surrounding context even without AssetLibrary metadata
+  const bgm = manifest.assets.find(a => a.assetId === assetIdAudio);
+  assert.ok(bgm);
+  assert.equal(bgm.source, 'workspace');
+  assert.equal(bgm.kind, 'audio');
+  assert.equal(bgm.replaceable, true);
+  assert.deepEqual(bgm.referencedIn, ['client.js']);
+
+  // opengame-kits catalog references
+  const kitRefs = extractOpenGameKitRefs('opengame-kits:vehicles/sports_car /motion-api/model-catalog/kit-preview/towers/cannon_tower.png');
+  assert.deepEqual(kitRefs, ['opengame-kits:towers/cannon_tower', 'opengame-kits:vehicles/sports_car']);
+  const sportsCar = manifest.assets.find(a => a.id === 'opengame-kits:vehicles/sports_car');
+  assert.ok(sportsCar);
+  assert.equal(sportsCar.source, 'catalog');
+  assert.equal(sportsCar.kind, 'model3d');
+  assert.equal(sportsCar.format, 'glb');
+  assert.equal(sportsCar.replaceable, true);
+
+  const cannonTower = manifest.assets.find(a => a.id === 'opengame-kits:towers/cannon_tower');
+  assert.ok(cannonTower);
+  assert.equal(cannonTower.source, 'catalog');
+  assert.equal(cannonTower.kind, 'model3d');
+
+  // Summary counts
+  assert.equal(manifest.summary.total, 8);
+  assert.deepEqual(manifest.summary.bySource, { local: 4, workspace: 2, catalog: 2 });
+  assert.deepEqual(manifest.summary.byKind, { image: 3, model3d: 3, audio: 2 });
+
+  // Workspace ref extraction helper strips loopback origin cleanly
+  const extracted = extractWorkspaceAssetRefs(`http://127.0.0.1:4173/motion-api/assets/${assetIdImg}/versions/${versionIdImg}/file?v=1`);
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].url, `/motion-api/assets/${assetIdImg}/versions/${versionIdImg}/file`);
+});
+
+test('opendesign_project_read(studio="game") exposes assetManifest strictly on-demand, attaches compact summary in validate, and keeps pristine template copy untouched', async t => {
+  const { dir, store, phase1 } = await createKernelFixture(t);
+  const service = gameProjectsFor(dir, repoRoot);
+
+  // Register a real workspace image asset in AssetLibrary to verify metadata enrichment
+  const pngPath = path.join(dir, 'sample-sprite.png');
+  await writeFile(pngPath, TINY_PNG);
+  const library = new AssetLibrary(store);
+  const libAsset = await library.importFile(pngPath, { requestId: 'req-manifest-sprite', name: 'Hero Sprite' });
+  const workspaceUrl = `/motion-api/assets/${libAsset.id}/versions/${libAsset.currentVersionId}/media`;
+
+  // Create a local ready built-in template fixture in an isolated templates directory
+  const templatesDir = path.join(dir, 'custom-templates');
+  const templateId = 'manifest-pristine-tpl';
+  const tplDir = path.join(templatesDir, templateId);
+  await mkdir(path.join(tplDir, 'assets'), { recursive: true });
+  await writeFile(path.join(tplDir, 'assets/hero.png'), TINY_PNG);
+  await writeFile(path.join(tplDir, 'assets/theme.wav'), Buffer.from('RIFF....WAVE'));
+  await writeFile(path.join(tplDir, 'index.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Pristine Game</title></head>
+<body>
+  <canvas id="game"></canvas>
+  <script>
+    const heroImg = './assets/hero.png';
+    const cloudSprite = '${workspaceUrl}';
+    const bgm = new Audio('./assets/theme.wav');
+    // Built-in prop: opengame-kits:vehicles/sports_car
+  </script>
+</body>
+</html>`);
+  const now = new Date().toISOString();
+  await writeFile(path.join(tplDir, 'game.json'), JSON.stringify({
+    id: templateId,
+    title: 'Pristine Template Game',
+    description: 'Template for asset manifest verification',
+    genre: 'casual',
+    style: 'pixel',
+    setting: 'retro',
+    multiplayer: false,
+    maxPlayers: 1,
+    orientation: 'landscape',
+    status: 'ready',
+    cover: null,
+    playUrl: `/api/games/${templateId}/play/index.html`,
+    plays: 0,
+    likes: 0,
+    dislikes: 0,
+    reaction: 0,
+    favorite: false,
+    source: 'template',
+    remixOf: null,
+    controls: 'Arrows',
+    createdAt: now,
+    updatedAt: now,
+  }));
+
+  const isolatedGames = new GameProjects(dir, templatesDir, path.join(repoRoot, 'templates/game-kits'));
+  const remixed = await isolatedGames.remix(templateId);
+  const copyId = remixed.game.id;
+  const copyDir = path.join(isolatedGames.root, copyId);
+
+  const beforeGameJson = JSON.parse(await readFile(path.join(copyDir, 'game.json'), 'utf8'));
+  const beforeEntries = (await readdir(copyDir)).sort();
+  assert.equal(beforeGameJson.pristineTemplateCopy, true);
+
+  // Fast Path: detail() without includeAssetManifest must NOT emit assetManifest
+  const fastDetail: any = await isolatedGames.detail(copyId);
+  assert.equal('assetManifest' in fastDetail, false, 'Fast Path project_read without flag must omit assetManifest');
+
+  // Opt-in on-demand read: includeAssetManifest: true returns full merged manifest
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const fullDetail: any = await isolatedGames.detail(copyId, { includeAssetManifest: true });
+  assert.ok(fullDetail.assetManifest);
+  assert.equal(fullDetail.assetManifest.skippedReason, undefined);
+  assert.equal(fullDetail.assetManifest.summary.total, 4);
+  assert.deepEqual(fullDetail.assetManifest.summary.bySource, { local: 2, workspace: 1, catalog: 1 });
+  const wsEntry = fullDetail.assetManifest.assets.find((a: any) => a.assetId === libAsset.id);
+  assert.ok(wsEntry);
+  assert.equal(wsEntry.source, 'workspace');
+  assert.equal(wsEntry.kind, 'image');
+  assert.equal(wsEntry.name, 'Hero Sprite');
+  assert.equal(wsEntry.format, 'png');
+  assert.equal(wsEntry.sizeBytes, TINY_PNG.length);
+
+  // Validate returns compact assetSummary
+  const validation: any = await isolatedGames.validate(copyId);
+  assert.equal(validation.passed, true);
+  assert.deepEqual(validation.assetSummary, {
+    total: 4,
+    byKind: { image: 2, model3d: 1, audio: 1 },
+    bySource: { local: 2, workspace: 1, catalog: 1 },
+  });
+
+  // Verify zero files written to disk, pristineTemplateCopy & updatedAt untouched
+  const afterGameJson = JSON.parse(await readFile(path.join(copyDir, 'game.json'), 'utf8'));
+  const afterEntries = (await readdir(copyDir)).sort();
+  assert.deepEqual(afterEntries, beforeEntries, 'Read-only asset manifest scan must never write a manifest file to disk');
+  assert.equal(afterGameJson.pristineTemplateCopy, true, 'pristineTemplateCopy must stay untouched');
+  assert.equal(afterGameJson.updatedAt, beforeGameJson.updatedAt, 'updatedAt must stay untouched');
+
+  // Fast-path status promotion to ready still preserves updatedAt === createdAt
+  const promoted = await isolatedGames.status(copyId, 'ready');
+  assert.equal(promoted.status, 'ready');
+  assert.equal(promoted.updatedAt, remixed.game.updatedAt);
+
+  // Verify Kernel v2 opendesign_project_read routes includeAssetManifest cleanly
+  const created = await service.create({ prompt: 'Kernel manifest test', genre: 'casual', style: 'pixel', setting: 'retro', multiplayer: false });
+  await mkdir(path.join(service.root, created.game.id, 'assets'), { recursive: true });
+  await writeFile(path.join(service.root, created.game.id, 'assets/ship.png'), TINY_PNG);
+  await service.write(created.game.id, [{
+    path: 'index.html',
+    content: `<!doctype html><html><body><img src="./assets/ship.png"><script>const u='${workspaceUrl}';</script></body></html>`,
+  }]);
+
+  const kernelFast: any = await phase1.callKernel('opendesign_project_read', {
+    action: 'get',
+    studio: 'game',
+    projectId: created.game.id,
+  });
+  assert.equal('assetManifest' in kernelFast, false);
+
+  const kernelFull: any = await phase1.callKernel('opendesign_project_read', {
+    action: 'get',
+    studio: 'game',
+    projectId: created.game.id,
+    includeAssetManifest: true,
+  });
+  assert.ok(kernelFull.assetManifest);
+  assert.equal(kernelFull.assetManifest.assets.some((a: any) => a.path === 'assets/ship.png'), true);
+  assert.equal(kernelFull.assetManifest.assets.some((a: any) => a.assetId === libAsset.id), true);
+
+  const kernelValidate: any = await phase1.callKernel('opendesign_verify', {
+    studio: 'game',
+    projectId: created.game.id,
+    verifier: 'validate',
+  });
+  assert.ok(kernelValidate.assetSummary);
+  assert.equal(kernelValidate.assetSummary.bySource.workspace, 1);
+  assert.ok(kernelValidate.assetSummary.bySource.local >= 1);
+});
+
+test('compiled-bundle game skips minified asset scanning and returns explicit skippedReason', async t => {
+  const { dir, phase1 } = await createKernelFixture(t);
+  const service = gameProjectsFor(dir, repoRoot);
+  const created = await service.create({ prompt: 'Compiled bundle fixture', genre: 'casual', style: '3d', setting: 'modern', multiplayer: false });
+  const gameDir = path.join(service.root, created.game.id);
+
+  // Turn the game workspace into a compiled Cocos bundle
+  await mkdir(path.join(gameDir, 'cocos-js'), { recursive: true });
+  await mkdir(path.join(gameDir, 'assets/main'), { recursive: true });
+  await writeFile(path.join(gameDir, 'cocos-js/cc.js'), '/* minified engine */');
+  await writeFile(path.join(gameDir, 'assets/main/index.js'), 'const x = "/motion-api/assets/11111111-1111-4111-8111-111111111111/versions/22222222-2222-4222-8222-222222222222/media";');
+  await writeFile(path.join(gameDir, 'assets/sprite.png'), TINY_PNG);
+  await writeFile(path.join(gameDir, 'index.html'), '<!doctype html><html><body><canvas id="GameCanvas"></canvas><script src="./cocos-js/cc.js"></script></body></html>');
+
+  const kernelFull: any = await phase1.callKernel('opendesign_project_read', {
+    action: 'get',
+    studio: 'game',
+    projectId: created.game.id,
+    includeAssetManifest: true,
+  });
+  assert.equal(kernelFull.editableKind, 'compiled-bundle');
+  assert.deepEqual(kernelFull.assetManifest, {
+    skippedReason: 'compiled-bundle',
+    assets: [],
+    summary: {
+      total: 0,
+      byKind: { image: 0, model3d: 0, audio: 0 },
+      bySource: { local: 0, workspace: 0, catalog: 0 },
+      skippedReason: 'compiled-bundle',
+    },
+  });
+
+  const kernelValidate: any = await phase1.callKernel('opendesign_verify', {
+    studio: 'game',
+    projectId: created.game.id,
+    verifier: 'validate',
+  });
+  assert.equal(kernelValidate.assetSummary.skippedReason, 'compiled-bundle');
+  assert.equal(kernelValidate.assetSummary.total, 0);
+});
+
+test('pure change-preservation module detects accidental wipes without false positives on cross-file extraction', () => {
+  const singleFileBefore = [{
+    path: 'index.html',
+    content: `<!doctype html>
+<html lang="en">
+<head>
+  <style>
+    :root { --bg: #0f1115; --fg: #f4f5f7; --accent: #38bdf8; --surface: #181c24; }
+  </style>
+</head>
+<body>
+  <header id="top-nav">Nav</header>
+  <main id="app">
+    <section id="hero">Hero</section>
+    <section id="features">Features</section>
+    <section id="pricing">Pricing</section>
+  </main>
+  <footer id="site-footer">Footer</footer>
+  <script>
+    (function () {
+      function initScene() {}
+      function updateLoop() {}
+      function renderHud() {}
+      window.__omGame = {
+        runSelfTests() { return [{ pass: true }]; },
+        getState() { return { score: 0 }; },
+      };
+    })();
+  </script>
+</body>
+</html>`,
+  }];
+
+  // Cross-file extraction: move inline <style> -> tokens.css and inline <script> -> game.js + ui.js
+  const refactoredAfter = [
+    {
+      path: 'index.html',
+      content: `<!doctype html>
+<html lang="en">
+<head>
+  <link rel="stylesheet" href="./tokens.css" />
+</head>
+<body>
+  <header id="top-nav">Nav</header>
+  <main id="app">
+    <section id="hero">Hero</section>
+    <section id="features">Features</section>
+    <section id="pricing">Pricing</section>
+  </main>
+  <footer id="site-footer">Footer</footer>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>`,
+    },
+    {
+      path: 'tokens.css',
+      content: ':root { --bg: #0f1115; --fg: #f4f5f7; --accent: #38bdf8; --surface: #181c24; }',
+    },
+    {
+      path: 'game.js',
+      content: `
+export function initScene() {}
+export function updateLoop() {}
+window.__omGame = {
+  runSelfTests() { return [{ pass: true }]; },
+  getState() { return { score: 0 }; },
+};
+`,
+    },
+    {
+      path: 'ui.js',
+      content: 'export function renderHud() {}',
+    },
+  ];
+
+  const refactorResult = analyzeChangePreservation({
+    studio: 'game',
+    beforeFiles: singleFileBefore,
+    afterFiles: refactoredAfter,
+  });
+  assert.equal(refactorResult.warnings.length, 0, `Expected 0 false positives on cross-file refactor, got: ${JSON.stringify(refactorResult.warnings)}`);
+
+  // Verify anchor extraction accuracy
+  const anchors = extractProjectSemanticAnchors(refactoredAfter);
+  assert.equal(anchors.landmarks.section, 3);
+  assert.equal(anchors.landmarks.header, 1);
+  assert.equal(anchors.landmarks.main, 1);
+  assert.equal(anchors.landmarks.footer, 1);
+  assert.deepEqual([...anchors.jsFunctions].sort(), ['initScene', 'renderHud', 'updateLoop']);
+  assert.equal(anchors.gameHooks.has('__omGame.runSelfTests'), true);
+  assert.equal(anchors.cssCustomProperties.size, 4);
+
+  // Accidental wipe triggers structured non-blocking warnings across all affected dimensions
+  const wipedResult = analyzeChangePreservation({
+    studio: 'game',
+    beforeFiles: refactoredAfter,
+    afterFiles: [
+      { path: 'index.html', content: '<!doctype html><html><body><section id="hero">Only Hero</section></body></html>' },
+      { path: 'tokens.css', content: ':root { --bg: #000; }' },
+      { path: 'game.js', content: 'export function initScene() {}' },
+    ],
+  });
+  const codes = new Set(wipedResult.warnings.map(w => w.code));
+  assert.equal(codes.has('HTML_LANDMARKS_REDUCED'), true);
+  assert.equal(codes.has('HTML_IDS_DROPPED'), true);
+  assert.equal(codes.has('JS_FUNCTIONS_DROPPED'), true);
+  assert.equal(codes.has('GAME_HOOKS_DROPPED'), true);
+  assert.equal(codes.has('CSS_TOKENS_DROPPED'), true);
+  for (const w of wipedResult.warnings) {
+    assert.equal(w.severity, 'warning');
+  }
+
+  // replaceAll: true bypasses completely
+  const bypassed = analyzeChangePreservation({
+    studio: 'game',
+    beforeFiles: refactoredAfter,
+    afterFiles: [{ path: 'index.html', content: '<!doctype html><html><body>Fresh</body></html>' }],
+    replaceAll: true,
+  });
+  assert.equal(bypassed.skipped, true);
+  assert.equal(bypassed.warnings.length, 0);
+});
+
+test('Game Studio opendesign_file_write emits non-blocking preservationWarnings on follow-up wipes, skips starter creation, avoids cross-file false positives, and honors replaceAll=true', async t => {
+  const { phase1 } = await createKernelFixture(t);
+
+  const created: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'game',
+    prompt: 'Space shooter preservation guard test',
+    orientation: 'landscape',
+  });
+  const gameId = created.game.id as string;
+
+  // 1. Initial write replacing untouched starter scaffold must NOT emit preservation warnings
+  const initialWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>:root { --bg: #0b1020; --fg: #eef2ff; --accent: #38bdf8; --danger: #f43f5e; }</style>
+</head>
+<body>
+  <header id="hud"><span id="score">0</span></header>
+  <main id="stage"><canvas id="game"></canvas></main>
+  <section id="overlay"><button id="start-btn">Play</button></section>
+  <footer id="controls">Arrows</footer>
+  <script type="module" src="./client.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'client.js',
+        content: `
+export function initGame() {}
+export function updateEnemies() {}
+export function fireLaser() {}
+export function renderHud() {}
+window.__omGame = {
+  runSelfTests() { return [{ pass: true }]; },
+  getState() { return { phase: 'playing', score: 0 }; },
+};
+`,
+      },
+    ],
+  });
+  assert.equal(initialWrite.preservationWarnings, undefined, 'Initial starter-to-game write must skip preservation warnings');
+
+  // 2. Cross-file refactor (moving inline <style> -> style.css and splitting client.js -> combat.js) has ZERO warnings
+  const refactorWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header id="hud"><span id="score">0</span></header>
+  <main id="stage"><canvas id="game"></canvas></main>
+  <section id="overlay"><button id="start-btn">Play</button></section>
+  <footer id="controls">Arrows</footer>
+  <script type="module" src="./client.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'style.css',
+        content: ':root { --bg: #0b1020; --fg: #eef2ff; --accent: #38bdf8; --danger: #f43f5e; }',
+      },
+      {
+        path: 'client.js',
+        content: `
+import { updateEnemies, fireLaser } from './combat.js';
+export function initGame() { updateEnemies(); fireLaser(); }
+export function renderHud() {}
+window.__omGame = {
+  runSelfTests() { return [{ pass: true }]; },
+  getState() { return { phase: 'playing', score: 0 }; },
+};
+`,
+      },
+      {
+        path: 'combat.js',
+        content: `
+export function updateEnemies() {}
+export function fireLaser() {}
+`,
+      },
+    ],
+  });
+  assert.equal(refactorWrite.preservationWarnings, undefined, 'Cross-file extraction must not produce false positives');
+
+  // 3. Follow-up accidental wipe emits non-blocking preservationWarnings while still persisting the write
+  const wipedWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    files: [
+      {
+        path: 'client.js',
+        content: 'export function initGame() { /* accidentally wiped renderHud & __omGame */ }\n',
+      },
+      {
+        path: 'combat.js',
+        content: '// accidentally cleared\n',
+      },
+    ],
+  });
+  assert.equal(wipedWrite.studio, 'game');
+  assert.ok(Array.isArray(wipedWrite.preservationWarnings), 'Accidental function/hook wipe must emit preservationWarnings');
+  const gameCodes = new Set(wipedWrite.preservationWarnings.map((w: any) => w.code));
+  assert.equal(gameCodes.has('JS_FUNCTIONS_DROPPED'), true);
+  assert.equal(gameCodes.has('GAME_HOOKS_DROPPED'), true);
+  // Confirm non-blocking: file content really was written
+  const readBack: any = await phase1.callKernel('opendesign_file_read', {
+    studio: 'game',
+    projectId: gameId,
+    path: 'client.js',
+  });
+  assert.match(readBack.content, /accidentally wiped/);
+
+  // 4. Explicit replaceAll: true bypasses preservationWarnings cleanly
+  const replacedWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    replaceAll: true,
+    files: [
+      {
+        path: 'index.html',
+        content: '<!doctype html><html><body><canvas id="fresh"></canvas></body></html>',
+      },
+    ],
+  });
+  assert.equal(replacedWrite.preservationWarnings, undefined, 'replaceAll=true must bypass preservation warnings');
+});
+
+test('Design Studio opendesign_file_write emits non-blocking preservationWarnings on follow-up wipes, avoids cross-file false positives, and honors replaceAll=true', async t => {
+  const { phase1 } = await createKernelFixture(t);
+
+  const created: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'design',
+    scenario: 'prototype',
+    title: 'Landing Preservation Test',
+    requestId: 'req-design-create-1',
+  });
+  const projectId = created.project.id as string;
+  let revision = created.project.revision as string;
+
+  // 1. Initial write on blank starter skips preservation guard
+  const firstWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId,
+    requestId: 'req-design-write-1',
+    expectedRevision: revision,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>:root { --bg: #fff; --ink: #111; --brand: #2563eb; --muted: #64748b; }</style>
+</head>
+<body>
+  <header id="nav">Brand</header>
+  <main id="content">
+    <section id="hero">Hero</section>
+    <section id="features">Features</section>
+    <section id="pricing">Pricing</section>
+    <section id="faq">FAQ</section>
+  </main>
+  <footer id="footer">Footer</footer>
+  <script>
+    function togglePlan() {}
+    function openModal() {}
+    function submitLead() {}
+  </script>
+</body>
+</html>`,
+      },
+    ],
+  });
+  assert.equal(firstWrite.preservationWarnings, undefined, 'Initial write replacing blank starter must skip preservation warnings');
+  revision = firstWrite.project.revision;
+
+  // 2. Cross-file refactor (extract CSS -> styles.css, JS -> app.js) has ZERO false positives
+  const refactorWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId,
+    requestId: 'req-design-write-2',
+    expectedRevision: revision,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header id="nav">Brand</header>
+  <main id="content">
+    <section id="hero">Hero</section>
+    <section id="features">Features</section>
+    <section id="pricing">Pricing</section>
+    <section id="faq">FAQ</section>
+  </main>
+  <footer id="footer">Footer</footer>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: ':root { --bg: #fff; --ink: #111; --brand: #2563eb; --muted: #64748b; }',
+      },
+      {
+        path: 'app.js',
+        content: 'export function togglePlan() {}\nexport function openModal() {}\nexport function submitLead() {}\n',
+      },
+    ],
+  });
+  assert.equal(refactorWrite.preservationWarnings, undefined, 'Cross-file CSS/JS extraction in Design Studio must not false-positive');
+  revision = refactorWrite.project.revision;
+
+  // 3. Follow-up accidental section + CSS + function wipe emits non-blocking preservationWarnings
+  const wipedWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId,
+    requestId: 'req-design-write-3',
+    expectedRevision: revision,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head><link rel="stylesheet" href="./styles.css" /></head>
+<body><section id="hero">Trimmed Hero</section><script src="./app.js"></script></body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: ':root { --bg: #fff; }',
+      },
+      {
+        path: 'app.js',
+        content: 'export function togglePlan() {}\n',
+      },
+    ],
+  });
+  assert.equal(wipedWrite.studio, 'design');
+  assert.ok(Array.isArray(wipedWrite.preservationWarnings), 'Accidental section/function/CSS wipe in Design must emit preservationWarnings');
+  const designCodes = new Set(wipedWrite.preservationWarnings.map((w: any) => w.code));
+  assert.equal(designCodes.has('HTML_LANDMARKS_REDUCED'), true);
+  assert.equal(designCodes.has('HTML_IDS_DROPPED'), true);
+  assert.equal(designCodes.has('JS_FUNCTIONS_DROPPED'), true);
+  assert.equal(designCodes.has('CSS_TOKENS_DROPPED'), true);
+  // Confirm non-blocking: new revision committed and files updated
+  assert.notEqual(wipedWrite.project.revision, revision);
+  revision = wipedWrite.project.revision;
+
+  // 4. Restore full page, then verify replaceAll: true bypasses warnings on intentional full redesign
+  const restoredWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId,
+    requestId: 'req-design-write-4',
+    expectedRevision: revision,
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html><html><body>
+          <header id="h1">H</header>
+          <main id="m1"><section id="s1">1</section><section id="s2">2</section><section id="s3">3</section></main>
+          <footer id="f1">F</footer>
+        </body></html>`,
+      },
+    ],
+  });
+  revision = restoredWrite.project.revision;
+
+  const replaceAllWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId,
+    requestId: 'req-design-write-5',
+    expectedRevision: revision,
+    replaceAll: true,
+    files: [
+      {
+        path: 'index.html',
+        content: '<!doctype html><html><body><div id="clean-slate">Intentional full redesign</div></body></html>',
+      },
+    ],
+  });
+  assert.equal(replaceAllWrite.preservationWarnings, undefined, 'Design Studio replaceAll=true must bypass preservation warnings');
+  revision = replaceAllWrite.project.revision;
+
+  // Contradictory replaceAll top-level vs params is rejected
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      studio: 'design',
+      projectId,
+      requestId: 'req-design-write-6',
+      expectedRevision: revision,
+      replaceAll: true,
+      params: { replaceAll: false },
+      files: [{ path: 'index.html', content: '<!doctype html><html><body>x</body></html>' }],
+    }),
+    /Contradictory replaceAll/,
+  );
+
+  // Nested params.replaceAll: true also bypasses cleanly on Design Studio, and deck slide truncation triggers HTML_SLIDES_REDUCED
+  const deckCreated: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'design',
+    scenario: 'deck',
+    title: 'Deck Slide Guard Test',
+    requestId: 'req-deck-create-1',
+  });
+  const deckId = deckCreated.project.id as string;
+  let deckRev = deckCreated.project.revision as string;
+
+  // Initial write on blank deck skips warnings
+  const deckV2: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId: deckId,
+    requestId: 'req-deck-write-1',
+    expectedRevision: deckRev,
+    files: [{
+      path: 'index.html',
+      content: `<!doctype html><html><body><main id="deck">
+        <section class="slide active" data-screen-label="Cover">1</section>
+        <section class="slide" data-screen-label="Problem">2</section>
+        <section class="slide" data-screen-label="Solution">3</section>
+        <section class="slide" data-screen-label="Roadmap">4</section>
+      </main></body></html>`,
+    }],
+  });
+  assert.equal(deckV2.preservationWarnings, undefined);
+  deckRev = deckV2.project.revision;
+
+  // Duplicate deck (source === 'duplicate'): even first edit runs preservation guard on slide truncation
+  const dupDeck: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'duplicate',
+    studio: 'design',
+    projectId: deckId,
+    requestId: 'req-deck-dup-1',
+  });
+  const dupWrite: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId: dupDeck.project.id,
+    requestId: 'req-deck-dup-write-1',
+    expectedRevision: dupDeck.project.revision,
+    files: [{
+      path: 'index.html',
+      content: '<!doctype html><html><body><main id="deck"><section class="slide active" data-screen-label="Cover">1</section></main></body></html>',
+    }],
+  });
+  assert.ok(Array.isArray(dupWrite.preservationWarnings));
+  assert.equal(dupWrite.preservationWarnings.some((w: any) => w.code === 'HTML_SLIDES_REDUCED'), true);
+
+  // Nested params.replaceAll: true bypasses guard on original deck
+  const deckReplaceNested: any = await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    projectId: deckId,
+    requestId: 'req-deck-write-2',
+    expectedRevision: deckRev,
+    params: { replaceAll: true },
+    files: [{
+      path: 'index.html',
+      content: '<!doctype html><html><body><main id="deck"><section class="slide active">Fresh</section></main></body></html>',
+    }],
+  });
+  assert.equal(deckReplaceNested.preservationWarnings, undefined);
+});
+
+test('nested stylesheet relative asset paths resolve cleanly in assetManifest', () => {
+  const manifest = scanGameAssetManifest({
+    editableKind: 'source',
+    files: [
+      { path: 'index.html', bytes: 120 },
+      { path: 'styles/main.css', bytes: 180 },
+      { path: 'assets/bg.webp', bytes: 8192 },
+    ],
+    textFiles: [
+      { path: 'index.html', content: '<link rel="stylesheet" href="./styles/main.css">' },
+      { path: 'styles/main.css', content: 'body { background: url(../assets/bg.webp); }' },
+    ],
+  });
+  const bg = manifest.assets.find(a => a.path === 'assets/bg.webp');
+  assert.ok(bg);
+  assert.deepEqual(bg.referencedIn, ['styles/main.css']);
+});
+
+test('distribution registers gateway/publish-asset-refs.ts and shared/change-preservation.ts', async () => {
+  const distSource = await readFile(path.join(repoRoot, 'scripts/distribution.ts'), 'utf8');
+  assert.match(distSource, /'gateway\/publish-asset-refs\.ts'/);
+  assert.match(distSource, /'shared\/change-preservation\.ts'/);
+  if (existsSync(path.join(repoRoot, 'studio/build'))) {
+    const shipped = new Set(await distributionFiles('opendesign'));
+    assert.equal(shipped.has('gateway/publish-asset-refs.ts'), true);
+    assert.equal(shipped.has('shared/change-preservation.ts'), true);
+  }
+});
