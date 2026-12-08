@@ -582,7 +582,7 @@ it('prepares a first-frame draft from a guide and an uploaded image without subm
   expect(container.querySelector('.om-scene-guide.om-video-steps-stage')).toBeTruthy();
   expect(container.querySelectorAll('.om-video-step-card')).toHaveLength(3);
   await act(async () => container.querySelector<HTMLButtonElement>('.om-video-remix-bar')!.click());
-  expect(remember.mock.lastCall?.[0].prompt).toMatch(/supplied frame/);
+  expect(remember.mock.lastCall?.[0].prompt).toMatch(/bullet-time/);
   const file = new File(['data'], 'still.png', { type: 'image/png' });
   const imported = fixture('new-still');
   vi.mocked(uploadLibraryAsset).mockResolvedValueOnce(imported);

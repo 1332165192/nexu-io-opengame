@@ -14,23 +14,32 @@ import { useI18n } from '../i18n/I18n';
 import { AccountOfferBadge } from './AccountOfferBadge';
 import { ModelAvatar, ProviderAvatar } from './settingsPrimitives';
 import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
-import videoHeroTourer from './scene-art/video-hero-tourer.jpg';
-import videoHeroTourerClip from './scene-art/video-hero-tourer.mp4?url';
-import videoGuideStreet from './scene-art/video-guide-street.jpg';
-import videoGuidePerfume from './scene-art/video-guide-perfume.jpg';
+import videoVfxBullet from './scene-art/video-vfx-bullet.jpg';
+import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
+import videoVfxLiquid from './scene-art/video-vfx-liquid.jpg';
+import videoVfxLiquidClip from './scene-art/video-vfx-liquid.mp4?url';
+import videoVfxFpv from './scene-art/video-vfx-fpv.jpg';
+import videoVfxFpvClip from './scene-art/video-vfx-fpv.mp4?url';
 
-function videoHeroVisual(model?: Model): { poster: string; clip?: string; position: string } {
-  const token = `${model?.modelId ?? ''} ${model?.label ?? ''}`.toLowerCase();
-  if (/magi|kling|veo/.test(token)) {
-    return { poster: videoGuideStreet, position: 'center 42%' };
-  }
-  if (/wan|hailuo|minimax|luma/.test(token)) {
-    return { poster: videoGuidePerfume, position: 'center 50%' };
-  }
-  return { poster: videoHeroTourer, clip: videoHeroTourerClip, position: 'center 55%' };
+interface HeroVisualSpec {
+  poster: string;
+  clip: string;
+  position: string;
+  tag: string;
 }
 
-function HeroStageMedia({ visual, active }: { visual: { poster: string; clip?: string; position: string }; active: boolean }) {
+function videoHeroVisual(model?: Model): HeroVisualSpec {
+  const token = `${model?.modelId ?? ''} ${model?.label ?? ''}`.toLowerCase();
+  if (/wan|hailuo|minimax|luma/.test(token)) {
+    return { poster: videoVfxLiquid, clip: videoVfxLiquidClip, position: 'center center', tag: 'ZERO-G PHYSICS' };
+  }
+  if (/magi|kling|veo|flash/.test(token)) {
+    return { poster: videoVfxFpv, clip: videoVfxFpvClip, position: 'center 52%', tag: 'IMAX FPV ACTION' };
+  }
+  return { poster: videoVfxBullet, clip: videoVfxBulletClip, position: 'center 26%', tag: '360° BULLET TIME' };
+}
+
+function HeroStageMedia({ visual, active }: { visual: HeroVisualSpec; active: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
@@ -74,6 +83,7 @@ function HeroStageMedia({ visual, active }: { visual: { poster: string; clip?: s
   return <div ref={stage} className="om-hero-model-media">
     {visual.clip && !failed ? (
       <video
+        key={visual.clip}
         ref={video}
         className="om-hero-model-art"
         style={mediaStyle}
@@ -257,7 +267,6 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
         ? `${durField.choices[0].value}–${durField.choices[durField.choices.length - 1].value}s`
         : undefined;
     const maxRes = resField?.choices?.length ? resField.choices[resField.choices.length - 1].label : undefined;
-    const heroSubtitle = [durRange, maxRes, currentProvider ? providerName(currentProvider) : undefined].filter(Boolean).join(' · ');
 
     const heroModelTrigger = <Button variant="plain" className="om-picker-trigger om-hero-model-trigger" disabled={disabled}
       aria-label={t('Generation model')} aria-description={accountLabel} data-form-control={boxed ? 'boxed' : undefined}>
@@ -290,19 +299,33 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <RemixIcon name="arrow-right-s-line" size={14} />
     </Button>;
 
+    const heroSpecs = [durRange, maxRes, currentProvider ? providerName(currentProvider) : undefined].filter((spec): spec is string => Boolean(spec));
     const heroVisual = videoHeroVisual(selected);
     return <div className="om-hero-model-wrap" data-account-guide={accountLabel ? true : undefined}>
       <div className="om-hero-model-card">
         <div className="om-hero-model-stage" aria-hidden="true">
           <HeroStageMedia visual={heroVisual} active={active} />
           <div className="om-hero-model-scrim" />
+          <span className="om-hero-model-corner" data-corner="tl" />
+          <span className="om-hero-model-corner" data-corner="tr" />
+          <span className="om-hero-model-corner" data-corner="br" />
+          <div className="om-hero-model-hud">
+            <span className="om-hero-model-tag">
+              <span className="om-hero-model-dot" />
+              <span>{heroVisual.tag}</span>
+            </span>
+          </div>
           <div className="om-hero-model-caption">
             <div className="om-hero-model-headline">
-              <span className="om-hero-model-dot" />
               <span className="om-hero-model-title">{selected ? label(selected) : t('Choose model')}</span>
             </div>
-            {heroSubtitle && <span className="om-hero-model-sub">{heroSubtitle}</span>}
+            {heroSpecs.length > 0 && (
+              <div className="om-hero-model-specs">
+                {heroSpecs.map(spec => <span key={spec} className="om-hero-model-spec">{spec}</span>)}
+              </div>
+            )}
           </div>
+          <div className="om-hero-model-glow" />
         </div>
         <div className="om-hero-model-controls">
           <Popover side="right" align="start" open={open === 'model'} onOpenChange={openChange('model')}

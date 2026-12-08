@@ -15,9 +15,119 @@ import sofaRelight from './scene-art/sofa-relight.webp';
 import videoGuidePortrait from './scene-art/video-guide-portrait.jpg';
 import videoGuideStreet from './scene-art/video-guide-street.jpg';
 import videoGuidePerfume from './scene-art/video-guide-perfume.jpg';
-import videoHeroTourer from './scene-art/video-hero-tourer.jpg';
-import videoGuideOutputClip from './scene-art/video-guide-output.mp4?url';
+import videoVfxBullet from './scene-art/video-vfx-bullet.jpg';
+import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
+import videoVfxLiquid from './scene-art/video-vfx-liquid.jpg';
+import videoVfxLiquidClip from './scene-art/video-vfx-liquid.mp4?url';
+import videoVfxFpv from './scene-art/video-vfx-fpv.jpg';
+import videoVfxFpvClip from './scene-art/video-vfx-fpv.mp4?url';
+import videoVfxWorld from './scene-art/video-vfx-world.jpg';
+import videoVfxOptic from './scene-art/video-vfx-optic.jpg';
 import '../../../packages/design-system/studio/discovery.css';
+
+interface VideoGuidePreset {
+  readonly id: 'bullet' | 'liquid' | 'fpv';
+  readonly tabTitle: string;
+  readonly tabSub: string;
+  readonly modelBadge: string;
+  readonly vfxTag: string;
+  readonly cameraLabel: string;
+  readonly step1Title: string;
+  readonly step1Sub: string;
+  readonly step1Caps: readonly [string, string];
+  readonly refMainImg: string;
+  readonly refMainBadge: string;
+  readonly refSceneImg: string;
+  readonly refSceneBadge: string;
+  readonly promptBefore: string;
+  readonly mentionOne: string;
+  readonly promptMiddle: string;
+  readonly mentionTwo: string;
+  readonly promptAfter: string;
+  readonly fullPrompt: string;
+  readonly clip: string;
+  readonly poster: string;
+  readonly ctaTitle: string;
+  readonly ctaSub: string;
+}
+
+export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, VideoGuidePreset] = [
+  {
+    id: 'bullet',
+    tabTitle: '360° Bullet Time',
+    tabSub: 'Subject fusion · crystal orbit',
+    modelBadge: 'Seedance 2.5',
+    vfxTag: '360° zero-warp orbit',
+    cameraLabel: '360° high-speed bullet-time orbit',
+    step1Title: 'Fuse subject & world refs',
+    step1Sub: 'Lock face, wardrobe, and neon lighting automatically',
+    step1Caps: ['Subject lock', 'Light transfer'],
+    refMainImg: videoVfxBullet,
+    refMainBadge: '@Nova',
+    refSceneImg: videoVfxWorld,
+    refSceneBadge: '0:05',
+    promptBefore: '360° bullet-time orbit around',
+    mentionOne: '@Nova',
+    promptMiddle: 'on',
+    mentionTwo: '@Helipad',
+    promptAfter: 'as emerald crystal shards and liquid-silver ribbons erupt mid-air with IMAX anamorphic flares.',
+    fullPrompt: 'Dramatic 360-degree high-speed bullet-time camera orbit around @Nova on @Helipad as glowing emerald crystal shards and liquid-silver ribbons spiral outward mid-air, wind sweeping hair, IMAX anamorphic lens flares and cinematic sound.',
+    clip: videoVfxBulletClip,
+    poster: videoVfxBullet,
+    ctaTitle: 'Remix “360° Bullet Time · Liquid Silver”',
+    ctaSub: 'Loads the director prompt and 1080p cinema presets in one click',
+  },
+  {
+    id: 'liquid',
+    tabTitle: 'Zero-G Liquid VFX',
+    tabSub: 'Commercial physics · caustics',
+    modelBadge: 'Wan 2.7',
+    vfxTag: 'Zero-G liquid physics',
+    cameraLabel: 'High-speed macro push-in & roll',
+    step1Title: 'Stage product & material refs',
+    step1Sub: 'Simulate studio-grade fluid reflections with zero reshoots',
+    step1Caps: ['Glass caustics', 'Studio rim light'],
+    refMainImg: videoVfxLiquid,
+    refMainBadge: '@Core',
+    refSceneImg: videoVfxOptic,
+    refSceneBadge: '0:05',
+    promptBefore: 'Fast macro push-in and roll around',
+    mentionOne: '@Core',
+    promptMiddle: 'with',
+    mentionTwo: '@Caustics',
+    promptAfter: 'as liquid mercury and emerald energy filaments burst outward in zero-gravity slow motion.',
+    fullPrompt: 'Explosive commercial macro push-in and roll around the floating emerald crystal and gold @Core with @Caustics as liquid mercury waves and glowing emerald filaments detonate outward in zero-gravity slow motion, studio rim lights.',
+    clip: videoVfxLiquidClip,
+    poster: videoVfxLiquid,
+    ctaTitle: 'Remix “Zero-G Emerald Liquid Shatter”',
+    ctaSub: 'Loads the macro commercial physics script and lighting setup',
+  },
+  {
+    id: 'fpv',
+    tabTitle: 'FPV Drift Action',
+    tabSub: 'Low-angle chase · sparks & rain',
+    modelBadge: 'Magi-2',
+    vfxTag: 'High-speed particles',
+    cameraLabel: 'Low-angle FPV drone chase',
+    step1Title: 'Set hero vehicle & night world',
+    step1Sub: 'Direct blockbuster drone chases with realistic spray and sparks',
+    step1Caps: ['Crisp motion', 'Rain & sparks'],
+    refMainImg: videoVfxFpv,
+    refMainBadge: '@Hypercar',
+    refSceneImg: videoVfxWorld,
+    refSceneBadge: '0:05',
+    promptBefore: 'Ultra-low FPV chase behind',
+    mentionOne: '@Hypercar',
+    promptMiddle: 'across',
+    mentionTwo: '@Bridge',
+    promptAfter: 'drifting sideways through neon rain as golden beams, emerald trails, and tire sparks slash past the lens.',
+    fullPrompt: 'Blistering low-angle FPV drone chase diving behind @Hypercar drifting sideways across rain-lit @Bridge at night, blinding golden headlights, emerald plasma light trails, orange tire sparks and rain spray tearing past the IMAX lens.',
+    clip: videoVfxFpvClip,
+    poster: videoVfxFpv,
+    ctaTitle: 'Remix “Neon Rain Bridge · FPV Drift”',
+    ctaSub: 'Loads the blockbuster FPV chase camera prompt and specs',
+  },
+];
 
 const atelierImageIdeas: readonly [SceneExample, ...SceneExample[]] = [
   {
@@ -55,6 +165,12 @@ function AmbientStepVideo({ poster, clip, active, onSecond }: {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setFailed(false);
+    lastSecond.current = null;
+    onSecond(null);
+  }, [clip, onSecond]);
+
+  useEffect(() => {
     const element = frame.current;
     const player = video.current;
     if (!element || !player || failed) return;
@@ -85,11 +201,12 @@ function AmbientStepVideo({ poster, clip, active, onSecond }: {
       player.removeEventListener('loadeddata', sync);
       player.pause?.();
     };
-  }, [active, failed]);
+  }, [active, clip, failed]);
 
   return <div ref={frame} className="om-step-output-media">
     {!failed ? (
       <video
+        key={clip}
         ref={video}
         className="om-step-output-art"
         poster={poster}
@@ -234,6 +351,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState(0);
+  const [guidePresetId, setGuidePresetId] = useState<VideoGuidePreset['id']>('bullet');
   const [stepSecond, setStepSecond] = useState<number | null>(null);
   const { scene } = destination;
   if (featuredExample) {
@@ -277,38 +395,55 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
     : studioExamples(destination);
   const idea = options[selected] ?? options[0];
   if (destination.studio.id === 'cinema' && scene.modality === 'video') {
+    const preset = videoGuidePresets.find(item => item.id === guidePresetId) ?? videoGuidePresets[0];
     const timecode = `0:0${stepSecond ?? 3} / 0:05`;
     return <section className="om-scene-guide om-video-steps-stage" aria-label={t('Create AI video in 3 steps')}>
       <header className="om-video-steps-head">
-        <span className="om-video-steps-kicker">{t('Video Studio')}</span>
+        <span className="om-video-steps-kicker">{t('AI Cinema VFX Engine')}</span>
         <h2 className="om-video-steps-title">{t('Create AI video in 3 steps')}</h2>
+        <div className="om-video-preset-tabs" role="group" aria-label={t('AI showcase presets')}>
+          {videoGuidePresets.map(item => (
+            <Button
+              key={item.id}
+              variant="plain"
+              className="om-video-preset-tab"
+              aria-pressed={item.id === preset.id}
+              data-active={item.id === preset.id || undefined}
+              onClick={() => setGuidePresetId(item.id)}
+            >
+              <strong>{t(item.tabTitle)}</strong>
+              <span className="om-video-preset-sub">{t(item.tabSub)}</span>
+            </Button>
+          ))}
+        </div>
       </header>
       <ol className="om-video-steps-grid">
         <li className="om-video-step-card">
           <div className="om-video-step-visual" aria-hidden="true">
             <div className="om-step-media-stack">
-              <div className="om-step-media-ambient">
-                <img src={videoGuidePerfume} alt="" />
-              </div>
               <div className="om-step-media-back">
-                <img src={videoGuideStreet} alt="" />
+                <img src={preset.refSceneImg} alt="" />
                 <span className="om-step-clip-badge">
                   <RemixIcon name="play-fill" size={10} />
-                  <span>0:05</span>
+                  <span>{preset.refSceneBadge}</span>
                 </span>
               </div>
+              <span className="om-step-fusion-plus">+</span>
               <div className="om-step-media-front">
-                <img src={videoGuidePortrait} alt="" />
-                <span className="om-step-front-badge">{t('Image')} · @Yoki</span>
+                <img src={preset.refMainImg} alt="" />
+                <span className="om-step-front-badge">{preset.refMainBadge}</span>
+              </div>
+              <div className="om-step-cap-row">
+                {preset.step1Caps.map(cap => <span key={cap} className="om-step-cap-tag">{t(cap)}</span>)}
               </div>
             </div>
           </div>
           <div className="om-video-step-copy">
             <div className="om-video-step-title-row">
               <span className="om-video-step-badge">1</span>
-              <h3>{t('Add reference media')}</h3>
+              <h3>{t(preset.step1Title)}</h3>
             </div>
-            <p className="om-muted">{t('Upload images or videos as references')}</p>
+            <p className="om-muted">{t(preset.step1Sub)}</p>
           </div>
         </li>
         <li className="om-video-step-card">
@@ -317,22 +452,35 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
               <div className="om-step-prompt-box">
                 <div className="om-step-prompt-meta">
                   <span>{t('Prompt')}</span>
-                  <span>Seedance 2.5</span>
+                  <span className="om-step-prompt-badge">{preset.modelBadge}</span>
                 </div>
                 <p className="om-step-prompt-text">
-                  {t('Slow 35mm cinema push-in,')} <span className="om-step-prompt-mention">@Yoki</span> {t('standing in an emerald-lit dark atrium, warm tungsten rim light catching hair, subtle glance to camera with natural film grain.')}
+                  {t(preset.promptBefore)}{' '}
+                  <span className="om-step-prompt-mention">
+                    <img src={preset.refMainImg} alt="" className="om-step-mention-thumb" />
+                    <span>{preset.mentionOne}</span>
+                  </span>{' '}
+                  {t(preset.promptMiddle)}{' '}
+                  <span className="om-step-prompt-mention">
+                    <img src={preset.refSceneImg} alt="" className="om-step-mention-thumb" />
+                    <span>{preset.mentionTwo}</span>
+                  </span>{' '}
+                  {t(preset.promptAfter)}
                 </p>
               </div>
               <div className="om-step-param-wrap">
+                <div className="om-step-camera-bar">
+                  <span>{t(preset.cameraLabel)}</span>
+                  <span className="om-step-motion-track" />
+                </div>
                 <div className="om-step-param-row">
                   <span className="om-step-param-pill">5s</span>
                   <span className="om-step-param-pill">16:9</span>
                   <span className="om-step-param-pill" data-highlight="true">1080p</span>
-                  <span className="om-step-param-pill">{t('Audio')}</span>
-                </div>
-                <div className="om-step-param-foot">
-                  <span>{t('Output count')}</span>
-                  <span>1/4</span>
+                  <span className="om-step-param-pill">
+                    <span className="om-step-eq"><span className="om-step-eq-bar" /><span className="om-step-eq-bar" /><span className="om-step-eq-bar" /></span>
+                    <span>{t('Audio')}</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -345,19 +493,27 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
             <p className="om-muted">{t('Write your prompt and choose settings')}</p>
           </div>
         </li>
-        <li className="om-video-step-card">
-          <div className="om-video-step-visual" aria-hidden="true">
+        <li className="om-video-step-card" data-spotlight="true">
+          <div className="om-video-step-visual">
             <div className="om-step-output-frame">
-              <AmbientStepVideo poster={videoGuidePortrait} clip={videoGuideOutputClip} active={active} onSecond={setStepSecond} />
-              <div className="om-step-output-scrim" />
-              <div className="om-step-output-live">
-                <span className="om-step-live-dot" />
-                <span>{timecode}</span>
+              <AmbientStepVideo poster={preset.poster} clip={preset.clip} active={active} onSecond={setStepSecond} />
+              <div className="om-step-output-scrim" aria-hidden="true" />
+              <div className="om-step-output-hud" aria-hidden="true">
+                <div className="om-step-output-live">
+                  <span className="om-step-live-dot" />
+                  <span>{timecode}</span>
+                </div>
+                <span className="om-step-output-vfx-tag">{t(preset.vfxTag)}</span>
               </div>
-              <div className="om-step-output-dock">
-                <span className="om-step-output-icon"><RemixIcon name="download-2-line" size={13} /></span>
-                <span className="om-step-output-icon"><RemixIcon name="file-copy-line" size={13} /></span>
-                <span className="om-step-output-icon"><RemixIcon name="sparkling-line" size={13} /></span>
+              <div className="om-step-output-bar">
+                <Button variant="plain" className="om-step-output-remix" onClick={() => onPrompt(t(preset.fullPrompt))}>
+                  <RemixIcon name="sparkling-fill" size={12} />
+                  <span>{t('Remix this style')}</span>
+                </Button>
+                <div className="om-step-output-dock" aria-hidden="true">
+                  <span className="om-step-output-icon"><RemixIcon name="download-2-line" size={13} /></span>
+                  <span className="om-step-output-icon"><RemixIcon name="file-copy-line" size={13} /></span>
+                </div>
               </div>
             </div>
           </div>
@@ -370,17 +526,20 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
           </div>
         </li>
       </ol>
-      <Button variant="plain" className="om-video-remix-bar" title={t(idea.prompt)} onClick={() => onPrompt(t(idea.prompt))}>
+      <Button variant="plain" className="om-video-remix-bar" title={t(preset.fullPrompt)} onClick={() => onPrompt(t(preset.fullPrompt))}>
         <span className="om-video-remix-fan" aria-hidden="true">
-          <img src={videoGuideStreet} alt="" />
-          <img src={videoHeroTourer} alt="" />
-          <img src={videoGuidePortrait} alt="" />
+          <img src={videoVfxLiquid} alt="" />
+          <img src={preset.poster} alt="" />
+          <img src={videoVfxFpv} alt="" />
         </span>
         <span className="om-video-remix-copy">
-          <span className="om-video-remix-kicker">{t('Want to try?')}</span>
-          <strong>{t('Remix this template')}</strong>
+          <strong>{t(preset.ctaTitle)}</strong>
+          <span className="om-video-remix-kicker">{t(preset.ctaSub)}</span>
         </span>
-        <span className="om-video-remix-arrow" aria-hidden="true"><RemixIcon name="arrow-right-line" size={16} /></span>
+        <span className="om-video-remix-cta" aria-hidden="true">
+          <span>{t('Try this shot')}</span>
+          <RemixIcon name="arrow-right-line" size={14} />
+        </span>
       </Button>
     </section>;
   }
