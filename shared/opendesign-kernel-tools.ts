@@ -14,7 +14,7 @@ import {
   type KernelGateViolation,
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
-import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
+import { STUDIO_SPECS, cloudWebPublishPolicy, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
 import {
   OPENDESIGN_AUTOMATION_TOOL_NAME,
   OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
@@ -457,7 +457,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
+      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if approval is required, surface approvalUrl and retry with params.approvalId after Studio approval; if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -790,11 +790,12 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
               ? params.command
               : '';
       if (
-        (action === 'deploy_status' || action === 'status' || action === 'list')
+        cloudWebPublishPolicy.readOnlySubActions.some(value => value === action)
         && !hasConflictingControlParams(params, ['subAction', 'action', 'command'], action)
       ) {
         return readOpen;
       }
+      return cloudWebPublishPolicy.approvalPolicy === 'external_action' ? externalDestructiveActionAnnotations : destructiveActionAnnotations;
     }
     return externalDestructiveActionAnnotations;
   }

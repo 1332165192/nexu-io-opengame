@@ -857,13 +857,15 @@ test('opendesign_file_write rejects deletes on game/motion and opendesign_file_r
 test('opendesign_publish(target="cloud_web") forwards studio/projectId to targetKind/targetId across game, motion, design, and preserves explicit overrides with 0 live cloud calls', async t => {
   const { writeFile } = await import('node:fs/promises');
   const { WebPublishService } = await import('../gateway/web-publish.ts');
-  const { dispatchKernelTool } = await import('../kernel-dispatcher.ts');
+  const { approvePublishCall } = await import('./publish-approval-fixture.ts');
+  const { dispatchKernelTool: dispatch } = await import('../kernel-dispatcher.ts');
   const { dir, store, phase1 } = await createIsolatedService(t);
 
   const recordedCommands: Array<{ cmd: string; args: string[] }> = [];
   const catalogByProject = new Map<string, { schemaVersion: 1; revision: number; files: Array<Record<string, unknown>> }>();
   let versionCounter = 0;
   const mockAccount = {
+    async readLocalSessionState() { return { signedIn: true, identity: 'kernel-publish-test' }; },
     async isSignedIn() { return true; },
     async listWorkspaces() {
       return [{
@@ -940,6 +942,14 @@ test('opendesign_publish(target="cloud_web") forwards studio/projectId to target
     },
   };
   const mockWebPublishService = new WebPublishService(dir, mockAccount);
+
+  const dispatchKernelTool: typeof dispatch = (phase, name, args, options) => {
+    if (args.action !== 'publish' && args.action !== 'unpublish') return dispatch(phase, name, args, options);
+    return approvePublishCall(
+      params => dispatch(phase, name, { ...args, params }, options),
+      args.params ?? {}, dir, 'kernel-publish-test',
+    );
+  };
 
   // 1. Game studio: publish -> status -> unpublish with top-level studio + projectId
   const createdGame: any = await phase1.callKernel('opendesign_project_write', {

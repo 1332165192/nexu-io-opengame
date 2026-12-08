@@ -12,6 +12,7 @@ import {
 } from '../shared/web-publish.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { buildMediaSettingsHandoff } from './media-use.ts';
+import { requireLocalPublishApproval } from './publish-approval.ts';
 import {
   DEFAULT_SOCIAL_IMAGE_URL,
   defaultGameShareDescription,
@@ -427,6 +428,21 @@ export async function webPublishOperation(
       }
       throw error;
     }
+  }
+
+  if (command === 'publish' || command === 'unpublish') {
+    if (!targetId && !(targetKind === 'html' && sourcePath)) {
+      throw new Error('INVALID_ARGUMENT: targetId is required unless publishing a local HTML source');
+    }
+    const approval = await requireLocalPublishApproval(service, origin, {
+      kind: targetKind,
+      project: targetId ?? path.resolve(sourcePath!),
+      action: command === 'publish' ? 'deploy' : 'unpublish',
+      parameters: { sourcePath, filePath, title, embedUrl,
+        workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
+        mode: command === 'publish' && typeof input.deployMode === 'string' ? input.deployMode : undefined },
+    }, input.approvalId);
+    if (approval) return approval;
   }
 
   if (command === 'publish') {
