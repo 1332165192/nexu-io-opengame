@@ -89,7 +89,9 @@ export function createPgPilotTurnStores(
           try {
             return parseStoredPilotGrant(JSON.parse(openSecret(key, found.sealed, aad(chatId)).toString('utf8')));
           } catch {
-            // Sealed with another key: the grant is lost and expires on its own; the turn gets a new one.
+            // Sealed with another key: this process cannot use the grant. The row is kept, since a replica with the
+            // right key may still need it; the warning names a key that differs between replicas or was replaced.
+            console.warn('[agent-turns] A stored Pilot grant could not be opened; check PILOT_GRANT_ENCRYPTION_KEY', { chatId });
             return null;
           }
         },
@@ -128,6 +130,8 @@ export function createPgPilotTurnStores(
     },
 
     async listDetached() {
+      // A process that stopped between taking a hold and saving a grant leaves a row nothing else removes.
+      await db.delete(agentTurns).where(and(isNull(agentTurns.grantId), lt(agentTurns.heartbeatAt, staleBefore)));
       return db
         .selectDistinct({ workspaceId: agentTurns.workspaceId, userId: agentTurns.userId })
         .from(agentTurns)

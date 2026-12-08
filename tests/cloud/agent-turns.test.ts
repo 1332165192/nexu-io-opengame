@@ -85,6 +85,12 @@ test('PostgreSQL turn store: one replica holds a turn, another takes it over onl
       await b.release('chat-1');
       assert.equal(await row('chat-1'), undefined, 'nothing is left once no replica holds the turn and no grant is kept');
 
+      // A process that stopped between taking a hold and saving a grant leaves a row the scan removes.
+      assert.equal(await a.hold('chat-3'), true);
+      await pool.query(`UPDATE agent_turns SET heartbeat_at = now() - interval '1 minute' WHERE chat_id = 'chat-3' AND workspace_id = $1`, [owner.workspaceId]);
+      await replicaB.listDetached();
+      assert.equal(await row('chat-3'), undefined);
+
       // A grant saved by a turn no replica holds is detached.
       await a.saveGrant('chat-2', storedGrant('grant-2'));
       assert.deepEqual(await detached(), [owner]);

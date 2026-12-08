@@ -195,7 +195,7 @@ On the cloud API with the game bridge enabled, set `APP_PRISM_ENV` to the game c
 
 ### Cloud conversation turns
 
-With the game bridge enabled, the API keeps which replica runs each conversation turn, and the Pilot grant of each running cloud turn, in the `agent_turns` table (migration `0014_agent_turns`). Set the same `PILOT_GRANT_ENCRYPTION_KEY` on every API replica using a secret generated from at least 32 random bytes; in production the API does not start without it. A deterministic fallback is available outside production with development authentication enabled. Replacing the key makes the grants of turns running at that moment unreadable, and those turns are picked up with new grants.
+With the game bridge enabled, the API keeps which replica runs each conversation turn, and the Pilot grant of each running cloud turn, in the `agent_turns` table (migration `0014_agent_turns`). Set the same `PILOT_GRANT_ENCRYPTION_KEY` on every API replica using a secret generated from at least 32 random bytes; without development authentication the API does not start without it. A deterministic fallback is available outside production with development authentication enabled. Replace the key only while no cloud turn is running: a replica cannot open a grant sealed with another key, so a turn running at that moment cannot be picked up and fails once its grant expires. The API logs a warning for each grant it cannot open.
 
 ### Shelf-backed game Remix
 
