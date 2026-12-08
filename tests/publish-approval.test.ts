@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import { requirePublishApprovalSupport } from '../mcp.ts';
 import { localPublishIdentity } from '../gateway/publish-approval.ts';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
@@ -161,9 +162,9 @@ test('Headless confirmation uses the configured public origin and separate opera
   const credential = randomBytes(32).toString('hex');
   const credentialFile = path.join(store.directory, 'test-operator');
   await writeFile(credentialFile, credential, { mode: 0o600 });
-  const previous = { origin: process.env.MOTION_PUBLIC_ORIGIN, file: process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE };
-  process.env.MOTION_PUBLIC_ORIGIN = 'https://studio.example.test';
-  process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE = credentialFile;
+  const previous = { origin: runtimeEnv.get('publicOrigin'), file: runtimeEnv.get('publishApprovalTokenFile') };
+  runtimeEnv.set('publicOrigin', 'https://studio.example.test');
+  runtimeEnv.set('publishApprovalTokenFile', credentialFile);
   const service = webPublishFor(store.directory, {
     async isSignedIn() { return true; },
     async readLocalSessionState() { return { signedIn: true, identity: 'operator-test' }; },
@@ -186,9 +187,7 @@ test('Headless confirmation uses the configured public origin and separate opera
     assert.equal((await submitPublishApproval(localUrl, 'approve', { ...options, credential })).status, 200);
   } finally {
     await running?.close();
-    if (previous.origin === undefined) delete process.env.MOTION_PUBLIC_ORIGIN;
-    else process.env.MOTION_PUBLIC_ORIGIN = previous.origin;
-    if (previous.file === undefined) delete process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE;
-    else process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE = previous.file;
+    runtimeEnv.set('publicOrigin', previous.origin);
+    runtimeEnv.set('publishApprovalTokenFile', previous.file);
   }
 }));

@@ -2262,7 +2262,7 @@ export async function startServer(store = sharedStore, port = runtimeEnv.number(
   if (mcpManagementToken !== undefined && !/^[a-f0-9]{64}$/.test(mcpManagementToken)) {
     throw new Error('The MCP management credential file must contain 64 lowercase hexadecimal characters');
   }
-  const approvalCredentialFile = process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE?.trim();
+  const approvalCredentialFile = runtimeEnv.get('publishApprovalTokenFile');
   const publishApprovalCredential = approvalCredentialFile
     ? (await readFile(approvalCredentialFile, 'utf8').catch(() => {
       throw new Error('Cannot read the publication approval credential file');
