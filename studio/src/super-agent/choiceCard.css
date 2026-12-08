@@ -263,9 +263,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--motion-space-12);
-  width: 100%;
-  padding: var(--motion-space-8) var(--motion-space-10);
-  margin: 0;
+  width: calc(100% + var(--motion-space-16));
+  padding: var(--motion-space-8) var(--motion-space-8);
+  margin: 0 calc(var(--motion-space-8) * -1);
   border: 0;
   border-radius: var(--motion-radius-lg);
   background: transparent;
@@ -414,6 +414,7 @@
 }
 
 .om-sa-choice-btn-reset {
+  margin-left: calc(var(--motion-space-10) * -1);
   padding: 0 var(--motion-space-10);
   background: transparent;
   color: var(--motion-muted);
