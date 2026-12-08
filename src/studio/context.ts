@@ -148,6 +148,8 @@ export async function assertNoActiveAgentTurn(
 export async function getSemanticEditAuth(c: Context<{ Variables: StudioVariables }>, deps: DisklessStudioDeps) {
   const auth = await getAuthContext(c, deps, { scope: 'projects:write', minRole: 'editor' });
   requireProgrammaticEdit(auth);
+  const projectId = c.req.param('id');
+  if (projectId) await assertNoActiveAgentTurn(deps, auth, projectId);
   return auth;
 }
 

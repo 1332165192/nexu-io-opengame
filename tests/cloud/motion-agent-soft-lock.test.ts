@@ -10,6 +10,7 @@ import {
   type ActiveProjectAgentTurn,
 } from '../../src/services/agent-turns.ts';
 import { handleStudioError, type DisklessStudioDeps, type StudioVariables } from '../../src/studio/context.ts';
+import { createStudioFileMutationsRoutes } from '../../src/studio/routes/file-mutations.ts';
 import { createStudioFilesRoutes } from '../../src/studio/routes/files.ts';
 
 const PROJECT_ID = '846c44a6-8942-4c33-ba0f-074a778b577a';
@@ -199,6 +200,7 @@ test('OPEND-6424: Studio file PUT rejects browser writes with 409 PROJECT_AGENT_
   const app = new Hono<{ Variables: StudioVariables }>();
   app.onError((err, c) => handleStudioError(c, err));
   app.route('/', createStudioFilesRoutes(deps));
+  app.route('/', createStudioFileMutationsRoutes(deps));
 
   const blocked = await app.request(`/api/projects/${PROJECT_ID}/files/index.html`, {
     method: 'PUT',
@@ -209,6 +211,27 @@ test('OPEND-6424: Studio file PUT rejects browser writes with 409 PROJECT_AGENT_
   const body = await blocked.json();
   assert.equal(body.code, 'PROJECT_AGENT_ACTIVE');
   assert.equal(commitCalls, 0);
+
+  // Browser Studio text-edits/batch writes are also blocked with 409 PROJECT_AGENT_ACTIVE.
+  const blockedTextBatch = await app.request(`/api/projects/${PROJECT_ID}/text-edits/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ edits: [] }),
+  });
+  assert.equal(blockedTextBatch.status, 409);
+  assert.equal((await blockedTextBatch.json()).code, 'PROJECT_AGENT_ACTIVE');
+
+  // Programmatic (non-pilot_turn) semantic file-mutation routes (`getSemanticEditAuth`) are also blocked.
+  currentAuth = makeAuth('pat');
+  const blockedMutation = await app.request(`/api/projects/${PROJECT_ID}/file-mutations/patch-element-batches`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ batches: [] }),
+  });
+  assert.equal(blockedMutation.status, 409);
+  assert.equal((await blockedMutation.json()).code, 'PROJECT_AGENT_ACTIVE');
+  assert.equal(commitCalls, 0);
+  currentAuth = makeAuth('session_cookie');
 
   // Pilot turn writes pass through; browser writes pass once turn ends.
   currentAuth = makeAuth('pilot_turn');
