@@ -276,7 +276,8 @@ test('pilot turn: each send carries the OpenGame MCP tokens of this input, issue
   assert.equal(claims.turnId, (first.persisted as any).activeInput.requestId);
   assert.equal(verifyPilotTurnToken(first.mcpToken, 'another-secret-0123456789-0123456789'), null);
   assert.deepEqual(verifyPilotTurnRefreshToken(first.mcpRefreshToken, SECRET), { ...claims, generation: 0, nonce: verifyPilotTurnRefreshToken(first.mcpRefreshToken, SECRET)!.nonce });
-  assert.equal(first.mcpTokenExpiresIn, 15 * 60);
+  // The tool token lasts as long as the turn's grant, 90 minutes by default, so Pilot need not refresh (OPEND-6432).
+  assert.equal(first.mcpTokenExpiresIn, 90 * 60);
   assert.deepEqual(tokens.revoked, [sendId], 'the turn end revokes its tokens');
   assert.ok((await tokens.store.findPilotTurnGrant(sendId))?.revokedAt);
 });

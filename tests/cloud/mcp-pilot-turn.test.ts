@@ -10,6 +10,7 @@ import {
 } from '../../src/auth/index.ts';
 import { signPilotTurnToken, type PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import { PAT_SCOPES } from '../../src/contracts/auth.ts';
+import { CloudError } from '../../src/contracts/errors.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import {
   InMemoryMcpSessionStore,
@@ -59,7 +60,7 @@ function seedGrant(store: InMemoryAuthStore, claims: PilotTurnClaims): void {
 
 type BridgeCall = { claims: PilotTurnClaims; call: { name: string; args: Record<string, unknown>; revision: string } };
 
-function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: Error; gameless?: boolean } = {}) {
+function setup(options: { active?: boolean; activeError?: Error; withBridge?: boolean; bridgeError?: Error; gameless?: boolean } = {}) {
   const config = makeConfig();
   const store = new InMemoryAuthStore();
   const tenant = store.seedWorkspace({ displayName: 'Pilot Tester' });
@@ -81,6 +82,7 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
       ? {
           isPilotTurnActive: async (c: PilotTurnClaims) => {
             activeChecks.push(c);
+            if (options.activeError) throw options.activeError;
             return options.active ?? true;
           },
         }
@@ -109,7 +111,7 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
   seedGrant(store, claims);
-  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls, motionCalls };
+  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET, { ttlSec: 3600 }), app, auth, activeChecks, bridgeCalls, motionCalls };
 }
 
 async function rpc(
@@ -193,7 +195,7 @@ it('exposes built-in prop search and checks workspace role and scopes before a p
 describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
   it('rejects a bad or expired token with 401', async () => {
     const { app, claims } = setup();
-    const forged = signPilotTurnToken(claims, '1'.repeat(32));
+    const forged = signPilotTurnToken(claims, '1'.repeat(32), { ttlSec: 3600 });
     const expired = signPilotTurnToken(claims, SECRET, { ttlSec: 60, nowMs: Date.now() - 3_600_000 });
     for (const token of [forged, expired, 'og_ptt_garbage']) {
       const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
@@ -210,7 +212,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('rejects a valid token with 401 when its turn grant was revoked, or names another game', async () => {
     const { app, claims, store, token } = setup();
-    const otherGame = signPilotTurnToken({ ...claims, gameId: 'game-2' }, SECRET);
+    const otherGame = signPilotTurnToken({ ...claims, gameId: 'game-2' }, SECRET, { ttlSec: 3600 });
     let res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${otherGame}` });
     assert.equal(res.status, 401);
     await store.revokePilotTurnGrant(claims.turnId);
@@ -223,7 +225,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const { app, claims, store } = setup();
     const stranger = { ...claims, userId: 'someone-else', turnId: 'turn-2' };
     seedGrant(store, stranger);
-    const token = signPilotTurnToken(stranger, SECRET);
+    const token = signPilotTurnToken(stranger, SECRET, { ttlSec: 3600 });
     const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
     assert.equal(res.status, 401);
   });
@@ -235,6 +237,15 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const body = (await res.json()) as { errorCode: string };
     assert.equal(body.errorCode, 'pilot_turn_ended');
     assert.deepEqual(activeChecks, [claims]);
+  });
+
+  it('answers 503 while the bridge shuts down, without ending the turn or touching its grant (OPEND-6432)', async () => {
+    const { app, token, store, claims } = setup({ activeError: new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down') });
+    const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as { code: string };
+    assert.equal(body.code, 'SERVICE_UNAVAILABLE');
+    assert.equal(store.pilotTurnGrants.get(claims.turnId)?.revokedAt, null);
   });
 
   it('rejects a valid token on API routes other than /mcp', async () => {

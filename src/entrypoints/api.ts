@@ -470,7 +470,7 @@ interface CloudBridge {
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
-  /** True while the Pilot turn the token names is still running for that chat and game. */
+  /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;

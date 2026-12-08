@@ -369,7 +369,8 @@ export interface AuthStore {
   // Pilot turn MCP token grants (OPEND-6188)
   /**
    * Starts the turn's grant at generation 0, or moves a live one to the next generation; returns the
-   * generation the new refresh token belongs to, or null when the turn's grant was revoked.
+   * generation the new refresh token belongs to and when the grant expires (a re-issued grant keeps its
+   * original expiry), or null when the turn's grant was revoked.
    */
   issuePilotTurnGrant(input: {
     turnId: string;
@@ -379,7 +380,7 @@ export interface AuthStore {
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
-  }): Promise<number | null>;
+  }): Promise<{ generation: number; expiresAt: Date } | null>;
   findPilotTurnGrant(turnId: string): Promise<PilotTurnGrantRecord | null>;
   /** Moves a live, unexpired grant from `from` to the next generation; false when it is no longer there. */
   rotatePilotTurnGrant(
@@ -1022,7 +1023,7 @@ export class InMemoryAuthStore implements AuthStore {
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
-  }): Promise<number | null> {
+  }): Promise<{ generation: number; expiresAt: Date } | null> {
     const existing = this.pilotTurnGrants.get(input.turnId);
     if (existing) {
       if (existing.revokedAt) return null;
@@ -1030,7 +1031,7 @@ export class InMemoryAuthStore implements AuthStore {
       existing.generation += 1;
       existing.refreshNonceHash = input.refreshNonceHash;
       existing.rotatedAt = new Date();
-      return existing.generation;
+      return { generation: existing.generation, expiresAt: existing.expiresAt };
     }
     this.pilotTurnGrants.set(input.turnId, {
       ...input,
@@ -1040,7 +1041,7 @@ export class InMemoryAuthStore implements AuthStore {
       revokedAt: null,
       createdAt: new Date(),
     });
-    return 0;
+    return { generation: 0, expiresAt: input.expiresAt };
   }
 
   async findPilotTurnGrant(turnId: string): Promise<PilotTurnGrantRecord | null> {
@@ -1922,8 +1923,8 @@ export function createPgAuthStore(db: Database): AuthStore {
           }),
           setWhere: isNull(pilotTurnGrants.revokedAt),
         })
-        .returning({ generation: pilotTurnGrants.generation });
-      return rows[0]?.generation ?? null;
+        .returning({ generation: pilotTurnGrants.generation, expiresAt: pilotTurnGrants.expiresAt });
+      return rows[0] ?? null;
     },
 
     async findPilotTurnGrant(turnId) {

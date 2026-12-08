@@ -2,8 +2,10 @@
  * Issues, refreshes and revokes the MCP tokens of one Pilot turn (OPEND-6188).
  *
  * Each turn gets a grant row that stores the generation and a hash of the current refresh token's nonce.
- * Pilot, a confidential OAuth client, refreshes at `POST /oauth/token` while the turn is running: every refresh
- * returns a new access token and a refresh token of the next generation. A refresh token of an earlier
+ * Every access token expires with the grant (OPEND-6432), so one token normally lasts the whole turn and Pilot
+ * does not refresh during it; a deploy then cannot cost a running turn its tools. Pilot, a confidential OAuth
+ * client, can still refresh at `POST /oauth/token`: every refresh returns a new access token and a refresh
+ * token of the next generation, both ending with the same grant. A refresh token of an earlier
  * generation presented again means a copy leaked, so the whole turn is revoked (RFC 9700 §4.14.2), with the
  * same grace window for a concurrent refresh that `oauth21.ts` gives OAuth clients. The turn's end revokes the
  * grant as well; the access token verifier checks both the grant and the turn.
@@ -12,7 +14,6 @@ import { CloudError } from '../contracts/errors.ts';
 import { DEFAULT_PILOT_TURN_TIMEOUT_MINUTES, type AppConfig } from '../infra/config.ts';
 import { REFRESH_REUSE_GRACE_SEC } from './oauth21.ts';
 import {
-  DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
   signPilotTurnRefreshToken,
   signPilotTurnToken,
   verifyPilotTurnRefreshToken,
@@ -23,8 +24,8 @@ import { resolvePreviewTokenSecret } from './preview-token.ts';
 import { randomBase64Url, sha256Hex, timingSafeStringEqual, type AuthStore, type PilotTurnGrantRecord } from './store.ts';
 
 /**
- * How long a turn's tokens can be refreshed: the turn limit (`PILOT_TURN_TIMEOUT_MINUTES`, which also holds for a turn
- * picked up after a restart) plus 30 minutes. The turn check normally ends the grant much earlier.
+ * How long a turn's grant, and so its access tokens, last: the turn limit (`PILOT_TURN_TIMEOUT_MINUTES`, which also
+ * holds for a turn picked up after a restart) plus 30 minutes. The turn check normally ends the grant much earlier.
  */
 export function pilotTurnGrantTtlSec(turnLimitMinutes: number): number {
   return (turnLimitMinutes + 30) * 60;
@@ -50,11 +51,28 @@ function turnClaims(claims: PilotTurnClaims): PilotTurnClaims {
   return { workspaceId, userId, ...(gameId !== undefined ? { gameId } : {}), chatId, turnId };
 }
 
-function mintTokens(claims: PilotTurnClaims, generation: number, nonce: string, secret: string): PilotTurnTokens {
+/** The longest `mcpTokenExpiresIn` Pilot's `sendInput` accepts; a longer grant is refreshed once a day. */
+const PILOT_MAX_TOKEN_TTL_SEC = 24 * 60 * 60;
+
+/**
+ * Mints the turn's tokens. The access token expires with the grant, rounded down to a whole second, and no
+ * later than Pilot accepts.
+ */
+function mintTokens(
+  claims: PilotTurnClaims,
+  generation: number,
+  nonce: string,
+  secret: string,
+  grantExpiresAt: Date,
+  nowMs = Date.now(),
+): PilotTurnTokens {
+  const grantLeftSec = Math.floor((grantExpiresAt.getTime() - nowMs) / 1000);
+  if (grantLeftSec <= 0) throw invalidGrant('the turn grant has expired');
+  const expiresIn = Math.min(grantLeftSec, PILOT_MAX_TOKEN_TTL_SEC);
   return {
-    accessToken: signPilotTurnToken(claims, secret),
+    accessToken: signPilotTurnToken(claims, secret, { ttlSec: expiresIn, nowMs }),
     refreshToken: signPilotTurnRefreshToken({ ...claims, generation, nonce }, secret),
-    expiresIn: DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
+    expiresIn,
   };
 }
 
@@ -68,18 +86,19 @@ export async function issuePilotTurnTokens(
 ): Promise<PilotTurnTokens> {
   const turn = turnClaims(claims);
   const nonce = randomBase64Url(32);
-  const generation = await store.issuePilotTurnGrant({
+  const grant = await store.issuePilotTurnGrant({
     ...turn,
     refreshNonceHash: sha256Hex(nonce),
     expiresAt: new Date(nowMs + grantTtlSec * 1000),
   });
-  if (generation === null) throw new Error('The Pilot turn grant was revoked');
-  return mintTokens(turn, generation, nonce, secret);
+  if (grant === null) throw new Error('The Pilot turn grant was revoked');
+  return mintTokens(turn, grant.generation, nonce, secret, grant.expiresAt, nowMs);
 }
 
 /**
  * Exchanges a turn's current refresh token for new tokens while the turn is running. Throws `invalid_grant`
- * for any other token; an earlier generation outside the grace window also revokes the turn.
+ * for any other token; an earlier generation outside the grace window also revokes the turn. An error from
+ * the turn check (503 while this instance shuts down) passes through and leaves the grant alone.
  */
 export async function refreshPilotTurnTokens(
   store: AuthStore,
@@ -111,7 +130,7 @@ export async function refreshPilotTurnTokens(
   if (!(await store.rotatePilotTurnGrant(grant.turnId, current, sha256Hex(nonce)))) {
     throw invalidGrant('refresh token already used');
   }
-  return mintTokens(turn, grant.generation + 1, nonce, secret);
+  return mintTokens(turn, grant.generation + 1, nonce, secret, grant.expiresAt);
 }
 
 /** The token just before the current one, presented shortly after the rotation: a lost race, not theft. */

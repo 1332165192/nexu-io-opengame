@@ -17,9 +17,9 @@
  * the next one is sent.
  *
  * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, its game if any, and
- * this input's request ID: a short-lived access token Pilot hands to the Agent's MCP connection, and a refresh
- * token Pilot exchanges for new ones while the turn runs. OpenGame accepts them only while this input is the
- * conversation's active input, and revokes them once the input is cleared.
+ * this input's request ID: an access token Pilot hands to the Agent's MCP connection, which lasts as long as the
+ * turn's grant (OPEND-6432), and a refresh token Pilot can still exchange for new ones. OpenGame accepts them only
+ * while this input is the conversation's active input, and revokes them once the input is cleared.
  */
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
