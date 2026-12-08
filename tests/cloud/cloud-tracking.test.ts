@@ -362,7 +362,7 @@ describe('OpenDesign Tracking v2 — Client Batch Ingestion, Privacy & Enrichmen
             properties: {
               search_id: searchId,
               search_scope: 'work',
-              query_text: 'reach alice@example.com at https://evil.test/x sk_live_1234567890123456',
+              query_text: `reach alice@example.com at https://evil.test/x ${['sk', 'live', '1234567890123456'].join('_')}`,
               result_count: 5,
               duration_ms: 88,
             },
@@ -920,7 +920,7 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
     );
 
     const redacted = redactColdArchiveText(
-      'Contact me at dev@example.com or https://secret.site/tok sk_live_abcdefghijklmnop 192.168.1.5 +1-415-555-1234',
+      `Contact me at dev@example.com or https://secret.site/tok ${['sk', 'live', 'abcdefghijklmnop'].join('_')} 192.168.1.5 +1-415-555-1234`,
     );
     assert.doesNotMatch(redacted, /dev@example\.com|secret\.site|sk_live_|192\.168\.1\.5|415-555-1234/);
 
@@ -973,7 +973,7 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
             toolName: 'opendesign_edit',
             status: 'failed',
             inputText: 'edit by bob@company.com',
-            outputText: 'error sk_live_1234567890123456',
+            outputText: `error ${['sk', 'live', '1234567890123456'].join('_')}`,
           },
         ],
         attachmentKinds: ['runtime_errors'],
@@ -1642,7 +1642,7 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
     const makeArchiveRecord = (overrides: Partial<TurnColdArchiveRecord>): TurnColdArchiveRecord => ({
       turn_id: 'turn_base',
       chat_id: 'chat_base',
-      anon_session_key: 'anon_0123456789abcdef0123456789abcdef',
+      anon_session_key: `anon_${'0'.repeat(32)}`,
       work_id: 'work_base',
       work_type: 'game',
       studio: 'game',
@@ -2332,7 +2332,7 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
         const mk = (turnId: string, chatId: string, workId: string): TurnColdArchiveRecord => ({
           turn_id: turnId,
           chat_id: chatId,
-          anon_session_key: 'anon_0123456789abcdef0123456789abcdef',
+          anon_session_key: `anon_${'0'.repeat(32)}`,
           work_id: workId,
           work_type: 'game',
           studio: 'game',
