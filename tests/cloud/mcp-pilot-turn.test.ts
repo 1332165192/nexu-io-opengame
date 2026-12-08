@@ -373,7 +373,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const fileRead = await callTool(app, token, 'opendesign_file_read', { ...project, path: 'index.html' });
     assert.equal(fileRead.result.isError, true);
     assert.equal(fileRead.result.structuredContent.error?.status, 404);
-    assert.match(JSON.stringify(fileRead.result.structuredContent), /directly under \/workspace/);
+    assert.match(JSON.stringify(fileRead.result.structuredContent), /mounted directory under \/workspace\/projects\//);
     for (const [verifier, hint] of [['playtest', /sandbox browser/], ['simulate', /Node/]] as const) {
       const body = await callTool(app, token, 'opendesign_verify', { ...project, verifier });
       assert.equal(body.result.isError, true, verifier);
