@@ -153,6 +153,15 @@ let currentSessionIdentity: TrackingV2SessionIdentity = {
   workspaceId: null,
 };
 let queuedSessionIdentity: TrackingV2SessionIdentity | null = null;
+let identityPending = false;
+
+function hasIdentitySensitiveEntityProps(properties: Record<string, unknown>): boolean {
+  return (
+    typeof properties.work_id === 'string' ||
+    typeof properties.export_id === 'string' ||
+    typeof properties.turn_id === 'string'
+  );
+}
 
 const queue: V2ClientPacket[] = [];
 const seenViewsByVisit = new Map<string, Set<string>>();
@@ -715,6 +724,9 @@ function enqueueV2Event(
   },
 ): V2TrackStatus {
   if (!isTrackingV2Active()) return 'disabled';
+  if (identityPending && !currentSessionIdentity.known && hasIdentitySensitiveEntityProps(properties)) {
+    return 'disabled';
+  }
   if (queue.length >= MAX_QUEUE_SIZE) return 'full';
 
   const now = options?.now ?? new Date();
@@ -750,6 +762,9 @@ function enqueueV2Event(
     queuedSessionIdentity = { ...currentSessionIdentity };
   }
   queue.push(packet);
+  if (identityPending) {
+    return 'queued';
+  }
   if (queue.length >= FLUSH_BATCH_SIZE) {
     clearFlushTimer();
     void flushTrackingV2();
@@ -975,14 +990,18 @@ export async function submitV2Feedback(payload: {
 async function flushOnce(): Promise<V2FlushStatus> {
   clearFlushTimer();
   if (!isTrackingV2Active()) return 'disabled';
+  if (identityPending) return 'empty';
   if (queue.length === 0) return 'empty';
   if (typeof fetch !== 'function') return 'drop';
 
   const generation = queueGeneration;
   let lastStatus: V2FlushStatus = 'empty';
-  while (queue.length > 0 && isTrackingV2Active() && generation === queueGeneration) {
+  while (queue.length > 0 && isTrackingV2Active() && !identityPending && generation === queueGeneration) {
     const batch = queue.slice(0, FLUSH_BATCH_SIZE);
     const batchIdentity = queuedSessionIdentity;
+    if (identityPending && batchIdentity && !batchIdentity.known) {
+      return 'empty';
+    }
     const deviceId = getOrCreateV2DeviceId();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     flushAbortController = controller;
@@ -1060,6 +1079,18 @@ async function flushOnce(): Promise<V2FlushStatus> {
 }
 
 /**
+ * Marks whether Studio auth hydration is still in flight. While pending, flushing is deferred
+ * and entity-scoped events (`work_id`/`export_id`/`turn_id`) are never enqueued or retroactively
+ * stamped onto another account or workspace.
+ */
+export function setTrackingV2IdentityPending(pending: boolean): void {
+  identityPending = pending;
+  if (pending) {
+    clearFlushTimer();
+  }
+}
+
+/**
  * Records the browser tab's known session identity so queued batches carry expected account
  * and workspace guards on flush. Prevents cross-tab session cookie switches from re-attributing
  * stale events to a newly signed-in account or workspace.
@@ -1069,6 +1100,7 @@ export function setTrackingV2SessionIdentity(identity: {
   readonly accountId?: string | null;
   readonly workspaceId?: string | null;
 }): void {
+  identityPending = false;
   const accountId =
     identity.signedIn && typeof identity.accountId === 'string' && identity.accountId.trim()
       ? identity.accountId.trim()
@@ -1084,7 +1116,24 @@ export function setTrackingV2SessionIdentity(identity: {
     workspaceId,
   };
   if (queuedSessionIdentity !== null && !queuedSessionIdentity.known) {
-    queuedSessionIdentity = { ...currentSessionIdentity };
+    // Never retroactively stamp pre-hydration entity-scoped events (`work_id`/`export_id`/`turn_id`)
+    // onto whichever account or workspace auth hydration resolves to.
+    for (let i = queue.length - 1; i >= 0; i -= 1) {
+      if (hasIdentitySensitiveEntityProps(queue[i]!.properties)) {
+        queue.splice(i, 1);
+      }
+    }
+    if (queue.length === 0) {
+      queuedSessionIdentity = null;
+    } else {
+      queuedSessionIdentity = { ...currentSessionIdentity };
+      if (flushTimer === null && typeof setTimeout === 'function' && isTrackingV2Active()) {
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          void flushTrackingV2();
+        }, FLUSH_DEBOUNCE_MS);
+      }
+    }
   }
 }
 
@@ -1130,6 +1179,7 @@ export function resetTrackingV2ForTests(): void {
     workspaceId: null,
   };
   queuedSessionIdentity = null;
+  identityPending = false;
   seenViewsByVisit.clear();
   activationListeners.clear();
 }

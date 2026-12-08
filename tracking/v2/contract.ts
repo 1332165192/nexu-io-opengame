@@ -1047,11 +1047,11 @@ export function sanitizeAppCommit(raw: string | null | undefined): string {
 }
 
 const CREDENTIAL_TOKEN_BODY_SOURCE =
-  '(?:(?:sk|pk|rk|SK|PK|RK)[_-][A-Za-z0-9_-]{6,}|(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|ph[cx]_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{6,}|AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}(?:\\.[A-Za-z0-9_-]+)?)';
-const CREDENTIAL_TOKEN_RE = new RegExp(`(?:^|[\\s:=,;'"(/])${CREDENTIAL_TOKEN_BODY_SOURCE}`);
-const CREDENTIAL_TOKEN_REPLACE_RE = new RegExp(`(^|[\\s:=,;'"(/])${CREDENTIAL_TOKEN_BODY_SOURCE}`, 'g');
-const BEARER_TOKEN_RE = /(?:^|[\s,;'"(])bearer\s+\S+/i;
-const BEARER_TOKEN_REPLACE_RE = /(^|[\s,;'"(])bearer\s+\S+/gi;
+  '(?:om_pat_[A-Za-z0-9_-]{8,}|(?:sk|pk|rk|SK|PK|RK|pat|PAT)[_-][A-Za-z0-9_-]{6,}|(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|ph[cx]_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{6,}|AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}(?:\\.[A-Za-z0-9_-]+)?)';
+const CREDENTIAL_TOKEN_RE = new RegExp(`(?<![A-Za-z0-9_])${CREDENTIAL_TOKEN_BODY_SOURCE}`);
+const CREDENTIAL_TOKEN_REPLACE_RE = new RegExp(`(?<![A-Za-z0-9_])${CREDENTIAL_TOKEN_BODY_SOURCE}`, 'g');
+const BEARER_TOKEN_RE = /(?<![A-Za-z0-9_])bearer\s+\S+/i;
+const BEARER_TOKEN_REPLACE_RE = /(?<![A-Za-z0-9_])bearer\s+\S+/gi;
 const LUHN_CANDIDATE_RE = /(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g;
 
 function passesLuhnCheck(digits: string): boolean {
@@ -1197,9 +1197,9 @@ export function sanitizeSearchQuery(raw: string | null | undefined): string {
     // Strip emails
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
     // Strip Bearer tokens
-    .replace(BEARER_TOKEN_REPLACE_RE, '$1[redacted]')
-    // Strip all primary credential, API key, and JWT patterns
-    .replace(CREDENTIAL_TOKEN_REPLACE_RE, '$1[redacted]')
+    .replace(BEARER_TOKEN_REPLACE_RE, '[redacted]')
+    // Strip all primary credential, PAT, API key, and JWT patterns (including adjacent to non-ASCII text)
+    .replace(CREDENTIAL_TOKEN_REPLACE_RE, '[redacted]')
     // Strip Luhn credit card numbers explicitly before generic long-digit redaction
     .replace(LUHN_CANDIDATE_RE, (candidate) => {
       const digits = candidate.replace(/\D/g, '');

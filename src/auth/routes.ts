@@ -213,7 +213,7 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   }
   if (obj.odEntry && typeof obj.odEntry === 'object' && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
-    if (rawEntry.odDeviceIdConsent === false && out.odDeviceIdConsent === undefined) {
+    if (rawEntry.odDeviceIdConsent === false) {
       out.odDeviceIdConsent = false;
     }
     const sanitizedEntry: Record<string, string> = {};
@@ -1513,11 +1513,13 @@ function renderAuthPopupCallbackResponse(options: {
       const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
       const baseAttribution = sanitizeOneTapAttribution(rawBody.attribution);
       const explicitDeviceIdConsent =
-        typeof baseAttribution?.odDeviceIdConsent === 'boolean'
-          ? baseAttribution.odDeviceIdConsent
-          : typeof rawBody.odDeviceIdConsent === 'boolean'
-            ? rawBody.odDeviceIdConsent
-            : undefined;
+        baseAttribution?.odDeviceIdConsent === false || rawBody.odDeviceIdConsent === false
+          ? false
+          : typeof baseAttribution?.odDeviceIdConsent === 'boolean'
+            ? baseAttribution.odDeviceIdConsent
+            : typeof rawBody.odDeviceIdConsent === 'boolean'
+              ? rawBody.odDeviceIdConsent
+              : undefined;
       const effectiveDeviceIdConsent =
         explicitDeviceIdConsent === false
           ? false
@@ -2352,6 +2354,7 @@ function renderAuthPopupCallbackResponse(options: {
       auth = {
         workspaceId: dev.workspace.id,
         userId: dev.user.id,
+        appUserId: dev.user.appUserId ?? null,
         role: dev.role,
         scopes: [...oauthCfg.supportedScopes],
         authMode: 'dev' as const,

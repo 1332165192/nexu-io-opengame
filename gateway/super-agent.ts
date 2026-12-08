@@ -9958,11 +9958,32 @@ export class SuperAgentConversations {
           : null;
       if (!turnRating) throw new Error('Invalid turn feedback rating');
 
+      const fbBridgeForCheck = getCloudTrackingBridge(this.store.directory);
       let chat: SuperAgentChat | undefined;
       if (chatId) {
         chat = await this.get(chatId);
-      } else if (getCloudTrackingBridge(this.store.directory)) {
+      } else if (fbBridgeForCheck) {
         throw new Error('Chat not found');
+      }
+      if (chat && fbBridgeForCheck) {
+        const activeRun = this.active.get(chat.id);
+        const activePilotCanonical = chat.remote?.activeInput?.requestId
+          ? canonicalV2TurnId(chat.remote.activeInput.requestId)
+          : undefined;
+        const matchesMessage = chat.messages.some(
+          m =>
+            m.role === 'user' &&
+            (m.id === turnId ||
+              m.trackingTurnId === turnId ||
+              (m.trackingTurnId ? canonicalV2TurnId(m.trackingTurnId) === turnId : false)),
+        );
+        const matchesActive =
+          activeRun?.turnUserMessageId === turnId ||
+          activeRun?.v2TurnId === turnId ||
+          (activePilotCanonical !== undefined && activePilotCanonical === turnId);
+        if (!matchesMessage && !matchesActive) {
+          throw new Error('Turn not found in chat');
+        }
       }
 
       const previousRating: 'positive' | 'negative' | 'none' = chat?.turnFeedback?.[turnId]?.rating ?? 'none';

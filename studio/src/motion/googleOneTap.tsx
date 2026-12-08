@@ -11,7 +11,7 @@ import { syncMotionTrackingIdentity } from './trackingIdentity';
 import {
   buildV2RequestHeaders,
   getOrCreateV2DeviceId,
-  isTrackingV2Protocol,
+  isTrackingV2Active,
   readV2FirstTouch,
   readV2LastTouch,
   trackV2ElementClicked,
@@ -1018,12 +1018,11 @@ export function useMotionGoogleOneTap({
 
             let exchangeRes: Response;
             try {
-              const v2Protocol = isTrackingV2Protocol();
-              const dntOn = typeof navigator !== 'undefined' && navigator.doNotTrack === '1';
-              const v2DeviceId = v2Protocol && !dntOn ? getOrCreateV2DeviceId() : undefined;
-              const v2FirstTouch = v2Protocol ? readV2FirstTouch() : undefined;
-              const v2LastTouch = v2Protocol ? readV2LastTouch() : undefined;
-              const v2Headers = v2Protocol
+              const v2Active = isTrackingV2Active();
+              const v2DeviceId = v2Active ? getOrCreateV2DeviceId() : undefined;
+              const v2FirstTouch = v2Active ? readV2FirstTouch() : undefined;
+              const v2LastTouch = v2Active ? readV2LastTouch() : undefined;
+              const v2Headers = v2Active
                 ? buildV2RequestHeaders({
                     deviceId: v2DeviceId,
                     hookId: 'onetap_prompt',
@@ -1040,7 +1039,7 @@ export function useMotionGoogleOneTap({
                   idToken,
                   attribution,
                   ...(referralCode ? { referralCode } : {}),
-                  ...(v2Protocol
+                  ...(v2Active
                     ? {
                         ...(v2DeviceId ? { deviceId: v2DeviceId } : {}),
                         hookId: 'onetap_prompt',

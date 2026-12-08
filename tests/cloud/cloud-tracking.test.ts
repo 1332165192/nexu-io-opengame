@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -4296,10 +4297,15 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     const mediaJobUuidOwnedByA = randomUUID();
     const turnOwnedByA = 'turn_owned_by_a';
     const turnSameAccountOtherWorkspace = 'turn_same_acct_other_ws';
+    const turnMissingWorkspace = 'turn_missing_ws';
+    const turnMissingAccount = 'turn_missing_acct';
+    const feedbackIdOtherWorkspace = 'fb_same_acct_other_ws';
+    const feedbackIdOtherTarget = 'fb_same_ws_other_work';
     const chatOwnedByA = 'chat_owned_by_a';
 
     const pgDialect = new PgDialect();
     const insertedRows: Array<Record<string, unknown>> = [];
+    const upsertSetWhereSqls: string[] = [];
     const fakeDb = {
       select() {
         return {
@@ -4338,6 +4344,39 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
                       if (lookupKey === turnSameAccountOtherWorkspace) {
                         return [{ chatId: chatOwnedByA, accountId: 'acct_obj_a', workspaceId: 'ws_ext_other_team' }];
                       }
+                      if (lookupKey === turnMissingWorkspace) {
+                        return [{ chatId: chatOwnedByA, accountId: 'acct_obj_a', workspaceId: null }];
+                      }
+                      if (lookupKey === turnMissingAccount) {
+                        return [{ chatId: chatOwnedByA, accountId: null, workspaceId: 'ws_ext_obj_a' }];
+                      }
+                      return [];
+                    }
+                    if (table === workFeedback) {
+                      if (lookupKey === feedbackIdOtherWorkspace) {
+                        return [
+                          {
+                            accountId: 'acct_obj_a',
+                            workspaceId: 'ws_ext_other_team',
+                            feedbackScene: 'work',
+                            workId: workInTrackingWorks,
+                            turnId: null,
+                            exportId: null,
+                          },
+                        ];
+                      }
+                      if (lookupKey === feedbackIdOtherTarget) {
+                        return [
+                          {
+                            accountId: 'acct_obj_a',
+                            workspaceId: 'ws_ext_obj_a',
+                            feedbackScene: 'work',
+                            workId: 'work_different_target',
+                            turnId: null,
+                            exportId: null,
+                          },
+                        ];
+                      }
                       return [];
                     }
                     return [];
@@ -4352,7 +4391,10 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
         return {
           values(row: Record<string, unknown>) {
             return {
-              onConflictDoUpdate() {
+              onConflictDoUpdate(opts: { setWhere?: SQL }) {
+                if (opts.setWhere) {
+                  upsertSetWhereSqls.push(pgDialect.sqlToQuery(opts.setWhere).sql);
+                }
                 return {
                   async returning() {
                     insertedRows.push(row);
@@ -4508,6 +4550,43 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     });
     assert.equal(rSameAccountOtherWsTurn.status, 403);
 
+    // 6b. Round 4 Fix 2: turnId missing stored workspaceId or accountId -> 403; explicit feedbackId cross-workspace or cross-target overwrite -> 403.
+    const rMissingTurnWs = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: turnMissingWorkspace,
+    });
+    assert.equal(rMissingTurnWs.status, 403);
+
+    const rMissingTurnAcct = await postFeedback(sessionA.token, {
+      feedbackScene: 'turn',
+      action: 'rate',
+      rating: 'negative',
+      chatId: chatOwnedByA,
+      turnId: turnMissingAccount,
+    });
+    assert.equal(rMissingTurnAcct.status, 403);
+
+    const rFeedbackIdOtherWs = await postFeedback(sessionA.token, {
+      feedbackId: feedbackIdOtherWorkspace,
+      feedbackScene: 'work',
+      action: 'update',
+      rating: 'positive',
+      workId: workInTrackingWorks,
+    });
+    assert.equal(rFeedbackIdOtherWs.status, 403);
+
+    const rFeedbackIdOtherTarget = await postFeedback(sessionA.token, {
+      feedbackId: feedbackIdOtherTarget,
+      feedbackScene: 'work',
+      action: 'update',
+      rating: 'positive',
+      workId: workInTrackingWorks,
+    });
+    assert.equal(rFeedbackIdOtherTarget.status, 403);
+
     // 7. User A submitting valid feedback for own turn + work and own export_render job -> 201.
     const r6 = await postFeedback(sessionA.token, {
       feedbackScene: 'turn',
@@ -4532,6 +4611,18 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(capture.events.length, 2);
     assert.equal(capture.events[0]!.properties.account_id, 'acct_obj_a');
     assert.equal(capture.events[1]!.properties.export_id, exportUuidOwnedByA);
+    assert.ok(
+      upsertSetWhereSqls.every(
+        (sqlText) =>
+          sqlText.includes('"account_id"') &&
+          sqlText.includes('"workspace_id"') &&
+          sqlText.includes('"feedback_scene"') &&
+          sqlText.includes('"work_id"') &&
+          sqlText.includes('"turn_id"') &&
+          sqlText.includes('"export_id"'),
+      ),
+      'work_feedback upsert setWhere must guard account_id, workspace_id, feedback_scene, work_id, turn_id, and export_id',
+    );
   });
 
   it('Round 2 Fix 5a: Pilot turn negative feedback resolves user message UUID to canonical Pilot turn_id for feedback_forced labeling', async () => {
@@ -4995,6 +5086,45 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(ex3Req.headers['x-od-device-id'], undefined);
     assert.equal(ex3OdEntry.odDeviceId, undefined);
     assert.equal(ex3OdEntry.odDeviceIdConsent, undefined);
+
+    // 6. Round 4 Fix 3: strict deny-wins when top-level odDeviceIdConsent=true conflicts with odEntry.odDeviceIdConsent=false.
+    const ch4 = await app.request('/auth/one-tap/challenge', {
+      method: 'POST',
+      headers: { Origin: PUBLIC_ORIGIN },
+    });
+    const ch4Body = (await ch4.json()) as { challengeId: string };
+    const ch4CookieName = oneTapChallengeCookieName(ch4Body.challengeId);
+    const ch4Cookie = ch4.headers
+      .getSetCookie()
+      .find((h) => h.startsWith(`${ch4CookieName}=`))!
+      .split(';')[0]!;
+    const ex4 = await app.request('/auth/one-tap', {
+      method: 'POST',
+      headers: {
+        Origin: PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+        Cookie: `${ch4Cookie}; od_device_id=${deviceUuid}`,
+      },
+      body: JSON.stringify({
+        challengeId: ch4Body.challengeId,
+        idToken: 'id_tok_deny_wins',
+        odDeviceIdConsent: true,
+        attribution: {
+          odDeviceIdConsent: true,
+          deviceId: deviceUuid,
+          odEntry: {
+            sourceProduct: 'open_design',
+            odDeviceIdConsent: false,
+          },
+        },
+      }),
+    });
+    assert.equal(ex4.status, 200);
+    const ex4Req = exchangeRequests[3]!;
+    const ex4Attr = ex4Req.body.attribution as Record<string, unknown>;
+    assert.equal(ex4Attr.odDeviceIdConsent, false, 'Deny-wins: odEntry.odDeviceIdConsent=false must override top-level true');
+    assert.equal(ex4Attr.deviceId, undefined, 'Deny-wins must suppress deviceId');
+    assert.equal(ex4Req.headers['x-od-device-id'], undefined);
   });
 
   it('Round 2 Fix 5d: concurrent resumeJob calls guard on state=failed so only one succeeds and attemptNo never collides', async () => {
@@ -5450,5 +5580,91 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
       userId: randomUUID(),
     });
     assert.equal(missing, null);
+  });
+
+  it('Round 4 Fix 1 & 3: sanitizeSearchQuery redacts non-ASCII-adjacent secrets and om_pat/pat tokens; inline share script honors GPC-only', async () => {
+    const omPat = ['om', 'pat', 'a1b2c3d4', 'x9y8z7w6v5u4t3s2'].join('_');
+    const genericPat = ['pat', 'abcdef12'].join('_');
+    const skLive = ['sk', 'live', '12345678'].join('_');
+    const phcTok = ['phc', '1234567890abcdef'].join('_');
+    const bearerTok = `Bearer ${['tok', 'secret', '9999'].join('_')}`;
+    const cardNum = ['4111', '1111', '1111', '1111'].join('-');
+    // Use Unicode escapes so source file stays strictly ASCII while testing CJK-adjacent tokens.
+    const cjkPrefix = '\u6d4b\u8bd5';
+    const cjkCases = [
+      `${cjkPrefix}${skLive}`,
+      `${cjkPrefix}${omPat}`,
+      `${cjkPrefix}${genericPat}`,
+      `${cjkPrefix}${phcTok}`,
+      `${cjkPrefix}${bearerTok}`,
+      `${cjkPrefix}${cardNum}`,
+    ];
+    for (const input of cjkCases) {
+      const cleaned = sanitizeSearchQuery(input);
+      assert.ok(cleaned.length <= 100);
+      assert.doesNotMatch(
+        cleaned,
+        /12345678|a1b2c3d4|x9y8z7w6|abcdef12|1234567890abcdef|secret|4111/,
+        `CJK-adjacent sensitive token must be redacted: ${cleaned}`,
+      );
+      assert.match(cleaned, /\[redacted\]/, `Expected [redacted] marker in: ${cleaned}`);
+    }
+
+    // Inline share script must send ZERO events and mint ZERO visitor IDs when navigator.globalPrivacyControl === true.
+    const capture = createPosthogCapture();
+    const cloudTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const slug = randomUUID();
+    const htmlBuf = Buffer.from('<!doctype html><html><body><a data-od-share-cta href="https://app.open-design.ai/">Remix</a></body></html>');
+    const routes = publicPreviewRoutes(
+      'game',
+      {
+        origin: 'https://share.open-design.ai',
+        async readShare() { return htmlBuf; },
+        async getShareTrackingMeta() { return { workId: 'game_gpc_1', ownerId: 'owner_1' }; },
+      },
+      'https://app.open-design.ai',
+      { cloudTracking },
+    );
+    const app = new Hono();
+    app.route('/share/game', routes);
+    const res = await app.request(`/share/game/${slug}/index.html`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    const scriptMatch = html.match(/<script data-od-tracking-v2="1">([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch?.[1], 'Expected injected inline share tracking script');
+
+    let fetchCalls = 0;
+    let uuidCalls = 0;
+    const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
+    runInNewContext(scriptMatch[1], {
+      navigator: { doNotTrack: '0', globalPrivacyControl: true, language: 'en-US' },
+      crypto: { randomUUID: () => { uuidCalls += 1; return randomUUID(); } },
+      location: { search: '?utm_source=twitter' },
+      document: {
+        referrer: '',
+        readyState: 'complete',
+        addEventListener: (ev: string, fn: (...args: unknown[]) => void) => {
+          (listeners[ev] ??= []).push(fn);
+        },
+      },
+      window: {
+        addEventListener: (ev: string, fn: (...args: unknown[]) => void) => {
+          (listeners[ev] ??= []).push(fn);
+        },
+      },
+      performance: { now: () => 12 },
+      fetch: () => {
+        fetchCalls += 1;
+        return Promise.resolve({ ok: true });
+      },
+      URL,
+      URLSearchParams,
+      Date,
+      Intl,
+    });
+    assert.equal(fetchCalls, 0, 'GPC-only share page must send 0 tracking events');
+    assert.equal(uuidCalls, 0, 'GPC-only share page must mint 0 device/visit IDs');
+    assert.equal(Object.keys(listeners).length, 0, 'GPC-only share page must register 0 tracking listeners');
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
   });
 });

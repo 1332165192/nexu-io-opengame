@@ -21,6 +21,7 @@ import {
   readV2FirstTouch,
   readV2LastTouch,
   resetTrackingV2ForTests,
+  setTrackingV2IdentityPending,
   trackV2ElementClicked,
   trackV2ElementViewed,
   trackV2PageViewed,
@@ -995,11 +996,84 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       appendV2CheckoutParams(gpcParams, { hookId: 'header_upgrade', entryId: 'entry_gpc', studio: 'game' });
       expect(gpcParams.get('device_id')).toBeNull();
       expect(gpcParams.get('surface')).toBeNull();
+
+      // Round 4 Fix 3: launch modal must not copy URL device_id / od_device_id when GPC-only is active.
+      const gpcPlanUrl = new URL(
+        buildMagi2ConsolePlanUrl('entry_gpc_modal', {
+          locationHref: 'https://app.open-design.ai/explore?device_id=11111111-1111-4111-8111-111111111111&od_device_id=22222222-2222-4222-8222-222222222222&utm_source=test',
+        }),
+      );
+      expect(gpcPlanUrl.searchParams.get('device_id')).toBeNull();
+      expect(gpcPlanUrl.searchParams.get('od_device_id')).toBeNull();
     } finally {
       if (origDnt) Object.defineProperty(navigator, 'doNotTrack', origDnt);
       else delete (navigator as { doNotTrack?: unknown }).doNotTrack;
       if (origGpc) Object.defineProperty(navigator, 'globalPrivacyControl', origGpc);
       else delete (navigator as { globalPrivacyControl?: unknown }).globalPrivacyControl;
     }
+
+    // Round 4 Fix 3: launch modal must not copy URL device_id / od_device_id when tracking is disabled.
+    resetTrackingV2ForTests();
+    configureTrackingV2(v2RuntimeConfig({ posthogEnabled: false, allowlistEnabled: false }));
+    const disabledPlanUrl = new URL(
+      buildMagi2ConsolePlanUrl('entry_disabled_modal', {
+        locationHref: 'https://app.open-design.ai/explore?device_id=11111111-1111-4111-8111-111111111111&od_device_id=22222222-2222-4222-8222-222222222222',
+      }),
+    );
+    expect(disabledPlanUrl.searchParams.get('device_id')).toBeNull();
+    expect(disabledPlanUrl.searchParams.get('od_device_id')).toBeNull();
+  });
+
+  it('Round 4 Fix 4: pre-hydration pending identity defers flushing and never enqueues or retroactively stamps work_id events', async () => {
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        sentPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return Response.json({ ok: true, acceptedCount: 1 });
+      }),
+    );
+
+    const script = document.createElement('script');
+    script.id = TRACKING_RUNTIME_CONFIG_ELEMENT_ID;
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(v2RuntimeConfig());
+    document.head.appendChild(script);
+    await initializeTracking();
+
+    // 1. Even if a work_id event was queued before auth hydration began, it must NOT be retroactively stamped onto resolved account.
+    expect(
+      trackV2ElementClicked({ page: 'studio', area: 'studio_toolbar', element: 'export', work_id: 'work_cached_from_prev_user' }),
+    ).toBe('queued');
+
+    // 2. While auth hydration is pending, entity-scoped events are blocked and flush defers (never sends unguarded batch).
+    setTrackingV2IdentityPending(true);
+    expect(
+      trackV2WorkLoadFinished({
+        load_id: 'load_pre_auth_1',
+        work_id: 'work_cached_from_prev_user',
+        load_scene: 'studio_editor',
+        outcome: 'success',
+        duration_ms: 42,
+      }),
+    ).toBe('disabled');
+    expect(trackV2PageViewed({ page: 'explore' }, { arrivalKey: 'explore:pre-auth' })).toBe('queued');
+    expect(await flushTrackingV2()).toBe('empty');
+    expect(sentPayloads).toHaveLength(0);
+
+    // 3. Once auth hydration resolves, pre-hydration work_id events are stripped; only benign page_viewed flushes with expected_* guards.
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_hydrated', workspaceId: 'ws_hydrated' });
+    await flushTrackingV2();
+    expect(sentPayloads).toHaveLength(1);
+    const payload = sentPayloads[0]!;
+    expect(payload).toMatchObject({
+      expected_authenticated: true,
+      expected_account_id: 'acct_hydrated',
+      expected_workspace_id: 'ws_hydrated',
+    });
+    const events = payload.events as Array<{ event_name: string; properties: Record<string, unknown> }>;
+    expect(events).toHaveLength(1);
+    expect(events[0]!.event_name).toBe('page_viewed');
+    expect(events[0]!.properties.work_id).toBeUndefined();
   });
 });

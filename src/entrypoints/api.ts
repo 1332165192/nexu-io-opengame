@@ -3178,6 +3178,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     async onFeedbackSubmitted(actor, event) {
       const now = new Date();
       const noteText = event.note?.trim() || null;
+      const persistedWorkspaceId = actor.externalWorkspaceId ?? null;
       const persisted = await db
         .insert(workFeedback)
         .values(asInsert(workFeedback, {
@@ -3196,7 +3197,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
           turnId: event.turnId ?? null,
           exportId: event.exportId ?? null,
           accountId: actor.accountId,
-          workspaceId: actor.externalWorkspaceId,
+          workspaceId: persistedWorkspaceId,
           createdAt: now,
           updatedAt: now,
         }))
@@ -3212,12 +3213,21 @@ export function createApiApp(deps: CreateApiAppDeps): {
             note: noteText,
             updatedAt: now,
           }),
-          setWhere: eq(workFeedback.accountId, actor.accountId),
+          setWhere: and(
+            eq(workFeedback.accountId, actor.accountId),
+            persistedWorkspaceId !== null
+              ? eq(workFeedback.workspaceId, persistedWorkspaceId)
+              : isNull(workFeedback.workspaceId),
+            eq(workFeedback.feedbackScene, event.feedbackScene),
+            event.workId ? eq(workFeedback.workId, event.workId) : isNull(workFeedback.workId),
+            event.turnId ? eq(workFeedback.turnId, event.turnId) : isNull(workFeedback.turnId),
+            event.exportId ? eq(workFeedback.exportId, event.exportId) : isNull(workFeedback.exportId),
+          ),
         })
         .returning({ feedbackId: workFeedback.feedbackId });
 
       if (persisted.length === 0) {
-        throw new CloudError('FORBIDDEN', 'Feedback item belongs to another account.', {
+        throw new CloudError('FORBIDDEN', 'Feedback item belongs to another account, workspace, or target object.', {
           status: 403,
           applied: false,
         });
@@ -4382,14 +4392,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
         }
         const accountMatches = Boolean(turnRow.accountId && allowedAccountIds.has(turnRow.accountId));
         const workspaceMatches = Boolean(turnRow.workspaceId && allowedWorkspaceIds.has(turnRow.workspaceId));
-        if (!turnRow.accountId && !turnRow.workspaceId) {
-          return c.json({ code: 'FORBIDDEN', error: 'Cannot verify turn ownership' }, 403);
-        }
-        if (turnRow.accountId && !accountMatches) {
-          return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another user turn' }, 403);
-        }
-        if (turnRow.workspaceId && !workspaceMatches) {
-          return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another workspace turn' }, 403);
+        if (!accountMatches || !workspaceMatches) {
+          return c.json({ code: 'FORBIDDEN', error: 'Cannot submit feedback for another user or workspace turn' }, 403);
         }
         if (chatId && turnRow.chatId && turnRow.chatId !== chatId) {
           return c.json({ code: 'INVALID_ARGUMENT', error: 'turnId does not belong to the specified chatId' }, 400);
@@ -4409,6 +4413,37 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const feedbackId =
       sanitizeV2EntityId(typeof raw.feedbackId === 'string' ? raw.feedbackId : undefined) ??
       defaultFeedbackId;
+    const actorPersistedWorkspaceId = auth.externalWorkspaceId ?? auth.workspaceId;
+    if (typeof db.select === 'function' && typeof raw.feedbackId === 'string') {
+      const [existingFeedback] = await db
+        .select({
+          accountId: workFeedback.accountId,
+          workspaceId: workFeedback.workspaceId,
+          feedbackScene: workFeedback.feedbackScene,
+          workId: workFeedback.workId,
+          turnId: workFeedback.turnId,
+          exportId: workFeedback.exportId,
+        })
+        .from(workFeedback)
+        .where(eq(workFeedback.feedbackId, feedbackId))
+        .limit(1);
+      if (existingFeedback) {
+        const ownerMatches =
+          existingFeedback.accountId === actorAccountId &&
+          existingFeedback.workspaceId === actorPersistedWorkspaceId;
+        const targetMatches =
+          existingFeedback.feedbackScene === feedbackScene &&
+          (existingFeedback.workId ?? null) === (workId ?? null) &&
+          (existingFeedback.turnId ?? null) === (turnId ?? null) &&
+          (existingFeedback.exportId ?? null) === (exportId ?? null);
+        if (!ownerMatches || !targetMatches) {
+          return c.json(
+            { code: 'FORBIDDEN', error: 'Feedback item belongs to another account, workspace, or target object' },
+            403,
+          );
+        }
+      }
+    }
     const workType = normalizeWorkType(
       typeof raw.workType === 'string'
         ? raw.workType
@@ -4433,7 +4468,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     await activeCloudBridgeTrackingHooks.onFeedbackSubmitted(
       {
         accountId: actorAccountId,
-        externalWorkspaceId: auth.externalWorkspaceId ?? null,
+        externalWorkspaceId: actorPersistedWorkspaceId,
         workspaceType: auth.workspaceType ?? 'personal',
         email: auth.email ?? null,
         traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? submissionId,

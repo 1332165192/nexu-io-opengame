@@ -9,7 +9,7 @@ import {
   blackFridayActive,
   localDay,
 } from './campaignAttribution';
-import { appendV2CheckoutParams } from './trackingV2';
+import { appendV2CheckoutParams, isTrackingV2Active } from './trackingV2';
 
 export const MAGI2_MODAL_CAMPAIGN_ID = BLACK_FRIDAY_CAMPAIGN;
 export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
@@ -314,7 +314,12 @@ export function buildMagi2ConsolePlanUrl(
   if (rawHref) {
     try {
       const current = new URL(rawHref);
-      const owned = new Set([...target.searchParams.keys(), ...CLOUD_QUERY_CONTROL_PARAMS]);
+      const v2Active = isTrackingV2Active();
+      const owned = new Set([
+        ...target.searchParams.keys(),
+        ...CLOUD_QUERY_CONTROL_PARAMS,
+        ...(!v2Active ? ['device_id', 'od_device_id'] : []),
+      ]);
       for (const [key, value] of current.searchParams) {
         if (!owned.has(key)) target.searchParams.append(key, value);
       }

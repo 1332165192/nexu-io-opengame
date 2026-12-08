@@ -1532,8 +1532,14 @@ test('Round 3 Fix 2: recordFeedback fails closed when chatId is missing or unrea
         () => service.recordFeedback({ turnId: 'turn-1', rating: 'negative' }),
         /Chat not found/,
       );
+      // Round 4 Fix 2: existing chat with unknown turnId must reject instead of writing unverified feedback.
+      const existingChat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+      await assert.rejects(
+        () => service.recordFeedback({ chatId: existingChat.id, turnId: 'forged-unknown-turn-id', rating: 'negative' }),
+        /Turn not found in chat/,
+      );
     });
-    assert.equal(feedbackCalls.length, 0, 'Failed chat verification must emit 0 feedback_submitted events');
+    assert.equal(feedbackCalls.length, 0, 'Failed chat/turn verification must emit 0 feedback_submitted events');
   } finally {
     await service.close();
     installCloudTrackingBridgeHooks(null);

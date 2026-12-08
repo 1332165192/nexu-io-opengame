@@ -1,5 +1,6 @@
 import { setObservabilityContext } from '@openmotion/observability/browser';
 import { syncMotionTrackingIdentity } from './trackingIdentity';
+import { setTrackingV2IdentityPending } from './trackingV2';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -57,7 +58,10 @@ export function ApplicationAccountMenu({
   const silentSignInPending = useOdSilentSignInPending();
   const { account, refresh } = useAccountSummary();
   useEffect(() => {
-    if (!account?.authMode) return;
+    if (!account?.authMode) {
+      setTrackingV2IdentityPending(true);
+      return;
+    }
     setObservabilityContext({
       userId: account.state === 'signed-in' ? (account.userId ?? null) : null,
       workspaceId: account.activeWorkspace?.id ?? null,
