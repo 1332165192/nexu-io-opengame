@@ -5,6 +5,9 @@ import type { WebPublishService } from './web-publish.ts';
 export const localPublishApprovals = new PublishApprovals(new LocalPublishApprovalStore());
 
 export async function localPublishIdentity(service: WebPublishService) {
+  // The local account may still need to adopt a legacy workspace sign-in.
+  // isSignedIn reads the connector profile locally.
+  if (!await service.account.isSignedIn()) return;
   const session = await service.account.readLocalSessionState?.();
   return session?.signedIn && session.identity ? { user: session.identity, workspace: service.dataDirectory } : undefined;
 }
