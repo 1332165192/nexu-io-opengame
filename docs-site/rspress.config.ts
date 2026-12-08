@@ -80,7 +80,7 @@ export default defineConfig({
         },
         {
           text: '许愿池',
-          tag: String(ledger.wishlist.items.length),
+          ...(ledger.wishlist.items.length > 0 ? { tag: String(ledger.wishlist.items.length) } : {}),
           link: '/wishlist',
         },
         {
