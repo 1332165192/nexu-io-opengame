@@ -328,7 +328,7 @@ function HomeGameLeaderboardCard({
                             ) : <CoverPlaceholder className="om-home-board-podium-placeholder" />}
                           </span>
                           <span className="om-home-board-podium-scrim" aria-hidden="true" />
-                          <span className="om-home-board-podium-ribbon" data-rank={rank} aria-label={t('Rank {rank}', { rank })}>
+                          <span className="om-home-board-podium-ribbon" role="img" data-rank={rank} aria-label={t('Rank {rank}', { rank })}>
                             <span aria-hidden="true">TOP</span>
                             <span aria-hidden="true">{rank}</span>
                           </span>
@@ -361,7 +361,9 @@ function HomeGameLeaderboardCard({
                           data-game-id={game.id}
                           onClick={() => onOpenGame(game.id)}
                         >
-                          <span className="om-home-board-rank-num" data-rank={rank} aria-label={t('Rank {rank}', { rank })}>{rank}</span>
+                          <span className="om-home-board-rank-num" role="img" data-rank={rank} aria-label={t('Rank {rank}', { rank })}>
+                            <span aria-hidden="true">{rank}</span>
+                          </span>
                           <span className="om-home-board-rank-thumb">
                             {poster ? <img src={poster} alt="" loading="lazy" decoding="async" /> : <CoverPlaceholder className="om-home-board-rank-placeholder" />}
                           </span>
