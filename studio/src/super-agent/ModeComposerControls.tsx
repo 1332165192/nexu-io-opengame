@@ -1750,7 +1750,7 @@ export function ModeComposerTopBar({
           <Button
             variant="plain"
             type="button"
-            className={designSlot === 'footer' ? 'om-sa-composer-top-pill om-sa-design-ghost-control' : 'om-sa-composer-top-pill'}
+            className="om-sa-composer-top-pill"
             data-active={options.imageScene !== 'text-to-image' || openMenu === 'design-image-scene' || undefined}
             data-open={openMenu === 'design-image-scene' || undefined}
             aria-haspopup="listbox"
@@ -2001,7 +2001,7 @@ export function ModeComposerTopBar({
                 <Button
                   variant="plain"
                   type="button"
-                  className="om-sa-composer-top-pill om-sa-design-ghost-control"
+                  className="om-sa-composer-top-pill"
                   data-active={imageOptionsActive || openMenu === 'design-options' || undefined}
                   data-open={openMenu === 'design-options' || undefined}
                   disabled={disabled}
@@ -2120,7 +2120,7 @@ export function ModeComposerTopBar({
                 <Button
                   variant="plain"
                   type="button"
-                  className="om-sa-composer-top-pill om-sa-design-ghost-control"
+                  className="om-sa-composer-top-pill"
                   data-active={openMenu === 'design-deck' || undefined}
                   data-open={openMenu === 'design-deck' || undefined}
                   disabled={disabled}
@@ -2228,7 +2228,7 @@ export function ModeComposerTopBar({
                 <Button
                   variant="plain"
                   type="button"
-                  className="om-sa-composer-top-pill om-sa-design-ghost-control"
+                  className="om-sa-composer-top-pill"
                   data-active={
                     options.designViewport !== 'responsive'
                     || activeScenario.id === 'webgl'
@@ -2401,7 +2401,7 @@ export function ModeComposerTopBar({
               <Button
                 variant="plain"
                 type="button"
-                className="om-sa-composer-top-pill om-sa-design-ghost-control"
+                className="om-sa-composer-top-pill"
                 data-active={htmlStyleParts.length > 0 || openMenu === 'design-style' || undefined}
                 data-open={openMenu === 'design-style' || undefined}
                 disabled={disabled}
@@ -2464,7 +2464,7 @@ export function ModeComposerTopBar({
               <Button
                 variant="plain"
                 type="button"
-                className="om-sa-composer-top-pill om-sa-design-ghost-control"
+                className="om-sa-composer-top-pill"
                 data-active={htmlOptionsActive || openMenu === 'design-options' || undefined}
                 data-open={openMenu === 'design-options' || undefined}
                 disabled={disabled}

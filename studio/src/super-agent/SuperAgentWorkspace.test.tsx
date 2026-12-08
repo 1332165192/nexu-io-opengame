@@ -6910,7 +6910,7 @@ it('drives Image SSOT model switching, collapsible advanced parameters, paramete
   });
   await flushMore();
 
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+  const topBar = container.querySelector('.om-sa-design-footer-controls') ?? container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBar.textContent).toContain('Nano Banana 2');
 
   // Switch model to FLUX Schnell and verify SSOT primary pill adapts to FLUX output count
@@ -8941,7 +8941,7 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   await flushMore();
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Document');
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('A4 Portrait');
+  expect(container.querySelector('.om-sa-composer')?.textContent).toContain('A4 Portrait');
   expect(container.querySelector('.om-sa-showcase-tabs [data-active="true"]')?.textContent).toContain('Document');
   expect(container.textContent).toContain('Executive Finance Report');
 });
