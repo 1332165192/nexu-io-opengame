@@ -295,7 +295,8 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
     'opendesign_publish', 'openmotion_design_comments', 'openmotion_design_project',
     'opendesign_file_write', 'openmotion_design_edit', 'opendesign_asset_write', 'opendesign_studio_action',
     'openmotion_game_write_files', 'opendesign_project_write', 'openmotion_game_wechat',
-    'openmotion_game_tune', 'opendesign_automation',
+    'openmotion_game_tune', 'opendesign_automation', 'openmotion_game_publish',
+    'openmotion_game_capture_cover', 'openmotion_asset_manage', 'openmotion_assets_use',
   ];
   const local = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
   const external = { ...local, openWorldHint: true };
@@ -306,17 +307,27 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
     openmotion_design_project: { ...nonIdempotent, openWorldHint: true },
     opendesign_file_write: nonIdempotent,
     openmotion_design_edit: nonIdempotent,
-    opendesign_asset_write: external,
+    opendesign_asset_write: { ...external, idempotentHint: false },
     opendesign_studio_action: nonIdempotent,
     openmotion_game_write_files: nonIdempotent,
     opendesign_project_write: nonIdempotent,
     openmotion_game_wechat: { ...external, idempotentHint: false },
     openmotion_game_tune: nonIdempotent,
     opendesign_automation: { ...external, idempotentHint: false },
+    openmotion_game_publish: nonIdempotent,
+    openmotion_game_capture_cover: nonIdempotent,
+    openmotion_asset_manage: { ...external, idempotentHint: false },
+    openmotion_assets_use: { ...external, idempotentHint: false },
   });
+  for (const action of ['upload', 'status']) {
+    assert.deepEqual(
+      kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action }),
+      gameToolAnnotations('openmotion_game_wechat', { action }),
+    );
+  }
   assert.deepEqual(
-    kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action: 'upload' }),
-    gameToolAnnotations('openmotion_game_wechat', { action: 'upload' }),
+    kernelToolAnnotations('opendesign_publish', { target: 'local_market' }),
+    annotations('openmotion_game_publish'),
   );
   assert.deepEqual(
     kernelToolAnnotations('opendesign_studio_action', { studio: 'design', action: 'comments', params: { action: 'delete' } }),

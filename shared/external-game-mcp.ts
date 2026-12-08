@@ -1,4 +1,4 @@
-import { destructiveActionAnnotations, externalReleaseAnnotations } from './mcp-tool-annotations.ts';
+import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 
 /** Hosted OpenGame project operations available to external MCP clients. */
 const studio = { enum: ['game'] };
@@ -61,7 +61,7 @@ export const externalGameTools = [
         ...['status', 'stop', 'resume'].map(action => object({ studio, target: shareTarget, projectId, action: { enum: [action] } })),
       ],
     },
-    annotations: externalReleaseAnnotations,
+    annotations: externalDestructiveActionAnnotations,
   },
 ] as const;
 

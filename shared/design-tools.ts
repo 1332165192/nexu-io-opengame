@@ -4,7 +4,7 @@
  * Server-side execution lives in design-projects.ts (dispatchDesignTool).
  */
 import { designExportFormats, designScenarios } from './design-project.ts';
-import { destructiveActionAnnotations, externalReleaseAnnotations } from './mcp-tool-annotations.ts';
+import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 
 const read = { readOnlyHint: true, openWorldHint: false };
 
@@ -103,7 +103,7 @@ export const designTools = [
       outputPath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Optional local destination path for export.' },
       sourcePath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Local ZIP file or project folder path for import.' },
     }, ['action']),
-    annotations: externalReleaseAnnotations,
+    annotations: externalDestructiveActionAnnotations,
   },
   {
     name: 'openmotion_design_edit',
