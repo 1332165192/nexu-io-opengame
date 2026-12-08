@@ -33,12 +33,14 @@ test('Motion templates offer a TOP 100 brands series grid that opens BrandStorie
   await act(async () => root.render(<I18nProvider initialLocale="en"><MotionTemplateShelf root={createRef()} active /></I18nProvider>));
   const pills = [...host.querySelectorAll<HTMLButtonElement>('.om-filter-pill')];
   expect(pills.map(pill => pill.getAttribute('aria-label')).slice(0, 2)).toEqual(['All', 'TOP 100 brands']);
-  expect(host.textContent).toContain('4 templates');
+  expect(pills[0].querySelector('.om-filter-pill-count')?.textContent).toBe('4');
+  expect(host.querySelector('.sr-only[role=status]')?.textContent).toBe('4 templates');
 
   await act(async () => pills[1]!.click());
   expect(pills[1]!.getAttribute('aria-pressed')).toBe('true');
   expect(send).toHaveBeenCalledWith('ui_click', expect.objectContaining({ element: 'category_select', filter_group: 'brand', option_id: 'top-100-brands' }));
-  expect(host.textContent).toContain('2 brands · 3 works');
+  expect(pills[0].querySelector('.om-filter-pill-count')?.textContent).toBe('4');
+  expect(host.querySelector('.sr-only[role=status]')?.textContent).toBe('2 brands · 3 works');
   const seriesCards = [...host.querySelectorAll<HTMLButtonElement>('[data-series-id]')];
   expect(seriesCards).toHaveLength(2);
   expect(seriesCards.map(card => card.textContent).join(' ')).toContain('Acme');
@@ -72,7 +74,7 @@ test('Motion templates support live search, sort, and zero-result recovery', asy
   expect(clearBtn).toBeDefined();
   await act(async () => clearBtn!.click());
   expect(input!.value).toBe('');
-  expect(host.textContent).toContain('4 templates');
+  expect(host.querySelector('.sr-only[role=status]')?.textContent).toBe('4 templates');
 });
 
 test('Motion templates load the next batch when the shelf end scrolls into view, without a More button', async () => {

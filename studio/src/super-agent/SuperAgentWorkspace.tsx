@@ -572,6 +572,7 @@ export function SuperAgentWorkspace({
   requestedGameId = null,
   onRequestedGameIdChange,
   browseGameTemplates = false,
+  browseGameNews = false,
   isGameStudioRoute,
   onBack,
   onChangeRequestedMode,
@@ -598,6 +599,7 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   onRequestedGameIdChange?: (gameId: string | null) => void;
   browseGameTemplates?: boolean;
+  browseGameNews?: boolean;
   isGameStudioRoute?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
@@ -3192,8 +3194,8 @@ export function SuperAgentWorkspace({
   }, []);
 
   useEffect(() => {
-    if (active && browseGameTemplates) closeViewer();
-  }, [active, browseGameTemplates, closeViewer]);
+    if (active && (browseGameTemplates || browseGameNews) && !requestedGameId) closeViewer();
+  }, [active, browseGameTemplates, browseGameNews, closeViewer, requestedGameId]);
 
   const handleCloseTab = (tabId: string) => {
     if (automaticallyOpenedMotionId === tabId) setAutomaticallyOpenedMotionId(null);
@@ -3796,6 +3798,7 @@ export function SuperAgentWorkspace({
             requestedMode={requestedMode}
             requestedDesignModule={requestedDesignModule}
             browseGameTemplates={browseGameTemplates}
+            browseGameNews={browseGameNews}
             isGameStudioRoute={isGameStudioRoute}
             playingGameId={playingGameId}
             externalMirrorGame={externalMirrorGame}

@@ -43,7 +43,7 @@ const topBrandsLimit = 100;
 export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, tracking = { page: 'creative_studio', area: 'studio_bar' } }: {
   root: RefObject<HTMLElement | null>; active: boolean; maxItems?: number; onOpenSkill?: (id: string, trigger: HTMLButtonElement) => void; tracking?: { page: CreativePage; area: CreativeArea };
 }) {
-  const { locale, t } = useI18n();
+  const { locale, t, formatNumber } = useI18n();
   const { openLibrary, workspace, switchingDisabled, guestMode, startGuestSignIn } = useWorkspaceChrome();
   const { catalog, firstPage, failed, retry } = useCoveredTemplates(locale, true, { showFirstPage: true, covered: false });
   const [collection, setCollection] = useState<TemplateCollection | null>(null);
@@ -86,6 +86,7 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
     }
     return sortGalleryTemplates(filtered, sort, locale, scores);
   }, [searchable, filters, sort, locale, scores, topBrands]);
+  const totalCount = catalog ? templatesInCollection(catalog, null).length : firstPage?.catalogReady === false ? undefined : firstPage?.total;
   const series = useMemo(() => {
     if (!topBrands) return [];
     const ranked = rankDiscoverySeries(groupBrandSeries(matches)).slice(0, topBrandsLimit);
@@ -162,7 +163,8 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
     : count != null ? t('{count} templates', { count }) : null;
 
   return <ExploreShelf<TemplateCollection | 'all'> title="Motion templates" categoriesLabel="Template categories" categories={categories} selected={collection ?? 'all'}
-    renderCategory={value => value === 'top-100-brands' ? <TopBrandsLabel /> : undefined}
+    renderCategory={value => value === 'all' && totalCount != null ? <>{t('All')}<span className="om-filter-pill-count" aria-hidden="true">{formatNumber(totalCount)}</span></>
+      : value === 'top-100-brands' ? <TopBrandsLabel /> : undefined}
     onCategory={value => selectCollection(value === 'all' ? null : value, value === 'builtin' ? 'editable' : value === 'top-100-brands' ? 'brand' : 'uses')}
     filters={<div ref={controls} className="om-control-row om-motion-shelf-controls">
       <GallerySearchField label={t('Search templates')} value={query} onChange={changeQuery} />
@@ -182,8 +184,9 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
       <GallerySortMenu options={templateSortOptions} value={sort} onChange={value => { setSort(asSort(value)); resetBatch(); }} />
     </div>}
     action="Template library" onOpen={openFullLibrary}>
-    {(countLabel || conditions.length > 0) && <div className="om-control-row">
-      {countLabel && <span className="om-muted" role="status">{countLabel}</span>}
+    {countLabel && <span className="sr-only" role="status">{countLabel}</span>}
+    {((countLabel && (topBrands || Boolean(keyword) || conditions.length > 0)) || conditions.length > 0) && <div className="om-control-row">
+      {countLabel && <span className="om-muted">{countLabel}</span>}
       {conditions.map(({ key, value }) => <Button variant="plain" className="om-button om-filter-pill" key={`${key}:${value}`}
         aria-label={t('Remove filter {value}', { value: t(value) })} onClick={() => applyFilters(toggleGalleryFilter(filters, key, value))}>
         {t(value)}<MotionIcon name="close" size={12} />

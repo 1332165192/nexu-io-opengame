@@ -1062,6 +1062,7 @@ function GameTilePoster({ cover, title, register }: {
 export function ModeResourceShowcase({
   active = true,
   browseGameTemplates = false,
+  browseGameNews = false,
   mode,
   attachments,
   modeOptions,
@@ -1083,6 +1084,7 @@ export function ModeResourceShowcase({
 }: {
   active?: boolean;
   browseGameTemplates?: boolean;
+  browseGameNews?: boolean;
   mode: SuperAgentModeSpec;
   attachments: SuperAgentResourceAttachment[];
   modeOptions?: ModeComposerOptions;
@@ -1179,24 +1181,24 @@ export function ModeResourceShowcase({
   const showcaseBarSentinelRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const scrollToShowcase = useCallback((destination: 'templates' | 'game-title', fromNavigation = false) => {
+  const scrollToShowcase = useCallback((destination: 'templates' | 'game-title', navigation?: 'instant' | 'smooth') => {
     const target = destination === 'templates' ? showcaseSectionRef.current : gameTitleRef.current;
     if (!target) return;
     const reducedMotion = typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const behavior: ScrollBehavior = fromNavigation ? 'instant' : reducedMotion ? 'auto' : 'smooth';
+    const behavior: ScrollBehavior = navigation === 'instant' ? 'instant' : reducedMotion ? 'auto' : 'smooth';
     const scroller = target.closest<HTMLElement>('.om-sa-messages');
     if (scroller && typeof scroller.scrollTo === 'function') {
       const viewportTop = scroller.getBoundingClientRect().top;
-      const compactHeader = fromNavigation
+      const compactHeader = navigation
         ? scroller.closest('.om-sa-stream')?.querySelector('.om-sa-stream-head[data-compact-landing]')
         : null;
       const topInset = compactHeader
         ? Math.max(16, compactHeader.getBoundingClientRect().bottom - viewportTop + 8)
         : 16;
       const offset = target.getBoundingClientRect().top - viewportTop - topInset;
-      if (!fromNavigation && destination === 'templates' && offset <= 32) return;
+      if (!navigation && destination === 'templates' && offset <= 32) return;
       if (Math.abs(offset) > 1) {
         scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + offset), behavior });
       }
@@ -1204,18 +1206,6 @@ export function ModeResourceShowcase({
     }
     target.scrollIntoView?.({ behavior, block: 'start' });
   }, []);
-
-  useEffect(() => {
-    if (!active || mode.id !== 'game' || !browseGameTemplates) return;
-    // An entry elsewhere (such as Explore News) may have asked for the News/Community feed.
-    const openCommunity = consumeCommunityTabRequest();
-    setGameShowcaseTab(openCommunity && gameDiscoveryAvailable ? 'news' : 'templates');
-    setActiveFilter(openCommunity && !gameDiscoveryAvailable ? 'community' : 'all');
-    commitGameQuery('');
-    setGameSort('relevance');
-    const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
-    return () => cancelAnimationFrame(frame);
-  }, [active, mode.id, browseGameTemplates, gameDiscoveryAvailable, commitGameQuery, scrollToShowcase]);
 
   const publishedGameTemplates = useMemo(
     () => gameCatalog.filter(isMarketGame),
@@ -1370,7 +1360,7 @@ export function ModeResourceShowcase({
         const portraitCount = pagedGames ? galleryCounts.portrait : publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: pagedGames ? galleryCounts.all : publishedGameTemplates.length },
-          { id: 'community', label: 'Community' },
+          ...(!gameDiscoveryAvailable ? [{ id: 'community', label: 'Community' }] : []),
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
           ...galleryGenres.map(({ id, tag }) => ({
@@ -1408,7 +1398,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, gameDiscoveryAvailable, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1428,18 +1418,28 @@ export function ModeResourceShowcase({
 
   // Reset active tab when switching mode.
   useEffect(() => {
-    const openCommunity = mode.id === 'game' && consumeCommunityTabRequest();
-    if (mode.id !== 'design' && !isVideoMode) {
-      // On entering game mode this runs after the browse effect above, so it has to honour the same request.
-      setActiveFilter(mode.id === 'game' ? (openCommunity && !gameDiscoveryAvailable ? 'community' : 'all') : filters[0]?.id ?? 'all');
+    if (mode.id !== 'design' && mode.id !== 'game' && !isVideoMode) {
+      setActiveFilter(filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
-    setGameShowcaseTab(openCommunity && gameDiscoveryAvailable ? 'news' : 'templates');
     setDesignQuery('');
     commitGameQuery('');
     setGameSort('relevance');
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [mode.id]);
+
+  // Resolve both URL views and entry requests here so a mode reset cannot overwrite News.
+  useEffect(() => {
+    if (!active || mode.id !== 'game') return;
+    const wantsNews = browseGameNews || consumeCommunityTabRequest();
+    setGameShowcaseTab(wantsNews && gameDiscoveryAvailable ? 'news' : 'templates');
+    setActiveFilter(wantsNews && !gameDiscoveryAvailable ? 'community' : 'all');
+    commitGameQuery('');
+    setGameSort('relevance');
+    if (!wantsNews && !browseGameTemplates) return;
+    const frame = requestAnimationFrame(() => scrollToShowcase('templates', wantsNews ? 'smooth' : 'instant'));
+    return () => cancelAnimationFrame(frame);
+  }, [active, mode.id, browseGameTemplates, browseGameNews, gameDiscoveryAvailable, commitGameQuery, scrollToShowcase]);
 
   // Sync Video showcase filter when switching between AI Video and Motion Graphics.
   useEffect(() => {
@@ -2084,8 +2084,9 @@ export function ModeResourceShowcase({
             </Tab>
             {gameDiscoveryAvailable && <>
               <Tab value="news" className="om-sa-game-showcase-tab">
-                <RemixIcon name="file-text-fill" size={15} />
-                {t('News')}
+                <RemixIcon name="group-line" size={15} />
+                {t('Community', undefined, 'game community')}
+                {communityUnseen && !showGameNews && <span className="om-game-community-tab-dot" aria-hidden="true" />}
               </Tab>
               <Tab value="assets" className="om-sa-game-showcase-tab">
                 <RemixIcon name="box-3-line" size={15} />
