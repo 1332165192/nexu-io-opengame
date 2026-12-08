@@ -27,7 +27,8 @@ function stateFields(trailer: StoredGameTrailer) {
   return {
     state: jobState(trailer.status),
     stage: trailer.status,
-    progress: Math.min(100, Math.max(0, trailer.progress ?? 0)),
+    // The record's progress is 0–1; the column, like every other job's, is a 0–100 percentage.
+    progress: Math.round(Math.min(1, Math.max(0, trailer.progress ?? 0)) * 100),
     errorMessage: trailer.error ?? null,
     updatedAt: dbNow,
     ...(trailer.status === 'ready' || trailer.status === 'failed' ? { terminalAt: dbNow } : {}),

@@ -44,7 +44,7 @@ test('PostgreSQL trailer store: one trailer per game and person, started once ac
       // Progress updates the run's row.
       await a.save(gameId, { ...run, status: 'rendering', progress: 0.7 });
       const [row] = (await pool.query(`SELECT kind, state, stage, progress FROM jobs WHERE request_id=$1`, [run.runId])).rows;
-      assert.deepEqual(row, { kind: 'game_trailer', state: 'running', stage: 'rendering', progress: 0.7 });
+      assert.deepEqual(row, { kind: 'game_trailer', state: 'running', stage: 'rendering', progress: 70 });
 
       // Without renewal the run counts as left by a replica that stopped; a renewal keeps it alive.
       await age(run.runId);
