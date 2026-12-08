@@ -57,6 +57,7 @@ import {
 } from '../../src/entrypoints/api.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import { createLogger } from '../../src/infra/logger.ts';
+import { selectionChannel } from '../../src/infra/redis.ts';
 import { compThumbnailKey, derivedAssetKey, exportKey, projectCompFilmstripKey, thumbnailKey, workspaceBlobKey } from '../../src/infra/storage.ts';
 import { InMemoryMcpSessionStore } from '../../src/mcp/index.ts';
 import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
@@ -896,7 +897,7 @@ describe('Cloud read ownership', () => {
   }
 
   it('isolates project reads across OpenGame workspaces', async (t) => {
-    const { app, authStore, config, gateway, library, pgClient, services, storage } = createApiFixture({
+    const { app, authStore, config, eventBus, gateway, library, pgClient, services, storage } = createApiFixture({
       config: { AUTH_MODE: 'oidc', APP_PRODUCT: 'opengame' },
     });
     async function createOwner(label: string) {
@@ -1542,23 +1543,26 @@ describe('Cloud read ownership', () => {
       assert.equal(foreign.status, 404);
     });
 
+    const writeSelection = async (owner: typeof a, method: string, pathname: string, elementIds: string[]) => {
+      const session = await createBrowserSession(authStore, owner.auth);
+      return app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), {
+        method,
+        headers: {
+          Cookie: `${SESSION_COOKIE_NAME}=${session.token}`,
+          Origin: config.APP_PUBLIC_ORIGIN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ elementIds }),
+      });
+    };
+
     await t.test('GET /api/projects/:id/selection rejects a project in another workspace', async () => {
       const pathname = `/api/projects/${b.project.projectId}/selection`;
       const empty = await b.get(pathname);
       assert.equal(empty.status, 200);
       assert.deepEqual((await empty.json()).elementIds, []);
 
-      const session = await createBrowserSession(authStore, b.auth);
-      const updated = await app.request(new URL(pathname, config.APP_PUBLIC_ORIGIN), {
-        method: 'PUT',
-        headers: {
-          Cookie: `${SESSION_COOKIE_NAME}=${session.token}`,
-          Origin: config.APP_PUBLIC_ORIGIN,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ elementIds: ['selection-b'] }),
-      });
-      assert.equal(updated.status, 200);
+      assert.equal((await writeSelection(b, 'PUT', pathname, ['selection-b'])).status, 200);
 
       const own = await b.get(pathname);
       assert.equal(own.status, 200);
@@ -1574,6 +1578,36 @@ describe('Cloud read ownership', () => {
       }));
       assert.equal(payload.code, 'PROJECT_NOT_FOUND');
       assert.equal((await a.get(`/api/projects/${randomUUID()}/selection`)).status, 404);
+    });
+
+    await t.test('PUT and POST /api/projects/:id/selection reject a project in another workspace', async (t) => {
+      const pathname = `/api/projects/${b.project.projectId}/selection`;
+      const published: string[] = [];
+      const publish = eventBus.publish.bind(eventBus);
+      t.mock.method(eventBus, 'publish', async (channel: string, payload: unknown) => {
+        published.push(channel);
+        return publish(channel, payload);
+      });
+
+      assert.equal((await writeSelection(b, 'PUT', pathname, ['owner-selection'])).status, 200);
+      assert.deepEqual(published, [selectionChannel(b.auth.workspaceId, b.project.projectId)]);
+      published.length = 0;
+
+      for (const method of ['PUT', 'POST']) {
+        const foreign = await writeSelection(a, method, pathname, [`foreign-${method}`]);
+        const payload = await foreign.json();
+        assert.equal(foreign.status, 404, method);
+        assert.equal(payload.code, 'PROJECT_NOT_FOUND', method);
+        assert.equal(payload.ok, undefined, method);
+        assert.deepEqual(published, [], method);
+
+        const own = await b.get(pathname);
+        assert.equal(own.status, 200, method);
+        assert.deepEqual((await own.json()).elementIds, ['owner-selection'], method);
+      }
+      const missing = await writeSelection(a, 'PUT', `/api/projects/${randomUUID()}/selection`, ['missing']);
+      assert.equal(missing.status, 404);
+      assert.deepEqual(published, []);
     });
   });
 
