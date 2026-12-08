@@ -379,6 +379,7 @@ export async function dispatchKernelTool(
           channel,
           host,
           mcpChannel,
+          { catalogChannel: 'mcp' },
         );
       }
       if (target === 'providers') {

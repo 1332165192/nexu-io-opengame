@@ -20,6 +20,7 @@ import {
   selectCompatible3dModel,
 } from '../gateway/opendesign-3d.ts';
 import {
+  capabilityDiscover,
   capabilityRun,
   compute3dSpendWeight,
   get3dSpendUsage,
@@ -1209,4 +1210,88 @@ test('3D guidance removes static tripo-3.0 default bias and documents style-comp
   // Verify Free/Go upgrade-wall conversion policy in gameAssetInstructions remains untouched
   assert.match(gameAssetInstructions, /agent_media_upgrade_free \/ agent_media_upgrade_go/);
   assert.match(gameAssetInstructions, /requires subscribing to OpenDesign Plus/);
+});
+
+test('Studio agent capability discovery exposes live mcp-callable capabilities (including 3d-asset/3d-world) while standalone GUI capability listing keeps gui:false hidden', async t => {
+  const { store, phase1 } = await createFixture(t);
+  const gateway = gatewayFor(store);
+
+  const origModels = gateway.models.bind(gateway);
+  const origStatus = gateway.status.bind(gateway);
+  const origRefresh = gateway.refreshCloudCatalogBackground.bind(gateway);
+  t.after(() => {
+    gateway.models = origModels;
+    gateway.status = origStatus;
+    gateway.refreshCloudCatalogBackground = origRefresh;
+    clearOpenDesign3dDiscoveryCache();
+  });
+
+  gateway.refreshCloudCatalogBackground = () => {};
+  gateway.models = async () => [];
+  gateway.status = async () => ({
+    providers: [
+      {
+        id: 'account',
+        label: 'OpenDesign',
+        enabled: true,
+        configured: true,
+        available: true,
+        credentialSource: 'account',
+        verification: 'verified',
+        mediaEntitlement: 'included',
+      },
+    ],
+    routes: { image: '', video: '', audio: '' },
+    paidGenerationPolicy: 'allow',
+  }) as any;
+
+  const studioHost = { mcp_client_name: 'openmotion_super_agent' };
+  const expectedAgentOnlyLiveIds = ['3d-asset', '3d-world', 'shot-image', 'native-audio', 'asr-transcribe'];
+
+  // 1. Studio Super Agent kernel opendesign_discover (channel='gui') must list 3D capabilities
+  const kernel3d = await dispatchKernelTool(
+    phase1,
+    'opendesign_discover',
+    { target: 'capabilities', action: 'list', modality: '3d' },
+    { host: studioHost, channel: 'gui' },
+  ) as { capabilities: Array<{ id: string }>; upgrade?: unknown; _upgradeLinkResult?: unknown };
+  const kernel3dIds = kernel3d.capabilities.map(c => c.id);
+  assert.ok(kernel3dIds.includes('3d-asset'), `Expected 3d-asset in Studio kernel 3d list, got ${kernel3dIds.join(', ')}`);
+  assert.ok(kernel3dIds.includes('3d-world'), `Expected 3d-world in Studio kernel 3d list, got ${kernel3dIds.join(', ')}`);
+  assert.equal(kernel3d.upgrade, undefined, 'Studio channel="gui" must not leak external-MCP upgrade link');
+  assert.equal(kernel3d._upgradeLinkResult, undefined, 'Studio channel="gui" must not leak _upgradeLinkResult');
+
+  // 2. Unfiltered Studio kernel list exposes all live mcp-callable capabilities regardless of standalone GUI form status
+  const kernelAll = await dispatchKernelTool(
+    phase1,
+    'opendesign_discover',
+    { target: 'capabilities', action: 'list' },
+    { host: studioHost, channel: 'gui' },
+  ) as { capabilities: Array<{ id: string }> };
+  const kernelAllIds = new Set(kernelAll.capabilities.map(c => c.id));
+  for (const id of expectedAgentOnlyLiveIds) {
+    assert.ok(kernelAllIds.has(id), `Expected ${id} to be visible in Studio kernel capability discovery`);
+  }
+
+  // 3. Legacy openmotion_capability_discover via Phase1Service on channel='gui' matches kernel visibility
+  const legacy3d = await phase1.call(
+    'openmotion_capability_discover',
+    { action: 'list', modality: '3d' },
+    studioHost,
+    { channel: 'gui' },
+  ) as { capabilities: Array<{ id: string }>; upgrade?: unknown };
+  const legacy3dIds = legacy3d.capabilities.map(c => c.id);
+  assert.ok(legacy3dIds.includes('3d-asset'), `Expected 3d-asset in legacy Studio discover, got ${legacy3dIds.join(', ')}`);
+  assert.ok(legacy3dIds.includes('3d-world'), `Expected 3d-world in legacy Studio discover, got ${legacy3dIds.join(', ')}`);
+  assert.equal(legacy3d.upgrade, undefined);
+
+  // 4. Standalone GUI Capability Center endpoint (capabilityDiscover with channel='gui' and no catalogChannel override)
+  //    continues to hide gui:false capabilities so unbuilt GUI pages do not leak into standalone tabs
+  const standaloneGui3d = await capabilityDiscover(store, { action: 'list', modality: '3d' }, undefined, 'gui') as { capabilities: Array<{ id: string }> };
+  assert.deepEqual(standaloneGui3d.capabilities, [], 'Standalone GUI capability list must keep 3d gui:false entries hidden');
+  const standaloneGuiAll = await capabilityDiscover(store, { action: 'list' }, undefined, 'gui') as { capabilities: Array<{ id: string }> };
+  const standaloneGuiIds = new Set(standaloneGuiAll.capabilities.map(c => c.id));
+  for (const id of expectedAgentOnlyLiveIds) {
+    assert.ok(!standaloneGuiIds.has(id), `Standalone GUI capability list must keep gui:false ${id} hidden`);
+  }
 });

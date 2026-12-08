@@ -532,7 +532,9 @@ export class Phase1Service {
       }
       return assetOperation(this.store, args, (input, importOptions) => this.importAssets(input, importOptions), this.context.tracking, channel, host, mcpChannel, emitUpgradeLinkResult, undefined, signal);
     }
-    if (name === 'motion_capability_discover') return capabilityDiscover(this.store, args, this.context.tracking, channel, host, mcpChannel);
+    if (name === 'motion_capability_discover') {
+      return capabilityDiscover(this.store, args, this.context.tracking, channel, host, mcpChannel, { catalogChannel: 'mcp' });
+    }
     if (name === 'motion_capability_run') {
       const effectiveBudgetCap = budgetOptions?.budget3dCapUnits ?? this.context.budget3dCapUnits;
       return capabilityRun(this.store, args, this.context.tracking, 'mcp', host, {

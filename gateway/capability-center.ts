@@ -808,6 +808,11 @@ function validateCapabilityOptions(capability: CapabilityDefinition, options: un
   return resolveCapabilityOptions(capability, record);
 }
 
+export type CapabilityDiscoverOptions = {
+  /** Override capability catalog visibility filtering (`gui` vs `mcp`) while keeping `channel` for Studio vs external-MCP handoff and response semantics. */
+  catalogChannel?: 'gui' | 'mcp';
+};
+
 export async function capabilityDiscover(
   store: WorkspaceStore,
   args: any,
@@ -815,6 +820,7 @@ export async function capabilityDiscover(
   channel: 'gui' | 'mcp' = 'mcp',
   host?: HostContext,
   mcpChannel: McpChannel = 'mcp_stdio',
+  options?: CapabilityDiscoverOptions,
 ) {
   const inspectModality = args.modality === 'image' || args.modality === 'video' || args.modality === 'audio' || args.modality === '3d'
     ? args.modality
@@ -1063,7 +1069,8 @@ export async function capabilityDiscover(
     }
     const rawQuery = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
     const queryTokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
-    const entries = listCapabilitiesForChannel(catalog, channel, {
+    const listChannel = options?.catalogChannel ?? channel;
+    const entries = listCapabilitiesForChannel(catalog, listChannel, {
       modality: args.modality,
       includeComingSoon: args.includeComingSoon,
     })
