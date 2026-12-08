@@ -218,7 +218,8 @@ export interface PilotTurnGrantRecord {
   turnId: string;
   workspaceId: string;
   userId: string;
-  gameId: string;
+  /** Null for a conversation without a game (OPEND-6350). */
+  gameId: string | null;
   chatId: string;
   refreshNonceHash: string;
   generation: number;
@@ -374,7 +375,7 @@ export interface AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -1017,7 +1018,7 @@ export class InMemoryAuthStore implements AuthStore {
     turnId: string;
     workspaceId: string;
     userId: string;
-    gameId: string;
+    gameId?: string;
     chatId: string;
     refreshNonceHash: string;
     expiresAt: Date;
@@ -1025,6 +1026,7 @@ export class InMemoryAuthStore implements AuthStore {
     const existing = this.pilotTurnGrants.get(input.turnId);
     if (existing) {
       if (existing.revokedAt) return null;
+      existing.gameId = input.gameId ?? null;
       existing.generation += 1;
       existing.refreshNonceHash = input.refreshNonceHash;
       existing.rotatedAt = new Date();
@@ -1032,6 +1034,7 @@ export class InMemoryAuthStore implements AuthStore {
     }
     this.pilotTurnGrants.set(input.turnId, {
       ...input,
+      gameId: input.gameId ?? null,
       generation: 0,
       rotatedAt: null,
       revokedAt: null,
@@ -1902,7 +1905,7 @@ export function createPgAuthStore(db: Database): AuthStore {
             turnId: input.turnId,
             workspaceId: input.workspaceId,
             userId: input.userId,
-            gameId: input.gameId,
+            gameId: input.gameId ?? null,
             chatId: input.chatId,
             refreshNonceHash: input.refreshNonceHash,
             expiresAt: input.expiresAt,
@@ -1912,6 +1915,8 @@ export function createPgAuthStore(db: Database): AuthStore {
           target: pilotTurnGrants.turnId,
           set: asUpdate(pilotTurnGrants, {
             generation: sql`${pilotTurnGrants.generation} + 1`,
+            // A turn re-issued after its session was bound to another game names that game from now on.
+            gameId: input.gameId ?? null,
             refreshNonceHash: input.refreshNonceHash,
             rotatedAt: sql`now()`,
           }),

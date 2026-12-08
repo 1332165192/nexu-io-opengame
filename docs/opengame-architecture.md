@@ -37,7 +37,7 @@ A local installation supports two entry points.
 
 Creating a draft with `opendesign_project_write(action="create", studio="game")` returns its identity and brief. That operation alone does not execute an agent, complete the game or publish it. The integrated handoff or external agent supplies the creation work.
 
-Super Agent and source-checkout MCP clients share the [15 Kernel tools](../shared/opendesign-kernel-tools.ts). Hosted Pilot advertises the [game operations available to its current turn](../src/mcp/pilot-game-kernel.ts) and edits files through its mounted workspace. Local clients explicitly configured for the legacy profile can still call the [dedicated game tools](../shared/game-tools.ts).
+Super Agent and source-checkout MCP clients share the [15 Kernel tools](../shared/opendesign-kernel-tools.ts). Hosted Pilot advertises the [game operations available to its current turn](../src/mcp/pilot-game-kernel.ts) and edits files through its mounted workspace. Every Pilot turn, with or without a game, also gets the [Motion Skill, template, project and export tools](../src/mcp/pilot-turn-tools.ts), so a Skill or Motion template attached from the cloud Skills or Templates page works as it does locally. Local clients explicitly configured for the legacy profile can still call the [dedicated game tools](../shared/game-tools.ts).
 
 ## The project is the handoff
 

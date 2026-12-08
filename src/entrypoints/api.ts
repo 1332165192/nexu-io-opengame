@@ -57,6 +57,7 @@ import {
   integrationHost,
 } from '../../shared/integration.ts';
 import { loadLibrarySkills, skillNextStep } from '../../shared/library-skill-catalog.ts';
+import { motionAttachmentCatalog, type MotionAttachmentCatalogSource } from '../services/motion-attachment-catalog.ts';
 import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud-phase1-tools.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
 import { assetMediaUrl } from '../../shared/asset-library.ts';
@@ -487,6 +488,10 @@ interface CloudBridgeModule {
     pilotTurnTokens?: PilotTurnTokenIssuer;
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
+    motionCatalog?: {
+      skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
+      template(id: string): Promise<{ title: string } | null>;
+    };
     library?: {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
@@ -588,6 +593,8 @@ export function amrPilotPatSession(
  * binds its library here when it is created and the bridge reaches it through this indirection.
  */
 let cloudLibraryIndexer: AssetLibraryService | undefined;
+/** The catalog and runtime root the MCP Skill and template tools read; the cloud bridge checks attachments against them. */
+let cloudMotionCatalog: MotionAttachmentCatalogSource | undefined;
 
 /** The bridge is enabled only when a persistent data disk is configured. */
 export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
@@ -629,6 +636,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
           }
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
+      motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {
@@ -2522,6 +2530,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     presignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
   });
   cloudLibraryIndexer = assets;
+  cloudMotionCatalog = { catalog, runtimeRoot };
   const exportsService = new ExportService({
     db,
     storage,

@@ -217,7 +217,8 @@ export const pilotTurnGrants = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    gameId: varchar('game_id', { length: 200 }).notNull(),
+    /** Null for a conversation without a game (OPEND-6350). */
+    gameId: varchar('game_id', { length: 200 }),
     chatId: varchar('chat_id', { length: 200 }).notNull(),
     refreshNonceHash: char('refresh_nonce_hash', { length: 64 }).notNull(),
     generation: integer('generation').notNull().default(0),

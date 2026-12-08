@@ -16,7 +16,7 @@
  * recorded event cursor (`resumePilotTurn`). An input the conversation no longer follows is cancelled before
  * the next one is sent.
  *
- * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, game and
+ * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, its game if any, and
  * this input's request ID: a short-lived access token Pilot hands to the Agent's MCP connection, and a refresh
  * token Pilot exchanges for new ones while the turn runs. OpenGame accepts them only while this input is the
  * conversation's active input, and revokes them once the input is cleared.
@@ -588,15 +588,22 @@ export async function runPilotTurn(
   };
 
   /**
-   * The OpenGame MCP tokens for this input on a session bound to `gameId`; none when they cannot be issued.
+   * The OpenGame MCP tokens for this input, naming the session's game when it has one; none when they cannot be
+   * issued. A session without a game gets them too, for the Motion tools (OPEND-6350).
    * Issued once per turn: a resent input carries the same tokens, since Pilot keeps the first copy it accepted.
    */
-  let issued: { gameId: string; tokens: Promise<PilotTurnTokens | undefined> } | undefined;
+  let issued: { gameId: string | undefined; tokens: Promise<PilotTurnTokens | undefined> } | undefined;
   const mcpTokens = (gameId: string | undefined): Promise<PilotTurnTokens | undefined> => {
     const access = deps.turnToken;
-    if (!access || !gameId) return Promise.resolve(undefined);
-    if (issued?.gameId !== gameId) {
-      const claims = { workspaceId: access.workspaceId, userId: access.userId, gameId, chatId: chat.id, turnId: requestId };
+    if (!access) return Promise.resolve(undefined);
+    if (!issued || issued.gameId !== gameId) {
+      const claims = {
+        workspaceId: access.workspaceId,
+        userId: access.userId,
+        ...(gameId ? { gameId } : {}),
+        chatId: chat.id,
+        turnId: requestId,
+      };
       issued = {
         gameId,
         tokens: access.issuer.issue(claims).catch(() => {
