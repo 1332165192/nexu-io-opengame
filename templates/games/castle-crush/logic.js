@@ -2,11 +2,12 @@ export const destructionPoints = guard => guard ? 150 : 25;
 export const siegeReady = remaining => remaining <= 0;
 export const finalCastle = level => level === 3;
 
-function resolve(guardDestroyed, guardsLeft, remaining, level, elapsed) {
+function resolve(guardDestroyed, guardsLeft, transitioning, remaining, level, elapsed) {
+  const cleared = guardsLeft === 0;
   return {
     score: destructionPoints(guardDestroyed),
-    phase: guardsLeft > 0 ? 'siege' : siegeReady(remaining) ? 'advance' : 'settling',
-    result: guardsLeft === 0 && finalCastle(level) ? 'win' : elapsed >= 90 ? 'loss' : null,
+    phase: transitioning ? (siegeReady(remaining) ? 'advance' : 'settling') : cleared ? 'cleared' : 'siege',
+    result: transitioning ? null : cleared ? (finalCastle(level) ? 'win' : null) : elapsed >= 90 ? 'loss' : null,
   };
 }
 
@@ -39,10 +40,10 @@ export function isGameOver({ result, player }) {
 
 export function referenceRoute() {
   return [
-    [false, 2, 0, 0, 3],
-    [true, 0, .9, 0, 12],
-    [true, 0, 0, 0, 12.9],
-    [true, 0, 0, 3, 70],
+    [false, 2, false, 0, 0, 3],
+    [true, 0, true, .9, 0, 12],
+    [true, 0, true, 0, 0, 12.9],
+    [true, 0, false, 0, 3, 70],
   ].map((facts, i) => ({ fromTick: i + 1, toTick: i + 1, action: { type: 'resolve', facts } }));
 }
 

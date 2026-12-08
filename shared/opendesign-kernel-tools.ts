@@ -205,7 +205,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_verify',
     title: 'OpenDesign · Verify',
     description:
-      'Run read-only verification with explicit studio and projectId: Game validate/playtest/simulate/compliance; Motion lint/info; Design check (static) or verify (isolated headless Chromium overflow/console/broken-image/steps/contactSheetPath + deck .pptx audit).',
+      'Verify a project in the given studio. Game: validate/playtest/simulate/compliance. Motion: lint/info. Design: static check or Chromium verify with steps, overflow, console, screenshots and PPTX audit.',
     inputSchema: obj(
       {
         studio: studioEnum,
@@ -218,6 +218,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         room: { type: 'string', maxLength: 100 },
         movementThreshold: { type: 'number', minimum: 0, maximum: 100 },
         expectedPhase: { type: 'string', maxLength: 64 },
+        requireSelfTests: { type: 'boolean' },
         waitForReadyMs: { type: 'integer', minimum: 0, maximum: 30000 },
         query: { anyOf: [{ type: 'string', maxLength: 500 }, { type: 'object', additionalProperties: true }] },
         containerAudit: { type: 'boolean' },

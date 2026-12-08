@@ -1,11 +1,13 @@
 export const keyPoints = () => 100;
+export const portalStars = seconds => seconds < 18 ? 3 : seconds < 26 ? 2 : 1;
+export const portalPoints = stars => stars * 150;
 export const canEnterPortal = (hasKey, distance) => hasKey && distance < 26;
 export const finalMaze = level => level === 2;
 
-function resolve(hasKey, distance, level, elapsed) {
+function resolve(hasKey, distance, level, elapsed, levelStart, previousScore) {
   const canExit = canEnterPortal(hasKey, distance);
   return {
-    score: hasKey ? keyPoints() : 0,
+    score: previousScore + (hasKey ? keyPoints() : 0) + (canExit ? portalPoints(portalStars(elapsed - levelStart)) : 0),
     phase: canExit ? 'portal' : 'maze',
     result: canExit && finalMaze(level) ? 'win' : elapsed >= 90 ? 'loss' : null,
   };
@@ -40,16 +42,16 @@ export function isGameOver({ result, player }) {
 
 export function referenceRoute() {
   return [
-    [false, 10, 0, 7],
-    [true, 26, 0, 10],
-    [true, 10, 0, 13],
-    [true, 10, 2, 35],
+    [false, 10, 0, 7, 0, 0],
+    [true, 26, 0, 10, 0, 0],
+    [true, 10, 0, 13, 0, 0],
+    [true, 10, 2, 35, 23, 1100],
   ].map((facts, i) => ({ fromTick: i + 1, toTick: i + 1, action: { type: 'resolve', facts } }));
 }
 
 export function runSelfTests() {
   return {
-    keyReward: { pass: keyPoints() === 100, detail: 'Collecting a key awards 100 points.' },
+    mazeRewards: { pass: keyPoints() === 100 && portalPoints(portalStars(13)) === 450 && portalPoints(portalStars(18)) === 300 && portalPoints(portalStars(26)) === 150, detail: 'Award 100 points for the key and 150 per star. Use 18 and 26 seconds as the star cutoffs.' },
     portalGate: { pass: !canEnterPortal(false, 0) && !canEnterPortal(true, 26) && canEnterPortal(true, 25), detail: 'Require the key and a distance under 26 to enter the portal.' },
     finalMaze: { pass: !finalMaze(1) && finalMaze(2), detail: 'Only the third maze completes the run.' },
   };

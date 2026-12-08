@@ -3,7 +3,7 @@
 /* Standalone authored game artwork; independent of Studio interface themes. */
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101725;touch-action:none}body{display:grid;place-items:center;height:100dvh}canvas{display:block;width:min(100vw,56.25dvh);height:min(100dvh,177.7778vw);touch-action:none;user-select:none;-webkit-user-select:none}
 </style></head><body><canvas width="450" height="800" aria-label="Tilt Temple"></canvas><script type="module">
-import { keyPoints, canEnterPortal, finalMaze, runSelfTests } from "./logic.js";
+import { keyPoints, portalStars, portalPoints, canEnterPortal, finalMaze, runSelfTests } from "./logic.js";
 'use strict';
 const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
 const W=450,H=800,zh=navigator.language.toLowerCase().startsWith('zh');
@@ -73,7 +73,7 @@ function collide(rect){const [x,y,w,h]=rect,r=12,nx=clamp(ball.x,x,x+w),ny=clamp
 function update(dt){const l=levels[level];for(let i=0;i<3;i++){const step=dt/3;ball.vx=(ball.vx+tilt.x*430*step)*Math.exp(-2.7*step);ball.vy=(ball.vy+tilt.y*430*step)*Math.exp(-2.7*step);ball.x+=ball.vx*step;ball.y+=ball.vy*step;ball.x=clamp(ball.x,82,368);ball.y=clamp(ball.y,152,678);for(const r of l.walls)collide(r);}
  for(const [x,y] of l.holes)if(Math.hypot(ball.x-x,ball.y-y)<19){deaths++;burst(x,y,'#a78aff',tr('掉入陷阱','TRAP!'));ball={x:110,y:175,vx:0,vy:0};keyTaken=false;tilt={x:0,y:0};anchor=null;break;}
  if(!keyTaken&&Math.hypot(ball.x-l.key[0],ball.y-l.key[1])<27){keyTaken=true;score+=keyPoints();burst(ball.x,ball.y,'#ffe68b',`+${keyPoints()}`);}
- if(canEnterPortal(keyTaken,Math.hypot(ball.x-l.exit[0],ball.y-l.exit[1]))){const t=elapsed-levelStart,s=t<18?3:t<26?2:1;stars.push(s);score+=s*150;burst(ball.x,ball.y,'#8effdd','★'.repeat(s));if(finalMaze(level))finish(true);else{level++;load();}}
+ if(canEnterPortal(keyTaken,Math.hypot(ball.x-l.exit[0],ball.y-l.exit[1]))){const s=portalStars(elapsed-levelStart);stars.push(s);score+=portalPoints(s);burst(ball.x,ball.y,'#8effdd','★'.repeat(s));if(finalMaze(level))finish(true);else{level++;load();}}
  if(elapsed>=90)finish(false);
 }
 function draw(){gradient(0,0,450,800,'#192b2a','#080f19',0);

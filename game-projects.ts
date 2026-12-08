@@ -1918,7 +1918,7 @@ function readsRoomQuery(source:string) {return /(?:URLSearchParams|searchParams)
 export function normalizeSelfTestAssertions(raw: unknown, required = false): Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> {
   const failure = (reason: string, actual: unknown = null) =>
     [{ name: 'selfTest', passed: false, expected: '1–50 named checks from window.__omGame.runSelfTests()', actual, reason }];
-  if (raw == null && !required) return [];
+  if ((!raw || typeof raw !== 'object') && !required) return [];
   if (!raw || typeof raw !== 'object') {
     return failure('Define window.__omGame.runSelfTests() and return a non-empty map of named { pass, detail } checks.');
   }
@@ -1927,11 +1927,13 @@ export function normalizeSelfTestAssertions(raw: unknown, required = false): Arr
   const rows: Array<{ name: string; passed: boolean; expected: string; actual: unknown; reason?: string }> = [];
   const pushItem = (name: string, entry: unknown) => {
     const cleanName = String(name || 'check').slice(0, 80);
-    if (typeof entry === 'boolean') {
+    if (required && (!name.trim() || !entry || typeof entry !== 'object' || typeof (entry as Record<string, unknown>).pass !== 'boolean')) {
+      rows.push({ name: `selfTest:${cleanName}`, passed: false, expected: 'a named { pass: boolean } check', actual: entry, reason: 'Name this check and return a boolean pass value.' });
+    } else if (typeof entry === 'boolean') {
       rows.push({ name: `selfTest:${cleanName}`, passed: entry, expected: 'self-test passes', actual: entry, ...(entry ? {} : { reason: 'Self-test returned false' }) });
     } else if (entry && typeof entry === 'object') {
       const rec = entry as Record<string, unknown>;
-      const passed = typeof rec.pass === 'boolean' ? rec.pass : typeof rec.passed === 'boolean' ? rec.passed : rec.ok === true;
+      const passed = typeof rec.pass === 'boolean' ? rec.pass : typeof rec.passed === 'boolean' ? rec.passed : Boolean(rec.ok);
       const detail = rec.detail ?? rec.reason ?? rec.message;
       rows.push({
         name: `selfTest:${cleanName}`,
@@ -1940,20 +1942,21 @@ export function normalizeSelfTestAssertions(raw: unknown, required = false): Arr
         actual: detail ?? passed,
         ...(passed ? {} : { reason: typeof detail === 'string' && detail ? detail : 'Self-test failed' }),
       });
-    } else {
-      rows.push({ name: `selfTest:${cleanName}`, passed: false, expected: 'a boolean or { pass: boolean }', actual: entry, reason: 'Return a boolean pass value for this check.' });
     }
   };
-  if (Array.isArray(raw)) {
-    raw.forEach((entry, idx) => pushItem(String((entry as any)?.name ?? idx), entry));
-  } else if (Array.isArray(obj.checks)) {
-    obj.checks.forEach((entry, idx) => pushItem(String((entry as any)?.name ?? idx), entry));
+  const checks = Array.isArray(raw) ? raw : Array.isArray(obj.checks) ? obj.checks : null;
+  if (checks) {
+    checks.forEach((entry, index) => {
+      const name = required ? (typeof entry?.name === 'string' ? entry.name : '') : String(entry?.name ?? index);
+      pushItem(name, entry);
+    });
   } else {
     for (const [key, value] of Object.entries(obj)) {
       if (key === 'passed' || key === 'pass') continue;
       pushItem(key, value);
     }
   }
+  if (!required) return rows.slice(0, 50);
   if (!rows.length || rows.length > 50) {
     return failure('Return between one and 50 named self-test checks.', rows.length);
   }
@@ -2540,10 +2543,17 @@ type StoredGame = GameCard & {
   rawPrompt?: string;
   kit?: 'coop-3d' | 'arcade-2d' | 'starter';
   pristineTemplateCopy?: boolean;
+  selfTestVerification?: { checkId: string; passed: boolean };
   metadataEdited?: boolean;
   originSurface?: 'studio' | 'external_mcp';
   sidebarHidden?: boolean;
 };
+function assertGameSelfTestsPassed(game: StoredGame) {
+  if (game.selfTestVerification?.passed === false) {
+    throw new GameError('Pass playtest with requireSelfTests=true on the changed game before delivering it. Fix any failed checks and rerun playtest.', 409, 'GAME_SELF_TEST_FAILED', false);
+  }
+}
+
 type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'> & { ads?: GameAdsManifest | null };
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
@@ -2688,7 +2698,6 @@ export class GameProjects {
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
   private readonly isolatedTemplateCache = new Map<string, boolean>();
-  private readonly pendingSelfTests = new Map<string, symbol>();
   private foregroundActiveCount = 0;
   constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
@@ -2850,6 +2859,7 @@ export class GameProjects {
       kit: _kit,
       trailer: _storedTrailer,
       pristineTemplateCopy: _pristineTemplateCopy,
+      selfTestVerification: _selfTestVerification,
       metadataEdited: _metadataEdited,
       shareStats: _storedShareStats,
       originSurface: _originSurface,
@@ -3933,7 +3943,7 @@ server.listen(port, '127.0.0.1', () => {
   async write(
     id: string,
     files: { path: string; content: string }[],
-    options: { deletePaths?: string[]; replaceAll?: boolean } = {},
+    options: { deletePaths?: string[]; replaceAll?: boolean; requireSelfTests?: boolean } = {},
   ) {
     return this.mutate(async () => {
       const { dir } = await this.locate(id, true);
@@ -3945,7 +3955,7 @@ server.listen(port, '127.0.0.1', () => {
     dir: string,
     files: { path: string; content: string }[],
     title?: string,
-    options: { deletePaths?: string[]; replaceAll?: boolean } = {},
+    options: { deletePaths?: string[]; replaceAll?: boolean; requireSelfTests?: boolean } = {},
   ) {
     const replaceAll = options.replaceAll === true;
     if (options.replaceAll !== undefined && typeof options.replaceAll !== 'boolean') {
@@ -4059,6 +4069,9 @@ server.listen(port, '127.0.0.1', () => {
       })
       || removals.some(removal => !nonPlayableAuxiliaryPath.test(removal.rel) && !isGameTuningFilePath(removal.rel));
     if (title === undefined && modifiesPlayableSource) {
+      if (options.requireSelfTests || stored.selfTestVerification) {
+        stored.selfTestVerification = { checkId: randomUUID(), passed: false };
+      }
       delete stored.pristineTemplateCopy;
       delete stored.editableKind;
       if (replaceAll) {
@@ -4376,10 +4389,8 @@ server.listen(port, '127.0.0.1', () => {
   }
   async status(id: string, status: unknown) { return this.mutate(async () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
-    const { dir, resolvedId } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
-    if (status === 'ready' && this.pendingSelfTests.has(resolvedId)) {
-      throw new GameError('Pass playtest with requireSelfTests=true before marking this game ready. Fix the failed checks and rerun playtest.', 409, 'GAME_SELF_TEST_FAILED', false);
-    }
+    const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    if (status === 'ready') assertGameSelfTestsPassed(game);
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
     // Re-confirming the current status, or delivering a pristine template copy as-is (draft -> ready with its files
     // untouched), changes no content, so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player
@@ -4396,6 +4407,7 @@ server.listen(port, '127.0.0.1', () => {
     const { dir } = await this.locate(id, true), validation = await this.validate(id);
     if (!validation.passed) throw new GameError('Game validation failed: ' + JSON.stringify(validation.diagnostics), 409, 'GAME_VALIDATION_FAILED', false);
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    assertGameSelfTestsPassed(game);
     const warnings: string[] = [...validation.warnings];
     const prompt = game.rawPrompt ?? game.description;
     if (game.title === prompt || game.title === prompt.slice(0,80)) warnings.push('The title still matches the raw prompt; set a concise title with openmotion_game_update_meta.');
@@ -4660,16 +4672,23 @@ server.listen(port, '127.0.0.1', () => {
     const explicitScriptInputs = Array.from({ length: clients }, (_, i) =>
       Boolean(normalizedScripts?.[i]?.some(a => a.type === 'key' || a.type === 'mouse' || a.type === 'action')),
     );
-    const attempt = options.requireSelfTests && current.source === 'mine' ? Symbol() : null;
-    if (attempt) this.pendingSelfTests.set(current.id, attempt);
+    const started = options.requireSelfTests && current.source === 'mine' ? await this.mutate(async () => {
+      const { dir } = await this.locate(id, true);
+      const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+      return game.selfTestVerification?.passed === false
+        ? { checkId: game.selfTestVerification.checkId, revision: game.updatedAt }
+        : null;
+    }) : null;
     const result = await this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
-    if (attempt && this.pendingSelfTests.get(current.id) === attempt) {
-      const latest = await this.get(id);
-      if (latest.updatedAt !== current.updatedAt) {
-        throw new GameError('The game changed during playtest. Rerun playtest with requireSelfTests=true against the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
+    if (started) await this.mutate(async () => {
+      const { dir } = await this.locate(id, true);
+      const game = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+      if (game.selfTestVerification?.checkId !== started.checkId || game.updatedAt !== started.revision) {
+        throw new GameError('The game changed during playtest. Pass playtest with requireSelfTests=true against the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
       }
-      if (this.pendingSelfTests.get(current.id) === attempt) this.pendingSelfTests.delete(current.id);
-    }
+      game.selfTestVerification.passed = true;
+      await this.save(id, game);
+    });
     return result;
   }
   private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]},viewport:GameViewport = LANDSCAPE_GAME_VIEWPORT, selectorTimeoutMs = GAME_RECORDING_READY_TIMEOUT_MS):Promise<boolean> {
@@ -5586,7 +5605,7 @@ export async function queryGameCommunityFeed(query: CommunityFeedQuery) {
   }
 }
 
-export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string) {
+export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string, options?: { requireSelfTests?: boolean }) {
   // The community feed is workspace-independent: answer before any game service is created.
   if (/^(?:openmotion|motion)_game_community$/.test(name)) return queryGameCommunityFeed(args ?? {});
   const service = gameProjectsFor(workspace, runtimeRoot);
@@ -5602,6 +5621,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       return service.write(args.id, args.files, {
         ...(args.deletePaths !== undefined ? { deletePaths: args.deletePaths } : {}),
         ...(args.replaceAll !== undefined ? { replaceAll: args.replaceAll } : {}),
+        requireSelfTests: options?.requireSelfTests,
       });
     case 'capture_cover': return service.captureCover(args.id,args);
     case 'trailer': if(args.action==='start')return service.startTrailer(args.id,{mode:args.mode});if(args.action==='status')return service.trailer(args.id);throw new GameError('Trailer action must be start or status');
