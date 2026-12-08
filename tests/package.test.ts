@@ -66,6 +66,7 @@ test('every distribution preserves public workflow dependencies and licenses whi
     assert(files.has('gateway/brand-cover.ts'));
     assert(files.has('shared/hyperframes-capture-fix.mjs'), 'The capture recovery preload must ship with every runtime');
     assert(files.has('shared/webmcp-tools.ts'), 'The shared WebMCP adapter must ship with its public tool definitions');
+    assert(files.has('shared/super-agent-choice-card.ts'), 'The dual-track Choice Card runtime module must ship');
     for (const file of ['review-comments.ts', 'shared/review-comments.ts']) assert(files.has(file), 'Missing review comment runtime: ' + file);
     assert(files.has('tracking/device.ts'), 'The device identity runtime dependency must ship');
     for (const script of ['register_motion.py', 'measure_motion.py']) {

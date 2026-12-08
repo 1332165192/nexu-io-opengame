@@ -35,8 +35,8 @@ function AgentCard({ onSubmit }: { onSubmit: (handoff: SuperAgentHandoffPayload)
     event?.preventDefault();
     const prompt = draft.trim();
     onSubmit(prompt
-      ? { prompt, newChat: true, autoSend: true }
-      : { prompt: t(hint.text), mode: hint.mode, newChat: true, autoSend: false });
+      ? { prompt, newChat: true, autoSend: true, interactionTrack: 'creative-align', supportsChoiceCard: true }
+      : { prompt: t(hint.text), mode: hint.mode, newChat: true, autoSend: false, interactionTrack: 'direct', supportsChoiceCard: false });
     setDraft('');
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
