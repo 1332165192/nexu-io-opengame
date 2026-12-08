@@ -660,7 +660,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const navStandaloneMcp = navPage.settings === 'mcp' && !navPage.mcpInSettings;
   const navSettings = navTemplatesPage || navStandaloneMcp ? null : navPage.settings;
   const navSuperAgentActive = navPage.superAgent && !navSettings && !navTemplatesPage;
-  const navCurrentPage = navTemplatesPage || navPage.explore || (navPage.skills && !navSettings) ? 'explore' : navStandaloneMcp ? 'mcp' : navSuperAgentActive ? 'agent' : null;
+  const navCurrentPage = navTemplatesPage || navPage.explore || ((Boolean(navPage.modelHub) || Boolean(navPage.modelOverview)) && !navSettings) || (navPage.skills && !navSettings) ? 'explore' : navStandaloneMcp ? 'mcp' : navSuperAgentActive ? 'agent' : null;
   const navEditorRoute = !navSettings && !isWorkspacePageOpen(navPage, navTemplatesPage);
   const navEditorActive = navEditorRoute && !navConnectionsOpen;
 
@@ -709,6 +709,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     && (Boolean(navPage.soundTab) || Boolean(navPage.studio?.scene.modality));
   const isBrowseFullWidth = !navTemplatesPage
     && ((navPage.explore && !navPage.community && !navPage.medium && !navSettings)
+      || ((Boolean(navPage.modelHub) || Boolean(navPage.modelOverview)) && !navSettings)
       || navCurrentPage === 'mcp'
       || (navPage.skills && !navSettings)
       || isMediaToolPage);
