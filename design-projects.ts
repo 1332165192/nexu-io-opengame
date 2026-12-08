@@ -19,6 +19,7 @@ import { readProjectZip } from './shared/project-zip.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { zip } from './scripts/zip.mjs';
 import { browserExecutable } from './browser.ts';
+import { deploymentMode } from './gateway/agent-runtimes.ts';
 import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
@@ -668,7 +669,20 @@ export function allowDesignExportNoSandbox(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  return platform === 'linux' && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1';
+  return platform === 'linux'
+    && env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT === '1'
+    && deploymentMode(env) === 'local';
+}
+
+export function designExportSandboxWarning(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (env.OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT !== '1') return;
+  if (!allowDesignExportNoSandbox(env, platform)) {
+    return 'WARNING: Ignoring OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1. Only local Linux design exports can opt out of the Chromium sandbox.';
+  }
+  return 'WARNING: Chromium sandbox disabled for local Design Studio visual exports. Export only trusted projects. Chromium runs alongside the server with access to its container resources.';
 }
 
 export type LaunchDesignHeadlessOptions =
@@ -719,7 +733,7 @@ export async function launchDesignHeadlessBrowser(
     if (options.mode === 'comment-preview') throw error;
     const message = error instanceof Error ? error.message : String(error);
     const hint = platform === 'linux' && !noSandboxAllowed
-      ? ' If running inside an isolated Linux container without Chromium sandbox support, set OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1 explicitly.'
+      ? ' Verify that the Linux host and container runtime allow Chromium to use unprivileged user namespaces, or run the export on a host with a working Chromium sandbox.'
       : '';
     throw new DesignError('UNSUPPORTED', `Headless browser failed to launch for visual export: ${message}${hint}`, 503);
   }

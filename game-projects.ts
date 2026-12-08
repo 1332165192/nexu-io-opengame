@@ -344,7 +344,7 @@ export class GameError extends Error {
   }
 }
 
-const LINUX_SANDBOX_ERROR_RE = /no usable sandbox|suid sandbox|zygote|sandbox_host_linux|running as root without --no-sandbox|namespace/i;
+const LINUX_SANDBOX_ERROR_RE = /no usable sandbox|(?:suid|setuid) sandbox|sandbox_host_linux|running as root without --no-sandbox|failed to move to new namespace|failed to unshare/i;
 
 export const GAME_BROWSER_BASE_ARGS = [
   '--mute-audio',
@@ -405,18 +405,10 @@ export async function launchGameBrowser(
     return await puppeteer.launch(launchOpts);
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
-    if (platform === 'linux' && LINUX_SANDBOX_ERROR_RE.test(rawMessage)) {
-      try {
-        return await puppeteer.launch({
-          ...launchOpts,
-          args: [...baseArgs, '--no-sandbox', '--disable-setuid-sandbox'],
-        });
-      } catch (retryError) {
-        const retryMessage = retryError instanceof Error ? retryError.message : String(retryError);
-        throw new GameError(`Headless game browser failed to launch: ${retryMessage}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
-      }
-    }
-    throw new GameError(`Headless game browser failed to launch: ${rawMessage}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
+    const hint = platform === 'linux' && LINUX_SANDBOX_ERROR_RE.test(rawMessage)
+      ? ' Chromium requires a working Linux sandbox. Run as a non-root user on a runtime that supports Chromium sandboxing.'
+      : '';
+    throw new GameError(`Headless game browser failed to launch: ${rawMessage}${hint}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
   }
 }
 function idPart(value: unknown): string {

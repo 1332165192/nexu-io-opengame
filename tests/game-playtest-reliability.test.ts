@@ -81,28 +81,30 @@ test('browserExecutable discovers Windows Edge and x86 Chrome fallbacks and repo
   );
 });
 
-test('launchGameBrowser retries Linux sandbox errors with --no-sandbox and maps permanent failures to GAME_BROWSER_LAUNCH_FAILED', async () => {
+test('launchGameBrowser fails closed on Linux sandbox errors and keeps the launch diagnostic', async () => {
   const calls: string[][] = [];
-  const fakeBrowser = { close: async () => {} } as any;
-  const browser = await launchGameBrowser(
-    {
-      async launch(options) {
-        calls.push(options.args as string[]);
-        if (calls.length === 1) throw new Error('Failed to launch the browser process! No usable sandbox!');
-        return fakeBrowser;
+  await assert.rejects(
+    launchGameBrowser(
+      {
+        async launch(options) {
+          calls.push(options.args as string[]);
+          throw new Error('Failed to launch the browser process! No usable sandbox!');
+        },
       },
-    },
-    { executablePath: '/usr/bin/chromium', userDataDir: '/tmp/profile' },
-    'linux',
+      { executablePath: '/usr/bin/chromium', userDataDir: '/tmp/profile' },
+      'linux',
+    ),
+    (error: unknown) => error instanceof GameError
+      && error.code === 'GAME_BROWSER_LAUNCH_FAILED'
+      && error.applied === false
+      && error.message.includes('No usable sandbox!')
+      && error.message.includes('Chromium requires a working Linux sandbox'),
   );
-  assert.equal(browser, fakeBrowser);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1);
   assert.ok(calls[0].includes('--disable-dev-shm-usage'));
   assert.ok(!calls[0].includes('--no-sandbox'));
-  assert.ok(calls[1].includes('--no-sandbox'));
-  assert.ok(calls[1].includes('--disable-setuid-sandbox'));
+  assert.ok(!calls[0].includes('--disable-setuid-sandbox'));
 
-  // Non-sandbox failure on macOS must NOT retry with --no-sandbox
   const macCalls: string[][] = [];
   await assert.rejects(
     launchGameBrowser(

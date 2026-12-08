@@ -11,6 +11,7 @@ import {
   DesignError,
   DesignProjects,
   allowDesignExportNoSandbox,
+  designExportSandboxWarning,
   buildBlockedResourceWarning,
   designHttp,
   dispatchDesignTool,
@@ -1114,7 +1115,8 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
     (error: unknown) => error instanceof DesignError
       && error.code === 'UNSUPPORTED'
       && error.status === 503
-      && error.message.includes('OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1'),
+      && error.message.includes('unprivileged user namespaces')
+      && !error.message.includes('OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT=1'),
   );
   assert.equal(attempts, 1, 'must fail closed without automatic --no-sandbox retry');
 
@@ -1132,10 +1134,29 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
     env: { OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' },
     platform: 'linux',
   });
+  assert.match(designExportSandboxWarning({ OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' }, 'linux') ?? '', /WARNING: Chromium sandbox disabled/);
+  assert.equal(designExportSandboxWarning({}, 'linux'), undefined);
   const linuxOptInArgs = launched[0].args as string[];
   assert.ok(linuxOptInArgs.includes('--no-sandbox'));
   assert.ok(linuxOptInArgs.includes('--disable-setuid-sandbox'));
   assert.ok(!linuxOptInArgs.includes('--disable-gpu-sandbox'));
+
+  for (const mode of ['cloud', 'hybrid']) {
+    const env = { MOTION_DEPLOYMENT_MODE: mode, OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' };
+    assert.match(designExportSandboxWarning(env, 'linux') ?? '', /WARNING: Ignoring/);
+    assert.equal(allowDesignExportNoSandbox(env, 'linux'), false);
+    launched.length = 0;
+    await launchDesignHeadlessBrowser(okPuppeteer, {
+      executablePath: '/usr/bin/chrome',
+      mode: 'export',
+      allowedOrigin: 'http://127.0.0.1:45678',
+      env,
+      platform: 'linux',
+    });
+    const args = launched[0].args as string[];
+    assert.ok(!args.includes('--no-sandbox'));
+    assert.ok(!args.includes('--disable-setuid-sandbox'));
+  }
 
   // Non-Linux export and comment-preview NEVER drop the sandbox even when the env var is set.
   for (const platform of ['darwin', 'win32'] as const) {
