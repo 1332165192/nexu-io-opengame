@@ -66,9 +66,14 @@ export interface GameOwner {
   userId: string;
 }
 
-/** The game stores of every person, for services that serve games by ID alone. */
-export interface GameStoresByOwner {
-  forOwner(owner: GameOwner): GameStore;
+/** Every person's games, read only, for services that serve games by ID alone such as play, publish and search. */
+export interface GameReadersByOwner {
+  forOwner(owner: GameOwner): Pick<GameStore, 'read' | 'ids'>;
   /** The people who keep a game with this ID, in a stable order. */
   ownersOf(gameId: string): Promise<GameOwner[]>;
+}
+
+/** The game stores of every person. */
+export interface GameStoresByOwner extends GameReadersByOwner {
+  forOwner(owner: GameOwner): GameStore;
 }

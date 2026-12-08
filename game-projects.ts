@@ -68,8 +68,8 @@ import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-origin
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
-import { cloudDataDir, cloudDataKey, dataDirKey, listCloudDataOwners } from './shared/cloud-data-dir.ts';
-import { GAME_RECEIPT_CONFLICT, type GameOwner, type GameReceiptRecord, type GameStore, type GameStoresByOwner, type StoredGameRecord } from './src/contracts/game-store.ts';
+import { dataDirKey } from './shared/cloud-data-dir.ts';
+import { GAME_RECEIPT_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from './src/contracts/game-store.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import {
   formatPlaytestBurstFilename,
@@ -2267,20 +2267,6 @@ export function diskGameStore(root: string): GameStore {
       await rename(stage, path.join(root, idPart(game.id)));
     },
     withDeliveryLock: (gameId, work) => withProcessLock(path.join(root, `.delivery-${idPart(gameId)}.lock`), work),
-  };
-}
-
-/** Games kept in the cloud data folder, one games folder per person. */
-export function diskGameStoresByOwner(dataDir: string): GameStoresByOwner {
-  return {
-    forOwner: owner => diskGameStore(path.join(cloudDataDir(dataDir, owner), 'games')),
-    async ownersOf(gameId) {
-      const owners: GameOwner[] = [];
-      for (const owner of (await listCloudDataOwners(dataDir)).sort((a, b) => cloudDataKey(a).localeCompare(cloudDataKey(b)))) {
-        if (await diskGameStore(path.join(cloudDataDir(dataDir, owner), 'games')).read(gameId).catch(() => null)) owners.push(owner);
-      }
-      return owners;
-    },
   };
 }
 

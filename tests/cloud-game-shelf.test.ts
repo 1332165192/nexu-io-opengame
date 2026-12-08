@@ -287,6 +287,7 @@ test('a resent first-send conversation create returns the same conversation', ()
 
 test('play reads a Shelf game for its creator only and finds it without sign-in on the preview origin', t => fixture(async store => {
   const { ShelfGameSource } = await import('../src/services/shelf-game-source.ts');
+  const { diskGameRecords } = await import('../src/services/disk-game-records.ts');
   const owner = { workspaceId: WS_A, userId: USER_1 };
   const dataDir = path.join(store.directory, 'data');
   const games = gameProjectsFor(cloudDataDir(dataDir, owner));
@@ -303,7 +304,7 @@ test('play reads a Shelf game for its creator only and finds it without sign-in 
       return { status: 'ok' as const, body: new TextEncoder().encode('<canvas></canvas>'), revision: '7', etag: '"e1"', contentType: 'application/octet-stream' };
     },
   };
-  const source = new ShelfGameSource({ dataDir, shelf, getShelfBinding: (owner, gameId) =>
+  const source = new ShelfGameSource({ games: diskGameRecords(dataDir), shelf, getShelfBinding: (owner, gameId) =>
     gameProjectsFor(cloudDataDir(dataDir, owner)).getShelfBinding(gameId) });
   const auth = owner as never;
   const teammate = { workspaceId: WS_A, userId: USER_2 } as never;
@@ -433,3 +434,53 @@ test('a conversation lists and opens its game files from Shelf, and the game API
     setGameShelfForTesting(undefined);
   }
 }));
+
+test('with PostgreSQL, two replicas with separate disks serve the same Shelf games and creation receipts',
+  { skip: !process.env.OPENMOTION_TEST_DATABASE_URL }, async () => {
+    const { randomUUID } = await import('node:crypto');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { createDbHandle } = await import('../src/db/client.ts');
+    const { runMigrations } = await import('../src/db/migrate.ts');
+    const { createPgGameStores } = await import('../src/services/game-stores.ts');
+    const connectionString = process.env.OPENMOTION_TEST_DATABASE_URL!;
+    await runMigrations({ connectionString });
+    const handle = createDbHandle({ connectionString });
+    const owner = { workspaceId: randomUUID(), userId: randomUUID() };
+    const disks = [await mkdtemp(path.join(tmpdir(), 'og-replica-a-')), await mkdtemp(path.join(tmpdir(), 'og-replica-b-'))];
+    try {
+      await handle.pool.query('INSERT INTO users(id,oidc_sub,display_name) VALUES($1,$2,$2)', [owner.userId, owner.userId]);
+      await handle.pool.query('INSERT INTO workspaces(id,slug,name,owner_user_id) VALUES($1,$2,$2,$3)', [owner.workspaceId, owner.workspaceId, owner.userId]);
+      const shelf = fakeShelf();
+      const [a, b] = await Promise.all(disks.map(async dataDir => {
+        const workspace = cloudDataDir(dataDir, owner);
+        await mkdir(workspace, { recursive: true });
+        const games = new GameProjects(workspace);
+        games.setShelfClient(shelf.client, dataDir);
+        games.setGameStore(createPgGameStores(handle.db).forOwner(owner));
+        return games;
+      }));
+
+      const { game } = await a.create({ ...brief, requestId: 'og-first:replicas' });
+      const again = await b.create({ ...brief, requestId: 'og-first:replicas' });
+      assert.equal(again.game.id, game.id, 'a resend to another replica finds the game');
+      assert.equal(shelf.calls.length, 1, 'and creates no second Shelf project');
+      await assert.rejects(b.create({ ...brief, prompt: 'Another game', requestId: 'og-first:replicas' }), { status: 409 });
+      assert.equal(await b.getShelfBinding(game.id), 'p-1');
+      assert.deepEqual((await b.gallery(new URLSearchParams({ category: 'mine' }))).games.map(card => card.id), [game.id]);
+      await assert.rejects(readdir(path.join(b.root, game.id)), { code: 'ENOENT' }, 'no game folder is needed on the other disk');
+
+      await b.rename(game.id, 'Renamed on B');
+      assert.equal((await a.get(game.id)).title, 'Renamed on B');
+      const delivered = await a.recordShelfDelivery(game.id, 'digest-1', true, '2');
+      assert.equal(delivered?.deliveredShelfRevision, '2');
+      assert.equal((await b.get(game.id)).status, 'ready');
+
+      await b.delete(game.id);
+      await assert.rejects(a.get(game.id), { status: 404 });
+      await assert.rejects(a.create({ ...brief, requestId: 'og-first:replicas' }), { status: 410 }, 'a deleted game is not created again');
+    } finally {
+      await handle.close();
+      for (const disk of disks) await rm(disk, { recursive: true, force: true });
+    }
+  });
