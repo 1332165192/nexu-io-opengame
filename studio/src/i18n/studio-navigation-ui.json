@@ -457,7 +457,13 @@
     "Explore Seedance 2.5": "探索 Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "迄今为止能力最强的视频模型！一句话生成电影级4K多镜头大片",
     "Random inspiration": "随机灵感",
-    "Quick start prompts": "快速开始灵感"
+    "Quick start prompts": "快速开始灵感",
+    "Scan to play on phone": "手机扫码直接玩",
+    "Scan with your phone camera to open directly": "打开手机相机扫一扫，立即在手机上试玩",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "我刚用 OpenDesign 做了一个可玩小游戏《{title}》，点开就能直接玩：{url}",
+    "Play my new game made with OpenDesign: {url}": "我刚用 OpenDesign 做了一个可玩小游戏，点开就能直接玩：{url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "我刚用 OpenDesign 做了《{title}》，点开看看：{url}",
+    "Check out what I made with OpenDesign: {url}": "我刚用 OpenDesign 做了一个新作品，点开看看：{url}"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -917,7 +923,13 @@
     "Explore Seedance 2.5": "Seedance 2.5 を見る",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "史上最強の動画モデル！ひとことで映画級4Kマルチショット映像を生成",
     "Random inspiration": "ランダムなアイデア",
-    "Quick start prompts": "クイックスタートの例"
+    "Quick start prompts": "クイックスタートの例",
+    "Scan to play on phone": "スマホでスキャンしてプレイ",
+    "Scan with your phone camera to open directly": "スマホのカメラで読み取るとそのまま遊べます",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "OpenDesign で遊べるミニゲーム「{title}」を作りました。すぐプレイできます：{url}",
+    "Play my new game made with OpenDesign: {url}": "OpenDesign で遊べるミニゲームを作りました。すぐプレイできます：{url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "OpenDesign で「{title}」を作りました。ぜひ見てみてください：{url}",
+    "Check out what I made with OpenDesign: {url}": "OpenDesign で新しい作品を作りました。ぜひ見てみてください：{url}"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1377,7 +1389,13 @@
     "Explore Seedance 2.5": "Seedance 2.5 살펴보기",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "역대 최강의 비디오 모델! 한 문장으로 영화급 4K 멀티샷 영상을 생성하세요",
     "Random inspiration": "랜덤 아이디어",
-    "Quick start prompts": "빠른 시작 프롬프트"
+    "Quick start prompts": "빠른 시작 프롬프트",
+    "Scan to play on phone": "모바일 QR로 바로 플레이",
+    "Scan with your phone camera to open directly": "휴대폰 카메라로 스캔하면 바로 열립니다",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "OpenDesign으로 플레이 가능한 게임 \"{title}\"을 만들었어요. 바로 플레이해 보세요: {url}",
+    "Play my new game made with OpenDesign: {url}": "OpenDesign으로 플레이 가능한 새 게임을 만들었어요. 바로 플레이해 보세요: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "OpenDesign으로 만든 \"{title}\"을 확인해 보세요: {url}",
+    "Check out what I made with OpenDesign: {url}": "OpenDesign으로 만든 새 작품을 확인해 보세요: {url}"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1837,7 +1855,13 @@
     "Explore Seedance 2.5": "Seedance 2.5 entdecken",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "Das bisher leistungsstärkste Videomodell! Erstelle filmreife 4K-Multi-Shot-Videos aus einem einzigen Prompt",
     "Random inspiration": "Zufällige Inspiration",
-    "Quick start prompts": "Schnellstart-Prompts"
+    "Quick start prompts": "Schnellstart-Prompts",
+    "Scan to play on phone": "Auf dem Handy scannen",
+    "Scan with your phone camera to open directly": "Mit der Handykamera scannen, um direkt zu öffnen",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Spiele „{title}“ — ich habe dieses spielbare Spiel mit OpenDesign erstellt: {url}",
+    "Play my new game made with OpenDesign: {url}": "Spiele mein neues Spiel, erstellt mit OpenDesign: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Schau dir „{title}“ an, erstellt mit OpenDesign: {url}",
+    "Check out what I made with OpenDesign: {url}": "Schau dir an, was ich mit OpenDesign erstellt habe: {url}"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2297,7 +2321,13 @@
     "Explore Seedance 2.5": "Explorer Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "Le modèle vidéo le plus puissant à ce jour ! Générez des films 4K multi-plans en une seule phrase",
     "Random inspiration": "Inspiration aléatoire",
-    "Quick start prompts": "Idées de démarrage rapide"
+    "Quick start prompts": "Idées de démarrage rapide",
+    "Scan to play on phone": "Scanner sur mobile",
+    "Scan with your phone camera to open directly": "Scannez avec votre téléphone pour ouvrir directement",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Jouez à « {title} » — j’ai créé ce jeu jouable avec OpenDesign : {url}",
+    "Play my new game made with OpenDesign: {url}": "Jouez à mon nouveau jeu créé avec OpenDesign : {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Découvrez « {title} » créé avec OpenDesign : {url}",
+    "Check out what I made with OpenDesign: {url}": "Découvrez ce que j’ai créé avec OpenDesign : {url}"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2757,7 +2787,13 @@
     "Explore Seedance 2.5": "Открыть Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "Самая мощная видеомодель на сегодня! Создавайте кинематографичные 4K-ролики из одной фразы",
     "Random inspiration": "Случайная идея",
-    "Quick start prompts": "Быстрые идеи для старта"
+    "Quick start prompts": "Быстрые идеи для старта",
+    "Scan to play on phone": "Открыть на телефоне по QR",
+    "Scan with your phone camera to open directly": "Наведите камеру телефона, чтобы сразу запустить",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Сыграйте в «{title}» — я сделал эту игру в OpenDesign: {url}",
+    "Play my new game made with OpenDesign: {url}": "Сыграйте в мою новую игру, созданную в OpenDesign: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Посмотрите «{title}», создано в OpenDesign: {url}",
+    "Check out what I made with OpenDesign: {url}": "Посмотрите, что я создал в OpenDesign: {url}"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3217,7 +3253,13 @@
     "Explore Seedance 2.5": "Explorar Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "¡El modelo de video más potente hasta ahora! Genera películas 4K multicámara con un solo prompt",
     "Random inspiration": "Inspiración aleatoria",
-    "Quick start prompts": "Ideas de inicio rápido"
+    "Quick start prompts": "Ideas de inicio rápido",
+    "Scan to play on phone": "Escanear en el móvil",
+    "Scan with your phone camera to open directly": "Escanea con la cámara del móvil para abrir al instante",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Juega a \"{title}\" — creé este juego jugable con OpenDesign: {url}",
+    "Play my new game made with OpenDesign: {url}": "Juega a mi nuevo juego creado con OpenDesign: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Mira \"{title}\", creado con OpenDesign: {url}",
+    "Check out what I made with OpenDesign: {url}": "Mira lo que creé con OpenDesign: {url}"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3677,7 +3719,13 @@
     "Explore Seedance 2.5": "Explorar Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "O modelo de vídeo mais poderoso até hoje! Gere filmes 4K multicâmera a partir de um único prompt",
     "Random inspiration": "Inspiração aleatória",
-    "Quick start prompts": "Ideias de início rápido"
+    "Quick start prompts": "Ideias de início rápido",
+    "Scan to play on phone": "Escanear no celular",
+    "Scan with your phone camera to open directly": "Aponte a câmera do celular para abrir na hora",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Jogue \"{title}\" — criei este jogo jogável com o OpenDesign: {url}",
+    "Play my new game made with OpenDesign: {url}": "Jogue meu novo jogo criado com o OpenDesign: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Confira \"{title}\", criado com o OpenDesign: {url}",
+    "Check out what I made with OpenDesign: {url}": "Confira o que eu criei com o OpenDesign: {url}"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -4137,7 +4185,13 @@
     "Explore Seedance 2.5": "Esplora Seedance 2.5",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "Il modello video più potente di sempre! Genera film 4K multi-inquadratura con un solo prompt",
     "Random inspiration": "Ispirazione casuale",
-    "Quick start prompts": "Spunti rapidi"
+    "Quick start prompts": "Spunti rapidi",
+    "Scan to play on phone": "Scansiona su telefono",
+    "Scan with your phone camera to open directly": "Inquadra con la fotocamera per aprire subito",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "Gioca a \"{title}\" — ho creato questo gioco giocabile con OpenDesign: {url}",
+    "Play my new game made with OpenDesign: {url}": "Gioca al mio nuovo gioco creato con OpenDesign: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "Dai un’occhiata a \"{title}\", creato con OpenDesign: {url}",
+    "Check out what I made with OpenDesign: {url}": "Dai un’occhiata a ciò che ho creato con OpenDesign: {url}"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4597,6 +4651,12 @@
     "Explore Seedance 2.5": "Seedance 2.5’i keşfet",
     "The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt": "Şimdiye kadarki en güçlü video modeli! Tek bir istemle sinematik 4K çok çekimli filmler üretin",
     "Random inspiration": "Rastgele ilham",
-    "Quick start prompts": "Hızlı başlangıç fikirleri"
+    "Quick start prompts": "Hızlı başlangıç fikirleri",
+    "Scan to play on phone": "Telefonda QR ile oyna",
+    "Scan with your phone camera to open directly": "Doğrudan açmak için telefon kamerasıyla tarayın",
+    "Play \"{title}\" — I made this playable game with OpenDesign: {url}": "\"{title}\" oyununu oyna — bunu OpenDesign ile yaptım: {url}",
+    "Play my new game made with OpenDesign: {url}": "OpenDesign ile yaptığım yeni oyunu oyna: {url}",
+    "Check out \"{title}\" made with OpenDesign: {url}": "OpenDesign ile yaptığım \"{title}\" çalışmasına göz at: {url}",
+    "Check out what I made with OpenDesign: {url}": "OpenDesign ile yaptığım çalışmaya göz at: {url}"
   }
 }
