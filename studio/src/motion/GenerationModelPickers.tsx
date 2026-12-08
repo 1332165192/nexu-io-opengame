@@ -152,9 +152,9 @@ export function GenerationModelPickers({ models, preferred, modelHeading, disabl
 /**
  * Studio creation: choose the provider, then one of its models. Providers needing setup keep their configuration action.
  */
-export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, appearance = 'standard', layout = 'default', active = true, popupClassName }: {
+export function CreationModelPicker({ models, providers, selected, providerHeading, providerNotice, modelHeading, disabled, onChoose, onManageProviders, onConfigureProvider, accountPrompt, hideProvider = false, appearance = 'standard', layout = 'default', active = true, popupClassName }: {
   models: Model[]; providers: ProviderState[]; selected?: Model; providerHeading?: ReactNode; providerNotice?: ReactNode; modelHeading: ReactNode; disabled: boolean;
-  accountPrompt?: 'sign-in' | 'upgrade'; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-hero' | 'dock'; active?: boolean; popupClassName?: string;
+  accountPrompt?: 'sign-in' | 'upgrade'; hideProvider?: boolean; onChoose: (id: string) => void; onManageProviders?: () => void; onConfigureProvider?: (providerId: string) => void; appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-hero' | 'dock'; active?: boolean; popupClassName?: string;
 }) {
   const { t } = useI18n();
   const boxed = appearance === 'boxed';
@@ -397,7 +397,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
       <RemixIcon name="arrow-right-s-line" size={14} />
     </Button>;
 
-    const heroSpecs = [durRange, maxRes, currentProvider ? providerName(currentProvider) : undefined].filter((spec): spec is string => Boolean(spec));
+    const heroSpecs = [durRange, maxRes, !hideProvider && currentProvider ? providerName(currentProvider) : undefined].filter((spec): spec is string => Boolean(spec));
     const heroVisual = videoHeroVisual(selected);
     return <div className="om-hero-model-wrap" data-account-guide={accountLabel ? true : undefined}>
       <div className="om-hero-model-card">
@@ -451,7 +451,7 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
               })}
             </div>
           </Popover>
-          {currentProvider && heroProviderTrigger && (
+          {!hideProvider && currentProvider && heroProviderTrigger && (
             <div className="om-hero-provider-row">
               <Popover side="right" align="start" open={open === 'provider'} onOpenChange={openChange('provider')}
                 aria-label={t('Provider')} tooltip={providerName(currentProvider)} className={popupClass} renderPanel={menuPanel}
@@ -493,12 +493,12 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   if (isDock) {
     return <div className="om-dock-model-pickers" data-account-guide={accountLabel ? true : undefined}>
       {modelPicker}
-      {providerPicker}
+      {!hideProvider && providerPicker}
     </div>;
   }
 
-  return <div className="om-generation-pickers" data-paired data-account-guide={accountLabel ? true : undefined}>
-    <div className="om-generation-picker">{providerHeading ?? <span className="om-eyebrow">{t('Provider')}</span>}{providerPicker}</div>
+  return <div className="om-generation-pickers" data-paired={!hideProvider || undefined} data-account-guide={accountLabel ? true : undefined}>
+    {!hideProvider && <div className="om-generation-picker">{providerHeading ?? <span className="om-eyebrow">{t('Provider')}</span>}{providerPicker}</div>}
     {providerNotice}
     <div className="om-generation-picker">{modelHeading}{modelPicker}</div>
   </div>;

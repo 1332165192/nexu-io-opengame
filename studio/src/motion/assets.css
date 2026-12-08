@@ -1235,11 +1235,11 @@
 .om-gen-filter-popover {
   --ea-canvas: color-mix(in srgb, var(--motion-creation-home-accent-ink) 14%, var(--motion-bg));
   --ea-surface: color-mix(in srgb, var(--motion-creation-home-accent-ink) 22%, var(--motion-panel));
-  --ea-card: color-mix(in srgb, var(--motion-creation-home-accent-ink) 26%, var(--motion-raised));
-  --ea-card-hover: color-mix(in srgb, var(--motion-creation-home-design-glow) 12%, var(--ea-card));
+  --ea-card: color-mix(in srgb, var(--motion-creation-home-design-glow) 6%, color-mix(in srgb, var(--motion-creation-home-accent-ink) 24%, var(--motion-raised)));
+  --ea-card-hover: color-mix(in srgb, var(--motion-creation-home-design-glow) 14%, var(--ea-card));
   --ea-pill: color-mix(in srgb, var(--motion-creation-home-accent-ink) 20%, var(--motion-raised));
-  --ea-border: color-mix(in srgb, var(--motion-creation-home-design-glow) 18%, var(--motion-border-subtle));
-  --ea-border-strong: color-mix(in srgb, var(--motion-creation-home-design-glow) 34%, var(--motion-border-strong));
+  --ea-border: color-mix(in srgb, var(--motion-creation-home-design-glow) 25%, var(--motion-border-subtle));
+  --ea-border-strong: color-mix(in srgb, var(--motion-creation-home-design-glow) 44%, var(--motion-border-strong));
   --ea-accent-soft: color-mix(in srgb, var(--motion-creation-home-accent) 14%, var(--ea-surface));
   --ea-accent-border: color-mix(in srgb, var(--motion-creation-home-accent) 46%, var(--ea-border));
 }
@@ -1440,12 +1440,17 @@
   white-space: nowrap;
 }
 
-/* Video Studio compact left sidebar */
+/* Video Studio compact left sidebar (Strengthened frame & cards so left workbench leads cleanly) */
 .om-video-sidebar-composer {
   padding: var(--motion-space-12);
   gap: var(--motion-space-10);
-  background: var(--ea-canvas, var(--motion-bg));
-  border-inline-end: 1px solid var(--ea-border, var(--motion-border-subtle));
+  background: color-mix(in srgb, var(--ea-surface, var(--motion-panel)) 42%, var(--ea-canvas, var(--motion-bg)));
+  border-inline-end: 1px solid var(--ea-border-strong, var(--motion-border));
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--motion-overlay-ink) 6%, transparent), var(--motion-shadow-lg);
+}
+[data-theme="paper"] .om-video-sidebar-composer {
+  background: var(--motion-bg);
+  box-shadow: var(--motion-shadow-sm);
 }
 .om-video-sidebar-composer .om-asset-direct-scroll {
   gap: var(--motion-space-10);
@@ -1463,6 +1468,7 @@
   border-radius: var(--motion-radius-step-14);
   background: var(--ea-card, var(--motion-raised));
   border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 10%, transparent), var(--motion-shadow-sm);
   overflow: hidden;
   display: grid;
 }
@@ -1748,6 +1754,7 @@ video.om-hero-model-art {
   border-radius: var(--motion-radius-step-14);
   background: var(--ea-card, var(--motion-raised));
   border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 9%, transparent), var(--motion-shadow-xs);
   display: grid;
   gap: var(--motion-space-8);
 }
@@ -2018,6 +2025,7 @@ video.om-hero-model-art {
   border-radius: var(--motion-radius-step-14);
   background: var(--ea-card, var(--motion-raised));
   border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 9%, transparent), var(--motion-shadow-xs);
   display: grid;
   gap: var(--motion-space-6);
   transition: border-color var(--motion-duration-fast) ease;
@@ -2088,19 +2096,42 @@ video.om-hero-model-art {
   flex: none;
 }
 
-/* Video Compact 4-Item Inline Parameter Strip */
+/* Video Compact Unified Parameter Card (Inline Strip + Batch Size Row) */
 .om-video-param-section {
   display: grid;
   gap: var(--motion-space-6);
+}
+.om-video-param-card {
+  border-radius: var(--motion-radius-step-14);
+  background: var(--ea-card, var(--motion-raised));
+  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 9%, transparent), var(--motion-shadow-xs);
+  overflow: hidden;
+  display: grid;
 }
 .om-video-param-strip {
   display: flex;
   align-items: center;
   gap: var(--motion-space-4);
   padding: var(--motion-space-4);
-  border-radius: var(--motion-radius-xl);
-  background: var(--ea-card, var(--motion-raised));
-  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+}
+.om-video-batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-6) var(--motion-space-10);
+  border-top: 1px solid var(--ea-border, var(--motion-border-subtle));
+}
+.om-video-batch-label {
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  color: var(--motion-text);
+}
+.om-video-batch-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-4);
 }
 :root[data-motion-ui][data-motion-studio] .om-video-param-strip .om-strip-pill,
 :root[data-motion-ui][data-motion-studio] .om-video-param-strip .om-strip-pill[data-form-control="boxed"] {
@@ -2143,7 +2174,7 @@ video.om-hero-model-art {
   background: var(--ea-surface, var(--motion-panel));
 }
 
-/* Video Studio 3-Step Storyboard (Depth-of-Field Softly Receded at Rest so Left Generation Panel Leads, Wakes Crisply on Hover) */
+/* Video Studio 3-Step Storyboard (Subtle Smoked-Glass Cards with Top-to-Bottom Clarity Gradient) */
 .om-video-steps-stage {
   position: relative;
   isolation: isolate;
@@ -2154,24 +2185,19 @@ video.om-hero-model-art {
   display: grid;
   justify-items: center;
   gap: var(--motion-space-20);
-  opacity: 0.78;
-  filter: blur(0.6px) saturate(0.78) brightness(0.86);
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out),
-    filter var(--motion-duration-normal) var(--motion-ease-out);
+  opacity: 0.88;
+  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
 }
 .om-video-steps-stage:hover,
 .om-video-steps-stage:focus-within {
   opacity: 1;
-  filter: blur(0px) saturate(1) brightness(1);
 }
 [data-theme="paper"] .om-video-steps-stage {
-  opacity: 0.88;
-  filter: saturate(0.86);
+  opacity: 0.92;
 }
 [data-theme="paper"] .om-video-steps-stage:hover,
 [data-theme="paper"] .om-video-steps-stage:focus-within {
   opacity: 1;
-  filter: none;
 }
 .om-video-steps-stage::before {
   content: '';
@@ -2182,30 +2208,9 @@ video.om-hero-model-art {
   pointer-events: none;
   background: radial-gradient(
     ellipse 64% 72% at 50% 0%,
-    color-mix(in srgb, var(--motion-creation-home-design-glow) 9%, transparent) 0%,
+    color-mix(in srgb, var(--motion-creation-home-design-glow) 8%, transparent) 0%,
     transparent 74%
   );
-}
-.om-video-steps-stage::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse 84% 78% at 50% 46%,
-    transparent 50%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 42%, transparent) 84%,
-    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 78%, transparent) 100%
-  );
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
-}
-.om-video-steps-stage:hover::after,
-.om-video-steps-stage:focus-within::after {
-  opacity: 0.2;
-}
-[data-theme="paper"] .om-video-steps-stage::after {
-  display: none;
 }
 [data-theme="paper"] .om-video-steps-stage::before {
   background: radial-gradient(
@@ -2292,8 +2297,31 @@ video.om-hero-model-art {
   gap: var(--motion-space-12);
   padding: var(--motion-space-14);
   border-radius: var(--motion-radius-step-18);
-  background: var(--ea-surface, var(--motion-panel));
-  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--motion-overlay-ink) 5%, var(--ea-surface, var(--motion-panel))) 0%,
+    color-mix(in srgb, var(--motion-neutral-n11) 82%, var(--ea-surface, var(--motion-panel))) 36%,
+    color-mix(in srgb, var(--motion-neutral-n11) 94%, var(--ea-canvas, var(--motion-bg))) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--motion-overlay-ink) 10%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent),
+    inset 1px 0 0 color-mix(in srgb, var(--motion-overlay-ink) 5%, transparent),
+    var(--motion-shadow-md);
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+}
+.om-video-step-card:hover {
+  border-color: color-mix(in srgb, var(--motion-overlay-ink) 18%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 20%, transparent),
+    inset 1px 0 0 color-mix(in srgb, var(--motion-overlay-ink) 8%, transparent),
+    var(--motion-shadow-lg);
+}
+[data-theme="paper"] .om-video-step-card {
+  background: var(--motion-panel);
+  border-color: var(--motion-border-subtle);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--motion-overlay-ink) 60%, transparent), var(--motion-shadow-xs);
 }
 .om-video-step-card[data-glass="true"] {
   background: linear-gradient(
@@ -2350,10 +2378,40 @@ video.om-hero-model-art {
   position: relative;
   border-radius: var(--motion-radius-xl);
   background: var(--ea-canvas, var(--motion-inset));
-  border: 1px solid var(--ea-border, var(--motion-border-subtle));
+  border: 1px solid color-mix(in srgb, var(--motion-overlay-ink) 9%, transparent);
   overflow: hidden;
   display: grid;
   place-items: center;
+}
+/* Delicate Top-to-Bottom Glass Clarity Gradient across all 3 cards (Softer top -> clearer bottom, eases on hover) */
+.om-video-step-visual::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--motion-overlay-ink) 8%, color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 68%, transparent)) 0%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 42%, transparent) 30%,
+    color-mix(in srgb, var(--ea-canvas, var(--motion-bg)) 12%, transparent) 56%,
+    transparent 78%
+  );
+  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
+}
+.om-video-step-card:hover .om-video-step-visual::after {
+  opacity: 0.22;
+}
+[data-theme="paper"] .om-video-step-visual {
+  border-color: var(--motion-border-subtle);
+}
+[data-theme="paper"] .om-video-step-visual::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--motion-bg) 52%, transparent) 0%,
+    color-mix(in srgb, var(--motion-bg) 18%, transparent) 38%,
+    transparent 74%
+  );
 }
 .om-step-media-stack {
   position: relative;
@@ -2441,7 +2499,7 @@ video.om-hero-model-art {
 .om-step-cap-row {
   position: absolute;
   inset: auto var(--motion-space-8) var(--motion-space-8) var(--motion-space-8);
-  z-index: 4;
+  z-index: 6;
   display: flex;
   justify-content: center;
   gap: var(--motion-space-6);
@@ -2699,6 +2757,7 @@ video.om-step-output-art {
   left: var(--motion-space-10);
   right: var(--motion-space-10);
   bottom: var(--motion-space-10);
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;

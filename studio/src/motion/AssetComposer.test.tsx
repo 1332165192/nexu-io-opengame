@@ -2809,3 +2809,89 @@ it('swaps first and end frames, shows @1/@2 reference indices, and filters video
   expect(filteredOptions).toHaveLength(1);
   expect(filteredOptions[0]).toContain('Magi-2');
 });
+
+it('hides Provider picker on unified cloud gateway and dispatches parallel batch jobs for image and video studios', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const videoModel: Model = {
+    id: 'opendesign:doubao-seedance-2-5-260628',
+    provider: 'opendesign',
+    modelId: 'doubao-seedance-2-5-260628',
+    label: 'Seedance 2.5',
+    modality: 'video',
+    mode: 'text-to-video',
+    source: 'live',
+    generationOptions: {
+      delivery: 'provider',
+      fields: [
+        { key: 'duration', label: 'Duration', kind: 'number', min: 4, max: 30, default: 5 },
+        { key: 'ratio', label: 'Aspect ratio', kind: 'choice', presentation: 'ratio', choices: [{ value: '16:9', label: '16:9' }], default: '16:9' },
+        { key: 'resolution', label: 'Resolution', kind: 'choice', choices: [{ value: '1080p', label: '1080p' }], default: '1080p' },
+      ],
+    },
+  };
+  const imageModel: Model = {
+    id: 'opendesign:nano-banana-2-1',
+    provider: 'opendesign',
+    modelId: 'nano-banana-2-1',
+    label: 'Nano Banana 2.1',
+    modality: 'image',
+    mode: 'text-to-image',
+    source: 'live',
+    generationOptions: {
+      delivery: 'provider',
+      fields: [
+        { key: 'aspect_ratio', label: 'Aspect ratio', kind: 'choice', presentation: 'ratio', choices: [{ value: '1:1', label: '1:1' }, { value: '16:9', label: '16:9' }], default: '1:1' },
+        { key: 'resolution', label: 'Resolution', kind: 'choice', choices: [{ value: '2K', label: '2K' }], default: '2K' },
+      ],
+    },
+  };
+
+  // Cloud gateway hides Provider row in Video Sidebar and supports 1..4 batch dispatch.
+  const onCreated = vi.fn();
+  generate.mockResolvedValue({ job: { id: 'batch-job-video' } });
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onCreated={onCreated}
+    draft={{ ...props.draft, modality: 'video', prompt: 'Emerald neon orbit shot' }}
+    studio={{
+      catalog: { catalog: { models: [videoModel], status: { routes: {}, providers: [unifiedCloudProvider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+      chooseModel: vi.fn(), remember: vi.fn(),
+      destination: mediaEditorDestination('text-to-video', videoModel.id),
+    }}
+  />));
+
+  expect(container.querySelector('.om-hero-provider-row')).toBeNull();
+  expect(container.querySelector('button[aria-label="Provider"]')).toBeNull();
+  const videoBatch = container.querySelector('[role="group"][aria-label="Batch size"]')!;
+  expect(videoBatch).not.toBeNull();
+  expect(videoBatch.textContent).toContain('1/4');
+  await act(async () => videoBatch.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!.click());
+  expect(videoBatch.textContent).toContain('2/4');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!.click());
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(onCreated).toHaveBeenCalledTimes(2);
+
+  // Cloud gateway also hides Provider trigger in Image Dock and exposes 1..4 batch stepper.
+  generate.mockReset();
+  generate.mockResolvedValue({ job: { id: 'batch-job-image' } });
+  onCreated.mockReset();
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onCreated={onCreated}
+    draft={{ ...props.draft, modality: 'image', prompt: 'Sculpted emerald glass sculpture' }}
+    studio={{
+      catalog: { catalog: { models: [imageModel], status: { routes: {}, providers: [unifiedCloudProvider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+      chooseModel: vi.fn(), remember: vi.fn(),
+      destination: mediaEditorDestination('text-to-image', imageModel.id),
+    }}
+  />));
+
+  expect(container.querySelector('button[aria-label="Provider"]')).toBeNull();
+  const imageBatch = container.querySelector('.om-dock-stepper[aria-label="Batch size"]')!;
+  expect(imageBatch).not.toBeNull();
+  await act(async () => imageBatch.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!.click());
+  expect(imageBatch.textContent).toContain('2/4');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!.click());
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(onCreated).toHaveBeenCalledTimes(2);
+});

@@ -139,13 +139,18 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
     return scene?.id === 'image-to-video' ? 'frames' : 'reference';
   });
   const [mentionOpen, setMentionOpen] = useState(false);
+  const [batchCount, setBatchCount] = useState(1);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     dragDepth.current = 0;
     setDraggingFiles(false);
     setVideoMediaMode(scene?.id === 'image-to-video' ? 'frames' : 'reference');
     setMentionOpen(false);
+    setBatchCount(1);
   }, [scene?.id]);
+  useEffect(() => {
+    if (draft.target) setBatchCount(1);
+  }, [draft.target]);
   useEffect(() => {
     const currentSceneId = scene?.id;
     const currentRefCount = draft.references.length;
@@ -370,16 +375,49 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                 ...(maximumReferences > 1 && (draft.references.length > 1 || r.reference.role === 'reference') ? { role: 'reference' as const } : {}),
               })))
         : draft.references.map(r => r.reference);
-      const result = await assetRequest<{ job: GenerationJob }>({ action: 'generate', requestId: crypto.randomUUID(), modality: draft.modality, prompt, model: selected.id, mode: selected.mode, parameters: submittedParameters,
+      const nativeCountField = ((draft.references.length > 0 ? generationOptions(selected, true) : undefined) ?? selected.generationOptions)?.fields.find(field => field.presentation === 'count');
+      const runCount = !nativeCountField && !draft.target && (isDock || isVideoSidebar)
+        ? Math.max(1, Math.min(4, batchCount))
+        : 1;
+      const baseRequest = {
+        action: 'generate' as const,
+        modality: draft.modality,
+        prompt,
+        model: selected.id,
+        mode: selected.mode,
+        parameters: submittedParameters,
         ...(submittedCapabilityId ? { capabilityId: submittedCapabilityId } : {}),
         ...(Object.keys(effectiveCapabilityOptions).length ? { capabilityOptions: effectiveCapabilityOptions } : {}),
-        ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: submittedReferences });
-      if (mounted.current) {
-        // Keep the text-to-video ratio in the editor while the submitted video follows its first frame.
-        setDraft(current => current === draft ? { ...current, model: selected.id, parameters: { ...parameters.values, ...parsed } } : current);
-        onCreated(result.job);
+        ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}),
+        references: submittedReferences,
+      };
+      if (runCount <= 1) {
+        const result = await assetRequest<{ job: GenerationJob }>({ ...baseRequest, requestId: crypto.randomUUID() });
+        if (mounted.current) {
+          // Keep the text-to-video ratio in the editor while the submitted video follows its first frame.
+          setDraft(current => current === draft ? { ...current, model: selected.id, parameters: { ...parameters.values, ...parsed } } : current);
+          onCreated(result.job);
+        }
+        tracking.reportAssetGenerationSubmit(draft.modality, 'success', draft.references.length, Boolean(draft.target), studioContext);
+      } else {
+        const settled = await Promise.allSettled(
+          Array.from({ length: runCount }, () => assetRequest<{ job: GenerationJob }>({ ...baseRequest, requestId: crypto.randomUUID() })),
+        );
+        const createdJobs = settled
+          .filter((item): item is PromiseFulfilledResult<{ job: GenerationJob }> => item.status === 'fulfilled')
+          .map(item => item.value.job);
+        const firstFailure = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected')?.reason;
+        if (createdJobs.length > 0) {
+          if (mounted.current) {
+            setDraft(current => current === draft ? { ...current, model: selected.id, parameters: { ...parameters.values, ...parsed } } : current);
+            for (const job of createdJobs) onCreated(job);
+            if (firstFailure) onError((firstFailure as Error).message);
+          }
+          tracking.reportAssetGenerationSubmit(draft.modality, 'success', draft.references.length, Boolean(draft.target), studioContext);
+        } else if (firstFailure) {
+          throw firstFailure;
+        }
       }
-      tracking.reportAssetGenerationSubmit(draft.modality, 'success', draft.references.length, Boolean(draft.target), studioContext);
     } catch (error) {
       tracking.reportAssetGenerationSubmit(draft.modality, 'failure', draft.references.length, Boolean(draft.target), studioContext);
       const gate = detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string });
@@ -564,6 +602,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   const pickerLayout = isVideoSidebar ? 'video-hero' : isDock ? 'dock' : 'default';
   const modelPicker = gateway && !failed && !cloudModelsUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
     ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance} layout={pickerLayout} active={active}
+      hideProvider={unifiedCloudOnly}
       accountPrompt={accountPrompt} providerNotice={isDock ? undefined : providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />
     : <GenerationModelPickers models={choices} preferred={preferred} modelHeading={modelHeading} disabled={busy} onChoose={chooseModel} />) : <>
     {!isDock && modelHeading}
@@ -577,9 +616,12 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   </>;
   const modelNotice = unknownReferences || cloudModelMissing ? <p className="om-muted" role="status">{unknownReferences && t('Image editing capability is unknown. Sync models to check reference support.')} <Button variant="ghost" className="om-button h-auto" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button></p> : selected && draft.references.length > 0 && <p className="om-muted">{t(maximumReferences ? draft.modality === 'video' ? (maximumReferences > 1 ? 'Supports first & end frames or up to {count} reference images.' : 'This video model uses one image as its first frame.') : 'This model edits up to {count} image references.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.', { count: maximumReferences })}</p>;
   const parametersLayout = isVideoSidebar ? 'video-strip' : isDock ? 'image-dock' : 'default';
+  const showStudioBatch = !draft.target && (isDock || isVideoSidebar);
   const generationSettings = parameterModel && <GenerationParameters key={parameterKey} model={parameterModel} draft={parameters}
     defaultValues={activeDefaultValues} appearance={formAppearance} layout={parametersLayout} popupClassName={formPopupClass}
     hasInputImage={draft.references.length > 0} hidden={Object.keys(featureRule?.parameters ?? {})}
+    batchCount={showStudioBatch ? batchCount : undefined}
+    onBatchCountChange={showStudioBatch ? setBatchCount : undefined}
     isLockedResolution={isLockedHighRes}
     onSwitchRatioModel={switchToMultiRatioModel}
     onLockedResolutionClick={(_val, labelText) => {

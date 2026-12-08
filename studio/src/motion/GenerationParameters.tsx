@@ -249,9 +249,11 @@ function RatioGlyph({ label, size = 14 }: { label: string; size?: number }) {
 }
 
 /** `hidden` fields are set by the feature itself, so they are not offered as choices. */
-export function GenerationParameters({ model, draft, defaultValues, hasInputImage = false, hidden = [], appearance = 'standard', layout = 'default', popupClassName, isLockedResolution, onLockedResolutionClick, onSwitchRatioModel, onChange }: {
+export function GenerationParameters({ model, draft, defaultValues, hasInputImage = false, hidden = [], appearance = 'standard', layout = 'default', popupClassName, batchCount, onBatchCountChange, isLockedResolution, onLockedResolutionClick, onSwitchRatioModel, onChange }: {
   model: Model; draft: ParameterDraft; defaultValues?: Record<string, unknown>; hasInputImage?: boolean; hidden?: readonly string[];
   appearance?: 'standard' | 'boxed'; layout?: 'default' | 'video-strip' | 'image-dock'; popupClassName?: string;
+  batchCount?: number;
+  onBatchCountChange?: (next: number) => void;
   isLockedResolution?: (value: string) => boolean;
   onLockedResolutionClick?: (value: string, label: string) => void;
   onSwitchRatioModel?: () => void;
@@ -543,88 +545,102 @@ export function GenerationParameters({ model, draft, defaultValues, hasInputImag
 
   if (isVideoStrip) {
     const showVideoStrip = hasQuickCards || inputImageRatio;
-    const showExtraRow = (remainingFields.length > 0 && showSettingsPopover) || Boolean(count);
-    if (!showVideoStrip && !showExtraRow) return null;
+    const hasVideoBatch = Boolean(count || onBatchCountChange);
+    const videoBatchMax = count?.max ?? 4;
+    const videoBatchVal = count ? Number(value(count) ?? 1) : Math.max(1, Math.min(videoBatchMax, batchCount ?? 1));
+    const setVideoBatch = (next: number) => {
+      const clamped = Math.max(1, Math.min(videoBatchMax, next));
+      if (count) set(count, clamped);
+      else onBatchCountChange?.(clamped);
+    };
+    const showExtraRow = remainingFields.length > 0 && showSettingsPopover;
+    if (!showVideoStrip && !hasVideoBatch && !showExtraRow) return null;
     return <div className="om-video-param-section">
-      {showVideoStrip && (
-        <div className="om-video-param-strip" role="group" aria-label={settingsLabel}>
-          {durationField && (
-            <Popover side="right" align="start" aria-label={t('Duration')} className={cn('om-duration-popover', popupClassName)}
-              open={openPopover === 'quick:duration'} onOpenChange={popoverOpenChange('quick:duration')}
-              trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Duration')} data-form-control={boxed ? 'boxed' : undefined}>
-                <RemixIcon name="time-line" size={13} /><span>{label(durationField)}</span>
-              </Button>}>
-              <div className="om-creation-row">
-                <strong>{t('Duration')}</strong>
-                {Object.hasOwn(draft.values, durationField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(durationField, undefined)}>{t('Reset')}</Button>}
-              </div>
-              <DurationControl field={durationField} boxed={boxed} currentValue={typeof value(durationField) === 'number' ? value(durationField) as number : undefined}
-                onCommit={v => set(durationField, v)} />
-            </Popover>
+      {(showVideoStrip || hasVideoBatch) && (
+        <div className="om-video-param-card">
+          {showVideoStrip && (
+            <div className="om-video-param-strip" role="group" aria-label={settingsLabel}>
+              {durationField && (
+                <Popover side="right" align="start" aria-label={t('Duration')} className={cn('om-duration-popover', popupClassName)}
+                  open={openPopover === 'quick:duration'} onOpenChange={popoverOpenChange('quick:duration')}
+                  trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Duration')} data-form-control={boxed ? 'boxed' : undefined}>
+                    <RemixIcon name="time-line" size={13} /><span>{label(durationField)}</span>
+                  </Button>}>
+                  <div className="om-creation-row">
+                    <strong>{t('Duration')}</strong>
+                    {Object.hasOwn(draft.values, durationField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(durationField, undefined)}>{t('Reset')}</Button>}
+                  </div>
+                  <DurationControl field={durationField} boxed={boxed} currentValue={typeof value(durationField) === 'number' ? value(durationField) as number : undefined}
+                    onCommit={v => set(durationField, v)} />
+                </Popover>
+              )}
+              {ratioField ? (
+                <Popover side="right" align="start" aria-label={t('Aspect ratio')} className={cn('om-ratio-popover', popupClassName)}
+                  open={openPopover === 'quick:ratio'} onOpenChange={popoverOpenChange('quick:ratio')}
+                  trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Aspect ratio')} data-form-control={boxed ? 'boxed' : undefined}>
+                    <RatioGlyph label={label(ratioField)} size={13} /><span>{label(ratioField)}</span>
+                  </Button>}>
+                  <div className="om-creation-row">
+                    <strong>{t('Aspect ratio')}</strong>
+                    {Object.hasOwn(draft.values, ratioField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(ratioField, undefined)}>{t('Reset')}</Button>}
+                  </div>
+                  {renderRatioTiles(ratioField, true)}
+                </Popover>
+              ) : inputImageRatio ? (
+                <span className="om-strip-pill om-strip-pill-static" title={t('Aspect ratio follows the first frame.')}>
+                  <RemixIcon name="ruler-line" size={13} /><span>{t('Follows first frame')}</span>
+                </span>
+              ) : null}
+              {resolutionField && (
+                <Popover side="right" align="start" aria-label={t('Resolution')} className={cn('om-vertical-popover', popupClassName)}
+                  open={openPopover === 'quick:resolution'} onOpenChange={popoverOpenChange('quick:resolution')}
+                  trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Resolution')} data-form-control={boxed ? 'boxed' : undefined}>
+                    <span>{label(resolutionField)}</span>
+                  </Button>}>
+                  <div className="om-creation-row">
+                    <strong>{t('Resolution')}</strong>
+                    {Object.hasOwn(draft.values, resolutionField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(resolutionField, undefined)}>{t('Reset')}</Button>}
+                  </div>
+                  {renderVerticalChoices(resolutionField)}
+                </Popover>
+              )}
+              {audioField && (
+                <Button
+                  variant="plain"
+                  role="switch"
+                  aria-label={t('Generate audio')}
+                  aria-checked={Boolean(value(audioField))}
+                  className="om-strip-pill om-strip-audio"
+                  data-active={Boolean(value(audioField)) || undefined}
+                  onClick={() => set(audioField, !value(audioField))}
+                >
+                  <RemixIcon name={value(audioField) ? 'volume-up-line' : 'volume-mute-line'} size={14} />
+                </Button>
+              )}
+              {alwaysOnAudio && (
+                <span className="om-strip-pill om-strip-audio om-strip-pill-static" aria-label={t('Generate audio')} data-active="true" title={t('Generate audio')}>
+                  <RemixIcon name="volume-up-line" size={14} />
+                </span>
+              )}
+            </div>
           )}
-          {ratioField ? (
-            <Popover side="right" align="start" aria-label={t('Aspect ratio')} className={cn('om-ratio-popover', popupClassName)}
-              open={openPopover === 'quick:ratio'} onOpenChange={popoverOpenChange('quick:ratio')}
-              trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Aspect ratio')} data-form-control={boxed ? 'boxed' : undefined}>
-                <RatioGlyph label={label(ratioField)} size={13} /><span>{label(ratioField)}</span>
-              </Button>}>
-              <div className="om-creation-row">
-                <strong>{t('Aspect ratio')}</strong>
-                {Object.hasOwn(draft.values, ratioField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(ratioField, undefined)}>{t('Reset')}</Button>}
+          {hasVideoBatch && (
+            <div className="om-video-batch-row" role="group" aria-label={t('Batch size')}>
+              <span className="om-video-batch-label">{t('Batch size')}</span>
+              <div className="om-video-batch-stepper">
+                <IconButton variant="plain" className="om-dock-stepper-btn" aria-label={t('Previous')} disabled={videoBatchVal <= 1}
+                  onClick={() => setVideoBatch(videoBatchVal - 1)} icon={<span aria-hidden="true">−</span>} />
+                <span className="om-dock-stepper-val">{videoBatchVal}/{videoBatchMax}</span>
+                <IconButton variant="plain" className="om-dock-stepper-btn" aria-label={t('Next')} disabled={videoBatchVal >= videoBatchMax}
+                  onClick={() => setVideoBatch(videoBatchVal + 1)} icon={<RemixIcon name="add-line" size={12} />} />
               </div>
-              {renderRatioTiles(ratioField, true)}
-            </Popover>
-          ) : inputImageRatio ? (
-            <span className="om-strip-pill om-strip-pill-static" title={t('Aspect ratio follows the first frame.')}>
-              <RemixIcon name="ruler-line" size={13} /><span>{t('Follows first frame')}</span>
-            </span>
-          ) : null}
-          {resolutionField && (
-            <Popover side="right" align="start" aria-label={t('Resolution')} className={cn('om-vertical-popover', popupClassName)}
-              open={openPopover === 'quick:resolution'} onOpenChange={popoverOpenChange('quick:resolution')}
-              trigger={<Button variant="plain" className="om-strip-pill" aria-label={t('Resolution')} data-form-control={boxed ? 'boxed' : undefined}>
-                <span>{label(resolutionField)}</span>
-              </Button>}>
-              <div className="om-creation-row">
-                <strong>{t('Resolution')}</strong>
-                {Object.hasOwn(draft.values, resolutionField.key) && <Button variant="plain" className="om-nav-item" onClick={() => set(resolutionField, undefined)}>{t('Reset')}</Button>}
-              </div>
-              {renderVerticalChoices(resolutionField)}
-            </Popover>
-          )}
-          {audioField && (
-            <Button
-              variant="plain"
-              role="switch"
-              aria-label={t('Generate audio')}
-              aria-checked={Boolean(value(audioField))}
-              className="om-strip-pill om-strip-audio"
-              data-active={Boolean(value(audioField)) || undefined}
-              onClick={() => set(audioField, !value(audioField))}
-            >
-              <RemixIcon name={value(audioField) ? 'volume-up-line' : 'volume-mute-line'} size={14} />
-            </Button>
-          )}
-          {alwaysOnAudio && (
-            <span className="om-strip-pill om-strip-audio om-strip-pill-static" aria-label={t('Generate audio')} data-active="true" title={t('Generate audio')}>
-              <RemixIcon name="volume-up-line" size={14} />
-            </span>
+            </div>
           )}
         </div>
       )}
       {showExtraRow && (
         <div className="om-generation-summary-row" data-compact="true">
-          {remainingFields.length > 0 && settingsPopoverNode}
-          {count && <Popover side="right" align="end" aria-label={t('Output count')} className={popupClassName}
-            open={openPopover === 'count'} onOpenChange={popoverOpenChange('count')}
-            trigger={<Button variant="plain" className="om-strip-pill"><RemixIcon name="stack-line" size={14} />×{label(count)}</Button>}>
-            <label className="om-label">{t('Output count')}
-              <div className="om-field" data-form-field={boxed ? 'regular' : undefined}>
-                <input data-form-control={boxed ? 'embedded' : undefined} aria-label={t('Output count')} type="number" min={1} max={count.max} step={1}
-                  value={Number(value(count) ?? 1)} onChange={e => set(count, e.target.value === '' ? undefined : Number(e.target.value))} />
-              </div>
-            </label>
-          </Popover>}
+          {settingsPopoverNode}
         </div>
       )}
     </div>;
@@ -634,8 +650,14 @@ export function GenerationParameters({ model, draft, defaultValues, hasInputImag
     const bgVal = dockBackgroundField ? value(dockBackgroundField) : undefined;
     const bgTransparent = bgVal === 'transparent';
     const bgDisplay = bgTransparent ? t('Transparent') : bgVal === 'opaque' ? t('Opaque') : t('Auto');
-    const countVal = count ? Number(value(count) ?? 1) : 1;
+    const hasDockBatch = Boolean(count || onBatchCountChange);
     const countMax = count?.max ?? 4;
+    const countVal = count ? Number(value(count) ?? 1) : Math.max(1, Math.min(countMax, batchCount ?? 1));
+    const setDockBatch = (next: number) => {
+      const clamped = Math.max(1, Math.min(countMax, next));
+      if (count) set(count, clamped);
+      else onBatchCountChange?.(clamped);
+    };
     return <div className="om-dock-params" role="group" aria-label={settingsLabel}>
       {dockRatioField ? (
         <Popover side="top" align="start" aria-label={t('Aspect ratio')} className={cn('om-vertical-popover', popupClassName)}
@@ -748,13 +770,13 @@ export function GenerationParameters({ model, draft, defaultValues, hasInputImag
         </span>
       )}
 
-      {count && (
-        <div className="om-dock-stepper" role="group" aria-label={t('Output count')}>
+      {hasDockBatch && (
+        <div className="om-dock-stepper" role="group" aria-label={t('Batch size')}>
           <IconButton variant="plain" className="om-dock-stepper-btn" aria-label={t('Previous')} disabled={countVal <= 1}
-            onClick={() => set(count, Math.max(1, countVal - 1))} icon={<span aria-hidden="true">−</span>} />
+            onClick={() => setDockBatch(countVal - 1)} icon={<span aria-hidden="true">−</span>} />
           <span className="om-dock-stepper-val">{countVal}/{countMax}</span>
           <IconButton variant="plain" className="om-dock-stepper-btn" aria-label={t('Next')} disabled={countVal >= countMax}
-            onClick={() => set(count, Math.min(countMax, countVal + 1))} icon={<RemixIcon name="add-line" size={12} />} />
+            onClick={() => setDockBatch(countVal + 1)} icon={<RemixIcon name="add-line" size={12} />} />
         </div>
       )}
 

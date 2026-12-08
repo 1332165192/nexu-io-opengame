@@ -467,7 +467,11 @@
     "Exploding gold powder stage": "金粉爆裂舞台光束",
     "Monolith over misty ocean": "海雾悬空粗野主义巨石",
     "Prismatic magenta fencers": "雾中品红击剑对决",
-    "Suspended silver cameras": "悬吊拉丝银色卡片机"
+    "Suspended silver cameras": "悬吊拉丝银色卡片机",
+    "Case 1": "案例 1",
+    "Case 2": "案例 2",
+    "Case 3": "案例 3",
+    "Batch size": "批量大小"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -606,7 +610,11 @@
     "Continue from last frame": "最終フレームから続編を作成",
     "Extracting last frame…": "最終フレームを抽出中…",
     "Last frame loaded as first frame": "最終フレームを開始フレームに読み込みました",
-    "Could not extract the video last frame.": "動画の最終フレームを抽出できませんでした。"
+    "Could not extract the video last frame.": "動画の最終フレームを抽出できませんでした。",
+    "Case 1": "事例 1",
+    "Case 2": "事例 2",
+    "Case 3": "事例 3",
+    "Batch size": "生成数"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -745,7 +753,11 @@
     "Continue from last frame": "마지막 프레임으로 이어 만들기",
     "Extracting last frame…": "마지막 프레임 추출 중…",
     "Last frame loaded as first frame": "마지막 프레임을 시작 프레임으로 불러왔습니다",
-    "Could not extract the video last frame.": "동영상의 마지막 프레임을 추출할 수 없습니다."
+    "Could not extract the video last frame.": "동영상의 마지막 프레임을 추출할 수 없습니다.",
+    "Case 1": "사례 1",
+    "Case 2": "사례 2",
+    "Case 3": "사례 3",
+    "Batch size": "배치 크기"
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -884,7 +896,11 @@
     "Continue from last frame": "Ab letztem Frame fortsetzen",
     "Extracting last frame…": "Letztes Frame wird extrahiert…",
     "Last frame loaded as first frame": "Letztes Frame als Startframe geladen",
-    "Could not extract the video last frame.": "Das letzte Video-Frame konnte nicht extrahiert werden."
+    "Could not extract the video last frame.": "Das letzte Video-Frame konnte nicht extrahiert werden.",
+    "Case 1": "Beispiel 1",
+    "Case 2": "Beispiel 2",
+    "Case 3": "Beispiel 3",
+    "Batch size": "Anzahl"
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -1023,7 +1039,11 @@
     "Continue from last frame": "Continuer depuis la fin",
     "Extracting last frame…": "Extraction de la dernière image…",
     "Last frame loaded as first frame": "Dernière image chargée comme image de départ",
-    "Could not extract the video last frame.": "Impossible d’extraire la dernière image de la vidéo."
+    "Could not extract the video last frame.": "Impossible d’extraire la dernière image de la vidéo.",
+    "Case 1": "Cas 1",
+    "Case 2": "Cas 2",
+    "Case 3": "Cas 3",
+    "Batch size": "Quantité"
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -1162,7 +1182,11 @@
     "Continue from last frame": "Продолжить с последнего кадра",
     "Extracting last frame…": "Извлекаем последний кадр…",
     "Last frame loaded as first frame": "Последний кадр загружен как первый",
-    "Could not extract the video last frame.": "Не удалось извлечь последний кадр видео."
+    "Could not extract the video last frame.": "Не удалось извлечь последний кадр видео.",
+    "Case 1": "Пример 1",
+    "Case 2": "Пример 2",
+    "Case 3": "Пример 3",
+    "Batch size": "Количество"
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -1301,7 +1325,11 @@
     "Continue from last frame": "Continuar desde el último fotograma",
     "Extracting last frame…": "Extrayendo último fotograma…",
     "Last frame loaded as first frame": "Último fotograma cargado como inicial",
-    "Could not extract the video last frame.": "No se pudo extraer el último fotograma del vídeo."
+    "Could not extract the video last frame.": "No se pudo extraer el último fotograma del vídeo.",
+    "Case 1": "Caso 1",
+    "Case 2": "Caso 2",
+    "Case 3": "Caso 3",
+    "Batch size": "Cantidad"
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -1452,7 +1480,11 @@
     "Exploding gold powder stage": "Explosão de pó dourado no palco",
     "Monolith over misty ocean": "Monólito sobre oceano enevoado",
     "Prismatic magenta fencers": "Duelo de esgrima magenta na névoa",
-    "Suspended silver cameras": "Câmeras compactas prateadas suspensas"
+    "Suspended silver cameras": "Câmeras compactas prateadas suspensas",
+    "Case 1": "Caso 1",
+    "Case 2": "Caso 2",
+    "Case 3": "Caso 3",
+    "Batch size": "Quantidade"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1591,7 +1623,11 @@
     "Continue from last frame": "Continua dall’ultimo fotogramma",
     "Extracting last frame…": "Estrazione ultimo fotogramma…",
     "Last frame loaded as first frame": "Ultimo fotogramma caricato come iniziale",
-    "Could not extract the video last frame.": "Impossibile estrarre l’ultimo fotogramma del video."
+    "Could not extract the video last frame.": "Impossibile estrarre l’ultimo fotogramma del video.",
+    "Case 1": "Caso 1",
+    "Case 2": "Caso 2",
+    "Case 3": "Caso 3",
+    "Batch size": "Quantità"
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1730,6 +1766,10 @@
     "Continue from last frame": "Son kareden devam et",
     "Extracting last frame…": "Son kare çıkarılıyor…",
     "Last frame loaded as first frame": "Son kare ilk kare olarak yüklendi",
-    "Could not extract the video last frame.": "Videonun son karesi çıkarılamadı."
+    "Could not extract the video last frame.": "Videonun son karesi çıkarılamadı.",
+    "Case 1": "Örnek 1",
+    "Case 2": "Örnek 2",
+    "Case 3": "Örnek 3",
+    "Batch size": "Toplu adet"
   }
 }

@@ -55,7 +55,7 @@ interface VideoGuidePreset {
 export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, VideoGuidePreset] = [
   {
     id: 'bullet',
-    tabTitle: '360° Bullet Time',
+    tabTitle: 'Case 1',
     modelBadge: 'Seedance 2.5',
     vfxTag: '360° zero-warp orbit',
     cameraLabel: '360° high-speed bullet-time orbit',
@@ -79,7 +79,7 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   },
   {
     id: 'liquid',
-    tabTitle: 'Zero-G Liquid VFX',
+    tabTitle: 'Case 2',
     modelBadge: 'Wan 2.7',
     vfxTag: 'Zero-G liquid physics',
     cameraLabel: 'High-speed macro push-in & roll',
@@ -103,7 +103,7 @@ export const videoGuidePresets: readonly [VideoGuidePreset, VideoGuidePreset, Vi
   },
   {
     id: 'fpv',
-    tabTitle: 'FPV Drift Action',
+    tabTitle: 'Case 3',
     modelBadge: 'Magi-2',
     vfxTag: 'High-speed particles',
     cameraLabel: 'Low-angle FPV drone chase',
