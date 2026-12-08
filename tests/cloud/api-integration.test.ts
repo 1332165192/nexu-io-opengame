@@ -9,6 +9,7 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
+import { diskGameRecords } from '../../src/services/disk-game-records.ts';
 import { createGameShelfClient, setGameShelfForTesting } from '../../gateway/cloud/shelf/client.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -6627,7 +6628,8 @@ describe('Cloud game publication', () => {
     if (!shelf) setGameShelfForTesting(null);
     t.after(() => setGameShelfForTesting(undefined));
     const origin = 'http://127.0.0.1:4173';
-    const fixture = createApiFixture({ deps: { wechatCiRunner }, config: {
+    // The cloud bridge in these tests is loaded without the database, so it keeps games in the data directory.
+    const fixture = createApiFixture({ deps: { wechatCiRunner, gameRecords: diskGameRecords(dataDir) }, config: {
       WECHAT_CREDENTIAL_ENCRYPTION_KEY: 'test-wechat-credentials'.repeat(2), WECHAT_EGRESS_IP: '192.0.2.20',
       APP_DATA_DIR: dataDir, AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: origin, APP_GAME_PREVIEW_ORIGIN: preview,
     } });

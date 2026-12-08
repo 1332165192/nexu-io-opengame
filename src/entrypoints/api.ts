@@ -156,6 +156,9 @@ import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
+import { createPgGameStores } from '../services/game-stores.ts';
+import type { GameReadersByOwner } from '../contracts/game-store.ts';
+import { diskGameRecords } from '../services/disk-game-records.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
 import { WechatPublishStore } from '../services/wechat-publish-store.ts';
@@ -612,8 +615,8 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
  * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
  * picked up without waiting for a request (OPEND-6259). With the database, turn holds, Pilot grants, conversations,
- * Agent preferences and upload records are kept in PostgreSQL so every replica sees them (OPEND-6399). The first
- * call decides.
+ * Agent preferences, upload records and, with Shelf, game metadata are kept in PostgreSQL so every replica sees them
+ * (OPEND-6399). The first call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
@@ -654,6 +657,8 @@ export function loadCloudBridge(config: Pick<AppConfig,
             }, { holder: PROCESS_TURN_HOLDER }),
             // The same holder: a turn's save checks that this process still holds the turn.
             conversations: createPgConversationStores(db, { holder: PROCESS_TURN_HOLDER }),
+            // Used with Shelf only; `cloudGameRecords` reads the same games for play, publish and search.
+            games: createPgGameStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -711,6 +716,11 @@ export interface CreateApiAppDeps {
   readonly gamePublicationStore?: GamePublicationStore;
   readonly publishApprovalStore?: PublishApprovalStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
+  /**
+   * Where play, publishing and search read people's games; defaults to PostgreSQL with Shelf, as the cloud bridge
+   * loaded with the database keeps them, and to the data directory without Shelf (OPEND-6399).
+   */
+  readonly gameRecords?: GameReadersByOwner;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
   /** Library files in Shelf; defaults to the process Shelf client (OPEND-6234). */
@@ -2582,9 +2592,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
   const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
+  // With Shelf, game metadata is in PostgreSQL, where the cloud bridge keeps it (OPEND-6399).
+  const cloudGameRecords = config.APP_DATA_DIR
+    ? deps.gameRecords ?? (shelfForGames ? createPgGameStores(db) : diskGameRecords(config.APP_DATA_DIR))
+    : null;
   const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
-  const shelfGames = bundleFiles && config.APP_DATA_DIR
-    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
+  const shelfGames = bundleFiles && cloudGameRecords
+    ? new ShelfGameSource({ games: cloudGameRecords, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
       })
     : null;
@@ -2677,9 +2691,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   const gameSearchProjects: GameProjectReadPort | undefined =
     deps.gameProjectReadPort ??
-    (config.APP_DATA_DIR
+    (cloudGameRecords
       ? new CloudUserGameProjectReadPort({
-          dataDir: config.APP_DATA_DIR,
+          games: cloudGameRecords,
           ...(isCloudBridgeEnabled(config)
             ? {
                 getShelfBinding: async (owner, gameId) =>

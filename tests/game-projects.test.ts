@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { BoundedExternalCoverCache, EXTERNAL_COVER_CACHE_TTL_MS, EXTERNAL_COVER_MAX_BYTES, EXTERNAL_COVER_MAX_ENTRIES, GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableCover, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability, TERMINAL_GAME_PHASES, isTerminalGameState } from '../game-projects.ts';
+import { diskGameStore, BoundedExternalCoverCache, EXTERNAL_COVER_CACHE_TTL_MS, EXTERNAL_COVER_MAX_BYTES, EXTERNAL_COVER_MAX_ENTRIES, GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableCover, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability, TERMINAL_GAME_PHASES, isTerminalGameState } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import type { ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
@@ -101,6 +101,22 @@ test('draft lifecycle, remix, persisted local viewer and concurrent counters',()
   assert.equal((await service.get(remix.game.id)).status,'building');
   await service.delete(game.id); await assert.rejects(service.get(game.id),/not found/);
   assert.equal((await service.get(remix.game.id)).remixOf,game.id);
+}));
+
+test('a save that finds its game deleted by another replica reports it missing and restores the source', () => fixture(async service => {
+  const created = await service.create(brief);
+  const id = created.game.id;
+  const before = (await service.read(id, 'index.html')).content;
+  // Another replica deletes the game after this one read it: the store refuses the save and writes nothing.
+  const disk = diskGameStore(service.root);
+  service.setGameStore({ ...disk, save: async () => { throw Object.assign(new Error(`Game ${id} does not exist`), { code: 'ENOENT' }); } });
+  await assert.rejects(service.rename(id, 'Renamed'), { status: 404, code: 'GAME_NOT_FOUND' });
+  await assert.rejects(
+    service.write(id, [{ path: 'index.html', content: '<!doctype html><title>Edited</title>' }]),
+    { status: 404, code: 'GAME_NOT_FOUND' },
+    'the source write is rolled back without trying to save the metadata again',
+  );
+  assert.equal((await service.read(id, 'index.html')).content, before);
 }));
 
 test('local remix request IDs converge across workers and recover a staged result', () => fixture(async (service, workspace) => {

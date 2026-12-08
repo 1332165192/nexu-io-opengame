@@ -1,8 +1,7 @@
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
-import path from 'node:path';
 import type { AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
-import { cloudDataDir, isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import type { GameReadersByOwner } from '../contracts/game-store.ts';
 import { communityGames } from '../../shared/community-games.ts';
 import { taxonomySearchTerms } from '../../shared/game-gallery.ts';
 import { rankSearchResults, type SearchDocumentInput } from '../../shared/fuzzy-search.ts';
@@ -299,56 +298,29 @@ function revisionFromUpdatedAt(updatedAt: string): string {
 }
 
 export interface CloudUserGameProjectReadPortOptions {
-  readonly dataDir: string;
+  /** Where people's games are kept: PostgreSQL with Shelf, otherwise the cloud data directory. */
+  readonly games: GameReadersByOwner;
   /** Optional Shelf binding verifier matching `ShelfGameSource.ownedBy` integrity checks. */
   readonly getShelfBinding?: (owner: CloudDataOwner, gameId: string) => Promise<string | undefined>;
 }
 
 /**
  * Per-user cloud game project read/search port (OPEND-6094).
- * Reads only the authenticated person's own directory (`<dataDir>/ws/<workspaceId>/u/<userId>/games`),
- * refuses symlink escapes, and verifies Shelf bindings when present.
+ * Reads only the authenticated person's own games and verifies Shelf bindings when present.
  */
 export class CloudUserGameProjectReadPort implements GameProjectReadPort {
-  private readonly dataDir: string;
+  private readonly games: GameReadersByOwner;
   private readonly getShelfBinding?: CloudUserGameProjectReadPortOptions['getShelfBinding'];
 
   constructor(options: CloudUserGameProjectReadPortOptions) {
-    this.dataDir = path.resolve(options.dataDir);
+    this.games = options.games;
     this.getShelfBinding = options.getShelfBinding;
   }
 
-  private async resolveOwnedGamesDir(owner: CloudDataOwner): Promise<string | null> {
-    const gamesDir = path.join(cloudDataDir(this.dataDir, owner), 'games');
-    try {
-      const rootStat = await lstat(gamesDir);
-      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return null;
-      const [realDataDir, realGamesDir] = await Promise.all([
-        realpath(this.dataDir),
-        realpath(gamesDir),
-      ]);
-      const relative = path.relative(realDataDir, realGamesDir);
-      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
-      return realGamesDir;
-    } catch {
-      return null;
-    }
-  }
-
-  private async readOwnedProject(
-    owner: CloudDataOwner,
-    gamesDir: string,
-    gameId: string,
-  ): Promise<GameProjectRecord | null> {
+  private async readOwnedProject(owner: CloudDataOwner, gameId: string): Promise<GameProjectRecord | null> {
     if (!GAME_ID_RE.test(gameId)) return null;
-    const entryDir = path.join(gamesDir, gameId);
-    const metaPath = path.join(entryDir, 'game.json');
     try {
-      const dirStat = await lstat(entryDir);
-      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return null;
-      const metaStat = await lstat(metaPath);
-      if (metaStat.isSymbolicLink() || !metaStat.isFile()) return null;
-      const parsed = JSON.parse(await readFile(metaPath, 'utf8')) as StoredUserGameMeta;
+      const parsed = await this.games.forOwner(owner).read(gameId) as StoredUserGameMeta | null;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
       if (parsed.source && parsed.source !== 'mine') return null;
 
@@ -386,17 +358,8 @@ export class CloudUserGameProjectReadPort implements GameProjectReadPort {
   private async listOwnedProjects(auth: AuthContext): Promise<GameProjectRecord[]> {
     const owner = { workspaceId: auth.workspaceId, userId: auth.userId };
     if (!isCloudDataOwner(owner)) return [];
-    const gamesDir = await this.resolveOwnedGamesDir(owner);
-    if (!gamesDir) return [];
-
-    const entries = await readdir(gamesDir, { withFileTypes: true }).catch(() => []);
-    const candidateIds = entries
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && GAME_ID_RE.test(entry.name))
-      .map((entry) => entry.name);
-
-    const records = await Promise.all(
-      candidateIds.map((gameId) => this.readOwnedProject(owner, gamesDir, gameId)),
-    );
+    const ids = await this.games.forOwner(owner).ids().catch(() => []);
+    const records = await Promise.all(ids.map((gameId) => this.readOwnedProject(owner, gameId)));
     return records
       .filter((item): item is GameProjectRecord => item !== null)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
@@ -405,9 +368,7 @@ export class CloudUserGameProjectReadPort implements GameProjectReadPort {
   async getProject(auth: AuthContext, gameId: string): Promise<GameProjectRecord | null> {
     const owner = { workspaceId: auth.workspaceId, userId: auth.userId };
     if (!isCloudDataOwner(owner)) return null;
-    const gamesDir = await this.resolveOwnedGamesDir(owner);
-    if (!gamesDir) return null;
-    return this.readOwnedProject(owner, gamesDir, gameId);
+    return this.readOwnedProject(owner, gameId);
   }
 
   async searchProjects(

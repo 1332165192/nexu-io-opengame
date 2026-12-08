@@ -261,22 +261,51 @@ export function ResourcePickerPanel({
 
   const selectedKeys = new Set(selected.map(resourceKey));
 
+  const uploadSessionRef = useRef(0);
+  const uploadSeqRef = useRef(0);
+  const activeUploadIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      uploadSessionRef.current += 1;
+      activeUploadIdRef.current = null;
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [open]);
+
+  useEffect(() => () => {
+    uploadSessionRef.current += 1;
+    activeUploadIdRef.current = null;
+  }, []);
+
   const handleUploadFiles = async (files: FileList | null) => {
-    if (!files?.length || uploading) return;
+    if (!files?.length || activeUploadIdRef.current !== null) return;
+    const sessionAtStart = uploadSessionRef.current;
+    const uploadId = ++uploadSeqRef.current;
+    activeUploadIdRef.current = uploadId;
     setUploading(true);
     try {
       const added: SuperAgentResourceAttachment[] = [];
       for (const file of Array.from(files)) {
-        added.push(await uploadSuperAgentFile(file));
+        if (uploadSessionRef.current !== sessionAtStart) break;
+        const uploaded = await uploadSuperAgentFile(file);
+        if (uploadSessionRef.current !== sessionAtStart) break;
+        added.push(uploaded);
       }
+      if (uploadSessionRef.current !== sessionAtStart) return;
       onAddItems(added);
       setRetryToken(value => value + 1);
       onUploaded?.();
     } catch (error) {
+      if (uploadSessionRef.current !== sessionAtStart) return;
       onError(error instanceof Error ? error.message : t('Could not upload file'));
     } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (activeUploadIdRef.current === uploadId) {
+        activeUploadIdRef.current = null;
+        setUploading(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
   };
 
