@@ -1209,6 +1209,8 @@ it.each(['dismiss', 'eligible-success'] as const)('settles the registration bonu
   expect(moment).toBeTypeOf('function');
   expect(onPromptSettled.mock.calls).toEqual([[false]]);
   if (outcome === 'dismiss') {
+    act(() => moment?.({ isDismissedMoment: () => true }));
+    expect(onPromptSettled.mock.calls).toEqual([[false]]);
     act(() => moment?.({ isSkippedMoment: () => true }));
     expect(onPromptSettled.mock.calls).toEqual([[false], [true]]);
     expect(refreshAccount).not.toHaveBeenCalled();

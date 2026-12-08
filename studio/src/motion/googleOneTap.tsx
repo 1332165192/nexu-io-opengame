@@ -1128,7 +1128,7 @@ export function useMotionGoogleOneTap({
         } else if (notification?.isDismissedMoment?.()) {
           const reason = notification.getDismissedReason?.();
           reportObserved('dismissed', reason);
-          if (!credentialReceived && reason !== 'credential_returned' && reason !== 'flow_restarted') settleWithoutSignIn();
+          if (!credentialReceived && reason === 'cancel_called') settleWithoutSignIn();
         } else if (notification?.isNotDisplayed?.()) {
           reportObserved('skipped', notification.getNotDisplayedReason?.());
           if (!credentialReceived) settleWithoutSignIn();
