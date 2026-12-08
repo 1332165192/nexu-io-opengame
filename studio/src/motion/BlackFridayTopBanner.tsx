@@ -5,11 +5,12 @@ import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHos
 import { useI18n } from '../i18n/I18n';
 import flameArtUrl from './bf-dusk-flame.jpg';
 import styles from './BlackFridayTopBanner.module.css';
-import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, campaignPricingUrl, newCampaignEntryId, pricingLinkTargetProps, productCampaignSource, readBlackFridayCountdown } from './campaignAttribution';
+import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, campaignPricingHref, campaignPricingUrl, newCampaignEntryId, pricingLinkTargetProps, productCampaignSource, readBlackFridayCountdown } from './campaignAttribution';
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
+import { useAccountSummary } from './AccountSettings';
 
 export { COUNTDOWN_CYCLE_SECONDS, readBlackFridayCountdown };
 
@@ -66,14 +67,22 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
     };
   }, [onExpire]);
 
-  const pricingHref = campaignPricingUrl(locale, productCampaignSource('bf_banner'), entryId, { studioId: 'header', modality: 'all' });
+  // A signed-in hosted visitor goes straight to Pricing on the OpenDesign console through the session-bound upgrade
+  // handoff, like the header Pricing entry, instead of the public landing page that sends them on to the console.
+  // Guests, and accounts still loading, keep the public Pricing link.
+  const { account } = useAccountSummary();
+  const handoff = cloudWeb && !isDesktopApp() && account?.state === 'signed-in' && account.authMode !== 'dev' && account.upgradeHandoffEnabled !== false;
+  const bannerPricingHref = (id: string) => handoff
+    ? campaignPricingHref(locale, productCampaignSource('bf_banner'), id, true, { requireAuth: true, expectedAppUserId: account?.appUserId })
+    : campaignPricingUrl(locale, productCampaignSource('bf_banner'), id, { studioId: 'header', modality: 'all' });
+  const pricingHref = bannerPricingHref(entryId);
   const method = (event: MouseEvent) => event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
   function claimOffer(event: MouseEvent<HTMLAnchorElement>) {
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
     const interactionMethod = method(event);
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingUrl(locale, productCampaignSource('bf_banner'), clickedEntryId, { studioId: 'header', modality: 'all' });
+    event.currentTarget.href = bannerPricingHref(clickedEntryId);
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'claim_offer', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner', entry_id: clickedEntryId, destination, interaction_method: interactionMethod });
     if (cloudWeb) report('landing_pricing');
     else routeUpgradeClick(event, productCampaignSource('bf_banner'), clickedEntryId, { context: { studioId: 'header', modality: 'all' }, report });

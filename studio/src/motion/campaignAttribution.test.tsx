@@ -176,6 +176,67 @@ it('always routes browser cloud OIDC Pricing clicks through /auth/upgrade-handof
   expect(url.searchParams.get('od_placement_id')).toBe('gui__studio__header__all');
 });
 
+it('sends a signed-in hosted visitor from the banner straight to console Pricing and keeps guests on public Pricing', async () => {
+  setCachedCloudDisklessMode(true);
+  const bannerLink = () => container.querySelector<HTMLAnchorElement>('aside a')!;
+  const claims = () => tracked().filter(row => row.event === 'ui_click' && row.properties.element === 'claim_offer').map(row => row.properties);
+  const expectPublicPricing = (href: string) => {
+    const url = new URL(href);
+    expect(url.origin + url.pathname).toBe('https://open-design.ai/zh/pricing/');
+    expect(params(href).get('od_entry_source')).toBe('bf_banner');
+    expect(params(href).get('od_placement_id')).toBe('gui__studio__header__all');
+    expect(params(href).get('od_campaign_id')).toBe('black_friday_2026');
+  };
+
+  // Guests and accounts still loading keep the public Pricing link, unchanged.
+  for (const account of [null, { state: 'signed-out', authMode: 'oidc', consoleUrl: 'https://open-design.ai/cloud' }]) {
+    accountSummaryHook.account = account;
+    render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
+    expectPublicPricing(bannerLink().href);
+  }
+  const guestLink = bannerLink();
+  let followedHref = '';
+  const follow = (event: Event) => { followedHref = (event.currentTarget as HTMLAnchorElement).href; event.preventDefault(); };
+  guestLink.addEventListener('click', follow);
+  await act(async () => { guestLink.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expectPublicPricing(followedHref);
+  const guestEntry = params(followedHref).get('od_entry_id')!;
+  const guestClick = claims().at(-1)!;
+
+  // Local dev auth keeps public Pricing even when signed in.
+  accountSummaryHook.account = { state: 'signed-in', authMode: 'dev', appUserId: 'usr_dev', consoleUrl: 'https://open-design.ai/cloud' };
+  render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
+  expectPublicPricing(bannerLink().href);
+
+  // Signed in: the session-bound upgrade handoff opens Pricing on the console, with the same attribution.
+  accountSummaryHook.account = { state: 'signed-in', authMode: 'oidc', userId: 'u-b', appUserId: 'usr_app_b', consoleUrl: 'https://open-design.ai/cloud' };
+  render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
+  const link = bannerLink();
+  link.addEventListener('click', follow);
+  const handoff = (href: string) => {
+    const url = new URL(href);
+    expect(url.origin).toBe(window.location.origin);
+    expect(url.pathname).toBe('/auth/upgrade-handoff');
+    expect(url.searchParams.get('targetPath')).toBe('/zh/pricing');
+    expect(url.searchParams.get('requireAuth')).toBe('1');
+    expect(url.searchParams.get('expectedAppUserId')).toBe('usr_app_b');
+    expect(url.searchParams.get('od_origin')).toBe(currentProductId());
+    expect(url.searchParams.get('od_entry_source')).toBe('bf_banner');
+    expect(url.searchParams.get('od_placement_id')).toBe('gui__studio__header__all');
+    expect(url.searchParams.get('od_campaign_id')).toBe('black_friday_2026');
+    expect(url.searchParams.get('od_entry_id')).toMatch(entryIdPattern());
+    return url.searchParams.get('od_entry_id')!;
+  };
+  handoff(link.href);
+  await act(async () => { link.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  // The link the browser follows carries the clicked entry, and the click reports the same fields as a guest click.
+  const clickedEntry = handoff(followedHref);
+  const signedInClick = claims().at(-1)!;
+  expect(signedInClick).toEqual({ ...guestClick, entry_id: stripProductPrefix(clickedEntry) });
+  expect(guestClick.entry_id).toBe(stripProductPrefix(guestEntry));
+  expect(Object.keys(signedInClick).sort()).toEqual(['area', 'campaign_id', 'destination', 'element', 'entry_id', 'hook_id', 'interaction_method', 'page_name']);
+});
+
 it('registers every reported campaign event in the closed schema', () => {
   const id = '7d1c6f4e-6a1f-4c55-9a43-0c7a4a0a8f11';
   for (const [event, properties] of [
