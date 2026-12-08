@@ -1,6 +1,6 @@
 export const WIDTH = 400;
 export const HEIGHT = WIDTH * 16 / 9;
-export const SAVE_KEY = 'apex-food-chain-v2';
+export const SAVE_SLOT = 'apex-food-chain-v2';
 
 export const RULES = {
   health: 3,

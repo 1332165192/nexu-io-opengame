@@ -1,4 +1,4 @@
-import { BIOMES, HEIGHT, SAVE_KEY, STAGES, TIERS, WIDTH, clamp } from './config.js';
+import { BIOMES, HEIGHT, SAVE_SLOT, STAGES, TIERS, WIDTH, clamp } from './config.js';
 import { Game, runSelfTests } from './game.js';
 import { Renderer } from './renderer.js';
 import { ReefAudio } from './audio.js';
@@ -34,7 +34,7 @@ let previousFrame = null;
 
 function loadProgress() {
   try {
-    const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+    const saved = JSON.parse(localStorage.getItem(SAVE_SLOT) || '{}');
     if (Number.isInteger(saved.unlocked)) game.unlocked = clamp(saved.unlocked, 1, STAGES.length);
     if (Number.isInteger(saved.best)) best = Math.max(0, saved.best);
     if (Number.isInteger(saved.biome)) game.selectBiome(saved.biome);
@@ -47,7 +47,7 @@ function loadProgress() {
 function saveProgress() {
   best = Math.max(game.score, best);
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: game.unlocked, best, biome: game.biome, muted: audio.muted }));
+    localStorage.setItem(SAVE_SLOT, JSON.stringify({ unlocked: game.unlocked, best, biome: game.biome, muted: audio.muted }));
   } catch {
     // The current run continues in memory.
   }
