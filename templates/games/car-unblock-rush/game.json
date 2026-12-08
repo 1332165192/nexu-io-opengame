@@ -71,11 +71,11 @@
   },
   "genreId": "puzzle",
   "tagIds": [
-    "format-anime",
+    "platform-web",
     "genre-puzzle",
-    "mechanic-organizing-unpack",
     "mechanic-parking-sort",
+    "mechanic-organizing-unpack",
     "mechanic-puzzle-casual",
-    "platform-web"
+    "format-anime"
   ]
 }
