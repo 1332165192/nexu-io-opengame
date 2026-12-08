@@ -2,8 +2,9 @@ import { Button } from 'open-design-ui/button';
 import * as tracking from './pageTracking';
 import { Tooltip } from "../components/ui/Tooltip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from 'react';
-import { assetMediaUrl, type AssetReference, type LibraryAsset } from '../../../shared/asset-library';
+import { assetMediaUrl, type AssetReference, type AssetReferenceRole, type LibraryAsset } from '../../../shared/asset-library';
 import { modelReferenceLimit, type GenerationJob } from '../../../shared/gateway';
+import { modelCapabilities } from '../../../shared/model-capabilities';
 import { useI18n } from '../i18n/I18n';
 import { CreationModelPicker, GenerationModelPickers } from './GenerationModelPickers';
 import { cn } from '../components/ui/cn';
@@ -48,7 +49,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   mode: AssetTaskMode; onMode: (mode: AssetTaskMode) => void; taskIds: { direct?: string; agent?: string };
   history: Omit<ComponentProps<typeof AssetTaskHistory>, 'trigger'>; selectingTask: boolean; onNew: () => void;
   onChatChanged: (chat: AssetChatSummary) => void; onChatStarted: (id: string) => void;
-  onCancel: (job: GenerationJob) => void; onView: (job: GenerationJob) => void; onRetrySave?: (job: GenerationJob) => Promise<void>; onReference: () => void; onUploadReference?: () => void;
+  onCancel: (job: GenerationJob) => void; onView: (job: GenerationJob) => void; onRetrySave?: (job: GenerationJob) => Promise<void>; onReference: (targetRole?: AssetReferenceRole) => void; onUploadReference?: () => void;
   onUploadFiles?: (files: File[], source?: 'drop' | 'paste') => void; uploadingReferences?: boolean;
   onCreated: (job: GenerationJob) => void; onResume?: (job: GenerationJob) => Promise<void>; onError: (message: string) => void; onInfo?: (message: string) => void; onClose: () => void;
 }) {
@@ -125,14 +126,18 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
       && (accountNotIncluded || (accountPlan && !['pro', 'max', 'ultra', 'team', 'enterprise'].includes(accountPlan))),
   );
   const isLockedHighRes = (value: string) => highResLockedForPlan && /^(2k|4k|2160p|1440p)$/i.test(value.trim());
-  const capabilityMaxReferences = scene?.id === 'text-to-video' ? 1 : activeCapability?.input.maxReferences;
+  const capabilityMaxReferences = scene?.id === 'text-to-video' ? undefined : activeCapability?.input.maxReferences;
   const maximumReferences = selected
     ? Math.min(modelReferenceLimit(selected), featureRule?.maxReferences ?? Infinity, capabilityMaxReferences ?? Infinity)
     : 0;
   const attachableReferences = scene ? attachableReferenceLimit(resolvedModels, scene, runtimeCapabilities) : maximumReferences;
   const showReferenceSection = Boolean(scene && (needsImage(scene) || ((scene.modality === 'image' || scene.modality === 'video' || Boolean(videoFeature)) && maximumReferences > 0)));
   const gridReferences = Boolean(mediaWorkspace && attachableReferences > 1);
-  const [videoMediaMode, setVideoMediaMode] = useState<'reference' | 'frames'>(() => (scene?.id === 'image-to-video' ? 'frames' : 'reference'));
+  const [videoMediaMode, setVideoMediaMode] = useState<'reference' | 'frames'>(() => {
+    if (draft.references.some(item => item.reference.role === 'first_frame' || item.reference.role === 'last_frame')) return 'frames';
+    if (draft.references.some(item => item.reference.role === 'reference')) return 'reference';
+    return scene?.id === 'image-to-video' ? 'frames' : 'reference';
+  });
   const [mentionOpen, setMentionOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -263,10 +268,23 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
     activeCapability?.input.minReferences ?? 0,
     featureRule?.minReferences ?? (scene && needsImage(scene) ? 1 : 0),
   );
-  const invalidReferences = draft.references.length < minimumReferences || draft.references.length > maximumReferences;
+  const parameterModel = selected ?? (cloudUpgradeNeeded ? undefined : preferred);
+  const videoSupportsEndFrame = Boolean(
+    isVideoSidebar && parameterModel?.modality === 'video' && modelCapabilities(parameterModel).video.lastFrame,
+  );
+  const videoFirstFrameItem = isVideoSidebar && videoMediaMode === 'frames'
+    ? (draft.references.find(item => item.reference.role === 'first_frame') ?? draft.references.find(item => item.reference.role !== 'last_frame'))
+    : undefined;
+  const videoLastFrameItem = isVideoSidebar && videoMediaMode === 'frames'
+    ? draft.references.find(item => item.reference.role === 'last_frame')
+    : undefined;
+  const missingFirstFrameForEnd = Boolean(isVideoSidebar && videoMediaMode === 'frames' && videoLastFrameItem && !videoFirstFrameItem);
+  const invalidReferences = draft.references.length < minimumReferences
+    || draft.references.length > maximumReferences
+    || missingFirstFrameForEnd
+    || Boolean(videoLastFrameItem && !videoSupportsEndFrame);
   const missingBlendReferences = feature === 'image-blend' && minimumReferences >= 2 && draft.references.length < minimumReferences;
   const shotPreferences = draft.shotPreferences ?? (studio?.destination.studio.id === 'shorts' ? { aspect: '9:16' } : undefined);
-  const parameterModel = selected ?? (cloudUpgradeNeeded ? undefined : preferred);
   const parameterModelKey = parameterModel
     ? (isOpenDesignProvider(parameterModel.provider) ? `opendesign:${parameterModel.modelId}` : parameterModel.id)
     : '';
@@ -328,10 +346,34 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
       const submittedCapabilityId = activeCapability?.id === 'text-to-video' && draft.references.length > 0
         ? 'image-to-video'
         : activeCapability?.id;
+      const submittedReferences: AssetReference[] = isVideoSidebar
+        ? (videoMediaMode === 'frames'
+            ? [
+                ...(videoFirstFrameItem
+                  ? [{
+                      assetId: videoFirstFrameItem.reference.assetId,
+                      versionId: videoFirstFrameItem.reference.versionId,
+                      ...(videoLastFrameItem || videoFirstFrameItem.reference.role === 'first_frame' ? { role: 'first_frame' as const } : {}),
+                    }]
+                  : []),
+                ...(videoLastFrameItem && videoSupportsEndFrame
+                  ? [{
+                      assetId: videoLastFrameItem.reference.assetId,
+                      versionId: videoLastFrameItem.reference.versionId,
+                      role: 'last_frame' as const,
+                    }]
+                  : []),
+              ]
+            : draft.references.map(r => ({
+                assetId: r.reference.assetId,
+                versionId: r.reference.versionId,
+                ...(maximumReferences > 1 && (draft.references.length > 1 || r.reference.role === 'reference') ? { role: 'reference' as const } : {}),
+              })))
+        : draft.references.map(r => r.reference);
       const result = await assetRequest<{ job: GenerationJob }>({ action: 'generate', requestId: crypto.randomUUID(), modality: draft.modality, prompt, model: selected.id, mode: selected.mode, parameters: submittedParameters,
         ...(submittedCapabilityId ? { capabilityId: submittedCapabilityId } : {}),
         ...(Object.keys(effectiveCapabilityOptions).length ? { capabilityOptions: effectiveCapabilityOptions } : {}),
-        ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: draft.references.map(r => r.reference) });
+        ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: submittedReferences });
       if (mounted.current) {
         // Keep the text-to-video ratio in the editor while the submitted video follows its first frame.
         setDraft(current => current === draft ? { ...current, model: selected.id, parameters: { ...parameters.values, ...parsed } } : current);
@@ -345,7 +387,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
       if (mounted.current) onError((error as Error).message);
     } finally { if (mounted.current) setBusy(false); }
   };
-  const referenceControls = (items: AssetDraft['references'], update: (references: AssetDraft['references']) => void, maximum = Infinity) => <div className="om-asset-references"><Button variant="plain" className="om-nav-item om-creation-reference" onClick={onReference} disabled={items.length >= maximum}><RemixIcon name="add-line" size={16} />{t('Reference asset')}</Button>{items.map(item => <Button variant="plain" key={`${item.reference.assetId}/${item.reference.versionId}`} className="om-badge om-nav-item" onClick={() => update(items.filter(r => r !== item))} aria-label={t('Remove reference: {name}', { name: item.name })}><RemixIcon name="image-line" size={14} /><span>{item.name}</span><RemixIcon name="close-line" size={14} /></Button>)}</div>;
+  const referenceControls = (items: AssetDraft['references'], update: (references: AssetDraft['references']) => void, maximum = Infinity) => <div className="om-asset-references"><Button variant="plain" className="om-nav-item om-creation-reference" onClick={() => onReference()} disabled={items.length >= maximum}><RemixIcon name="add-line" size={16} />{t('Reference asset')}</Button>{items.map(item => <Button variant="plain" key={`${item.reference.assetId}/${item.reference.versionId}/${item.reference.role ?? ''}`} className="om-badge om-nav-item" onClick={() => update(items.filter(r => r !== item))} aria-label={t('Remove reference: {name}', { name: item.name })}><RemixIcon name="image-line" size={14} /><span>{item.name}</span><RemixIcon name="close-line" size={14} /></Button>)}</div>;
   const references = referenceControls(draft.references, references => setDraft({ ...draft, references }), maximumReferences);
 
   const providerSettingsButton = <IconButton variant="plain" className="om-nav-item" aria-label={t('Model providers')} onClick={openModelSettings} icon={<RemixIcon name="settings-3-line" size={15} />} />;
@@ -533,7 +575,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
             : openDesignMissing ? openDesignSetup
               : accountNotIncluded ? null : manageProvidersNotice}
   </>;
-  const modelNotice = unknownReferences || cloudModelMissing ? <p className="om-muted" role="status">{unknownReferences && t('Image editing capability is unknown. Sync models to check reference support.')} <Button variant="ghost" className="om-button h-auto" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button></p> : selected && draft.references.length > 0 && <p className="om-muted">{t(maximumReferences ? draft.modality === 'video' ? 'This video model uses one image as its first frame.' : 'This model edits up to {count} image references.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.', { count: maximumReferences })}</p>;
+  const modelNotice = unknownReferences || cloudModelMissing ? <p className="om-muted" role="status">{unknownReferences && t('Image editing capability is unknown. Sync models to check reference support.')} <Button variant="ghost" className="om-button h-auto" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button></p> : selected && draft.references.length > 0 && <p className="om-muted">{t(maximumReferences ? draft.modality === 'video' ? (maximumReferences > 1 ? 'Supports first & end frames or up to {count} reference images.' : 'This video model uses one image as its first frame.') : 'This model edits up to {count} image references.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.', { count: maximumReferences })}</p>;
   const parametersLayout = isVideoSidebar ? 'video-strip' : isDock ? 'image-dock' : 'default';
   const generationSettings = parameterModel && <GenerationParameters key={parameterKey} model={parameterModel} draft={parameters}
     defaultValues={activeDefaultValues} appearance={formAppearance} layout={parametersLayout} popupClassName={formPopupClass}
@@ -594,12 +636,45 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
   const renderReferenceSection = () => {
     if (!showReferenceSection || !scene) return null;
     if (isVideoSidebar) {
-      const primaryFrame = draft.references[0];
       const clearReferences = () => setDraft(current => ({ ...current, references: [] }));
       const removeReference = (target: AssetDraft['references'][number]) => setDraft(current => ({
         ...current,
         references: current.references.filter(reference => reference !== target),
       }));
+      const switchVideoMediaMode = (nextMode: 'reference' | 'frames') => {
+        if (nextMode === videoMediaMode) return;
+        setVideoMediaMode(nextMode);
+        setDraft(current => {
+          if (!current.references.length) return current;
+          if (nextMode === 'frames') {
+            const first = current.references.find(item => item.reference.role === 'first_frame') ?? current.references[0];
+            const second = videoSupportsEndFrame
+              ? (current.references.find(item => item.reference.role === 'last_frame') ?? current.references.find(item => item !== first))
+              : undefined;
+            const nextRefs: AssetDraft['references'] = [
+              { ...first, reference: { assetId: first.reference.assetId, versionId: first.reference.versionId, role: 'first_frame' } },
+              ...(second ? [{ ...second, reference: { assetId: second.reference.assetId, versionId: second.reference.versionId, role: 'last_frame' as const } }] : []),
+            ];
+            return { ...current, references: nextRefs };
+          }
+          const seen = new Set<string>();
+          const nextRefs: AssetDraft['references'] = [];
+          for (const item of current.references) {
+            const key = `${item.reference.assetId}/${item.reference.versionId}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            nextRefs.push({
+              ...item,
+              reference: {
+                assetId: item.reference.assetId,
+                versionId: item.reference.versionId,
+                ...(attachableReferences > 1 ? { role: 'reference' as const } : {}),
+              },
+            });
+          }
+          return { ...current, references: nextRefs };
+        });
+      };
       return (
         <section
           className="om-scene-source om-video-media-wrap"
@@ -611,10 +686,10 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
           onDrop={handleReferenceDrop}
         >
           <div className="om-video-mode-tabs" role="group" aria-label={t('Reference media')}>
-            <Button variant="plain" className="om-video-mode-tab" aria-pressed={videoMediaMode === 'reference'} onClick={() => setVideoMediaMode('reference')}>
+            <Button variant="plain" className="om-video-mode-tab" aria-pressed={videoMediaMode === 'reference'} onClick={() => switchVideoMediaMode('reference')}>
               {t('Reference media')}
             </Button>
-            <Button variant="plain" className="om-video-mode-tab" aria-pressed={videoMediaMode === 'frames'} onClick={() => setVideoMediaMode('frames')}>
+            <Button variant="plain" className="om-video-mode-tab" aria-pressed={videoMediaMode === 'frames'} onClick={() => switchVideoMediaMode('frames')}>
               {t('First & end frames')}
             </Button>
           </div>
@@ -635,42 +710,79 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
             </div>
 
             {videoMediaMode === 'frames' ? (
-              <div className="om-video-frames-grid">
-                <div className="om-video-frame-slot" data-filled={Boolean(primaryFrame) || undefined}>
-                  {primaryFrame ? (
-                    <>
-                      <Button variant="plain" className="om-video-frame-preview-btn" aria-label={t('First frame')} onClick={onReference}>
-                        <img src={assetMediaUrl(primaryFrame.reference.assetId, primaryFrame.reference.versionId)} alt="" />
-                        <span className="om-video-frame-scrim" aria-hidden="true" />
-                        <span className="om-video-frame-tag">{t('First frame')}</span>
-                      </Button>
-                      <IconButton
+              <>
+                <div className="om-video-frames-grid">
+                  <div className="om-video-frame-slot" data-filled={Boolean(videoFirstFrameItem) || undefined}>
+                    {videoFirstFrameItem ? (
+                      <>
+                        <Button variant="plain" className="om-video-frame-preview-btn" aria-label={t('First frame')} onClick={() => onReference('first_frame')}>
+                          <img src={assetMediaUrl(videoFirstFrameItem.reference.assetId, videoFirstFrameItem.reference.versionId)} alt="" />
+                          <span className="om-video-frame-scrim" aria-hidden="true" />
+                          <span className="om-video-frame-tag">{t('First frame')}</span>
+                        </Button>
+                        <IconButton
+                          variant="plain"
+                          className="om-video-frame-remove"
+                          aria-label={t('Remove reference: {name}', { name: videoFirstFrameItem.name })}
+                          icon={<RemixIcon name="close-line" size={12} />}
+                          onClick={() => removeReference(videoFirstFrameItem)}
+                        />
+                      </>
+                    ) : (
+                      <Button
                         variant="plain"
-                        className="om-video-frame-remove"
-                        aria-label={t('Remove reference: {name}', { name: primaryFrame.name })}
-                        icon={<RemixIcon name="close-line" size={12} />}
-                        onClick={() => removeReference(primaryFrame)}
-                      />
-                    </>
+                        className="om-video-frame-empty-btn"
+                        disabled={uploadingReferences}
+                        aria-busy={uploadingReferences || undefined}
+                        onClick={() => onReference('first_frame')}
+                      >
+                        <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={15} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
+                        <span>{t('Add first frame')}</span>
+                      </Button>
+                    )}
+                  </div>
+                  {videoSupportsEndFrame || videoLastFrameItem ? (
+                    <div className="om-video-frame-slot" data-filled={Boolean(videoLastFrameItem) || undefined}>
+                      {videoLastFrameItem ? (
+                        <>
+                          <Button variant="plain" className="om-video-frame-preview-btn" aria-label={t('End frame')} onClick={() => onReference('last_frame')} disabled={!videoSupportsEndFrame}>
+                            <img src={assetMediaUrl(videoLastFrameItem.reference.assetId, videoLastFrameItem.reference.versionId)} alt="" />
+                            <span className="om-video-frame-scrim" aria-hidden="true" />
+                            <span className="om-video-frame-tag">{t(videoSupportsEndFrame ? 'End frame' : 'First frame only')}</span>
+                          </Button>
+                          <IconButton
+                            variant="plain"
+                            className="om-video-frame-remove"
+                            aria-label={t('Remove reference: {name}', { name: videoLastFrameItem.name })}
+                            icon={<RemixIcon name="close-line" size={12} />}
+                            onClick={() => removeReference(videoLastFrameItem)}
+                          />
+                        </>
+                      ) : (
+                        <Button
+                          variant="plain"
+                          className="om-video-frame-empty-btn"
+                          disabled={uploadingReferences}
+                          aria-busy={uploadingReferences || undefined}
+                          onClick={() => onReference('last_frame')}
+                        >
+                          <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={15} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
+                          <span>{t('Add end frame')}</span>
+                        </Button>
+                      )}
+                    </div>
                   ) : (
-                    <Button
-                      variant="plain"
-                      className="om-video-frame-empty-btn"
-                      disabled={uploadingReferences}
-                      aria-busy={uploadingReferences || undefined}
-                      onClick={onReference}
-                    >
-                      <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={15} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
-                      <span>{t('Add first frame')}</span>
-                    </Button>
+                    <div className="om-video-frame-slot om-video-frame-slot-soon" aria-disabled="true">
+                      <RemixIcon name="add-line" size={14} />
+                      <span>{t('End frame')}</span>
+                      <small>{t('First frame only')}</small>
+                    </div>
                   )}
                 </div>
-                <div className="om-video-frame-slot om-video-frame-slot-soon" aria-disabled="true">
-                  <RemixIcon name="add-line" size={14} />
-                  <span>{t('End frame')}</span>
-                  <small>{t('Coming soon')}</small>
-                </div>
-              </div>
+                {missingFirstFrameForEnd && (
+                  <p className="om-muted" role="status">{t('Add a first frame to pair with the end frame.')}</p>
+                )}
+              </>
             ) : (
               <div className="om-video-ref-row">
                 {draft.references.length < attachableReferences && (
@@ -682,7 +794,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                         aria-label={t('Choose an asset')}
                         disabled={uploadingReferences}
                         aria-busy={uploadingReferences || undefined}
-                        onClick={onReference}
+                        onClick={() => onReference(attachableReferences > 1 ? 'reference' : undefined)}
                       >
                         <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={18} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
                         <span className="sr-only">{t(uploadingReferences ? 'Uploading…' : 'Choose an asset')}</span>
@@ -693,7 +805,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                 {draft.references.map(item => {
                   const { assetId, versionId } = item.reference;
                   return (
-                    <div key={`${assetId}/${versionId}`} className="om-scene-source-file om-video-ref-thumb" title={item.name}>
+                    <div key={`${assetId}/${versionId}/${item.reference.role ?? ''}`} className="om-scene-source-file om-video-ref-thumb" title={item.name}>
                       <img src={assetMediaUrl(assetId, versionId)} alt="" />
                       <span className="om-sr-only">{item.name}</span>
                       <IconButton
@@ -731,7 +843,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
               <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'upload-line'} size={18} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
               {t(uploadingReferences ? 'Uploading…' : 'Upload image')}
             </Button>}
-            <Button variant={mediaWorkspace ? 'plain' : 'ghost'} className={mediaWorkspace ? 'om-unified-add-btn' : 'om-button h-auto'} disabled={uploadingReferences} aria-busy={uploadingReferences || undefined} onClick={onReference}>
+            <Button variant={mediaWorkspace ? 'plain' : 'ghost'} className={mediaWorkspace ? 'om-unified-add-btn' : 'om-button h-auto'} disabled={uploadingReferences} aria-busy={uploadingReferences || undefined} onClick={() => onReference()}>
               <RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={16} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />
               <span>{t(uploadingReferences ? 'Uploading…' : 'Choose an asset')}</span>
             </Button>
@@ -807,7 +919,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                     className="om-dock-add-btn"
                     aria-label={t('Choose an asset')}
                     disabled={uploadingReferences || draft.references.length >= attachableReferences}
-                    onClick={onReference}
+                    onClick={() => onReference()}
                     icon={<RemixIcon name={uploadingReferences ? 'loader-4-line' : 'add-line'} size={17} className={uploadingReferences ? 'animate-spin motion-reduce:animate-none' : undefined} />}
                   />
                 </Tooltip>
@@ -828,7 +940,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
                   className="om-dock-ref-tile-btn"
                   aria-label={t('Reference media')}
                   disabled={uploadingReferences}
-                  onClick={onReference}
+                  onClick={() => onReference()}
                 >
                   {primaryDockRef ? (
                     <>

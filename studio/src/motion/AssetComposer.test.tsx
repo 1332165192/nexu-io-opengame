@@ -2630,3 +2630,84 @@ it('inserts @ reference mentions into the Video Studio prompt and renders Refere
   await act(async () => mentionOption.click());
   expect(latestDraft.prompt).toContain('@hero-shot ');
 });
+
+it('enables clickable end-frame slot for multi-frame video models, submits first_frame and last_frame roles, and guards standalone end frames', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const magi2: Model = {
+    id: 'opendesign:magi-2', provider: 'opendesign', modelId: 'magi-2',
+    label: 'Magi-2', modality: 'video', mode: 'text-to-video', source: 'live',
+    maxInputImages: 5, nativeOptions: { max_input_images: 5, durations: [4, 5], resolutions: ['1080p'], ratios: ['16:9', '9:16'] },
+  };
+  const wan27: Model = {
+    id: 'opendesign:wan-2.7', provider: 'opendesign', modelId: 'wan-2.7',
+    label: 'Wan 2.7', modality: 'video', mode: 'text-to-video', source: 'live',
+    maxInputImages: 1, nativeOptions: { max_input_images: 1, durations: [5], resolutions: ['1080p'], ratios: ['16:9'] },
+  };
+  const onReference = vi.fn();
+  const catalog = {
+    catalog: { models: [magi2, wan27], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } },
+    failed: false, retry: vi.fn(),
+  };
+
+  // Multi-frame model exposes an interactive End frame slot.
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onReference={onReference}
+    draft={{ modality: 'video', prompt: 'Bridge the two keyframes', references: [] }}
+    studio={{ catalog, chooseModel: vi.fn(), remember: vi.fn(), destination: mediaEditorDestination('image-to-video', magi2.id) }}
+  />));
+  const addEndFrame = [...container.querySelectorAll<HTMLButtonElement>('.om-video-frame-empty-btn')].find(btn => btn.textContent?.includes('Add end frame'));
+  expect(addEndFrame).toBeDefined();
+  await act(async () => addEndFrame!.click());
+  expect(onReference).toHaveBeenCalledWith('last_frame');
+
+  // Submitting with first + end frame sends exact roles.
+  generate.mockResolvedValueOnce({ job: { id: 'job-fl', state: 'queued', modality: 'video', prompt: 'Bridge the two keyframes', model: magi2, parameters: {}, createdAt: 1, updatedAt: 1, phase: 'queued', assets: [], requestHash: 'h' } });
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onReference={onReference}
+    draft={{
+      modality: 'video',
+      prompt: 'Bridge the two keyframes',
+      references: [
+        { name: 'start', reference: { assetId: 'img-start', versionId: 'v1', role: 'first_frame' } },
+        { name: 'end', reference: { assetId: 'img-end', versionId: 'v2', role: 'last_frame' } },
+      ],
+    }}
+    studio={{ catalog, chooseModel: vi.fn(), remember: vi.fn(), destination: mediaEditorDestination('image-to-video', magi2.id) }}
+  />));
+  const submitBtn = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submitBtn.disabled).toBe(false);
+  await act(async () => submitBtn.click());
+  expect(generate).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'generate',
+    model: magi2.id,
+    references: [
+      { assetId: 'img-start', versionId: 'v1', role: 'first_frame' },
+      { assetId: 'img-end', versionId: 'v2', role: 'last_frame' },
+    ],
+  }));
+
+  // Standalone end frame without first frame shows pairing guidance and blocks submission.
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onReference={onReference}
+    draft={{
+      modality: 'video',
+      prompt: 'Bridge the two keyframes',
+      references: [{ name: 'end', reference: { assetId: 'img-end', versionId: 'v2', role: 'last_frame' } }],
+    }}
+    studio={{ catalog, chooseModel: vi.fn(), remember: vi.fn(), destination: mediaEditorDestination('image-to-video', magi2.id) }}
+  />));
+  expect(container.textContent).toContain('Add a first frame to pair with the end frame.');
+  expect(container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!.disabled).toBe(true);
+
+  // Single-frame model (maxInputImages: 1) disables the end-frame slot honestly.
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    onReference={onReference}
+    draft={{ modality: 'video', prompt: 'Slow push in', references: [] }}
+    studio={{ catalog, chooseModel: vi.fn(), remember: vi.fn(), destination: mediaEditorDestination('image-to-video', wan27.id) }}
+  />));
+  expect(container.querySelector('.om-video-frame-slot-soon')?.textContent).toContain('First frame only');
+});

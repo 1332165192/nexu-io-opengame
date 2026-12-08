@@ -393,7 +393,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "描述主体动作、镜头运镜与氛围，输入 @ 可直接引用素材…",
     "Filter": "筛选",
     "All models": "全部",
-    "Opaque": "不透明"
+    "Opaque": "不透明",
+    "Add end frame": "添加尾帧",
+    "First frame only": "仅支持首帧",
+    "Add a first frame to pair with the end frame.": "请先添加首帧以搭配尾帧。",
+    "Supports first & end frames or up to {count} reference images.": "支持首尾帧或最多 {count} 张参考图。"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -470,7 +474,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "被写体の動き・カメラワーク・雰囲気を記述（@ で素材を参照…）",
     "Filter": "絞り込み",
     "All models": "すべて",
-    "Opaque": "不透明"
+    "Opaque": "不透明",
+    "Add end frame": "終了フレームを追加",
+    "First frame only": "開始フレームのみ対応",
+    "Add a first frame to pair with the end frame.": "終了フレームと組み合わせる開始フレームを追加してください。",
+    "Supports first & end frames or up to {count} reference images.": "開始・終了フレーム、または最大 {count} 枚の参照画像に対応しています。"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -547,7 +555,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "피사체 동작, 카메라 움직임, 분위기를 입력하세요. @로 에셋을 참조할 수 있습니다…",
     "Filter": "필터",
     "All models": "전체 모델",
-    "Opaque": "불투명"
+    "Opaque": "불투명",
+    "Add end frame": "끝 프레임 추가",
+    "First frame only": "첫 프레임만 지원",
+    "Add a first frame to pair with the end frame.": "끝 프레임과 함께 사용할 첫 프레임을 먼저 추가하세요.",
+    "Supports first & end frames or up to {count} reference images.": "시작·끝 프레임 또는 최대 {count}장의 참조 이미지를 지원합니다."
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -624,7 +636,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Beschreibe Bewegung, Kamerafahrt und Stimmung. Mit @ Medien referenzieren…",
     "Filter": "Filtern",
     "All models": "Alle Modelle",
-    "Opaque": "Deckend"
+    "Opaque": "Deckend",
+    "Add end frame": "Endframe hinzufügen",
+    "First frame only": "Nur Startframe",
+    "Add a first frame to pair with the end frame.": "Füge zuerst ein Startframe für das Endframe hinzu.",
+    "Supports first & end frames or up to {count} reference images.": "Unterstützt Start- & Endframe oder bis zu {count} Referenzbilder."
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -701,7 +717,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Décrivez le mouvement, la caméra et l’ambiance. Tapez @ pour mentionner un média…",
     "Filter": "Filtrer",
     "All models": "Tous les modèles",
-    "Opaque": "Opaque"
+    "Opaque": "Opaque",
+    "Add end frame": "Ajouter une image de fin",
+    "First frame only": "Première image uniquement",
+    "Add a first frame to pair with the end frame.": "Ajoutez une première image pour accompagner l’image de fin.",
+    "Supports first & end frames or up to {count} reference images.": "Prend en charge les images de début et de fin ou jusqu’à {count} images de référence."
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -778,7 +798,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Опишите движение объекта, камеры и атмосферу. Введите @ для ссылки на медиа…",
     "Filter": "Фильтр",
     "All models": "Все модели",
-    "Opaque": "Непрозрачный"
+    "Opaque": "Непрозрачный",
+    "Add end frame": "Добавить конечный кадр",
+    "First frame only": "Только начальный кадр",
+    "Add a first frame to pair with the end frame.": "Добавьте начальный кадр для работы с конечным кадром.",
+    "Supports first & end frames or up to {count} reference images.": "Поддерживает начальный и конечный кадры или до {count} референсов."
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -855,7 +879,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Describe movimiento, cámara y atmósfera. Escribe @ para referenciar medios…",
     "Filter": "Filtrar",
     "All models": "Todos los modelos",
-    "Opaque": "Opaco"
+    "Opaque": "Opaco",
+    "Add end frame": "Añadir fotograma final",
+    "First frame only": "Solo fotograma inicial",
+    "Add a first frame to pair with the end frame.": "Añade un fotograma inicial para combinarlo con el fotograma final.",
+    "Supports first & end frames or up to {count} reference images.": "Admite fotogramas inicial y final o hasta {count} imágenes de referencia."
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -932,7 +960,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Descreva movimento, câmera e clima. Digite @ para referenciar mídias…",
     "Filter": "Filtrar",
     "All models": "Todos os modelos",
-    "Opaque": "Opaco"
+    "Opaque": "Opaco",
+    "Add end frame": "Adicionar quadro final",
+    "First frame only": "Apenas quadro inicial",
+    "Add a first frame to pair with the end frame.": "Adicione um quadro inicial para combinar com o quadro final.",
+    "Supports first & end frames or up to {count} reference images.": "Suporta quadros inicial e final ou até {count} imagens de referência."
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1009,7 +1041,11 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Descrivi movimento, camera e atmosfera. Digita @ per citare i media…",
     "Filter": "Filtra",
     "All models": "Tutti i modelli",
-    "Opaque": "Opaco"
+    "Opaque": "Opaco",
+    "Add end frame": "Aggiungi fotogramma finale",
+    "First frame only": "Solo fotogramma iniziale",
+    "Add a first frame to pair with the end frame.": "Aggiungi un fotogramma iniziale da abbinare al fotogramma finale.",
+    "Supports first & end frames or up to {count} reference images.": "Supporta fotogrammi iniziale e finale o fino a {count} immagini di riferimento."
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1086,6 +1122,10 @@
     "Describe subject motion, camera movement, and mood. Type @ to reference media…": "Özne hareketini, kamera açısını ve atmosferi yazın. Medya eklemek için @ yazın…",
     "Filter": "Filtrele",
     "All models": "Tüm modeller",
-    "Opaque": "Opak"
+    "Opaque": "Opak",
+    "Add end frame": "Bitiş karesi ekle",
+    "First frame only": "Yalnızca ilk kare",
+    "Add a first frame to pair with the end frame.": "Bitiş karesiyle eşleştirmek için önce bir ilk kare ekleyin.",
+    "Supports first & end frames or up to {count} reference images.": "İlk ve bitiş karelerini veya en fazla {count} referans görseli destekler."
   }
 }
