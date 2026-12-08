@@ -3795,7 +3795,7 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
 
 it.each([
   { title: '3D model catalog', catalogDimension: undefined, suffix: '', filePath: 'assets/fern.glb', locale: 'en' as const },
-  { title: 'Game asset catalog', catalogDimension: '2d' as const, suffix: '&dimension=2d', filePath: 'assets/fern.png', locale: 'zh-CN' as const },
+  { title: 'Game asset catalog', catalogDimension: '2d' as const, suffix: '&dimension=2d&locale=zh-CN', filePath: 'assets/fern.png', locale: 'zh-CN' as const },
 ])('opens an Agent catalog named $title, fills the draft and returns from the acquired $filePath', async ({ title, catalogDimension, suffix, filePath, locale }) => {
   await ensureLocaleLoaded(locale);
   const zh = locale === 'zh-CN';
