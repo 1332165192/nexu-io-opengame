@@ -8,4 +8,5 @@ export * from './game-publications.ts';
 export * from './wechat-publish.ts';
 export * from './games.ts';
 export * from './community.ts';
+export * from './agent-turns.ts';
 export * from './tracking-v2.ts';

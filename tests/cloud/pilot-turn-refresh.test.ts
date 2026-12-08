@@ -11,7 +11,6 @@ import {
 } from '../../src/auth/pilot-turn-grants.ts';
 import { DEFAULT_PILOT_TURN_TIMEOUT_MINUTES } from '../../src/infra/config.ts';
 import {
-  DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
   signPilotTurnRefreshToken,
   verifyPilotTurnRefreshToken,
   verifyPilotTurnToken,
@@ -65,12 +64,14 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     assert.throws(() => parseConfig({ ...base, PILOT_TURN_TIMEOUT_MINUTES: '0' }));
   });
 
-  it('issues a 15-minute access token and a refresh token of the first generation', async () => {
+  it('issues an access token that lasts as long as the grant, and a refresh token of the first generation (OPEND-6432)', async () => {
     const store = new InMemoryAuthStore();
-    const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS);
-    assert.equal(tokens.expiresIn, DEFAULT_PILOT_TURN_TOKEN_TTL_SEC);
-    assert.equal(DEFAULT_PILOT_TURN_TOKEN_TTL_SEC, 15 * 60);
-    assert.deepEqual(verifyPilotTurnToken(tokens.accessToken, SECRET), CLAIMS);
+    const nowMs = Date.now();
+    const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS, undefined, nowMs);
+    assert.equal(tokens.expiresIn, 90 * 60);
+    assert.deepEqual(verifyPilotTurnToken(tokens.accessToken, SECRET, { nowMs }), CLAIMS);
+    assert.deepEqual(verifyPilotTurnToken(tokens.accessToken, SECRET, { nowMs: nowMs + 89 * 60_000 }), CLAIMS);
+    assert.equal(verifyPilotTurnToken(tokens.accessToken, SECRET, { nowMs: nowMs + 90 * 60_000 }), null);
     const refresh = verifyPilotTurnRefreshToken(tokens.refreshToken, SECRET);
     assert.equal(refresh?.generation, 0);
     const grant = store.pilotTurnGrants.get(CLAIMS.turnId)!;
@@ -79,6 +80,56 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     assert.ok(Math.abs(grant.expiresAt.getTime() - (Date.now() + 90 * 60 * 1000)) < 5_000);
     assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
     assert.equal(await isPilotTurnGrantLive(store, { ...CLAIMS, gameId: 'game-2' }), false);
+  });
+
+  it('keeps the original grant expiry when a running turn is issued tokens again (OPEND-6432)', async () => {
+    const store = new InMemoryAuthStore();
+    const startMs = Date.now() - 40 * 60_000;
+    await issuePilotTurnTokens(store, SECRET, CLAIMS, undefined, startMs);
+    const reissued = await issuePilotTurnTokens(store, SECRET, CLAIMS);
+    assert.ok(Math.abs(reissued.expiresIn - 50 * 60) <= 2, `expiresIn ${reissued.expiresIn}`);
+    assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)!.expiresAt.getTime(), startMs + 90 * 60_000);
+  });
+
+  it('caps the access token at the 24 hours Pilot accepts, even with the longest turn limit', async () => {
+    const store = new InMemoryAuthStore();
+    const nowMs = Date.now();
+    const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS, pilotTurnGrantTtlSec(24 * 60), nowMs);
+    assert.equal(tokens.expiresIn, 24 * 60 * 60);
+    assert.equal(verifyPilotTurnToken(tokens.accessToken, SECRET, { nowMs: nowMs + 24 * 60 * 60_000 }), null);
+    assert.equal(store.pilotTurnGrants.get(CLAIMS.turnId)!.expiresAt.getTime(), nowMs + (24 * 60 + 30) * 60_000);
+  });
+
+  it('refuses to issue tokens for a grant that has already expired', async () => {
+    const store = new InMemoryAuthStore();
+    await issuePilotTurnTokens(store, SECRET, CLAIMS, undefined, Date.now() - 91 * 60_000);
+    await invalidGrant(issuePilotTurnTokens(store, SECRET, CLAIMS), /grant has expired/);
+  });
+
+  it('gives a refreshed access token, including one for a 15-minute token issued before OPEND-6432, the rest of the grant', async () => {
+    const store = new InMemoryAuthStore();
+    const first = await issuePilotTurnTokens(store, SECRET, CLAIMS);
+    store.pilotTurnGrants.get(CLAIMS.turnId)!.expiresAt = new Date(Date.now() + 10 * 60_000);
+    const second = await refreshPilotTurnTokens(store, SECRET, first.refreshToken, active);
+    assert.ok(Math.abs(second.expiresIn - 10 * 60) <= 2, `expiresIn ${second.expiresIn}`);
+    assert.deepEqual(verifyPilotTurnToken(second.accessToken, SECRET, { nowMs: Date.now() + 9 * 60_000 }), CLAIMS);
+    assert.equal(verifyPilotTurnToken(second.accessToken, SECRET, { nowMs: Date.now() + 11 * 60_000 }), null);
+  });
+
+  it('passes a 503 from the turn check through and keeps the grant (OPEND-6432)', async () => {
+    const store = new InMemoryAuthStore();
+    const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS);
+    const shuttingDown = async (): Promise<boolean> => {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down');
+    };
+    await assert.rejects(refreshPilotTurnTokens(store, SECRET, tokens.refreshToken, shuttingDown), (error: unknown) => {
+      assert.ok(error instanceof CloudError);
+      assert.equal(error.status, 503);
+      return true;
+    });
+    assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
+    const next = await refreshPilotTurnTokens(store, SECRET, tokens.refreshToken, active);
+    assert.equal(verifyPilotTurnRefreshToken(next.refreshToken, SECRET)?.generation, 1, 'the same refresh token still works');
   });
 
   it('rotates the refresh token on every refresh while the turn runs', async () => {
@@ -206,9 +257,9 @@ function basic(id: string, secret: string): string {
 }
 
 describe('POST /oauth/token for the Pilot client (OPEND-6188)', () => {
-  async function setup() {
+  async function setup(isPilotTurnActive: (claims: PilotTurnClaims) => Promise<boolean> = active) {
     const store = new InMemoryAuthStore();
-    const app = createAuthRoutes({ config: routeConfig(), store, isPilotTurnActive: active });
+    const app = createAuthRoutes({ config: routeConfig(), store, isPilotTurnActive });
     const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS);
     const post = (body: Record<string, string>, headers: Record<string, string> = {}) =>
       app.request('https://game.example.test/oauth/token', {
@@ -229,7 +280,7 @@ describe('POST /oauth/token for the Pilot client (OPEND-6188)', () => {
     assert.equal(res.headers.get('cache-control'), 'no-store');
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body.token_type, 'Bearer');
-    assert.equal(body.expires_in, 15 * 60);
+    assert.ok(Math.abs((body.expires_in as number) - 90 * 60) <= 2, `expires_in ${String(body.expires_in)}`);
     assert.deepEqual(verifyPilotTurnToken(body.access_token as string, SECRET), CLAIMS);
     assert.equal(verifyPilotTurnRefreshToken(body.refresh_token as string, SECRET)?.generation, 1);
   });
@@ -266,6 +317,19 @@ describe('POST /oauth/token for the Pilot client (OPEND-6188)', () => {
     res = await post({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken }, auth);
     assert.equal(res.status, 400);
     assert.equal(((await res.json()) as { error: string }).error, 'invalid_grant');
+  });
+
+  it('answers temporarily_unavailable while the instance shuts down, and keeps the grant (OPEND-6432)', async () => {
+    const { store, tokens, post } = await setup(async () => {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down');
+    });
+    const res = await post(
+      { grant_type: 'refresh_token', refresh_token: tokens.refreshToken },
+      { Authorization: basic(PILOT_CLIENT_ID, PILOT_CLIENT_SECRET) },
+    );
+    assert.equal(res.status, 503);
+    assert.equal(((await res.json()) as { error: string }).error, 'temporarily_unavailable');
+    assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
   });
 
   it('leaves other clients to the external Agent OAuth mode', async () => {

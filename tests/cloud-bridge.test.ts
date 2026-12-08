@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
+import { isCloudError } from '../src/contracts/errors.ts';
 import { CLIENT_DIRECTORY_REFUSED, clientDirectory } from '../gateway/client-directory.ts';
 import { resolveBrowsableRoots } from '../gateway/super-agent-workspace.ts';
 
@@ -400,13 +401,14 @@ describe('cloud bridge requests', () => {
 });
 
 describe('cloud bridge pickup of cloud turns', () => {
-  it('at startup revokes a kept Pilot grant whose conversation is gone, with the session it was issued under', async () => {
+  it('at startup revokes a kept Pilot grant whose conversation is gone once its turn would have ended, with the session it was issued under', async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-grants-'));
     const chatId = '00000000-0000-4000-8000-0000000000c1';
     const grant = { id: 'grant-orphan', token: `amr-grant-${'o'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' };
     const grantFile = path.join(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_1 }), 'super-agent', 'pilot-grants', `${chatId}.json`);
     await mkdir(path.dirname(grantFile), { recursive: true });
-    await writeFile(grantFile, JSON.stringify({ requestId: `og-turn:${chatId}:req-1`, sessionKey: 'session-hash', grant, savedAt: Date.now() }));
+    // Saved longer ago than a turn may run, so the turn cannot still be running in another process.
+    await writeFile(grantFile, JSON.stringify({ requestId: `og-turn:${chatId}:req-1`, sessionKey: 'session-hash', grant, savedAt: 0 }));
     const revoked: string[] = [];
     const sessions: string[] = [];
     const amrPilotAuth = {
@@ -428,6 +430,22 @@ describe('cloud bridge pickup of cloud turns', () => {
       assert.deepEqual(sessions, ['session-hash']);
     } finally {
       await bridge.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('answers the turn check with a retryable 503 while shutting down, not "ended" (OPEND-6432)', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-closing-'));
+    const bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
+    try {
+      await bridge.close();
+      const claims = { workspaceId: WORKSPACE_A, userId: USER_1, gameId: 'game-1', chatId: 'chat-1', turnId: 'og-turn:chat-1:req-1' };
+      await assert.rejects(bridge.isPilotTurnActive(claims), (error: unknown) => {
+        assert.ok(isCloudError(error));
+        assert.equal(error.status, 503);
+        return true;
+      });
+    } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
   });

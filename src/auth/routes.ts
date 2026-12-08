@@ -2341,13 +2341,16 @@ function renderAuthPopupCallbackResponse(options: {
 
     const tokenError = (error: unknown) => {
       if (isCloudError(error)) {
+        // A 503 (this instance shutting down) is retryable: Pilot must not drop the turn's tokens over it.
         const oauthError =
           error.status === 401
             ? 'invalid_client'
-            : error.message.startsWith('unsupported_grant_type')
-              ? 'unsupported_grant_type'
-              : 'invalid_grant';
-        return c.json({ error: oauthError, error_description: error.message }, error.status as 400 | 401);
+            : error.status === 503
+              ? 'temporarily_unavailable'
+              : error.message.startsWith('unsupported_grant_type')
+                ? 'unsupported_grant_type'
+                : 'invalid_grant';
+        return c.json({ error: oauthError, error_description: error.message }, error.status as 400 | 401 | 503);
       }
       throw error;
     };

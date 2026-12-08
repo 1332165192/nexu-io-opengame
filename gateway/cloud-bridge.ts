@@ -16,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
+import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import type {
   CloudTrackingBridgeActor,
@@ -25,6 +26,7 @@ import {
   installCloudTrackingBridgeHooks,
   runWithCloudTrackingActor,
 } from './cloud-tracking-context.ts';
+import { CloudError } from '../src/contracts/errors.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setPilotCatalog, type PilotCatalog } from './cloud/pilot/catalog.ts';
 import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
@@ -56,6 +58,11 @@ export type CloudBridgeOptions = {
   pilotTurnTokens?: PilotTurnTokenIssuer;
   /** Hard limit of one Pilot turn (`PILOT_TURN_TIMEOUT_MINUTES`); `SUPER_AGENT_TURN_TIMEOUT_MS` without it. */
   pilotTurnLimitMs?: number;
+  /**
+   * Where turn holds and Pilot grants are kept, so every replica sees them (OPEND-6399); the api binds it to
+   * PostgreSQL. Without it they stay in each person's data directory.
+   */
+  turns?: PilotTurnStores;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -87,7 +94,10 @@ export type CloudBridge = {
     trackingActor?: CloudTrackingBridgeActor,
   ): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
-  /** True while the Pilot turn the token names is still running for that chat and game. */
+  /**
+   * True while the Pilot turn the token names is still running for that chat and game. Throws a 503
+   * `CloudError` while this instance shuts down, since it can no longer tell.
+   */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
   /**
    * Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` (and
@@ -178,6 +188,7 @@ export async function createCloudBridge(
     let store = stores.get(key);
     if (!store) {
       store = new workspace.WorkspaceStore(cloudDataDir(dataDir, owner));
+      if (options.turns) superAgent.setPilotTurnStore(store.directory, options.turns.forOwner(owner));
       if (shelf) {
         games.gameProjectsFor(store.directory).setShelfClient(shelf, dataDir);
       } else if (runtimeEnv.with(env).get('prismEnv')) {
@@ -202,15 +213,22 @@ export async function createCloudBridge(
   const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   let closing = false;
 
-  // Cloud turns whose grant is on disk but renewed by no process: one left by a restart, or one whose process
+  // Cloud turns whose grant is kept but renewed by no process: one left by a restart, or one whose process
   // could not reach Pilot. Each is picked up with the session of the person who started it.
   const pilotSession = pilotAuthorization ? options.pilotSession : undefined;
   let scanning: Promise<void> | undefined;
-  const resumeDetachedPilotTurns = async (session: (sessionKey: string) => AmrPilotSession) => {
+  const ownersWithDetachedTurns = async (): Promise<CloudDataOwner[]> => {
+    if (options.turns) return options.turns.listDetached();
+    const owners: CloudDataOwner[] = [];
     for (const owner of await listCloudDataOwners(dataDir)) {
-      if (closing) return;
       const grants = await readdir(path.join(cloudDataDir(dataDir, owner), 'super-agent', 'pilot-grants')).catch(() => []);
-      if (!grants.length) continue;
+      if (grants.length) owners.push(owner);
+    }
+    return owners;
+  };
+  const resumeDetachedPilotTurns = async (session: (sessionKey: string) => AmrPilotSession) => {
+    for (const owner of await ownersWithDetachedTurns()) {
+      if (closing) return;
       const store = await storeFor(owner);
       await superAgent.superAgentConversations(store).resumeDetachedPilotTurns(sessionKey =>
         server.superAgentRuntimeFor(store, context, publicOrigin.origin, pilotAuthorization!.access(session(sessionKey))));
@@ -284,7 +302,9 @@ export async function createCloudBridge(
       );
     },
     async isPilotTurnActive(claims) {
-      if (closing) return false;
+      // Shutting down says nothing about the turn: another instance carries it on (OPEND-6432). Answering
+      // "ended" would make Pilot wind the turn down and a refresh revoke its grant; 503 is retried instead.
+      if (closing) throw new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down');
       return gameTools.isPilotTurnActive(claims);
     },
     async callGameTool(claims, call) {
