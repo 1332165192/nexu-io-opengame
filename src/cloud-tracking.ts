@@ -1,10 +1,7 @@
-import crypto from 'node:crypto';
 import { TracertNode, type FlushResult as TracertFlushResult } from '@powerformer/tracert/node';
-import { isEntitlementHookId, type EntitlementHookId } from '../shared/entitlement-hooks.ts';
-import { resolveNodeProductId } from '../shared/product-identity.ts';
 import {
   CLOUD_ALLOWED_STUDIO_EVENTS,
-  CLOUD_BLOCKED_SURFACE_AREAS,
+  CLOUD_V2_CLIENT_EVENTS,
   buildBrowserTracertConfig,
   buildBrowserTrackingRuntimeConfig,
   isCloudBrowserEventAllowed as isCloudBrowserEventAllowedShared,
@@ -13,43 +10,180 @@ import {
   type BrowserTracertConfig,
   type BrowserTrackingRuntimeConfig,
 } from '../shared/tracking-runtime-config.ts';
-import { createTracker, deviceContext, uuid, validProperties } from '../tracking/core.ts';
-import { cloudStudioEvents, mcpToolNames, omEvents } from '../tracking/events.ts';
-import { createPosthogSender, type PosthogEventIdentity } from '../tracking/node.ts';
-import { exportFailureCodes, exportFailureStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
+import {
+  TRACKING_V2_PRODUCT,
+  TRACKING_V2_SCHEMA_VERSION,
+  V2_CLIENT_EVENT_NAMES,
+} from '../tracking/v2/enums.ts';
+import type {
+  V2ClientEventName,
+  V2Env,
+  V2EventName,
+  V2Studio,
+  V2Surface,
+  V2WorkType,
+  V2WorkspaceType,
+} from '../tracking/v2/enums.ts';
+import {
+  V2_COMMON_FIELD_SPECS,
+  V2_EVENT_SPECS,
+  V2_FORBIDDEN_PROPERTY_KEYS,
+  V2_UUID_RE,
+  deterministicV2EventId,
+  generateRandomUuid,
+  normalizeHookId,
+  normalizeStudio,
+  normalizeWorkType,
+  normalizeWorkspaceType,
+  sanitizeAppCommit,
+  sanitizeSearchQuery,
+  sanitizeV2EntityId,
+  sanitizeV2Uuid,
+  validateV2Event,
+} from '../tracking/v2/contract.ts';
+import type {
+  V2EventRecord,
+  V2ExportFinishedProps,
+  V2FeedbackSubmittedProps,
+  V2GenerationFinishedProps,
+  V2ShareCreatedProps,
+  V2ToolCallFinishedProps,
+  V2TurnFinishedProps,
+  V2TurnLabeledProps,
+  V2WorkCreatedProps,
+  V2WorkUsableReachedProps,
+} from '../tracking/v2/contract.ts';
+import {
+  DEFAULT_PROD_HOST_ALLOWLIST,
+  InternalPrincipalsMatcher,
+  ProdHostAllowlistGate,
+  extractCoarseGeoFromHeaders,
+  parseClientUserAgent,
+  resolveTrackingEnvironmentGate,
+  type UnknownHostSummary,
+} from '../tracking/v2/ingest-helpers.ts';
 
-export { CLOUD_ALLOWED_STUDIO_EVENTS, CLOUD_BLOCKED_SURFACE_AREAS, isCloudFullTrackingEnabled };
+export {
+  CLOUD_ALLOWED_STUDIO_EVENTS,
+  CLOUD_V2_CLIENT_EVENTS,
+  isCloudFullTrackingEnabled,
+};
 
 const MAX_BROWSER_BATCH_SIZE = 25;
-// Cloud pods aggregate browser telemetry from many concurrent users through one shared tracker;
-// size the buffer above the single-user desktop default (64) so bursts of legitimate events do not
-// drop conversion events while keeping each PostHog /batch/ request within its 16-event / 64 KB cap.
-const STUDIO_TRACKER_MAX_QUEUE = 1024;
-const SERVER_TRACKER_MAX_QUEUE = 512;
-const STUDIO_TRACKER_FLUSH_INTERVAL_MS = 500;
-const MAX_IDENTITY_LENGTH = 256;
-const MAX_IDENTITY_CACHE = 8192;
-const DEVICE_ID_PATTERN = /^[A-Za-z0-9._-]{8,128}$/;
-const CODE_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
+const MAX_POSTHOG_QUEUE_SIZE = 1024;
+const POSTHOG_BATCH_CHUNK_SIZE = 20;
+const POSTHOG_FLUSH_INTERVAL_MS = 500;
+const MAX_SEEN_EVENT_IDS = 4096;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-const MCP_TOOL_NAME_SET: ReadonlySet<string> = new Set(mcpToolNames);
-const EXPORT_FAILURE_STAGE_SET: ReadonlySet<string> = new Set(exportFailureStages);
-const EXPORT_FAILURE_CODE_SET: ReadonlySet<string> = new Set(exportFailureCodes);
+const CLIENT_EVENT_SET: ReadonlySet<string> = new Set(V2_CLIENT_EVENT_NAMES);
+const CLIENT_ALLOWED_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
+  'event',
+  'event_id',
+  'event_name',
+  'schema_version',
+  'occurred_at',
+  'emitter',
+  'product',
+  'surface',
+  'app_version',
+  'app_commit',
+  'env',
+  'test_run_id',
+  'trace_id',
+  'studio',
+  'work_type',
+  'device_id',
+  'visit_id',
+  'locale',
+  'timezone',
+  'utc_offset_minutes',
+  'properties',
+]);
+const CLIENT_SPOOFED_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  'app_user_id',
+  'user_id',
+  'account_id',
+  'distinct_id',
+  'amr_user_id',
+  'workspace_id',
+  'is_internal',
+  'is_bot',
+]);
 
 export interface CloudTrackingOptions {
   readonly tracertFetch?: typeof fetch;
   readonly posthogFetch?: typeof fetch;
   readonly serviceEntrypoint?: 'api' | 'worker-media' | 'worker-render';
+  readonly internalPrincipals?: InternalPrincipalsMatcher;
+  readonly prodHostAllowlist?: readonly string[];
+  readonly onUnregisteredEnv?: (rawEnv: string) => void;
+  readonly onDroppedEvent?: (reason: string, detail?: unknown) => void;
 }
 
-export interface BrowserBatchActor {
-  readonly userId?: string | null;
+export interface BrowserBatchContext {
+  /** AMR external account ID (`app_user_id`, or fallback auth userId). */
+  readonly accountId?: string | null;
+  /** AMR external workspace ID (`external_workspace_id`). NEVER local DB UUID. */
+  readonly externalWorkspaceId?: string | null;
+  readonly workspaceType?: V2WorkspaceType | string | null;
+  readonly email?: string | null;
   readonly deviceId?: string | null;
+  readonly userAgent?: string | null;
+  readonly origin?: string | null;
+  readonly host?: string | null;
+  readonly headers?: Record<string, string | string[] | undefined>;
+  readonly traceId?: string | null;
+  readonly surface?: V2Surface;
+  readonly doNotTrack?: boolean;
 }
 
-export function isCloudBrowserEventAllowed(raw: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+export interface V2ServerActorContext {
+  readonly accountId?: string | null;
+  /** AMR external workspace ID (`external_workspace_id`). */
+  readonly workspaceId?: string | null;
+  readonly workspaceType?: V2WorkspaceType | string | null;
+  readonly email?: string | null;
+  readonly studio?: V2Studio | string | null;
+  readonly workType?: V2WorkType | string | null;
+  readonly surface?: V2Surface;
+  readonly traceId?: string | null;
+  readonly deviceId?: string | null;
+  /** Irreversible anonymous session key for offline events (e.g. `turn_labeled` from cold archive without account_id). */
+  readonly anonymousKey?: string | null;
+}
+
+export interface V2EmitMeta {
+  readonly occurredAt?: Date | string;
+  readonly eventId?: string;
+}
+
+export function isCloudBrowserEventAllowed(
+  raw: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   return isCloudBrowserEventAllowedShared(raw, env);
+}
+
+export function cloudTrackingLockReason(
+  env: NodeJS.ProcessEnv = process.env,
+): 'environment' | null {
+  const telemetry = (runtimeEnv.with(env).get('telemetry') ?? '').toLowerCase();
+  const dnt = (env.DO_NOT_TRACK ?? '').trim();
+  return ['0', 'false', 'off'].includes(telemetry) || dnt === '1' ? 'environment' : null;
+}
+
+export function sanitizeHookId(value: string | null | undefined) {
+  return normalizeHookId(value);
+}
+
+export function sanitizeEntryId(value: string | null | undefined): string | undefined {
+  return sanitizeV2EntityId(value);
+}
+
+export function sanitizeBrowserDeviceId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return sanitizeV2Uuid(value);
 }
 
 export interface CloudTrackingHandle {
@@ -57,126 +191,89 @@ export interface CloudTrackingHandle {
   isPosthogEnabled(): boolean;
   isTracertEnabled(): boolean;
   lockReason(): 'environment' | null;
+  env(): V2Env;
   browserConfig(): BrowserTrackingRuntimeConfig;
-  acceptBrowserBatch(payload: unknown, actor?: BrowserBatchActor): number;
-  trackWebSignInResult(params: {
-    outcome: 'success' | 'failure' | 'cancelled';
-    hookId?: string | null;
-    entryId?: string | null;
-    deviceId?: string | null;
-    userId?: string | null;
-    durationMs?: number;
-  }): void;
-  trackWorkGenerationStage(params: {
-    workId: string;
-    projectId: string;
-    stage: 'started' | 'generated' | 'edited' | 'exported';
-    taskType: 'create' | 'modify';
-    versionId?: string | null;
-    revision?: string | null;
-    exportRoute?: 'mcp' | 'studio';
-    userId?: string | null;
-    entrypoint?: 'mcp' | 'worker';
-  }): void;
-  trackMediaGenerationRequested(params: {
-    modality: 'image' | 'video' | 'audio';
-    userId?: string | null;
-  }): void;
-  trackMediaGenerationSubmitted(params: {
-    modality: 'image' | 'video' | 'audio';
-    jobId: string;
-    userId?: string | null;
-  }): void;
-  trackMediaGenerationResult(params: {
-    modality: 'image' | 'video' | 'audio';
-    jobId: string;
-    jobState: 'completed' | 'failed' | 'cancelled';
-    assetCount: number;
-    userId?: string | null;
-  }): void;
-  trackTaskAccepted(params: {
-    taskId: string;
-    taskType: 'asset_import' | 'edit' | 'export';
-    projectId?: string | null;
-    acceptedAt: Date | string;
-    deadlineAt: Date | string;
-    runId?: string | null;
-    operationId?: string | null;
-    userId?: string | null;
-    entrypoint?: 'mcp' | 'worker';
-  }): void;
-  trackTaskTerminal(params: {
-    taskId: string;
-    taskType: 'asset_import' | 'edit' | 'export';
-    projectId?: string | null;
-    outcome: 'success' | 'failure' | 'unknown' | 'cancelled';
-    applied: 'true' | 'false' | 'unknown';
-    terminalAt: Date | string;
-    errorCode?: string | null;
-    runId?: string | null;
-    operationId?: string | null;
-    userId?: string | null;
-    entrypoint?: 'mcp' | 'worker';
-  }): void;
-  trackExportResult(params: {
-    jobId: string;
-    jobState: 'completed' | 'failed' | 'cancelled';
-    durationMs: number;
-    technicalCheck: 'passed' | 'failed' | 'unknown';
-    failureStage?: string | null;
-    errorCode?: string | null;
-    userId?: string | null;
-  }): void;
-  trackMcpToolFinished(params: {
-    canonicalToolName: string;
-    publicToolName?: string;
-    args?: unknown;
-    callId?: string;
-    operationId?: string | null;
-    accepted: boolean;
-    outcome: 'success' | 'failure' | 'partial' | 'cancelled' | 'unknown';
-    durationMs: number;
-    replayed?: boolean;
-    error?: unknown;
-    userId?: string | null;
-  }): void;
+  setInternalPrincipalsMatcher(matcher: InternalPrincipalsMatcher): void;
+  flushUnknownHostSummary(now?: Date): UnknownHostSummary;
+  acceptBrowserBatch(payload: unknown, context?: BrowserBatchContext): number;
+
+  // OpenDesign Server v2 Emitters (8 events — direct replacement, no legacy methods)
+  trackWorkCreated(actor: V2ServerActorContext, props: V2WorkCreatedProps, meta?: V2EmitMeta): boolean;
+  trackWorkUsableReached(actor: V2ServerActorContext, props: V2WorkUsableReachedProps, meta?: V2EmitMeta): boolean;
+  trackTurnFinished(actor: V2ServerActorContext, props: V2TurnFinishedProps, meta?: V2EmitMeta): boolean;
+  trackToolCallFinished(actor: V2ServerActorContext, props: V2ToolCallFinishedProps, meta?: V2EmitMeta): boolean;
+  trackGenerationFinished(actor: V2ServerActorContext, props: V2GenerationFinishedProps, meta?: V2EmitMeta): boolean;
+  trackExportFinished(actor: V2ServerActorContext, props: V2ExportFinishedProps, meta?: V2EmitMeta): boolean;
+  trackShareCreated(actor: V2ServerActorContext, props: V2ShareCreatedProps, meta?: V2EmitMeta): boolean;
+  trackFeedbackSubmitted(actor: V2ServerActorContext, props: V2FeedbackSubmittedProps, meta?: V2EmitMeta): boolean;
+
+  // OpenDesign Offline v2 Emitter (1 event — emitter='offline')
+  trackTurnLabeled(
+    actor: V2ServerActorContext,
+    props: V2TurnLabeledProps,
+    meta: { readonly occurredAt: Date | string },
+  ): boolean;
+
   flush(options?: { timeoutMs?: number }): Promise<TracertFlushResult | null>;
   shutdown(options?: { timeoutMs?: number }): Promise<void>;
 }
 
-export function cloudTrackingLockReason(env: NodeJS.ProcessEnv = process.env): 'environment' | null {
-  const telemetry = (runtimeEnv.with(env).get('telemetry') ?? '').toLowerCase();
-  const dnt = (env.DO_NOT_TRACK ?? '').trim();
-  return ['0', 'false', 'off'].includes(telemetry) || dnt === '1' ? 'environment' : null;
-}
-
-function disabledCloudTracking(reason: 'environment' | null): CloudTrackingHandle {
+function disabledCloudTracking(
+  reason: 'environment' | null,
+  envValue: V2Env,
+  appVersion: string,
+  appCommit: string,
+): CloudTrackingHandle {
+  const hostGate = new ProdHostAllowlistGate();
   const browserRuntimeConfig = buildBrowserTrackingRuntimeConfig({
     posthogEnabled: false,
     allowlistEnabled: false,
     locked: true,
     reason: reason ?? 'cloud',
     tracert: null,
+    protocol: 'v2',
+    env: envValue,
+    surface: 'cloud_web',
+    appVersion,
+    appCommit,
   });
   return {
     isEnabled: () => false,
     isPosthogEnabled: () => false,
     isTracertEnabled: () => false,
     lockReason: () => reason,
+    env: () => envValue,
     browserConfig: () => browserRuntimeConfig,
+    setInternalPrincipalsMatcher: () => {},
+    flushUnknownHostSummary: (now?: Date) => hostGate.flushDailySummary(now),
     acceptBrowserBatch: () => 0,
-    trackWebSignInResult: () => {},
-    trackWorkGenerationStage: () => {},
-    trackMediaGenerationRequested: () => {},
-    trackMediaGenerationSubmitted: () => {},
-    trackMediaGenerationResult: () => {},
-    trackTaskAccepted: () => {},
-    trackTaskTerminal: () => {},
-    trackExportResult: () => {},
-    trackMcpToolFinished: () => {},
+    trackWorkCreated: () => false,
+    trackWorkUsableReached: () => false,
+    trackTurnFinished: () => false,
+    trackToolCallFinished: () => false,
+    trackGenerationFinished: () => false,
+    trackExportFinished: () => false,
+    trackShareCreated: () => false,
+    trackFeedbackSubmitted: () => false,
+    trackTurnLabeled: () => false,
     flush: async () => null,
     shutdown: async () => {},
   };
+}
+
+function isValidPosthogHost(rawHost: string): boolean {
+  if (!rawHost) return false;
+  try {
+    const parsed = new URL(rawHost);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    if (parsed.pathname !== '/' && parsed.pathname !== '') return false;
+    const isHttps = parsed.protocol === 'https:';
+    const isLoopbackHttp =
+      parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    return isHttps || isLoopbackHttp;
+  } catch {
+    return false;
+  }
 }
 
 function resolveNodeTracertEndpoint(
@@ -199,165 +296,98 @@ function resolveNodeTracertEndpoint(
   }
 }
 
-export function sanitizeHookId(value: string | null | undefined): EntitlementHookId | undefined {
-  if (!value) return undefined;
-  const trimmed = value.trim();
-  return isEntitlementHookId(trimmed) ? trimmed : undefined;
-}
-
-export function sanitizeEntryId(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  const trimmed = value.trim();
-  return uuid.test(trimmed) ? trimmed : undefined;
-}
-
-function sanitizeIdentity(value: string | null | undefined): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= MAX_IDENTITY_LENGTH ? trimmed : undefined;
-}
-
-export function sanitizeBrowserDeviceId(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return DEVICE_ID_PATTERN.test(trimmed) ? trimmed : undefined;
-}
-
-function sanitizeCode(value: string | null | undefined): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return CODE_PATTERN.test(trimmed) ? trimmed : undefined;
-}
-
-function toIsoTimestamp(value: Date | string): string {
+function toIsoTimestamp(value: Date | string | undefined, fallback: Date): string {
+  if (!value) return fallback.toISOString();
   const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : new Date().toISOString();
+  return Number.isFinite(date.getTime()) ? date.toISOString() : fallback.toISOString();
 }
 
-function clampDurationMs(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(86_400_000, Math.round(value)));
+function parseProdHostList(raw: string | undefined): readonly string[] {
+  if (!raw?.trim()) return DEFAULT_PROD_HOST_ALLOWLIST;
+  const extras = raw
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
+  return [...DEFAULT_PROD_HOST_ALLOWLIST, ...extras];
 }
 
-function deterministicEventUuid(seed: string): string {
-  const bytes = crypto.createHash('sha256').update(seed).digest().subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
-
-function normalizeExportFailureStage(
-  raw: string | null | undefined,
-): (typeof exportFailureStages)[number] {
-  if (!raw) return 'unknown';
-  const normalized = raw.trim().toLowerCase();
-  if (EXPORT_FAILURE_STAGE_SET.has(normalized)) {
-    return normalized as (typeof exportFailureStages)[number];
+function stripUndefined(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
   }
-  if (normalized === 'hydrating' || normalized === 'enqueue') return 'queued';
-  if (normalized === 'uploading') return 'finalize';
-  return 'unknown';
-}
-
-function normalizeExportFailureCode(
-  raw: string | null | undefined,
-): (typeof exportFailureCodes)[number] {
-  if (!raw) return 'EXPORT_FAILED';
-  const normalized = raw.trim().toUpperCase();
-  if (EXPORT_FAILURE_CODE_SET.has(normalized)) {
-    return normalized as (typeof exportFailureCodes)[number];
-  }
-  if (normalized === 'EXPORT_UPLOAD_FAILED') return 'EXPORT_FINALIZE_FAILED';
-  return 'EXPORT_FAILED';
-}
-
-function stableDeploymentInstallationId(env: NodeJS.ProcessEnv, host: string, token: string): string {
-  const vars = runtimeEnv.with(env);
-  const configured = vars.get('trackingInstallationId') ?? '';
-  if (uuid.test(configured)) return configured;
-  const seed = `${vars.get('publicOrigin') || host}:${token.slice(0, 12)}`;
-  const bytes = crypto.createHash('sha256').update(`openmotion-cloud-tracking:${seed}`).digest().subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  return out;
 }
 
 /**
- * Env-controlled PostHog + Tracert web/server/worker runtime configuration for OpenMotion Cloud.
+ * Direct-replacement OpenDesign Tracking v2 cloud collector & server/offline emitter.
  *
- * - PostHog stays disabled unless `APP_TRACKING_ENABLED=1/true` and a valid
- *   public PostHog token (`APP_POSTHOG_TOKEN` or `APP_POSTHOG_KEY=phc_...`) are set.
- * - Tracert web/server reporting stays disabled unless `APP_TRACERT_SPM_A` is set.
- * - Self-hosted deployments with neither configured emit zero telemetry.
- * - Both channels honor `APP_TELEMETRY=0`, `DO_NOT_TRACK=1`, test-context
- *   suppression (unless `APP_TRACKING_TEST_RUN_ID` is set), strict shared browser allowlist
- *   (unless `APP_CLOUD_TRACKING_FULL=1`), and fail-closed validation.
+ * Guarantees:
+ * - Strict 3-state env (production | test | development) via 3 Environment Leak Gates
+ * - Fixed `product = 'opendesign'`, `schema_version = 2`
+ * - Zero legacy v1 cloud events accepted or emitted (no dual-run)
+ * - Strict cross-emitter isolation (server/offline never parse UA/IP/GeoIP, `is_bot = false`, `$geoip_disable = true`)
+ * - Preserves array<enum> properties natively (`tool_sequence`, `attachment_kinds`, `reason_tags`)
+ * - Deterministic `event_id` for every business/process/milestone/offline event
  */
 export function createCloudTracking(
   appVersion: string,
   env: NodeJS.ProcessEnv = process.env,
   options: CloudTrackingOptions = {},
 ): CloudTrackingHandle {
+  const appCommit = sanitizeAppCommit(env.APP_COMMIT ?? env.GIT_COMMIT ?? env.VERCEL_GIT_COMMIT_SHA);
   const lockReason = cloudTrackingLockReason(env);
   if (lockReason !== null) {
-    return disabledCloudTracking(lockReason);
+    return disabledCloudTracking(lockReason, 'development', appVersion, appCommit);
   }
-  const testing = Boolean(env.NODE_TEST_CONTEXT) || (env.NODE_ENV ?? '').trim().toLowerCase() === 'test';
+
   const vars = runtimeEnv.with(env);
-  if (testing && !vars.has('trackingTestRunId')) {
-    return disabledCloudTracking(null);
+  const testing =
+    Boolean(env.NODE_TEST_CONTEXT) || (env.NODE_ENV ?? '').trim().toLowerCase() === 'test';
+  const rawTestRunId = sanitizeV2Uuid(vars.get('trackingTestRunId'));
+
+  // Silent during automated unit tests unless an explicit test_run_id is supplied.
+  if (testing && !rawTestRunId) {
+    return disabledCloudTracking(null, 'test', appVersion, appCommit);
   }
 
   const flag = (vars.get('trackingEnabled') ?? '').toLowerCase();
   const token = vars.get('posthogToken') || vars.get('posthogKey') || '';
-  // An explicitly empty host disables PostHog instead of falling back to the default host.
-  const host = (vars.isSet('posthogHost') ? vars.raw('posthogHost') ?? '' : 'https://us.i.posthog.com').trim();
-  const rawEnv = (vars.raw('trackingEnv') ?? (testing ? 'test' : (env.NODE_ENV ?? 'production'))).trim().toLowerCase();
-  const trackingEnv: 'development' | 'test' | 'production' =
-    rawEnv === 'development' || rawEnv === 'test' ? rawEnv : 'production';
+  const host = (
+    vars.isSet('posthogHost') ? (vars.raw('posthogHost') ?? '') : 'https://us.i.posthog.com'
+  ).trim();
+  const posthogRequested =
+    (flag === '1' || flag === 'true') && /^phc_[A-Za-z0-9_]+$/.test(token) && isValidPosthogHost(host);
+  const tracertRequested = Boolean(vars.raw('tracertSpmA')?.trim());
+
+  const envGate = resolveTrackingEnvironmentGate({
+    rawTrackingEnv: vars.raw('trackingEnv'),
+    nodeEnv: env.NODE_ENV,
+    hasAnySinkConfigured: posthogRequested || tracertRequested,
+    activeApiKey: token || undefined,
+    prodApiKey: env.APP_TRACKING_PROD_API_KEY,
+    nonProdApiKey: env.APP_TRACKING_NONPROD_API_KEY,
+    onUnregisteredEnv: (rawEnv) => {
+      options.onUnregisteredEnv?.(rawEnv);
+      if (!options.onUnregisteredEnv) {
+        console.error(`[tracking-v2] ALERT: unregistered APP_TRACKING_ENV="${rawEnv}"`);
+      }
+    },
+  });
+
+  if (envGate.startupError || !envGate.enabled) {
+    return disabledCloudTracking(null, envGate.env, appVersion, appCommit);
+  }
+
+  const trackingEnv: V2Env = envGate.env;
+  const effectiveTestRunId = trackingEnv === 'test' ? rawTestRunId : undefined;
 
   const tracertConfig: BrowserTracertConfig | null = buildBrowserTracertConfig({
     spmA: vars.raw('tracertSpmA'),
     endpoint: vars.raw('tracertEndpoint'),
-    environment: normalizeTracertEnvironment(rawEnv, trackingEnv === 'production' ? 'prod' : 'test'),
+    environment: normalizeTracertEnvironment(trackingEnv, trackingEnv === 'production' ? 'prod' : 'test'),
     appVersion,
   });
-
-  const product = resolveNodeProductId({ env });
-  const posthogRequested = (flag === '1' || flag === 'true') && /^phc_[A-Za-z0-9_]+$/.test(token) && Boolean(host);
-  const eventIdentities = new Map<string, PosthogEventIdentity>();
-  const rememberEventIdentity = (eventId: string, identity: PosthogEventIdentity): void => {
-    eventIdentities.set(eventId, identity);
-    if (eventIdentities.size > MAX_IDENTITY_CACHE) {
-      const oldest = eventIdentities.keys().next().value;
-      if (oldest !== undefined) eventIdentities.delete(oldest);
-    }
-  };
-
-  let sender: ReturnType<typeof createPosthogSender> | null = null;
-  if (posthogRequested) {
-    try {
-      sender = createPosthogSender({
-        host,
-        token,
-        identity: {
-          installation_id: stableDeploymentInstallationId(env, host, token),
-          utm_source: `${product}_web`,
-          created_at: '2026-01-01T00:00:00.000Z',
-        },
-        appVersion,
-        env: trackingEnv,
-        channel: 'cloud_web',
-        testRunId: vars.get('trackingTestRunId'),
-        resolveEventIdentity: (event) => eventIdentities.get(event.event_id),
-        ...(options.posthogFetch ? { fetch: options.posthogFetch } : {}),
-      });
-    } catch {
-      sender = null;
-    }
-  }
 
   let tracertNode: TracertNode | null = null;
   if (tracertConfig) {
@@ -370,10 +400,9 @@ export function createCloudTracking(
           environment: tracertConfig.environment,
           appVersion: tracertConfig.appVersion ?? appVersion,
           defaultProperties: {
-            product,
-            entrypoint: options.serviceEntrypoint ?? 'api',
-            env: tracertConfig.environment,
-            channel: 'cloud_web',
+            product: TRACKING_V2_PRODUCT,
+            schema_version: TRACKING_V2_SCHEMA_VERSION,
+            env: trackingEnv,
           },
           ...(options.tracertFetch ? { fetch: options.tracertFetch } : {}),
         });
@@ -383,155 +412,232 @@ export function createCloudTracking(
     }
   }
 
-  const posthogReady = sender !== null;
+  const posthogReady = posthogRequested;
   if (!posthogReady && !tracertConfig) {
-    return disabledCloudTracking(null);
+    return disabledCloudTracking(null, trackingEnv, appVersion, appCommit);
+  }
+
+  const posthogFetch = options.posthogFetch ?? globalThis.fetch;
+  const posthogUrl = `${host.replace(/\/+$/, '')}/batch/`;
+  const hostGate = new ProdHostAllowlistGate(
+    options.prodHostAllowlist ?? parseProdHostList(env.APP_TRACKING_PROD_HOSTS),
+  );
+
+  let principalsMatcher = options.internalPrincipals ?? new InternalPrincipalsMatcher();
+  if (!options.internalPrincipals) {
+    principalsMatcher.addSeedFromEnv(env);
   }
 
   const isActive = () => cloudTrackingLockReason(env) === null;
   const isPosthogActive = () => posthogReady && isActive();
   const isTracertActive = () => Boolean(tracertConfig) && isActive();
-  const tracertServerSeen = new Set<string>();
 
-  const studioTracker = sender
-    ? createTracker({
-        registry: cloudStudioEvents,
-        entrypoint: 'studio',
-        enabled: true,
-        maxQueue: STUDIO_TRACKER_MAX_QUEUE,
-        flushIntervalMs: STUDIO_TRACKER_FLUSH_INTERVAL_MS,
-        isEnabled: isPosthogActive,
-        send: sender,
-      })
-    : null;
+  const posthogQueue: V2EventRecord[] = [];
+  const seenEventIds = new Set<string>();
+  let flushTimer: ReturnType<typeof setInterval> | null = null;
+  let flushInFlight: Promise<void> | null = null;
 
-  const serverTracker = sender
-    ? createTracker({
-        registry: omEvents,
-        entrypoint: 'mcp',
-        enabled: true,
-        maxQueue: SERVER_TRACKER_MAX_QUEUE,
-        flushIntervalMs: STUDIO_TRACKER_FLUSH_INTERVAL_MS,
-        isEnabled: isPosthogActive,
-        send: sender,
-      })
-    : null;
-
-  const workerTracker = sender
-    ? createTracker({
-        registry: omEvents,
-        entrypoint: 'worker',
-        enabled: true,
-        maxQueue: SERVER_TRACKER_MAX_QUEUE,
-        flushIntervalMs: STUDIO_TRACKER_FLUSH_INTERVAL_MS,
-        isEnabled: isPosthogActive,
-        send: sender,
-      })
-    : null;
-
-  function emitServerEvent(params: {
-    event: keyof typeof omEvents & string;
-    entrypoint: 'mcp' | 'worker';
-    properties: Record<string, unknown>;
-    userId?: string | null;
-    deviceId?: string | null;
-    anonymousId?: string | null;
-    eventId?: string;
-    occurredAt?: Date;
-    tracertEntrypoint?: string;
-  }): void {
-    if (!isActive()) return;
-    const targetTracker = params.entrypoint === 'worker' ? workerTracker : serverTracker;
-    const posthogOn = Boolean(targetTracker && isPosthogActive());
-    const tracertOn = Boolean(tracertNode && isTracertActive());
-    if (!posthogOn && !tracertOn) return;
-
-    const cleanProps: Record<string, string | number | boolean> = {};
-    for (const [key, value] of Object.entries(params.properties)) {
-      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-        cleanProps[key] = value;
-      }
+  const rememberSeen = (eventId: string): boolean => {
+    if (seenEventIds.has(eventId)) return false;
+    seenEventIds.add(eventId);
+    if (seenEventIds.size > MAX_SEEN_EVENT_IDS) {
+      const oldest = seenEventIds.values().next().value;
+      if (oldest !== undefined) seenEventIds.delete(oldest);
     }
-    if (!validProperties(omEvents, params.event, cleanProps)) return;
+    return true;
+  };
 
-    const eventId =
-      params.eventId && uuid.test(params.eventId) ? params.eventId : crypto.randomUUID();
-    const occurredAt = params.occurredAt ?? new Date();
-    const trimmedUserId = sanitizeIdentity(params.userId);
-    const safeDeviceId = sanitizeBrowserDeviceId(params.deviceId);
-    const trimmedAnonId = sanitizeIdentity(params.anonymousId) ?? safeDeviceId ?? eventId;
+  async function flushPosthogOnce(): Promise<void> {
+    if (!posthogReady || posthogQueue.length === 0) return;
+    const chunk = posthogQueue.splice(0, POSTHOG_BATCH_CHUNK_SIZE);
+    const body = JSON.stringify({
+      api_key: token,
+      batch: chunk.map((record) => ({
+        uuid: record.event_id,
+        event: record.event_name,
+        distinct_id: record.distinct_id,
+        timestamp: record.occurred_at,
+        properties: {
+          ...record,
+          // Always disable PostHog IP GeoIP resolution on server-forwarded batches so the
+          // datacenter egress IP never overwrites edge-header geo (client) or nulls (server/offline).
+          $geoip_disable: true,
+        },
+      })),
+    });
 
-    if (posthogOn && targetTracker) {
-      rememberEventIdentity(eventId, {
-        distinct_id: trimmedUserId ?? trimmedAnonId,
-        ...(safeDeviceId ? { device_id: safeDeviceId, device_id_source: 'browser' as const } : {}),
-        ...(trimmedUserId ? { user_id: trimmedUserId } : {}),
+    try {
+      const response = await posthogFetch(posthogUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
       });
-      const status = targetTracker.ingest({
-        event: params.event,
-        event_id: eventId,
-        occurred_at: occurredAt.toISOString(),
-        entrypoint: params.entrypoint,
-        ...deviceContext(),
-        properties: cleanProps,
-      });
-      if (status === 'duplicate') return;
-    } else if (tracertServerSeen.has(eventId)) {
-      return;
-    }
-
-    tracertServerSeen.add(eventId);
-    if (tracertServerSeen.size > 2048) {
-      const oldest = tracertServerSeen.values().next().value;
-      if (oldest !== undefined) tracertServerSeen.delete(oldest);
-    }
-
-    if (tracertOn && tracertNode) {
-      try {
-        tracertNode.capture({
-          event: params.event,
-          uuid: eventId,
-          timestamp: occurredAt,
-          identity: trimmedUserId
-            ? { userId: trimmedUserId }
-            : { anonymousId: trimmedAnonId },
-          properties: {
-            ...cleanProps,
-            ...(params.tracertEntrypoint ? { entrypoint: params.tracertEntrypoint } : {}),
-          },
-        });
-      } catch {
-        // Server telemetry must never disrupt request or worker execution.
+      if (!response.ok && response.status >= 500) {
+        // Best-effort single requeue on transient 5xx if buffer has room
+        if (posthogQueue.length + chunk.length <= MAX_POSTHOG_QUEUE_SIZE) {
+          posthogQueue.unshift(...chunk);
+        }
       }
+    } catch {
+      // Telemetry failures must never disrupt request or worker execution.
     }
   }
 
-  async function drainPosthogTracker(
-    tracker: { flush(): Promise<string>; pending(): number } | null,
-    timeoutMs: number,
-  ): Promise<void> {
-    if (!tracker) return;
+  async function drainPosthog(timeoutMs: number): Promise<void> {
     const deadline = Date.now() + Math.max(0, timeoutMs);
-    while (tracker.pending() > 0 && Date.now() < deadline) {
+    while (posthogQueue.length > 0 && Date.now() < deadline) {
       const remaining = Math.max(1, deadline - Date.now());
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const receipt = await Promise.race([
-        tracker.flush(),
+      const task = flushInFlight ?? (flushInFlight = flushPosthogOnce().finally(() => {
+        flushInFlight = null;
+      }));
+      const outcome = await Promise.race([
+        task.then(() => 'done' as const),
         new Promise<'timeout'>((resolve) => {
           timer = setTimeout(() => resolve('timeout'), remaining);
           timer.unref?.();
         }),
       ]);
       if (timer) clearTimeout(timer);
-      if (
-        receipt === 'timeout' ||
-        receipt === 'disabled' ||
-        receipt === 'empty' ||
-        receipt === 'retry'
-      ) {
-        break;
+      if (outcome === 'timeout') break;
+    }
+  }
+
+  if (posthogReady) {
+    flushTimer = setInterval(() => {
+      if (posthogQueue.length > 0 && !flushInFlight) {
+        flushInFlight = flushPosthogOnce().finally(() => {
+          flushInFlight = null;
+        });
+      }
+    }, POSTHOG_FLUSH_INTERVAL_MS);
+    flushTimer.unref?.();
+  }
+
+  function enqueueValidated(record: V2EventRecord): boolean {
+    if (!isActive()) return false;
+    const validation = validateV2Event(record as unknown as Record<string, unknown>);
+    if (!validation.ok) {
+      options.onDroppedEvent?.('validation_failed', {
+        event: record.event_name,
+        errors: validation.errors,
+      });
+      return false;
+    }
+    if (!rememberSeen(record.event_id)) {
+      return false;
+    }
+
+    if (isPosthogActive()) {
+      if (posthogQueue.length >= MAX_POSTHOG_QUEUE_SIZE) {
+        posthogQueue.shift();
+      }
+      posthogQueue.push(record);
+    }
+
+    if (isTracertActive() && tracertNode) {
+      try {
+        const tracertProps: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(record)) {
+          if (v !== null && v !== undefined) {
+            tracertProps[k] = v;
+          }
+        }
+        tracertNode.capture({
+          event: record.event_name,
+          uuid: record.event_id,
+          timestamp: new Date(record.occurred_at),
+          identity: record.account_id
+            ? { userId: record.account_id }
+            : { anonymousId: record.distinct_id },
+          properties: tracertProps as Record<string, string | number | boolean | string[]>,
+        });
+      } catch {
+        // Never disrupt callers
       }
     }
+
+    return true;
+  }
+
+  function emitServerOrOfflineEvent<K extends V2EventName>(
+    emitter: 'server' | 'offline',
+    eventName: K,
+    eventId: string,
+    actor: V2ServerActorContext,
+    props: Record<string, unknown>,
+    meta?: V2EmitMeta,
+  ): boolean {
+    if (!isActive()) return false;
+    const spec = V2_EVENT_SPECS[eventName];
+    if (!spec || spec.owner === 'amr_server' || spec.emitter !== emitter) {
+      options.onDroppedEvent?.('invalid_emitter_or_owner', { eventName, emitter });
+      return false;
+    }
+
+    const now = new Date();
+    const accountId = sanitizeV2EntityId(actor.accountId) ?? null;
+    const workspaceId = sanitizeV2EntityId(actor.workspaceId) ?? null;
+    const deviceId = sanitizeV2Uuid(actor.deviceId) ?? null;
+    const anonymousKey = emitter === 'offline' ? sanitizeV2EntityId(actor.anonymousKey) ?? null : null;
+    const distinctId = accountId ?? deviceId ?? anonymousKey;
+    if (!distinctId) {
+      options.onDroppedEvent?.('missing_distinct_id', { eventName });
+      return false;
+    }
+
+    const traceId = sanitizeV2EntityId(actor.traceId) ?? (spec.requireTraceId ? generateRandomUuid() : undefined);
+    const workspaceType: V2WorkspaceType = accountId
+      ? normalizeWorkspaceType(actor.workspaceType ?? 'personal')
+      : emitter === 'offline' && actor.workspaceType
+        ? normalizeWorkspaceType(actor.workspaceType)
+        : 'none';
+
+    const record = stripUndefined({
+      // Meta
+      event_id: meta?.eventId && V2_UUID_RE.test(meta.eventId) ? meta.eventId : eventId,
+      event_name: eventName,
+      schema_version: TRACKING_V2_SCHEMA_VERSION,
+      occurred_at: toIsoTimestamp(meta?.occurredAt, now),
+      received_at: now.toISOString(),
+      emitter,
+      product: TRACKING_V2_PRODUCT,
+      surface: actor.surface ?? 'cloud_web',
+      app_version: appVersion,
+      app_commit: appCommit,
+      env: trackingEnv,
+      ...(effectiveTestRunId ? { test_run_id: effectiveTestRunId } : {}),
+      ...(traceId ? { trace_id: traceId } : {}),
+      // Identity
+      account_id: accountId,
+      workspace_id: workspaceId,
+      workspace_type: workspaceType,
+      distinct_id: distinctId,
+      is_internal: principalsMatcher.isInternal({
+        accountId,
+        deviceId,
+        email: actor.email ?? null,
+      }),
+      is_bot: false,
+      // Context
+      studio: normalizeStudio(actor.studio),
+      work_type: normalizeWorkType(actor.workType),
+      // Client context — strictly null on server/offline events!
+      device_id: deviceId,
+      visit_id: null,
+      locale: null,
+      timezone: null,
+      utc_offset_minutes: null,
+      country: null,
+      region: null,
+      device_type: null,
+      os: null,
+      browser: null,
+      // Private properties
+      ...props,
+    }) as unknown as V2EventRecord;
+
+    return enqueueValidated(record);
   }
 
   return {
@@ -539,6 +645,7 @@ export function createCloudTracking(
     isPosthogEnabled: isPosthogActive,
     isTracertEnabled: isTracertActive,
     lockReason: () => cloudTrackingLockReason(env),
+    env: () => trackingEnv,
     browserConfig() {
       const currentLock = cloudTrackingLockReason(env);
       if (currentLock !== null) {
@@ -548,313 +655,355 @@ export function createCloudTracking(
           locked: true,
           reason: currentLock,
           tracert: null,
+          protocol: 'v2',
+          env: trackingEnv,
+          surface: 'cloud_web',
+          appVersion,
+          appCommit,
         });
       }
       return buildBrowserTrackingRuntimeConfig({
         posthogEnabled: posthogReady,
-        allowlistEnabled: !isCloudFullTrackingEnabled(env),
+        allowlistEnabled: true,
         locked: true,
         reason: 'cloud',
         tracert: tracertConfig,
+        protocol: 'v2',
+        env: trackingEnv,
+        surface: 'cloud_web',
+        appVersion,
+        appCommit,
+        ...(effectiveTestRunId ? { testRunId: effectiveTestRunId } : {}),
       });
     },
-    acceptBrowserBatch(payload: unknown, actor?: BrowserBatchActor): number {
-      if (!studioTracker || !isPosthogActive()) return 0;
-      const payloadObj =
-        payload && typeof payload === 'object' && !Array.isArray(payload)
-          ? (payload as { events?: unknown; device_id?: unknown })
-          : null;
-      const items = Array.isArray(payload)
-        ? payload
-        : payloadObj && Array.isArray(payloadObj.events)
-          ? payloadObj.events
-          : [];
+    setInternalPrincipalsMatcher(matcher: InternalPrincipalsMatcher) {
+      principalsMatcher = matcher;
+    },
+    flushUnknownHostSummary(now?: Date): UnknownHostSummary {
+      return hostGate.flushDailySummary(now);
+    },
+    acceptBrowserBatch(payload: unknown, context: BrowserBatchContext = {}): number {
+      if (!isPosthogActive() && !(isTracertActive() && tracertNode)) return 0;
+      if (context.doNotTrack) return 0;
 
-      const safeUserId = sanitizeIdentity(actor?.userId);
-      const safeDeviceId = sanitizeBrowserDeviceId(actor?.deviceId ?? payloadObj?.device_id);
-      const identityOverride: PosthogEventIdentity | null =
-        safeUserId || safeDeviceId
-          ? {
-              distinct_id: safeUserId ?? safeDeviceId,
-              ...(safeDeviceId ? { device_id: safeDeviceId, device_id_source: 'browser' as const } : {}),
-              ...(safeUserId ? { user_id: safeUserId } : {}),
-            }
-          : null;
+      // Gate 2: enforce production hostname allowlist on client-originated batches.
+      const hostCheck = hostGate.checkClientHost(
+        trackingEnv,
+        context.origin ?? context.host ?? null,
+      );
+      if (!hostCheck.allowed) {
+        options.onDroppedEvent?.('prod_host_not_allowlisted', { host: hostCheck.hostname });
+        return 0;
+      }
+
+      const rawItems =
+        payload && typeof payload === 'object' && Array.isArray((payload as { events?: unknown }).events)
+          ? (payload as { events: unknown[] }).events
+          : Array.isArray(payload)
+            ? payload
+            : [];
+
+      if (rawItems.length === 0) return 0;
+
+      const now = new Date();
+      const uaInfo = parseClientUserAgent(context.userAgent);
+      const geo = context.headers ? extractCoarseGeoFromHeaders(context.headers) : { country: null, region: null };
+      const accountId = sanitizeV2EntityId(context.accountId) ?? null;
+      const workspaceId = accountId ? (sanitizeV2EntityId(context.externalWorkspaceId) ?? null) : null;
+      const workspaceType: V2WorkspaceType = accountId
+        ? normalizeWorkspaceType(context.workspaceType ?? 'personal')
+        : 'none';
 
       let accepted = 0;
-      for (const raw of items.slice(0, MAX_BROWSER_BATCH_SIZE)) {
-        if (!raw || typeof raw !== 'object') continue;
-        const record = raw as { entrypoint?: unknown; event_id?: unknown };
-        if (record.entrypoint !== 'studio') continue;
-        if (!isCloudBrowserEventAllowed(raw, env)) continue;
-        const status = studioTracker.ingest(raw);
-        if (status === 'queued') {
-          if (identityOverride && typeof record.event_id === 'string') {
-            rememberEventIdentity(record.event_id, identityOverride);
+      for (const raw of rawItems.slice(0, MAX_BROWSER_BATCH_SIZE)) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+
+        // Support flat v2 envelope or `{ event_name, properties }` client packet shape
+        const eventName =
+          typeof item.event_name === 'string'
+            ? item.event_name
+            : typeof item.event === 'string'
+              ? item.event
+              : '';
+        if (!CLIENT_EVENT_SET.has(eventName)) {
+          options.onDroppedEvent?.('non_v2_client_event', { eventName });
+          continue;
+        }
+        const spec = V2_EVENT_SPECS[eventName as V2ClientEventName];
+
+        const nestedProps =
+          item.properties && typeof item.properties === 'object' && !Array.isArray(item.properties)
+            ? (item.properties as Record<string, unknown>)
+            : null;
+
+        // Fail-closed privacy & identity anti-spoofing guard: reject any client event
+        // claiming server-authoritative identity keys or forbidden/unknown private keys.
+        const spoofedIdentityKey =
+          Object.keys(item).find((k) => CLIENT_SPOOFED_IDENTITY_KEYS.has(k)) ??
+          (nestedProps ? Object.keys(nestedProps).find((k) => CLIENT_SPOOFED_IDENTITY_KEYS.has(k)) : undefined);
+        if (spoofedIdentityKey) {
+          options.onDroppedEvent?.('client_spoofed_identity_key', { eventName, key: spoofedIdentityKey });
+          continue;
+        }
+        const forbiddenKey =
+          Object.keys(item).find((k) => V2_FORBIDDEN_PROPERTY_KEYS.has(k)) ??
+          (nestedProps ? Object.keys(nestedProps).find((k) => V2_FORBIDDEN_PROPERTY_KEYS.has(k)) : undefined);
+        if (forbiddenKey) {
+          options.onDroppedEvent?.('forbidden_property_key', { eventName, key: forbiddenKey });
+          continue;
+        }
+        if (nestedProps) {
+          const unknownNestedKey = Object.keys(nestedProps).find((k) => !(k in spec.fields));
+          if (unknownNestedKey) {
+            options.onDroppedEvent?.('unknown_private_property_key', { eventName, key: unknownNestedKey });
+            continue;
           }
-          accepted++;
+          const unknownEnvelopeKey = Object.keys(item).find((k) => !CLIENT_ALLOWED_ENVELOPE_KEYS.has(k));
+          if (unknownEnvelopeKey) {
+            options.onDroppedEvent?.('unknown_envelope_property_key', { eventName, key: unknownEnvelopeKey });
+            continue;
+          }
+        } else {
+          const unknownFlatKey = Object.keys(item).find(
+            (k) => !CLIENT_ALLOWED_ENVELOPE_KEYS.has(k) && !(k in spec.fields),
+          );
+          if (unknownFlatKey) {
+            options.onDroppedEvent?.('unknown_property_key', { eventName, key: unknownFlatKey });
+            continue;
+          }
+        }
+
+        // Extract only declared private fields for this event
+        const privateProps: Record<string, unknown> = {};
+        for (const fieldKey of Object.keys(spec.fields)) {
+          const val = nestedProps && fieldKey in nestedProps ? nestedProps[fieldKey] : item[fieldKey];
+          if (val !== undefined) {
+            if (eventName === 'search_finished' && fieldKey === 'query_text' && typeof val === 'string') {
+              privateProps[fieldKey] = sanitizeSearchQuery(val);
+            } else {
+              privateProps[fieldKey] = val;
+            }
+          }
+        }
+
+        const batchDeviceId =
+          payload && typeof payload === 'object' && !Array.isArray(payload) && typeof (payload as { device_id?: unknown }).device_id === 'string'
+            ? (payload as { device_id: string }).device_id
+            : undefined;
+        const deviceId =
+          sanitizeV2Uuid(typeof item.device_id === 'string' ? item.device_id : undefined) ??
+          sanitizeV2Uuid(context.deviceId) ??
+          sanitizeV2Uuid(batchDeviceId);
+        const visitId = sanitizeV2Uuid(typeof item.visit_id === 'string' ? item.visit_id : undefined);
+        if (!deviceId || !visitId) {
+          options.onDroppedEvent?.('missing_client_device_or_visit_id', { eventName });
+          continue;
+        }
+
+        const distinctId = accountId ?? deviceId;
+        let eventId = sanitizeV2Uuid(typeof item.event_id === 'string' ? item.event_id : undefined);
+        if (!eventId) {
+          if (eventName === 'search_finished' && typeof privateProps.search_id === 'string') {
+            eventId = deterministicV2EventId('search_finished', privateProps.search_id);
+          } else if (eventName === 'work_load_finished' && typeof privateProps.load_id === 'string') {
+            eventId = deterministicV2EventId('work_load_finished', privateProps.load_id);
+          } else {
+            eventId = generateRandomUuid();
+          }
+        }
+
+        const rawLocale = typeof item.locale === 'string' && item.locale.trim().length <= 32 ? item.locale.trim() : null;
+        const rawTimezone = typeof item.timezone === 'string' && item.timezone.trim().length <= 64 ? item.timezone.trim() : null;
+        const rawOffset =
+          typeof item.utc_offset_minutes === 'number' &&
+          Number.isInteger(item.utc_offset_minutes) &&
+          item.utc_offset_minutes >= -720 &&
+          item.utc_offset_minutes <= 840
+            ? item.utc_offset_minutes
+            : null;
+        const clientTraceId =
+          sanitizeV2EntityId(typeof item.trace_id === 'string' ? item.trace_id : undefined) ??
+          sanitizeV2EntityId(context.traceId);
+        const clientTestRunId =
+          trackingEnv === 'test'
+            ? (sanitizeV2Uuid(typeof item.test_run_id === 'string' ? item.test_run_id : undefined) ??
+              effectiveTestRunId)
+            : undefined;
+        const clientAppVersion =
+          typeof item.app_version === 'string' && item.app_version.trim() && item.app_version.trim().length <= 128
+            ? item.app_version.trim()
+            : appVersion;
+        const clientAppCommit =
+          typeof item.app_commit === 'string' ? sanitizeAppCommit(item.app_commit) : appCommit;
+
+        const record = stripUndefined({
+          event_id: eventId,
+          event_name: eventName,
+          schema_version: TRACKING_V2_SCHEMA_VERSION,
+          occurred_at: toIsoTimestamp(
+            typeof item.occurred_at === 'string' ? item.occurred_at : undefined,
+            now,
+          ),
+          received_at: now.toISOString(),
+          emitter: 'client',
+          product: TRACKING_V2_PRODUCT,
+          surface: context.surface ?? 'cloud_web',
+          app_version: clientAppVersion,
+          app_commit: clientAppCommit,
+          env: trackingEnv,
+          ...(clientTestRunId ? { test_run_id: clientTestRunId } : {}),
+          ...(clientTraceId ? { trace_id: clientTraceId } : {}),
+          account_id: accountId,
+          workspace_id: workspaceId,
+          workspace_type: workspaceType,
+          distinct_id: distinctId,
+          is_internal: principalsMatcher.isInternal({
+            accountId,
+            deviceId,
+            email: context.email ?? null,
+          }),
+          is_bot: uaInfo.isBot,
+          studio: normalizeStudio(typeof item.studio === 'string' ? item.studio : undefined),
+          work_type: normalizeWorkType(typeof item.work_type === 'string' ? item.work_type : undefined),
+          device_id: deviceId,
+          visit_id: visitId,
+          locale: rawLocale,
+          timezone: rawTimezone,
+          utc_offset_minutes: rawOffset,
+          country: geo.country,
+          region: geo.region,
+          device_type: uaInfo.deviceType,
+          os: uaInfo.os,
+          browser: uaInfo.browser,
+          ...privateProps,
+        }) as unknown as V2EventRecord;
+
+        // Guarantee no unexpected common keys were overwritten by client payload
+        for (const key of Object.keys(V2_COMMON_FIELD_SPECS)) {
+          if (key === 'test_run_id' || key === 'trace_id') continue;
+          if (!(key in record)) {
+            (record as unknown as Record<string, unknown>)[key] = null;
+          }
+        }
+
+        if (enqueueValidated(record)) {
+          accepted += 1;
         }
       }
+
       return accepted;
     },
-    trackWebSignInResult({ outcome, hookId, entryId, deviceId, userId, durationMs }) {
-      const attemptId = crypto.randomUUID();
-      const defaultEditorLogin = product === 'opengame' ? 'opengame_editor_login' : 'openmotion_editor_login';
-      const safeHook: EntitlementHookId | 'openmotion_editor_login' | 'opengame_editor_login' =
-        sanitizeHookId(hookId) ?? defaultEditorLogin;
-      const safeEntry = sanitizeEntryId(entryId);
-      const safeDeviceId = sanitizeBrowserDeviceId(deviceId);
-      const trimmedUserId = sanitizeIdentity(userId);
-      const safeAmrUserId = trimmedUserId && CODE_PATTERN.test(trimmedUserId) ? trimmedUserId : undefined;
 
-      emitServerEvent({
-        event: 'account_sign_in_result',
-        entrypoint: 'mcp',
-        userId: trimmedUserId,
-        deviceId: safeDeviceId,
-        anonymousId: safeDeviceId ?? safeEntry ?? attemptId,
-        tracertEntrypoint: 'api',
-        properties: {
-          attempt_id: attemptId,
-          outcome,
-          source_product: product,
-          source_detail: safeHook,
-          ...(safeEntry ? { entry_id: safeEntry } : {}),
-          ...(safeAmrUserId ? { amr_user_id: safeAmrUserId } : {}),
-          connector_version: 'web-oidc',
-          resumed: false,
-          duration_ms: clampDurationMs(durationMs ?? 0),
-        },
-      });
+    trackWorkCreated(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'work_created',
+        deterministicV2EventId('work_created', props.work_id),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
     },
-    trackWorkGenerationStage({
-      workId,
-      projectId,
-      stage,
-      taskType,
-      versionId,
-      revision,
-      exportRoute,
-      userId,
-      entrypoint = 'mcp',
-    }) {
-      if (!uuid.test(workId)) return;
-      const safeProjectId = sanitizeCode(projectId);
-      if (!safeProjectId) return;
-      const safeVersionId = sanitizeCode(versionId);
-      const safeRevision = sanitizeCode(revision);
+    trackWorkUsableReached(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'work_usable_reached',
+        deterministicV2EventId('work_usable_reached', props.work_id, props.usable_seq),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackTurnFinished(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'turn_finished',
+        deterministicV2EventId('turn_finished', props.turn_id),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackToolCallFinished(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'tool_call_finished',
+        deterministicV2EventId('tool_call_finished', props.tool_call_id),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackGenerationFinished(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'generation_finished',
+        deterministicV2EventId('generation_finished', props.generation_id, props.attempt_no),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackExportFinished(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'export_finished',
+        deterministicV2EventId('export_finished', props.export_id, props.attempt_no),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackShareCreated(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'share_created',
+        deterministicV2EventId('share_created', props.share_id),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackFeedbackSubmitted(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'server',
+        'feedback_submitted',
+        deterministicV2EventId('feedback_submitted', props.submission_id),
+        actor,
+        props as unknown as Record<string, unknown>,
+        meta,
+      );
+    },
+    trackTurnLabeled(actor, props, meta) {
+      return emitServerOrOfflineEvent(
+        'offline',
+        'turn_labeled',
+        deterministicV2EventId('turn_labeled', props.turn_id, props.label_version),
+        actor,
+        props as unknown as Record<string, unknown>,
+        { occurredAt: meta.occurredAt },
+      );
+    },
 
-      emitServerEvent({
-        event: 'work_generation_stage',
-        entrypoint,
-        eventId: deterministicEventUuid(`openmotion:work_generation_stage:${workId}:${stage}`),
-        userId,
-        anonymousId: workId,
-        properties: {
-          work_id: workId,
-          project_id: safeProjectId,
-          stage,
-          task_type: taskType,
-          ...(safeVersionId ? { version_id: safeVersionId } : {}),
-          ...(safeRevision ? { revision: safeRevision } : {}),
-          ...(stage === 'exported' && exportRoute ? { export_route: exportRoute } : {}),
-        },
-      });
-    },
-    trackMediaGenerationRequested({ modality, userId }) {
-      emitServerEvent({
-        event: 'media_generation_requested',
-        entrypoint: 'worker',
-        userId,
-        properties: { modality },
-      });
-    },
-    trackMediaGenerationSubmitted({ modality, jobId, userId }) {
-      if (!uuid.test(jobId)) return;
-      emitServerEvent({
-        event: 'media_generation_submitted',
-        entrypoint: 'worker',
-        userId,
-        anonymousId: jobId,
-        properties: { modality, job_id: jobId },
-      });
-    },
-    trackMediaGenerationResult({ modality, jobId, jobState, assetCount, userId }) {
-      if (!uuid.test(jobId)) return;
-      emitServerEvent({
-        event: 'media_generation_result',
-        entrypoint: 'worker',
-        userId,
-        anonymousId: jobId,
-        properties: {
-          modality,
-          job_id: jobId,
-          job_state: jobState,
-          asset_count: Math.max(0, Math.min(86_400_000, Math.round(assetCount))),
-        },
-      });
-    },
-    trackTaskAccepted({
-      taskId,
-      taskType,
-      projectId,
-      acceptedAt,
-      deadlineAt,
-      runId,
-      operationId,
-      userId,
-      entrypoint = 'worker',
-    }) {
-      if (!uuid.test(taskId)) return;
-      const safeProjectId = sanitizeCode(projectId);
-      const safeRunId = runId && uuid.test(runId) ? runId : undefined;
-      const safeOpId = operationId && uuid.test(operationId) ? operationId : undefined;
-
-      emitServerEvent({
-        event: 'task_accepted',
-        entrypoint,
-        userId,
-        anonymousId: taskId,
-        properties: {
-          task_id: taskId,
-          task_type: taskType,
-          ...(safeProjectId ? { project_id: safeProjectId } : {}),
-          ...(safeRunId ? { run_id: safeRunId } : {}),
-          ...(safeOpId ? { operation_id: safeOpId } : {}),
-          accepted_at: toIsoTimestamp(acceptedAt),
-          deadline_at: toIsoTimestamp(deadlineAt),
-        },
-      });
-    },
-    trackTaskTerminal({
-      taskId,
-      taskType,
-      projectId,
-      outcome,
-      applied,
-      terminalAt,
-      errorCode,
-      runId,
-      operationId,
-      userId,
-      entrypoint = 'worker',
-    }) {
-      if (!uuid.test(taskId)) return;
-      const safeProjectId = sanitizeCode(projectId);
-      const safeErrorCode = outcome === 'failure' ? sanitizeCode(errorCode) : undefined;
-      const safeRunId = runId && uuid.test(runId) ? runId : undefined;
-      const safeOpId = operationId && uuid.test(operationId) ? operationId : undefined;
-
-      emitServerEvent({
-        event: 'task_terminal',
-        entrypoint,
-        userId,
-        anonymousId: taskId,
-        properties: {
-          task_id: taskId,
-          task_type: taskType,
-          ...(safeProjectId ? { project_id: safeProjectId } : {}),
-          ...(safeRunId ? { run_id: safeRunId } : {}),
-          ...(safeOpId ? { operation_id: safeOpId } : {}),
-          outcome,
-          applied,
-          terminal_at: toIsoTimestamp(terminalAt),
-          ...(safeErrorCode ? { error_code: safeErrorCode } : {}),
-        },
-      });
-    },
-    trackExportResult({
-      jobId,
-      jobState,
-      durationMs,
-      technicalCheck,
-      failureStage,
-      errorCode,
-      userId,
-    }) {
-      if (!uuid.test(jobId)) return;
-      emitServerEvent({
-        event: 'export_result',
-        entrypoint: 'worker',
-        userId,
-        anonymousId: jobId,
-        properties: {
-          job_id: jobId,
-          job_state: jobState,
-          duration_ms: clampDurationMs(durationMs),
-          technical_check: technicalCheck,
-          ...(jobState === 'failed'
-            ? {
-                failure_stage: normalizeExportFailureStage(failureStage),
-                error_code: normalizeExportFailureCode(errorCode),
-              }
-            : {}),
-        },
-      });
-    },
-    trackMcpToolFinished({
-      canonicalToolName,
-      publicToolName,
-      args,
-      callId,
-      operationId,
-      accepted,
-      outcome,
-      durationMs,
-      replayed,
-      error,
-      userId,
-    }) {
-      if (!MCP_TOOL_NAME_SET.has(canonicalToolName)) return;
-      const safeCallId = callId && uuid.test(callId) ? callId : crypto.randomUUID();
-      const safeOpId = operationId && uuid.test(operationId) ? operationId : undefined;
-      const inputDimensions = publicToolName ? toolInputFields(publicToolName, args) : {};
-      const failureDimensions = outcome === 'failure' ? toolFailureFields(error) : {};
-
-      emitServerEvent({
-        event: 'mcp_tool_finished',
-        entrypoint: 'mcp',
-        userId,
-        anonymousId: safeCallId,
-        tracertEntrypoint: 'mcp',
-        properties: {
-          tool_name: canonicalToolName,
-          ...inputDimensions,
-          call_id: safeCallId,
-          ...(safeOpId ? { operation_id: safeOpId } : {}),
-          accepted,
-          outcome,
-          duration_ms: clampDurationMs(durationMs),
-          ...(replayed !== undefined ? { replayed } : {}),
-          ...failureDimensions,
-        },
-      });
-    },
-    async flush(flushOptions) {
-      const timeoutMs = flushOptions?.timeoutMs ?? 3000;
-      await Promise.allSettled([
-        drainPosthogTracker(studioTracker, timeoutMs),
-        drainPosthogTracker(serverTracker, timeoutMs),
-        drainPosthogTracker(workerTracker, timeoutMs),
-      ]);
-      if (!tracertNode || !isTracertActive()) return null;
-      try {
+    async flush(flushOptions?: { timeoutMs?: number }): Promise<TracertFlushResult | null> {
+      const timeoutMs = flushOptions?.timeoutMs ?? 2000;
+      await drainPosthog(timeoutMs);
+      if (tracertNode) {
         return await tracertNode.flush({ timeoutMs });
-      } catch {
-        return null;
       }
+      return null;
     },
-    async shutdown(shutdownOptions) {
+    async shutdown(shutdownOptions?: { timeoutMs?: number }): Promise<void> {
+      if (flushTimer) {
+        clearInterval(flushTimer);
+        flushTimer = null;
+      }
       const timeoutMs = shutdownOptions?.timeoutMs ?? 3000;
-      await Promise.allSettled([
-        drainPosthogTracker(studioTracker, timeoutMs),
-        drainPosthogTracker(serverTracker, timeoutMs),
-        drainPosthogTracker(workerTracker, timeoutMs),
-        tracertNode ? tracertNode.shutdown({ timeoutMs }) : Promise.resolve(),
-      ]);
-      studioTracker?.close();
-      serverTracker?.close();
-      workerTracker?.close();
+      await drainPosthog(timeoutMs);
+      if (tracertNode) {
+        await tracertNode.shutdown({ timeoutMs });
+      }
     },
   };
 }

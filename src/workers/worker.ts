@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { VERSION } from '../../shared/version.ts';
+import { loadInternalPrincipalsMatcher } from '../services/tracking-dimensions.ts';
+import { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import { createCloudTracking, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
   QUEUE_NAMES,
@@ -287,6 +289,7 @@ export interface RenderWorkerDeps {
   readonly logger: Logger;
   readonly workerId: string;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly shutdown: ShutdownCoordinator;
 }
 
@@ -335,7 +338,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
   workers: Worker[];
   heartbeat: RenderHealthHeartbeatHandle;
 }> {
-  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown } = deps;
+  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, workUsableMilestones, shutdown } = deps;
   const concurrency = config.RENDER_CONCURRENCY;
 
   const swept = await sweepStaleRenderTempDirs(os.tmpdir(), logger);
@@ -375,6 +378,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
             logger: logger.child({ queue: QUEUE_NAMES.renderExport, bullJobId: job.id, jobName: name }),
             workerId,
             cloudTracking,
+            workUsableMilestones,
             concurrency,
             captureWorkers: config.RENDER_CAPTURE_WORKERS,
             bakeState,
@@ -498,6 +502,18 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
     createCloudTracking(VERSION, effectiveTrackingEnv, {
       serviceEntrypoint: role === 'media' ? 'worker-media' : 'worker-render',
     });
+  const workUsableMilestones = new WorkUsableMilestoneService(dbHandle.db);
+
+  // Sync internal_principals cache at startup and refresh hourly (Section 7 / v2 spec).
+  void loadInternalPrincipalsMatcher(dbHandle.db, effectiveTrackingEnv)
+    .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
+    .catch(() => {});
+  const principalsRefreshTimer = setInterval(() => {
+    void loadInternalPrincipalsMatcher(dbHandle.db, effectiveTrackingEnv)
+      .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
+      .catch(() => {});
+  }, 60 * 60_000);
+  principalsRefreshTimer.unref?.();
 
   // Register base infrastructure close hooks first (so LIFO shuts workers down -> flushes tracking -> closes DB/S3/Redis!).
   shutdown.register('db-pool', async () => {
@@ -512,7 +528,10 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
   shutdown.register('bullmq-queues', async () => {
     await queues.close();
   });
-  shutdown.register('cloud-tracking', () => cloudTracking.shutdown({ timeoutMs: 3000 }));
+  shutdown.register('cloud-tracking', async () => {
+    clearInterval(principalsRefreshTimer);
+    await cloudTracking.shutdown({ timeoutMs: 3000 });
+  });
 
   if (options.installSignals !== false) {
     shutdown.installSignalHandlers(options.onShutdownComplete);
@@ -544,6 +563,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         logger,
         workerId,
         cloudTracking,
+        workUsableMilestones,
         shutdown,
       });
       workers = started.workers;

@@ -18,6 +18,15 @@ import { ToolInputError } from '../../shared/tool-input-error.ts';
 import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
+  normalizeToolName,
+  normalizeClientApp,
+  sanitizeV2EntityId,
+} from '../../tracking/v2/contract.ts';
+import type {
+  V2FailureCategory,
+  V2ToolFailureCode,
+} from '../../tracking/v2/enums.ts';
+import {
   hasMinRole,
   hasScope,
   type AuthContext,
@@ -106,6 +115,9 @@ export interface McpDispatchContext {
   boundProjectId?: string;
   supportsMcpAppsUi: boolean;
   skipMcpToolTracking?: boolean;
+  clientName?: string;
+  isInternalProbe?: boolean;
+  traceId?: string;
   templatePresentation?: McpTemplatePresentation | null;
   renderTemplateRecommendations?: (
     presentation: McpTemplatePresentation,
@@ -313,27 +325,112 @@ export class McpToolDispatcher {
         : {};
     let accepted = false;
 
+    const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
+
+    const classifyToolError = (
+      error: unknown,
+    ): { code: V2ToolFailureCode; category: V2FailureCategory } => {
+      if (isCloudError(error)) {
+        switch (error.code) {
+          case 'INVALID_ARGUMENT':
+          case 'INVALID_PATH':
+            return { code: 'invalid_arguments', category: 'user' };
+          case 'NOT_FOUND':
+          case 'PROJECT_NOT_FOUND':
+          case 'EXPORT_NOT_FOUND':
+            return { code: 'not_found', category: 'user' };
+          case 'UNAUTHORIZED':
+            return { code: 'unauthorized', category: 'user' };
+          case 'FORBIDDEN':
+            return { code: 'forbidden', category: 'user' };
+          case 'RATE_LIMITED':
+            return { code: 'rate_limited', category: 'user' };
+          case 'SERVICE_UNAVAILABLE':
+          case 'STORAGE_ERROR':
+            return { code: 'upstream_error', category: 'upstream' };
+          default:
+            return { code: 'execution_error', category: error.status >= 500 ? 'infra' : 'product' };
+        }
+      }
+      if (error instanceof ToolInputError) {
+        return { code: 'invalid_arguments', category: 'user' };
+      }
+      if (error instanceof GatewayError) {
+        if (error.status === 402) return { code: 'insufficient_balance', category: 'user' };
+        if (error.status === 429) return { code: 'rate_limited', category: 'user' };
+        if (error.status === 403) return { code: 'policy_blocked', category: 'policy' };
+        if (error.status === 408 || error.status === 504) return { code: 'timeout', category: 'upstream' };
+        return { code: 'upstream_error', category: 'upstream' };
+      }
+      if (error instanceof PublishError) {
+        return { code: 'execution_error', category: error.status >= 500 ? 'upstream' : 'user' };
+      }
+      return { code: 'internal_error', category: 'infra' };
+    };
+
     const emitToolFinished = (
       outcome: 'success' | 'failure',
       extra?: { replayed?: boolean; error?: unknown },
     ): void => {
       if (!this.cloudTracking || ctx.skipMcpToolTracking) return;
-      this.cloudTracking.trackMcpToolFinished({
-        canonicalToolName: legacyToolName(name),
-        publicToolName: name,
-        args: argsObj,
-        callId,
-        operationId: typeof argsObj.requestId === 'string' ? argsObj.requestId : undefined,
-        accepted,
-        outcome,
-        durationMs: Date.now() - startedAt,
-        replayed: extra?.replayed,
-        error: extra?.error,
-        userId: ctx.auth.appUserId ?? ctx.auth.userId,
-      });
-    };
+      const caller = pilotTurn ? ('own_agent' as const) : ('external_client' as const);
+      const rawClient = ctx.clientName ?? ctx.auth.clientId ?? undefined;
+      const normalizedClient = caller === 'external_client' ? normalizeClientApp(rawClient) : undefined;
+      const rawWorkId =
+        pilotTurn?.gameId ??
+        (typeof argsObj.gameId === 'string' ? argsObj.gameId : undefined) ??
+        (typeof argsObj.projectId === 'string' ? argsObj.projectId : undefined) ??
+        ctx.boundProjectId;
+      const workId = sanitizeV2EntityId(rawWorkId);
+      const studioArg = typeof argsObj.studio === 'string' ? argsObj.studio : undefined;
+      const studio = pilotTurn
+        ? 'game'
+        : studioArg === 'game' || studioArg === 'motion' || studioArg === 'design' || studioArg === 'super_agent'
+          ? studioArg
+          : 'motion';
+      const workType = pilotTurn ? 'game' : workId ? (studio === 'game' ? 'game' : 'motion') : 'none';
+      const isProbe =
+        Boolean(ctx.isInternalProbe) ||
+        name === 'openmotion_health' ||
+        name === 'opendesign_health' ||
+        argsObj._probe === true;
+      const errInfo = outcome === 'failure' ? classifyToolError(extra?.error) : undefined;
+      const traceId =
+        ctx.traceId ??
+        (typeof argsObj.requestId === 'string' ? sanitizeV2EntityId(argsObj.requestId) : undefined) ??
+        callId;
 
-    const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
+      this.cloudTracking.trackToolCallFinished(
+        {
+          accountId: ctx.auth.appUserId ?? ctx.auth.userId,
+          workspaceId: ctx.auth.externalWorkspaceId ?? null,
+          workspaceType: ctx.auth.workspaceType ?? 'personal',
+          email: ctx.auth.email ?? null,
+          studio,
+          workType,
+          surface: pilotTurn ? 'cloud_web' : 'external_mcp',
+          traceId,
+        },
+        {
+          tool_call_id: callId,
+          ...(pilotTurn
+            ? {
+                turn_id: pilotTurn.turnId,
+                chat_id: pilotTurn.chatId,
+              }
+            : {}),
+          ...(workId ? { work_id: workId } : {}),
+          tool_name: normalizeToolName(name || legacyToolName(name)),
+          caller,
+          ...(normalizedClient ? { client_app: normalizedClient.clientApp } : {}),
+          ...(normalizedClient?.clientAppRaw ? { client_app_raw: normalizedClient.clientAppRaw } : {}),
+          is_internal_probe: isProbe,
+          outcome,
+          ...(errInfo ? { failure_code: errInfo.code, failure_category: errInfo.category } : {}),
+          duration_ms: Math.max(0, Date.now() - startedAt),
+        },
+      );
+    };
     try {
       // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
       if (pilotTurn) {

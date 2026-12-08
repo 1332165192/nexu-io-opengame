@@ -14,6 +14,8 @@ import { createOrCloneProject, formatProjectCreationHttpResponse } from '../serv
 import type { ProjectFilesService } from '../services/project-files-service.ts';
 import type { VersionHistoryService } from '../services/version-history-service.ts';
 import type { WorkRoundsService } from '../services/work-rounds-service.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import type { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import type { WorkspaceService } from '../services/workspace-service.ts';
 import { assertAuthAccess } from '../studio/context.ts';
 import { infoInMemory } from '../studio/engine/inspect.ts';
@@ -38,6 +40,8 @@ export interface ProjectsRouterDeps {
   readonly catalog?: Pick<CatalogPort, 'cloneTemplateToProject'>;
   readonly exports?: Pick<ExportService, 'listProjectExports'>;
   readonly authStore?: AuthStore;
+  readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly resolveAuth?: (c: Context<{ Variables: ProductRouteVariables }>) => AuthContext | Promise<AuthContext>;
 }
 
@@ -114,10 +118,17 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Hono<{ Variables
       prompt?: string;
       instruction?: string;
       selectActive?: boolean;
+      refShareId?: string;
+      sourceWorkId?: string;
     };
 
     const result = await createOrCloneProject(
-      { workspace: deps.workspace, catalog: deps.catalog },
+      {
+        workspace: deps.workspace,
+        catalog: deps.catalog,
+        cloudTracking: deps.cloudTracking,
+        workUsableMilestones: deps.workUsableMilestones,
+      },
       auth,
       {
         title: body.title,
@@ -130,6 +141,8 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Hono<{ Variables
         requestId: body.requestId,
         initialPrompt: body.prompt ?? body.instruction,
         selectActive: body.selectActive,
+        refShareId: body.refShareId,
+        sourceWorkId: body.sourceWorkId,
       },
     );
     const formatted = formatProjectCreationHttpResponse(result);

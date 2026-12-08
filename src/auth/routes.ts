@@ -2,6 +2,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTrackingHandle } from '../cloud-tracking.ts';
+import { V2_COOKIE_NAMES, V2_HEADER_NAMES } from '../../tracking/v2/enums.ts';
+import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId, sanitizeV2Uuid } from '../../tracking/v2/contract.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { isUuid } from '../../shared/project-validation.ts';
@@ -86,10 +88,20 @@ const UPGRADE_ALLOWED_TARGET_PREFIXES = [
 const PUBLIC_PRICING_TARGET_PREFIXES = ['/pricing', '/plans', '/zh/pricing'] as const;
 const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'billing',
+  'surface',
+  'device_id',
+  'hook_id',
+  'entry_id',
+  'studio',
+  'work_type',
   'od_origin',
   'od_entry_source',
   'od_entry_id',
   'od_entry_at',
+  'od_ref_share',
+  'od_ref_work',
+  'ref',
+  'test_run_id',
   'game_id',
   'template_id',
   'utm_source',
@@ -109,9 +121,25 @@ function sanitizeOptionalShortString(raw: unknown, maxLength = 256): string | un
 }
 
 
+function parseJsonCookieRecord(rawCookieValue: string | undefined): Record<string, unknown> | undefined {
+  if (!rawCookieValue) return undefined;
+  try {
+    const decoded = decodeURIComponent(rawCookieValue);
+    const parsed = JSON.parse(decoded) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Ignore malformed cookies.
+  }
+  return undefined;
+}
+
 /**
- * Allowlists the landing attribution a browser may forward with a One Tap exchange. Device identifiers
- * (`odDeviceId`, `odDeviceIdConsent`) are never forwarded to AMR, whatever the client claims.
+ * Allowlists the landing attribution a browser may forward with a One Tap exchange.
+ * Legacy unvalidated `odEntry.odDeviceId` / `odDeviceIdConsent` fields are stripped;
+ * validated v2 UUID `deviceId`, `hookId`, `entryId`, `refShareId`, `refWorkId`,
+ * `firstTouch`, and `lastTouch` are forwarded under the v2 handoff contract.
  */
 function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -120,6 +148,22 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   for (const key of ['utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'landingPath'] as const) {
     const val = sanitizeOptionalShortString(obj[key], 256);
     if (val) out[key] = val;
+  }
+  const v2DeviceId = sanitizeV2Uuid(typeof obj.deviceId === 'string' ? obj.deviceId : undefined);
+  if (v2DeviceId) out.deviceId = v2DeviceId;
+  const v2HookId = sanitizeHookId(typeof obj.hookId === 'string' ? obj.hookId : undefined);
+  if (v2HookId) out.hookId = v2HookId;
+  const v2EntryId = sanitizeEntryId(typeof obj.entryId === 'string' ? obj.entryId : undefined);
+  if (v2EntryId) out.entryId = v2EntryId;
+  const v2RefShareId = sanitizeV2EntityId(typeof obj.refShareId === 'string' ? obj.refShareId : undefined);
+  if (v2RefShareId) out.refShareId = v2RefShareId;
+  const v2RefWorkId = sanitizeV2EntityId(typeof obj.refWorkId === 'string' ? obj.refWorkId : undefined);
+  if (v2RefWorkId) out.refWorkId = v2RefWorkId;
+  if (obj.firstTouch && typeof obj.firstTouch === 'object' && !Array.isArray(obj.firstTouch)) {
+    out.firstTouch = obj.firstTouch as Record<string, unknown>;
+  }
+  if (obj.lastTouch && typeof obj.lastTouch === 'object' && !Array.isArray(obj.lastTouch)) {
+    out.lastTouch = obj.lastTouch as Record<string, unknown>;
   }
   if (obj.odEntry && typeof obj.odEntry === 'object' && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
@@ -761,15 +805,51 @@ function renderAuthPopupCallbackResponse(options: {
 
   app.get('/auth/login', async (c) => {
     const returnTo = assertSafeReturnTo(c.req.query('returnTo'));
-    const hookId = sanitizeHookId(c.req.query('hook_id'));
-    const entryId = sanitizeEntryId(c.req.query('entry_id'));
-    const deviceId = sanitizeBrowserDeviceId(c.req.query('device_id'));
+    const cookies = parseCookies(c.req.header('cookie'));
+    const hookId = sanitizeHookId(c.req.query('hook_id') ?? c.req.header(V2_HEADER_NAMES.hookId));
+    const entryId =
+      sanitizeEntryId(c.req.query('entry_id') ?? c.req.header(V2_HEADER_NAMES.entryId)) ??
+      (hookId ? randomUUID() : undefined);
+    const traceId =
+      sanitizeV2EntityId(c.req.query('trace_id') ?? c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id'));
+    const deviceId =
+      sanitizeBrowserDeviceId(c.req.query('device_id')) ??
+      sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+      sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]);
     const switchAccount = c.req.query('switch') === '1';
     const prompt = c.req.query('prompt') ?? (switchAccount ? 'login' : null);
     const popup = c.req.query('popup') === '1' && !parseDesktopStartReturnTo(returnTo);
     const popupAttemptId = popup ? sanitizeAuthPopupAttemptId(c.req.query('popup_id')) : undefined;
     const silent = prompt === 'none' && !switchAccount && !popup && !parseDesktopStartReturnTo(returnTo);
-    const cookies = parseCookies(c.req.header('cookie'));
+
+    // Build Tracking v2 login handoff parameters forwarded to AMR (AMR owns `signin_finished`).
+    const v2Handoff: Record<string, string> = { surface: 'cloud_web' };
+    if (deviceId) v2Handoff.device_id = deviceId;
+    if (hookId) v2Handoff.hook_id = hookId;
+    if (entryId) v2Handoff.entry_id = entryId;
+    if (traceId) v2Handoff.trace_id = traceId;
+    const rawStudio = c.req.query('studio') ?? c.req.header(V2_HEADER_NAMES.studio);
+    if (rawStudio) v2Handoff.studio = normalizeStudio(rawStudio);
+    const rawWorkType = c.req.query('work_type') ?? c.req.header(V2_HEADER_NAMES.workType);
+    if (rawWorkType) v2Handoff.work_type = normalizeWorkType(rawWorkType);
+    for (const key of [
+      'od_ref_share',
+      'od_ref_work',
+      'ref',
+      'utm_source',
+      'utm_medium',
+      'utm_campaign',
+      'utm_content',
+      'utm_term',
+    ] as const) {
+      const val = sanitizeOptionalShortString(c.req.query(key), 256);
+      if (val) v2Handoff[key] = val;
+    }
+    const testRunId =
+      sanitizeV2Uuid(c.req.query('test_run_id')) ??
+      sanitizeV2Uuid(c.req.header(V2_HEADER_NAMES.testRunId)) ??
+      sanitizeV2Uuid(cookies[V2_COOKIE_NAMES.testRunId]);
+    if (testRunId) v2Handoff.test_run_id = testRunId;
 
     if (switchAccount) {
       const rawSession = readBrowserSessionToken(cookies);
@@ -799,11 +879,7 @@ function renderAuthPopupCallbackResponse(options: {
       popup, popupAttemptId,
       prompt: switchAccount ? 'login' : prompt,
       ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : {}),
-    }).catch(error => {
-      deps.cloudTracking?.trackWebSignInResult({
-        outcome: 'failure', hookId, entryId, deviceId,
-      });
-      throw error;
+      v2Handoff,
     });
     const headers = new Headers();
     if (silent) {
@@ -920,29 +996,11 @@ function renderAuthPopupCallbackResponse(options: {
         });
         if (silentSignIn) {
           // No usable OpenDesign session (or the IdP needs interaction): return quietly so Studio shows its normal
-          // signed-out state. Reported as `cancelled` under the silent hook, so it never mixes with user cancels.
-          if (verified) {
-            deps.cloudTracking?.trackWebSignInResult({
-              outcome: 'cancelled',
-              hookId: authAttribution.hookId,
-              entryId: authAttribution.entryId,
-              deviceId: authAttribution.deviceId,
-              durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-            });
-          }
+          // signed-out state. AMR owns `signin_finished` reporting.
           const headers = new Headers();
           clearAttemptCookies(headers);
           headers.set('Location', silentSignInMissLocation(verified ? returnTo : silentSignIn.returnTo));
           return new Response(null, { status: 302, headers });
-        }
-        if (verified && (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId)) {
-          deps.cloudTracking?.trackWebSignInResult({
-            outcome: 'cancelled',
-            hookId: authAttribution.hookId,
-            entryId: authAttribution.entryId,
-            deviceId: authAttribution.deviceId,
-            durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-          });
         }
         const headers = new Headers();
         if (verified) {
@@ -1030,17 +1088,6 @@ function renderAuthPopupCallbackResponse(options: {
         const existing = readBrowserSessionToken(cookies);
         if (existing && existing !== cookies[SESSION_COOKIE_NAME]) await discardSilentSession(existing);
         rotateSignInIntent(headers, cookies);
-      }
-
-      if (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId) {
-        deps.cloudTracking?.trackWebSignInResult({
-          outcome: 'success',
-          hookId: authAttribution.hookId,
-          entryId: authAttribution.entryId,
-          deviceId: authAttribution.deviceId,
-          userId: membership.user.appUserId ?? membership.user.id,
-          durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-        });
       }
 
       headers.append(
@@ -1393,18 +1440,87 @@ function renderAuthPopupCallbackResponse(options: {
         );
       }
 
-      const attribution = sanitizeOneTapAttribution(rawBody.attribution);
+      const baseAttribution = sanitizeOneTapAttribution(rawBody.attribution);
       const referralCode = sanitizeOptionalShortString(rawBody.referralCode, 128);
+      const v2DeviceId =
+        baseAttribution?.deviceId ??
+        sanitizeBrowserDeviceId(rawBody.deviceId) ??
+        sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+        sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]);
+      const explicitV2HookId =
+        baseAttribution?.hookId ??
+        sanitizeHookId(typeof rawBody.hookId === 'string' ? rawBody.hookId : undefined) ??
+        sanitizeHookId(c.req.header(V2_HEADER_NAMES.hookId));
+      const v2HookId = explicitV2HookId ?? 'onetap_prompt';
+      const explicitV2EntryId =
+        baseAttribution?.entryId ??
+        sanitizeEntryId(typeof rawBody.entryId === 'string' ? rawBody.entryId : undefined) ??
+        sanitizeEntryId(c.req.header(V2_HEADER_NAMES.entryId));
+      // AMR's v2 signin_finished validator strictly requires `entry_id` whenever `hook_id` is sent.
+      const v2EntryId = explicitV2EntryId ?? (v2HookId ? randomUUID() : undefined);
+      const v2AttemptId =
+        sanitizeV2EntityId(typeof rawBody.attemptId === 'string' ? rawBody.attemptId : undefined) ??
+        sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.attemptId));
+      const v2Studio = c.req.header(V2_HEADER_NAMES.studio)
+        ? normalizeStudio(c.req.header(V2_HEADER_NAMES.studio))
+        : undefined;
+      const v2WorkType = c.req.header(V2_HEADER_NAMES.workType)
+        ? normalizeWorkType(c.req.header(V2_HEADER_NAMES.workType))
+        : undefined;
+      const v2TestRunId =
+        sanitizeV2Uuid(c.req.header(V2_HEADER_NAMES.testRunId)) ??
+        sanitizeV2Uuid(cookies[V2_COOKIE_NAMES.testRunId]);
+      const v2TraceId =
+        sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.traceId)) ??
+        sanitizeV2EntityId(c.req.header('x-request-id'));
+      const rawFirstTouch =
+        rawBody.firstTouch && typeof rawBody.firstTouch === 'object' && !Array.isArray(rawBody.firstTouch)
+          ? (rawBody.firstTouch as Record<string, unknown>)
+          : undefined;
+      const rawLastTouch =
+        rawBody.lastTouch && typeof rawBody.lastTouch === 'object' && !Array.isArray(rawBody.lastTouch)
+          ? (rawBody.lastTouch as Record<string, unknown>)
+          : undefined;
+      const firstTouch =
+        baseAttribution?.firstTouch ??
+        rawFirstTouch ??
+        parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.firstTouch]);
+      const lastTouch =
+        baseAttribution?.lastTouch ??
+        rawLastTouch ??
+        parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.lastTouch]);
+
+      const enrichedAttribution: AmrOneTapAttribution = {
+        ...(baseAttribution ?? {}),
+        ...(v2DeviceId ? { deviceId: v2DeviceId } : {}),
+        ...(explicitV2HookId ? { hookId: explicitV2HookId } : {}),
+        ...(explicitV2EntryId ? { entryId: explicitV2EntryId } : {}),
+        ...(firstTouch ? { firstTouch } : {}),
+        ...(lastTouch ? { lastTouch } : {}),
+      };
+      const attribution = Object.keys(enrichedAttribution).length > 0 ? enrichedAttribution : undefined;
+      const v2Headers: Record<string, string> = {
+        [V2_HEADER_NAMES.surface]: 'cloud_web',
+        ...(v2DeviceId ? { [V2_HEADER_NAMES.deviceId]: v2DeviceId } : {}),
+        ...(v2HookId ? { [V2_HEADER_NAMES.hookId]: v2HookId } : {}),
+        ...(v2EntryId ? { [V2_HEADER_NAMES.entryId]: v2EntryId } : {}),
+        ...(v2AttemptId ? { [V2_HEADER_NAMES.attemptId]: v2AttemptId } : {}),
+        ...(v2Studio ? { [V2_HEADER_NAMES.studio]: v2Studio } : {}),
+        ...(v2WorkType ? { [V2_HEADER_NAMES.workType]: v2WorkType } : {}),
+        ...(v2TestRunId ? { [V2_HEADER_NAMES.testRunId]: v2TestRunId } : {}),
+        ...(v2TraceId ? { [V2_HEADER_NAMES.traceId]: v2TraceId } : {}),
+      };
 
       try {
         const exchanged = await amrIdentity.exchangeOneTapCredential({
           challengeId,
           idToken,
           expectedOrigin,
-          surface: 'motion_web',
+          surface: 'cloud_web',
           browserBindingHash,
-          ...(attribution ? { attribution } : {}),
+          attribution,
           ...(referralCode ? { referralCode } : {}),
+          v2Headers,
         });
 
         const { membership } = await amrIdentity.resolveAndProjectLogin(deps.store, {

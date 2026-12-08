@@ -1,4 +1,7 @@
 import { appId, wechatPublishStatus, newVersionUploaded, previewUrl, PublishError, updateManualSteps, validateWechatAction } from '../../shared/wechat-publish.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import { normalizeClientApp } from '../../tracking/v2/contract.ts';
+import type { V2Caller } from '../../tracking/v2/enums.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import type { GameBundleFiles } from './game-bundle-files.ts';
 import { canReadGameDraft, type GameProjectReadPort } from './game-ports.ts';
@@ -10,6 +13,7 @@ type Options = {
   store: Pick<WechatPublishStore, 'list' | 'save' | 'remove' | 'access' | 'locked' | 'credential'>;
   files: GameBundleFiles; projects: GameProjectReadPort; cipher: WechatCredentialCipher;
   runner?: WechatCiRunner; egressIp?: string;
+  cloudTracking?: CloudTrackingHandle;
 };
 const now = () => new Date().toISOString();
 function authorize(actor: AuthContext, write: boolean) {
@@ -147,6 +151,33 @@ export class WechatCloudPublishService {
           state.upload = { state: 'done', version, desc, at: now() };
           newVersionUploaded(state, version);
           result = { outcome: 'done', version };
+          const caller: V2Caller =
+            actor.authMethod === 'pilot_turn'
+              ? 'own_agent'
+              : actor.entry === 'mcp' || actor.authMethod === 'oauth_bearer'
+                ? 'external_client'
+                : 'user';
+          const clientApp = caller === 'external_client' ? normalizeClientApp(actor.clientId).clientApp : undefined;
+          this.options.cloudTracking?.trackShareCreated(
+            {
+              accountId: actor.appUserId ?? actor.userId,
+              workspaceId: actor.externalWorkspaceId ?? null,
+              workspaceType: actor.workspaceType ?? 'personal',
+              email: actor.email ?? null,
+              studio: 'game',
+              workType: 'game',
+              surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+              traceId: `wechat:${id}:${version}`,
+            },
+            {
+              share_id: `wechat:${id}:${version}`,
+              work_id: id,
+              share_target: 'wechat_minigame',
+              is_regenerated: false,
+              caller,
+              ...(clientApp ? { client_app: clientApp } : {}),
+            },
+          );
         }
         delete state.keyRejected;
       } catch (error) {

@@ -47,6 +47,12 @@ import { discord } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { setObservabilityContext } from '@openmotion/observability/browser';
 import { trackMotion } from './tracking';
+import {
+  captureV2AttributionFromLocation,
+  isTrackingV2Active,
+  onTrackingV2Activated,
+  trackV2PageViewed,
+} from './trackingV2';
 import { WorkspaceUtilityActions } from './ApplicationChrome';
 import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
@@ -70,7 +76,7 @@ import { StudioToastViewport } from '../components/StudioToastViewport';
 import { clickMethod, searchStarted, trackStudioClick } from './editorTracking';
 import { reportCreativePageView } from './exploreTracking';
 import type { ScenarioId } from '../../../shared/scenarios';
-import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, routeArrivalTarget } from '../router/routeRegistry';
+import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, resolveV2PageArrival, routeArrivalTarget } from '../router/routeRegistry';
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
@@ -897,6 +903,55 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     else reportCreativePageView('creative_studio', hasProject, routeArrivalTarget(routeView, page));
     // Only an arrival counts; filter changes within Explore are reported as clicks.
   }, [routeView]);
+  // Centralized Tracking v2 route arrival (`page_viewed`):
+  // - Single route-level emitter for the entire Studio SPA (Section 7.1 Rule 2).
+  // - Embedded hostChrome sub-views NEVER emit `page_viewed`.
+  // - In-page tab/filter changes keep `v2RouteArrival.arrivalKey` stable and never duplicate.
+  const v2RouteArrival = resolveV2PageArrival(page, { templatesPage, standaloneMcp }, projectId);
+  const v2InitialLoadReportedRef = useRef(false);
+  const v2RouteArrivalRef = useRef(v2RouteArrival);
+  v2RouteArrivalRef.current = v2RouteArrival;
+  useEffect(() => {
+    const emitArrival = () => {
+      const arrival = v2RouteArrivalRef.current;
+      if (!arrival || hostChrome || !isTrackingV2Active()) return;
+      const attr = captureV2AttributionFromLocation();
+      const loadMs = !v2InitialLoadReportedRef.current && typeof performance !== 'undefined'
+        ? Math.max(0, Math.round(performance.now()))
+        : undefined;
+      v2InitialLoadReportedRef.current = true;
+      trackV2PageViewed(
+        {
+          page: arrival.page,
+          ...(arrival.scene ? { scene: arrival.scene } : {}),
+          ...(arrival.workId ? { work_id: arrival.workId } : {}),
+          ...(arrival.templateId ? { template_id: arrival.templateId } : {}),
+          referrer_kind: attr.referrerKind,
+          ...(attr.utmSource ? { utm_source: attr.utmSource } : {}),
+          ...(attr.utmMedium ? { utm_medium: attr.utmMedium } : {}),
+          ...(attr.utmCampaign ? { utm_campaign: attr.utmCampaign } : {}),
+          ...(attr.utmContent ? { utm_content: attr.utmContent } : {}),
+          ...(attr.utmTerm ? { utm_term: attr.utmTerm } : {}),
+          ...(attr.refShareId ? { ref_share_id: attr.refShareId } : {}),
+          ...(attr.refWorkId ? { ref_work_id: attr.refWorkId } : {}),
+          ...(attr.referralCode ? { referral_code: attr.referralCode } : {}),
+          ...(loadMs !== undefined ? { load_ms: loadMs } : {}),
+        },
+        {
+          studio: arrival.studio,
+          workType: arrival.workType,
+          arrivalKey: arrival.arrivalKey,
+        },
+      );
+    };
+    if (isTrackingV2Active()) {
+      emitArrival();
+      return;
+    }
+    return onTrackingV2Activated(() => {
+      emitArrival();
+    });
+  }, [v2RouteArrival?.arrivalKey, hostChrome]);
   // Where the top navigation is shown, so its clicks segment by the page the user was on.
   const navTrackingPage = resolveNavTrackingPage(page, { templatesPage, standaloneMcp });
   const returnToExplore = () => {

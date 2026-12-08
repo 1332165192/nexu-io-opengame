@@ -17,6 +17,14 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
+import type {
+  CloudTrackingBridgeActor,
+  CloudTrackingBridgeHooks,
+} from '../shared/cloud-tracking-bridge.ts';
+import {
+  installCloudTrackingBridgeHooks,
+  runWithCloudTrackingActor,
+} from './cloud-tracking-context.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
@@ -51,6 +59,8 @@ export type CloudBridgeOptions = {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
     versionFile(workspaceId: string, assetId: string, versionId: string): Promise<LibraryVersionFile | null>;
   };
+  /** Tracking v2 cloud hooks (work_created, work_usable_reached, turn_finished, feedback_submitted). */
+  trackingHooks?: CloudTrackingBridgeHooks;
 };
 
 export type CloudBridge = {
@@ -58,7 +68,13 @@ export type CloudBridge = {
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
-  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
+  handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+    owner: CloudDataOwner,
+    session?: AmrPilotSession,
+    trackingActor?: CloudTrackingBridgeActor,
+  ): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
@@ -134,6 +150,9 @@ export async function createCloudBridge(
   ]);
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
+  if (options.trackingHooks) {
+    installCloudTrackingBridgeHooks(options.trackingHooks);
+  }
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }
@@ -215,7 +234,7 @@ export async function createCloudBridge(
       const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).getShelfBinding(gameId);
     },
-    async handleRequest(req, res, owner, session) {
+    async handleRequest(req, res, owner, session, trackingActor) {
       if (closing) {
         res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"SHUTTING_DOWN"}');
         return;
@@ -230,7 +249,9 @@ export async function createCloudBridge(
       // even when a proxy rewrote the Host header.
       req.headers.host = publicOrigin.host;
       const pilotAccess = pilotAuthorization?.access(session);
-      await server.handler(req, res, store, context, pilotAccess);
+      await runWithCloudTrackingActor(trackingActor, store.directory, () =>
+        server.handler(req, res, store, context, pilotAccess),
+      );
     },
     async isPilotTurnActive(claims) {
       if (closing) return false;

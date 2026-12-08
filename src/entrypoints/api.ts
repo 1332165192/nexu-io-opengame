@@ -109,6 +109,51 @@ import {
   parseCookies,
 } from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
+import { timingSafeStringEqual } from '../auth/store.ts';
+import { trackingTurnRuns, workFeedback } from '../db/schema/tracking-v2.ts';
+import {
+  exportContractEnumsDimension,
+  exportInternalPrincipalsDimension,
+  exportSharesDimension,
+  exportWorksDimension,
+  loadInternalPrincipalsMatcher,
+} from '../services/tracking-dimensions.ts';
+import { reconcileLostCloudTasks } from '../services/tracking-reconciliation.ts';
+import {
+  LocalFsColdArchiveBackend,
+  StoragePortColdArchiveBackend,
+  TurnColdArchiveService,
+} from '../services/turn-cold-archive.ts';
+import {
+  enrichTurnArchiveRecordsForLabeling,
+  runOfflineTurnLabelingBatch,
+} from '../services/turn-labeler.ts';
+import { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
+import type {
+  CloudTrackingBridgeActor,
+  CloudTrackingBridgeHooks,
+} from '../../shared/cloud-tracking-bridge.ts';
+import {
+  V2_COOKIE_NAMES,
+  V2_FEEDBACK_ACTIONS,
+  V2_FEEDBACK_RATINGS,
+  V2_FEEDBACK_REASON_TAGS,
+  V2_FEEDBACK_SCENES,
+  V2_HEADER_NAMES,
+} from '../../tracking/v2/enums.ts';
+import type {
+  V2Caller,
+  V2FeedbackAction,
+  V2FeedbackRating,
+  V2FeedbackReasonTag,
+  V2FeedbackScene,
+} from '../../tracking/v2/enums.ts';
+import {
+  normalizeClientApp,
+  normalizeStudio,
+  normalizeWorkType,
+  sanitizeV2EntityId,
+} from '../../tracking/v2/contract.ts';
 import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
@@ -446,7 +491,13 @@ interface CloudBridge {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
-  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
+  handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+    owner: CloudDataOwner,
+    session?: AmrPilotSession,
+    trackingActor?: CloudTrackingBridgeActor,
+  ): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
@@ -474,6 +525,7 @@ interface CloudBridgeModule {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
     };
+    trackingHooks?: CloudTrackingBridgeHooks;
   }): Promise<CloudBridge>;
 }
 
@@ -522,6 +574,16 @@ export function amrPilotSession(
  * binds its library here when it is created and the bridge reaches it through this indirection.
  */
 let cloudLibraryIndexer: AssetLibraryService | undefined;
+let activeCloudBridgeTrackingHooks: CloudTrackingBridgeHooks | undefined;
+
+const delegatedCloudBridgeTrackingHooks: CloudTrackingBridgeHooks = {
+  onWorkCreated: (actor, event) => activeCloudBridgeTrackingHooks?.onWorkCreated(actor, event),
+  onWorkUsableReached: (actor, event) => activeCloudBridgeTrackingHooks?.onWorkUsableReached(actor, event),
+  onTurnStarted: async (actor, event) =>
+    (await activeCloudBridgeTrackingHooks?.onTurnStarted(actor, event)) ?? { isWorkUsableBeforeTurn: false },
+  onTurnFinished: (actor, event) => activeCloudBridgeTrackingHooks?.onTurnFinished(actor, event),
+  onFeedbackSubmitted: (actor, event) => activeCloudBridgeTrackingHooks?.onFeedbackSubmitted(actor, event),
+};
 
 /** The bridge is enabled only when a persistent data disk is configured. */
 export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
@@ -551,6 +613,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
         ? { pilotSession: (sessionKey: string) => amrPilotSession(sessionKey, authCache, authStore) }
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
+      trackingHooks: delegatedCloudBridgeTrackingHooks,
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {
@@ -917,10 +980,6 @@ function createCloudMediaJobsPort(deps: {
       });
     }
     const actorUserId = auth.appUserId ?? auth.userId;
-    deps.cloudTracking?.trackMediaGenerationRequested({
-      modality,
-      userId: actorUserId,
-    });
     const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
     if (!prompt || prompt.length > MAX_GENERATION_PROMPT_LENGTH) {
       throw new CloudError('INVALID_ARGUMENT', `prompt must contain 1-${MAX_GENERATION_PROMPT_LENGTH} characters`, {
@@ -1057,10 +1116,48 @@ function createCloudMediaJobsPort(deps: {
     }
 
     const jobId = randomUUID();
+    const caller: V2Caller =
+      auth.authMethod === 'pilot_turn'
+        ? 'own_agent'
+        : auth.authMethod === 'oauth_bearer' || auth.entry === 'mcp'
+          ? 'external_client'
+          : 'user';
+    const clientApp = caller === 'external_client' ? normalizeClientApp(auth.clientId).clientApp : undefined;
+    const chatId =
+      sanitizeV2EntityId(typeof input.chatId === 'string' ? input.chatId : undefined) ??
+      auth.pilotTurn?.chatId;
+    const turnId =
+      sanitizeV2EntityId(typeof input.turnId === 'string' ? input.turnId : undefined) ??
+      auth.pilotTurn?.turnId;
+    const v2Studio = normalizeStudio(
+      typeof input.studio === 'string' ? input.studio : auth.pilotTurn ? 'game' : 'motion',
+    );
+    const v2WorkType = normalizeWorkType(
+      typeof input.workType === 'string'
+        ? input.workType
+        : auth.pilotTurn?.gameId
+          ? 'game'
+          : projectId
+            ? 'motion'
+            : 'none',
+    );
     const inputPayload: Record<string, unknown> = {
       modality,
       mode,
       modelId,
+      modelProvider: 'opendesign_gateway',
+      ...(capabilityId ? { capabilityId } : {}),
+      billingRoute: 'platform',
+      attemptNo: 1,
+      caller,
+      ...(clientApp ? { clientApp } : {}),
+      studio: v2Studio,
+      workType: v2WorkType,
+      ...(chatId ? { chatId } : {}),
+      ...(turnId ? { turnId } : {}),
+      traceId: requestId,
+      accountId: actorUserId,
+      workspaceType: auth.workspaceType ?? 'personal',
       prompt,
       parameters,
       assetName,
@@ -1117,17 +1214,44 @@ function createCloudMediaJobsPort(deps: {
           }),
         )
         .where(and(eq(jobs.workspaceId, auth.workspaceId), eq(jobs.id, jobId)));
+      deps.cloudTracking?.trackGenerationFinished(
+        {
+          accountId: actorUserId,
+          workspaceId: auth.externalWorkspaceId ?? null,
+          workspaceType: auth.workspaceType ?? 'personal',
+          email: auth.email ?? null,
+          studio: v2Studio,
+          workType: v2WorkType,
+          surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+          traceId: requestId,
+        },
+        {
+          generation_id: jobId,
+          attempt_no: 1,
+          modality,
+          model_id: modelId,
+          model_provider: 'opendesign_gateway',
+          ...(capabilityId ? { capability_id: capabilityId } : {}),
+          billing_route: 'platform',
+          caller,
+          ...(clientApp ? { client_app: clientApp } : {}),
+          outcome: 'failure',
+          failure_stage: 'queue',
+          failure_code: 'internal_error',
+          failure_category: 'infra',
+          duration_ms: 0,
+          queue_ms: 0,
+          ...(projectId ? { work_id: projectId } : {}),
+          ...(chatId ? { chat_id: chatId } : {}),
+          ...(turnId ? { turn_id: turnId } : {}),
+        },
+      );
       throw new CloudError('SERVICE_UNAVAILABLE', 'Could not enqueue media generation job', {
         status: 503,
         applied: false,
       });
     }
 
-    deps.cloudTracking?.trackMediaGenerationSubmitted({
-      modality,
-      jobId,
-      userId: actorUserId,
-    });
     return { job: serializeJob(inserted), replayed: false };
   };
 
@@ -1628,6 +1752,8 @@ function createMcpDomainPorts(deps: {
   archives: ProjectArchiveService;
   importAssets: CloudImportAssetsService;
   gateway: PlatformModelGateway;
+  cloudTracking?: CloudTrackingHandle;
+  workUsableMilestones?: WorkUsableMilestoneService;
   mediaJobs: MediaJobPort & {
     handleMediaAction(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   };
@@ -1800,7 +1926,12 @@ function createMcpDomainPorts(deps: {
         const sessionId = typeof args.sessionId === 'string' && isUuid(args.sessionId) ? args.sessionId : undefined;
 
         const result = await createOrCloneProject(
-          { workspace: deps.workspace, catalog: deps.catalog },
+          {
+            workspace: deps.workspace,
+            catalog: deps.catalog,
+            cloudTracking: deps.cloudTracking,
+            workUsableMilestones: deps.workUsableMilestones,
+          },
           auth,
           {
             title,
@@ -2450,9 +2581,328 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(config.APP_TRACERT_ENDPOINT ? { APP_TRACERT_ENDPOINT: config.APP_TRACERT_ENDPOINT } : {}),
   };
   const cloudTracking = createCloudTracking(VERSION, effectiveTrackingEnv, deps.trackingOptions);
+  const workUsableMilestones = new WorkUsableMilestoneService(db);
+  const turnColdArchive = new TurnColdArchiveService({
+    enabled: config.APP_TRACKING_COLD_ARCHIVE_ENABLED,
+    backend: config.objectStorageConfigured
+      ? new StoragePortColdArchiveBackend(storage)
+      : config.APP_DATA_DIR
+        ? new LocalFsColdArchiveBackend(path.join(config.APP_DATA_DIR, 'tracking-cold-archive'))
+        : null,
+    salt:
+      config.SESSION_SECRET ??
+      config.OPENGAME_INTERNAL_API_TOKEN ??
+      config.OPENDESIGN_INTERNAL_API_TOKEN ??
+      'opendesign-cold-archive-v2',
+  });
+
+  // Load internal_principals cache from DB and refresh hourly (v2 spec Section 7).
+  void loadInternalPrincipalsMatcher(db, effectiveTrackingEnv)
+    .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
+    .catch(() => {});
+  const principalsRefreshTimer = setInterval(() => {
+    void loadInternalPrincipalsMatcher(db, effectiveTrackingEnv)
+      .then((matcher) => cloudTracking.setInternalPrincipalsMatcher(matcher))
+      .catch(() => {});
+  }, 60 * 60_000);
+  principalsRefreshTimer.unref?.();
+  const originalTrackingShutdown = cloudTracking.shutdown.bind(cloudTracking);
+  cloudTracking.shutdown = async (opts) => {
+    clearInterval(principalsRefreshTimer);
+    await originalTrackingShutdown(opts);
+  };
+
+  activeCloudBridgeTrackingHooks = {
+    async onWorkCreated(actor, event) {
+      await workUsableMilestones
+        .recordWorkCreated({
+          workId: event.workId,
+          workType: event.workType,
+          studio: event.studio,
+          authorAccountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          createMode: event.createMode,
+          templateId: event.templateId ?? null,
+          sourceWorkId: event.sourceWorkId ?? null,
+          createdAt: event.createdAt,
+        })
+        .catch(() => {});
+      cloudTracking.trackWorkCreated(
+        {
+          accountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          workspaceType: actor.workspaceType,
+          email: actor.email ?? null,
+          studio: event.studio,
+          workType: event.workType,
+          surface: event.caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+          traceId: actor.traceId ?? event.workId,
+        },
+        {
+          work_id: event.workId,
+          create_mode: event.createMode,
+          ...(event.templateId ? { template_id: event.templateId } : {}),
+          ...(event.sourceWorkId ? { source_work_id: event.sourceWorkId } : {}),
+          ...(event.refShareId ? { ref_share_id: event.refShareId } : {}),
+          ...(event.chatId ? { chat_id: event.chatId } : {}),
+          caller: event.caller,
+          ...(event.clientApp ? { client_app: event.clientApp } : {}),
+        },
+        event.createdAt ? { occurredAt: event.createdAt } : undefined,
+      );
+    },
+    async onWorkUsableReached(actor, event) {
+      const milestone = await workUsableMilestones
+        .recordUsableReached({
+          workId: event.workId,
+          workType: event.workType,
+          dedupKey: event.dedupKey,
+          verification: event.verification,
+          hasManualEdit: event.hasManualEdit,
+          chatId: event.chatId ?? null,
+          turnId: event.turnId ?? null,
+          workCreatedAt: event.workCreatedAt ?? null,
+        })
+        .catch(() => null);
+      if (!milestone?.inserted) return;
+      cloudTracking.trackWorkUsableReached(
+        {
+          accountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          workspaceType: actor.workspaceType,
+          email: actor.email ?? null,
+          studio: event.studio,
+          workType: event.workType,
+          surface: 'cloud_web',
+          traceId: actor.traceId ?? event.turnId ?? event.workId,
+        },
+        {
+          work_id: event.workId,
+          usable_seq: milestone.usableSeq,
+          verification: event.verification,
+          ...(event.hasManualEdit !== undefined ? { has_manual_edit: event.hasManualEdit } : {}),
+          ...(event.chatId ? { chat_id: event.chatId } : {}),
+          ...(event.turnId ? { turn_id: event.turnId } : {}),
+          since_created_ms: milestone.sinceCreatedMs,
+        },
+      );
+    },
+    async onTurnStarted(actor, event) {
+      const isWorkUsableBeforeTurn = event.workId
+        ? await workUsableMilestones.isWorkUsable(event.workId).catch(() => false)
+        : false;
+      const now = new Date();
+      try {
+        await db
+          .insert(trackingTurnRuns)
+          .values({
+            turnId: event.turnId,
+            chatId: event.chatId,
+            workId: event.workId ?? null,
+            workType: event.workType,
+            studio: event.studio,
+            turnIndex: event.turnIndex,
+            accountId: actor.accountId,
+            workspaceId: actor.externalWorkspaceId,
+            workspaceType: actor.workspaceType,
+            traceId: event.traceId,
+            isWorkUsableBeforeTurn,
+            attachmentCount: event.attachmentCount,
+            attachmentKinds: event.attachmentKinds.length > 0 ? [...event.attachmentKinds] : null,
+            status: 'running',
+            startedAt: now,
+            heartbeatAt: now,
+          })
+          .onConflictDoNothing({ target: trackingTurnRuns.turnId });
+      } catch {
+        // Best-effort turn run ledger persistence; never block turn execution.
+      }
+      return { isWorkUsableBeforeTurn };
+    },
+    async onTurnFinished(actor, event) {
+      const now = event.occurredAt ?? new Date();
+      const safeDurationMs = Number.isFinite(event.durationMs) ? Math.max(0, Math.round(event.durationMs)) : 0;
+      const startedAtFallback = new Date(now.getTime() - safeDurationMs);
+      try {
+        await db
+          .insert(trackingTurnRuns)
+          .values({
+            turnId: event.turnId,
+            chatId: event.chatId,
+            workId: event.workId ?? null,
+            workType: event.workType,
+            studio: event.studio,
+            turnIndex: event.turnIndex,
+            accountId: actor.accountId,
+            workspaceId: actor.externalWorkspaceId,
+            workspaceType: actor.workspaceType,
+            traceId: event.traceId ?? actor.traceId ?? event.turnId,
+            isWorkUsableBeforeTurn: event.isWorkUsableBeforeTurn,
+            attachmentCount: event.attachmentCount,
+            attachmentKinds: event.attachmentKinds.length > 0 ? [...event.attachmentKinds] : null,
+            status: 'settled',
+            startedAt: startedAtFallback,
+            heartbeatAt: now,
+            settledAt: now,
+          })
+          .onConflictDoUpdate({
+            target: trackingTurnRuns.turnId,
+            set: {
+              status: 'settled',
+              settledAt: now,
+              ...(event.workId ? { workId: event.workId } : {}),
+              ...(event.isWorkUsableBeforeTurn ? { isWorkUsableBeforeTurn: true } : {}),
+              workType: event.workType,
+              studio: event.studio,
+            },
+          });
+      } catch {
+        // Best-effort turn run ledger settlement; never block analytics emission.
+      }
+      cloudTracking.trackTurnFinished(
+        {
+          accountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          workspaceType: actor.workspaceType,
+          email: actor.email ?? null,
+          studio: event.studio,
+          workType: event.workType,
+          surface: 'cloud_web',
+          traceId: event.traceId ?? actor.traceId ?? event.turnId,
+        },
+        {
+          turn_id: event.turnId,
+          chat_id: event.chatId,
+          ...(event.workId ? { work_id: event.workId } : {}),
+          turn_index: event.turnIndex,
+          outcome: event.outcome,
+          ...(event.failureStage ? { failure_stage: event.failureStage } : {}),
+          ...(event.failureCode ? { failure_code: event.failureCode } : {}),
+          ...(event.failureCategory ? { failure_category: event.failureCategory } : {}),
+          is_work_modified: event.isWorkModified,
+          is_usable_after_turn: event.isUsableAfterTurn,
+          is_work_usable_before_turn: event.isWorkUsableBeforeTurn,
+          duration_ms: event.durationMs,
+          ...(event.firstOutputMs !== undefined ? { first_output_ms: event.firstOutputMs } : {}),
+          tool_call_count: event.toolCallCount,
+          tool_failure_count: event.toolFailureCount,
+          ...(event.toolCallCount > 0 ? { tool_sequence: [...event.toolSequence] } : {}),
+          attachment_count: event.attachmentCount,
+          ...(event.attachmentCount > 0 ? { attachment_kinds: [...event.attachmentKinds] } : {}),
+          ...(event.modelId ? { model_id: event.modelId } : {}),
+          ...(event.inputTokens !== undefined ? { input_tokens: event.inputTokens } : {}),
+          ...(event.cachedInputTokens !== undefined ? { cached_input_tokens: event.cachedInputTokens } : {}),
+          ...(event.outputTokens !== undefined ? { output_tokens: event.outputTokens } : {}),
+          ...(event.isContextCompacted !== undefined ? { is_context_compacted: event.isContextCompacted } : {}),
+        },
+        { occurredAt: now },
+      );
+      if (turnColdArchive.enabled) {
+        await turnColdArchive
+          .writeTurnRecord({
+            turnId: event.turnId,
+            chatId: event.chatId,
+            workId: event.workId ?? null,
+            workType: event.workType,
+            studio: event.studio,
+            turnIndex: event.turnIndex,
+            occurredAt: now.toISOString(),
+            accountId: actor.accountId,
+            workspaceType: actor.workspaceType,
+            outcome: event.outcome,
+            failureStage: event.failureStage,
+            failureCode: event.failureCode,
+            failureCategory: event.failureCategory,
+            isWorkModified: event.isWorkModified,
+            isUsableAfterTurn: event.isUsableAfterTurn,
+            isWorkUsableBeforeTurn: event.isWorkUsableBeforeTurn,
+            toolSequence: [...event.toolSequence],
+            ...(event.toolCalls ? { toolCalls: [...event.toolCalls] } : {}),
+            attachmentKinds: [...event.attachmentKinds],
+            userText: event.userText,
+            assistantText: event.assistantText,
+          })
+          .catch(() => {});
+      }
+    },
+    async onFeedbackSubmitted(actor, event) {
+      const now = new Date();
+      const noteText = event.note?.trim() || null;
+      try {
+        await db
+          .insert(workFeedback)
+          .values({
+            feedbackId: event.feedbackId,
+            latestSubmissionId: event.submissionId,
+            feedbackScene: event.feedbackScene,
+            action: event.action,
+            rating: event.rating ?? null,
+            score: event.score ?? null,
+            reasonTags: event.reasonTags && event.reasonTags.length > 0 ? [...event.reasonTags] : null,
+            hasNote: Boolean(noteText),
+            note: noteText,
+            workId: event.workId ?? null,
+            workType: event.workType,
+            chatId: event.chatId ?? null,
+            turnId: event.turnId ?? null,
+            exportId: event.exportId ?? null,
+            accountId: actor.accountId,
+            workspaceId: actor.externalWorkspaceId,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: workFeedback.feedbackId,
+            set: {
+              latestSubmissionId: event.submissionId,
+              action: event.action,
+              rating: event.rating ?? null,
+              score: event.score ?? null,
+              reasonTags: event.reasonTags && event.reasonTags.length > 0 ? [...event.reasonTags] : null,
+              hasNote: Boolean(noteText),
+              note: noteText,
+              updatedAt: now,
+            },
+          });
+      } catch {
+        // Best-effort PG persistence; analytics emission below still proceeds without free-text note.
+      }
+
+      cloudTracking.trackFeedbackSubmitted(
+        {
+          accountId: actor.accountId,
+          workspaceId: actor.externalWorkspaceId,
+          workspaceType: actor.workspaceType,
+          email: actor.email ?? null,
+          studio: event.studio,
+          workType: event.workType,
+          surface: 'cloud_web',
+          traceId: actor.traceId ?? event.submissionId,
+        },
+        {
+          submission_id: event.submissionId,
+          feedback_id: event.feedbackId,
+          feedback_scene: event.feedbackScene,
+          action: event.action,
+          ...(event.action === 'clear'
+            ? { rating: 'none' as const }
+            : {
+                ...(event.rating ? { rating: event.rating } : {}),
+                ...(event.score !== undefined ? { score: event.score } : {}),
+                ...(event.reasonTags && event.reasonTags.length > 0 ? { reason_tags: [...event.reasonTags] } : {}),
+              }),
+          has_note: Boolean(noteText),
+          ...(event.workId ? { work_id: event.workId } : {}),
+          ...(event.chatId ? { chat_id: event.chatId } : {}),
+          ...(event.turnId ? { turn_id: event.turnId } : {}),
+          ...(event.exportId ? { export_id: event.exportId } : {}),
+        },
+      );
+    },
+  };
 
   const assetNames = new AssetNamesService({ db, files });
-  const workRounds = new WorkRoundsService(db, { cloudTracking });
+  const workRounds = new WorkRoundsService(db, { cloudTracking, workUsableMilestones });
   const archives = new ProjectArchiveService({ db, storage, workspace, files, publicOrigin: config.APP_PUBLIC_ORIGIN });
   const library = deps.library !== undefined ? deps.library : new ShelfLibraryFileStore({ db, client: gameShelf });
   const assets = new AssetLibraryService({
@@ -2503,17 +2953,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
-    origin: shareOrigin.origin, retire: fleetRetireWorkspace(),
+    origin: shareOrigin.origin, retire: fleetRetireWorkspace(), cloudTracking,
   }) : undefined;
   const motionPublication = new MotionWebPublishService({
     origin: shareOrigin.origin, store: pgGamePublications(db, 'motion'),
     source: createMotionSourceLoader({ db, files, assets, dataDir: config.APP_DATA_DIR, appOrigin: appOriginUrl.origin }),
     storage: new MotionShareStorage(config.APP_DATA_DIR && !config.objectStorageConfigured
       ? { dataDir: config.APP_DATA_DIR } : { storage }),
+    cloudTracking,
   });
   const wechatPublish = bundleFiles && shelfGames ? new WechatCloudPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: new WechatPublishStore(db),
     runner: deps.wechatCiRunner, cipher: new WechatCredentialCipher(config), egressIp: config.WECHAT_EGRESS_IP,
+    cloudTracking,
   }) : undefined;
   const mcpCapabilities = wechatPublish || isCloudBridgeEnabled(config)
     ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => tool.name) }
@@ -2536,6 +2988,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
       archives,
       importAssets,
       gateway,
+      cloudTracking,
+      workUsableMilestones,
       mediaJobs,
     }), gamePublication: publication, motionPublication, wechatPublish,
     // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
@@ -2789,8 +3243,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     return next();
   });
-  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin));
-  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin));
+  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin, { cloudTracking }));
+  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin, { cloudTracking }));
 
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
@@ -3225,22 +3679,39 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.get('/motion-api/tracking', (c) => {
     return c.json(cloudTracking.browserConfig());
   });
+  app.options('/motion-api/tracking', (c) => {
+    const originHeader = c.req.header('origin');
+    const allowedTrackingOrigins = new Set([appOriginUrl.origin, shareOrigin.origin]);
+    if (originHeader && allowedTrackingOrigins.has(originHeader)) {
+      c.header('Access-Control-Allow-Origin', originHeader);
+      c.header('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      c.header('Access-Control-Allow-Headers', 'content-type, x-od-device-id, x-od-surface, x-od-trace-id, x-openmotion-device-id');
+      c.header('Vary', 'Origin');
+    }
+    return c.body(null, 204);
+  });
   app.post('/motion-api/tracking', bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
     const contentType = (c.req.header('content-type') ?? '').toLowerCase();
     if (!contentType.includes('application/json')) {
       return c.json({ error: 'Content-Type must be application/json' }, 415);
     }
+    const originHeader = c.req.header('origin');
+    const requestOrigin = new URL(c.req.url).origin;
+    const expectedOrigin = config.APP_PUBLIC_ORIGIN ? new URL(config.APP_PUBLIC_ORIGIN).origin : requestOrigin;
+    const isShareOrigin = Boolean(originHeader && originHeader === shareOrigin.origin && shareOrigin.origin !== expectedOrigin);
     const secFetchSite = (c.req.header('sec-fetch-site') ?? '').trim().toLowerCase();
-    if (secFetchSite !== 'same-origin') {
+    const secFetchAllowed =
+      secFetchSite === 'same-origin' ||
+      (isShareOrigin && (secFetchSite === 'same-site' || secFetchSite === 'cross-site'));
+    if (!secFetchAllowed) {
       return c.json({ error: 'Same-origin browser fetch required' }, 403);
     }
-    const originHeader = c.req.header('origin');
-    if (originHeader) {
-      const requestOrigin = new URL(c.req.url).origin;
-      const expectedOrigin = config.APP_PUBLIC_ORIGIN ? new URL(config.APP_PUBLIC_ORIGIN).origin : requestOrigin;
-      if (originHeader !== expectedOrigin && originHeader !== requestOrigin) {
-        return c.json({ error: 'Cross-origin tracking rejected' }, 403);
-      }
+    if (originHeader && originHeader !== expectedOrigin && originHeader !== requestOrigin && !isShareOrigin) {
+      return c.json({ error: 'Cross-origin tracking rejected' }, 403);
+    }
+    if (isShareOrigin && originHeader) {
+      c.header('Access-Control-Allow-Origin', originHeader);
+      c.header('Vary', 'Origin');
     }
     const resolveClientIp = (): string =>
       resolveTrustedClientIp(c.req.raw.headers, {
@@ -3250,20 +3721,246 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (!(await checkTrackingRateLimit(resolveClientIp()))) {
       return c.json({ error: 'Too many tracking requests' }, 429);
     }
-    if (!cloudTracking.isPosthogEnabled()) {
+    if (!cloudTracking.isEnabled()) {
       return c.json({ ok: true, accepted: false }, 202);
     }
     const body = await c.req.json().catch(() => null);
     const optionalAuth = await resolveOptionalTrackingAuth(authDeps, c.req.raw);
+    const cookies = parseCookies(c.req.header('cookie'));
     const rawDeviceId =
       (body && typeof body === 'object' && !Array.isArray(body)
         ? (body as { device_id?: unknown }).device_id
-        : undefined) ?? c.req.header('x-openmotion-device-id');
+        : undefined) ??
+      c.req.header(V2_HEADER_NAMES.deviceId) ??
+      cookies[V2_COOKIE_NAMES.deviceId] ??
+      c.req.header('x-openmotion-device-id');
+
+    // Only pass coarse edge geo headers to collector (raw IP is NEVER stored or forwarded).
+    const geoHeaders: Record<string, string | undefined> = {
+      'cf-ipcountry': c.req.header('cf-ipcountry'),
+      'x-vercel-ip-country': c.req.header('x-vercel-ip-country'),
+      'cloudfront-viewer-country': c.req.header('cloudfront-viewer-country'),
+      'x-geo-country': c.req.header('x-geo-country'),
+      'x-country-code': c.req.header('x-country-code'),
+      'cf-region-code': c.req.header('cf-region-code'),
+      'cf-region': c.req.header('cf-region'),
+      'x-vercel-ip-country-region': c.req.header('x-vercel-ip-country-region'),
+      'cloudfront-viewer-country-region': c.req.header('cloudfront-viewer-country-region'),
+      'x-geo-region': c.req.header('x-geo-region'),
+      'x-region-code': c.req.header('x-region-code'),
+    };
+    const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
     const acceptedCount = cloudTracking.acceptBrowserBatch(body, {
-      userId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
+      accountId: optionalAuth ? (optionalAuth.appUserId ?? optionalAuth.userId) : null,
+      externalWorkspaceId: optionalAuth?.externalWorkspaceId ?? null,
+      workspaceType: optionalAuth ? (optionalAuth.workspaceType ?? 'personal') : 'none',
+      email: optionalAuth?.email ?? null,
       deviceId: typeof rawDeviceId === 'string' ? rawDeviceId : null,
+      userAgent: c.req.header('user-agent') ?? null,
+      origin: originHeader ?? null,
+      host: forwardedHost || c.req.header('host') || null,
+      headers: geoHeaders,
+      traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id') ?? null,
+      surface: 'cloud_web',
+      doNotTrack: c.req.header('dnt') === '1',
     });
     return c.json({ ok: true, accepted: acceptedCount > 0, acceptedCount }, 202);
+  });
+
+  // POST /motion-api/feedback — Authoritative server persistence + `feedback_submitted` emission.
+  // Stores optional free-text `note` strictly in first-party PG (`work_feedback`) and NEVER emits it to analytics.
+  app.post('/motion-api/feedback', authWithWelcome, bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+    const auth = getAuthContext(c);
+    const raw = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'Expected JSON object' }, 400);
+    }
+    const feedbackScene =
+      typeof raw.feedbackScene === 'string' && (V2_FEEDBACK_SCENES as readonly string[]).includes(raw.feedbackScene)
+        ? (raw.feedbackScene as V2FeedbackScene)
+        : null;
+    const action =
+      typeof raw.action === 'string' && (V2_FEEDBACK_ACTIONS as readonly string[]).includes(raw.action)
+        ? (raw.action as V2FeedbackAction)
+        : 'rate';
+    if (!feedbackScene) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'Invalid feedbackScene' }, 400);
+    }
+
+    const workId = sanitizeV2EntityId(typeof raw.workId === 'string' ? raw.workId : undefined);
+    const chatId = sanitizeV2EntityId(typeof raw.chatId === 'string' ? raw.chatId : undefined);
+    const turnId = sanitizeV2EntityId(typeof raw.turnId === 'string' ? raw.turnId : undefined);
+    const exportId = sanitizeV2EntityId(typeof raw.exportId === 'string' ? raw.exportId : undefined);
+    if (feedbackScene === 'turn' && (!chatId || !turnId)) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'chatId and turnId are required for turn feedback' }, 400);
+    }
+    if (feedbackScene === 'export' && !exportId) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'exportId is required for export feedback' }, 400);
+    }
+
+    const rawRating = typeof raw.rating === 'string' ? raw.rating : undefined;
+    const rating: V2FeedbackRating | undefined =
+      action === 'clear'
+        ? 'none'
+        : rawRating && (V2_FEEDBACK_RATINGS as readonly string[]).includes(rawRating)
+          ? (rawRating as V2FeedbackRating)
+          : undefined;
+    const score =
+      action !== 'clear' && typeof raw.score === 'number' && Number.isInteger(raw.score) && raw.score >= 0 && raw.score <= 10
+        ? raw.score
+        : undefined;
+    if (action !== 'clear' && (feedbackScene === 'turn' || feedbackScene === 'work') && !rating) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'rating is required for turn/work feedback' }, 400);
+    }
+    if (action !== 'clear' && feedbackScene === 'export' && score === undefined) {
+      return c.json({ code: 'INVALID_ARGUMENT', error: 'score (0-10) is required for export feedback' }, 400);
+    }
+
+    const reasonTags: V2FeedbackReasonTag[] =
+      action !== 'clear' && Array.isArray(raw.reasonTags)
+        ? [...new Set(
+            raw.reasonTags.filter(
+              (tag): tag is V2FeedbackReasonTag =>
+                typeof tag === 'string' && (V2_FEEDBACK_REASON_TAGS as readonly string[]).includes(tag),
+            ),
+          )].slice(0, 10)
+        : [];
+    const note =
+      action !== 'clear' && typeof raw.note === 'string' && raw.note.trim()
+        ? raw.note.trim().slice(0, 4000)
+        : undefined;
+
+    const submissionId = randomUUID();
+    const feedbackId =
+      sanitizeV2EntityId(typeof raw.feedbackId === 'string' ? raw.feedbackId : undefined) ??
+      (feedbackScene === 'turn'
+        ? `turn:${chatId}:${turnId}`
+        : feedbackScene === 'export'
+          ? `export:${exportId}`
+          : `work:${workId ?? submissionId}`);
+    const workType = normalizeWorkType(
+      typeof raw.workType === 'string'
+        ? raw.workType
+        : feedbackScene === 'export'
+          ? 'motion'
+          : 'none',
+    );
+    const studio = normalizeStudio(
+      typeof raw.studio === 'string'
+        ? raw.studio
+        : workType === 'game'
+          ? 'game'
+          : workType === 'motion'
+            ? 'motion'
+            : 'none',
+    );
+
+    await activeCloudBridgeTrackingHooks?.onFeedbackSubmitted(
+      {
+        accountId: auth.appUserId ?? auth.userId,
+        externalWorkspaceId: auth.externalWorkspaceId ?? null,
+        workspaceType: auth.workspaceType ?? 'personal',
+        email: auth.email ?? null,
+        traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? submissionId,
+      },
+      {
+        submissionId,
+        feedbackId,
+        feedbackScene,
+        action,
+        ...(rating ? { rating } : {}),
+        ...(score !== undefined ? { score } : {}),
+        ...(reasonTags.length > 0 ? { reasonTags } : {}),
+        ...(note ? { note } : {}),
+        ...(workId ? { workId } : {}),
+        workType,
+        studio,
+        ...(chatId ? { chatId } : {}),
+        ...(turnId ? { turnId } : {}),
+        ...(exportId ? { exportId } : {}),
+      },
+    );
+
+    return c.json({ ok: true, submissionId, feedbackId }, 201);
+  });
+
+  // Internal Tracking v2 Dimension Exports, Lost Reconciliation, and Offline Turn Labeling
+  const requireInternalTrackingAuth = (c: Context): Response | null => {
+    const expectedToken = config.OPENGAME_INTERNAL_API_TOKEN ?? config.OPENDESIGN_INTERNAL_API_TOKEN;
+    if (!expectedToken) {
+      return c.json({ code: 'SERVICE_UNAVAILABLE', error: 'Internal API token not configured' }, 503);
+    }
+    const authHeader = c.req.header('authorization') ?? '';
+    const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const headerToken = c.req.header('x-internal-token')?.trim() ?? '';
+    const candidate = headerToken || bearer;
+    if (!candidate || !timingSafeStringEqual(candidate, expectedToken)) {
+      return c.json({ code: 'UNAUTHORIZED', error: 'Invalid internal token' }, 401);
+    }
+    return null;
+  };
+
+  app.get('/internal/tracking/dimensions/works', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    return c.json({ table: 'works', rows: await exportWorksDimension(db) });
+  });
+  app.get('/internal/tracking/dimensions/shares', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    return c.json({ table: 'shares', rows: await exportSharesDimension(db) });
+  });
+  app.get('/internal/tracking/dimensions/internal-principals', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    return c.json({ table: 'internal_principals', rows: await exportInternalPrincipalsDimension(db) });
+  });
+  app.get('/internal/tracking/dimensions/contract-enums', (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    return c.json({ table: 'contract_enums', rows: exportContractEnumsDimension() });
+  });
+  app.post('/internal/tracking/reconcile-lost', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    const result = await reconcileLostCloudTasks({ db, cloudTracking });
+    return c.json({ ok: true, ...result });
+  });
+  app.post('/internal/tracking/label-turns', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    const rawBody = await c.req.json().catch(() => null);
+    const body = (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? rawBody : {}) as {
+      date?: unknown;
+      labelVersion?: unknown;
+      successSampleRate?: unknown;
+      pruneExpired?: unknown;
+    };
+    const yesterday = new Date(Date.now() - 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const targetDate = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : yesterday;
+    const records = await turnColdArchive.readRecordsForDate(targetDate);
+    const enrichedRecords = await enrichTurnArchiveRecordsForLabeling({
+      db,
+      records,
+    });
+    const labeled = await runOfflineTurnLabelingBatch({
+      records: enrichedRecords,
+      cloudTracking,
+      labelVersion: typeof body.labelVersion === 'string' && body.labelVersion.trim() ? body.labelVersion.trim() : 'v2.0',
+      successSampleRate:
+        typeof body.successSampleRate === 'number' && Number.isFinite(body.successSampleRate)
+          ? body.successSampleRate
+          : 0.1,
+    });
+    const pruned = body.pruneExpired === false ? 0 : await turnColdArchive.pruneExpired();
+    return c.json({ ok: true, date: targetDate, ...labeled, pruned });
+  });
+  app.post('/internal/tracking/refresh-principals', async (c) => {
+    const denied = requireInternalTrackingAuth(c);
+    if (denied) return denied;
+    const matcher = await loadInternalPrincipalsMatcher(db, effectiveTrackingEnv);
+    cloudTracking.setInternalPrincipalsMatcher(matcher);
+    return c.json({ ok: true });
   });
   const trackingPreferencesPayload = () => {
     const enabled = cloudTracking.isEnabled();
@@ -3464,9 +4161,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
       catalog,
       exports: exportsService,
       authStore,
+      cloudTracking,
+      workUsableMilestones,
     }),
   );
-  app.route('/', createSessionsRouter({ workspace, catalog, exports: exportsService }));
+  app.route('/', createSessionsRouter({ workspace, catalog, exports: exportsService, cloudTracking, workUsableMilestones }));
   app.route('/', createArchivesRouter({ archives }));
   app.route('/motion-api/assets', createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
@@ -3555,6 +4254,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     fallbackToNextOnNotFound: cloudBridgeEnabled,
     trustProxyHops: config.TRUST_PROXY_HOPS,
     checkGuestPlayRateLimit,
+    cloudTracking,
     logger,
   });
   // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`
@@ -3585,7 +4285,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const bridge = await loadCloudBridge(config, authStore);
     const sessionKey = auth.authMethod === 'session_cookie' ? c.get('sessionTokenHash') : undefined;
     const session = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? amrPilotSession(sessionKey, authCache, authStore) : undefined;
-    await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
+    await bridge.handleRequest(
+      bindings.incoming,
+      bindings.outgoing,
+      { workspaceId: auth.workspaceId, userId: auth.userId },
+      session,
+      {
+        accountId: auth.appUserId ?? auth.userId,
+        externalWorkspaceId: auth.externalWorkspaceId ?? null,
+        workspaceType: auth.workspaceType ?? 'personal',
+        email: auth.email ?? null,
+        traceId: c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id') ?? null,
+      },
+    );
     return RESPONSE_ALREADY_SENT;
   };
   const writeBridgeArtifact = async (c: Context<AuthEnv>) => {
@@ -3864,6 +4576,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     assetNames,
     workRounds,
     cloudTracking,
+    workUsableMilestones,
     fontsDir: detectedFontsDir,
     runtimeRoot,
     studioVersion: VERSION,
@@ -3887,6 +4600,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     pathname === '/cloud-api' ||
     pathname.startsWith('/auth/') ||
     pathname.startsWith('/oauth/') ||
+    pathname.startsWith('/internal/') ||
     pathname.startsWith('/.well-known/') ||
     pathname === '/__hyperframes_config';
 

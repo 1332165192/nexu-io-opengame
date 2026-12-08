@@ -5,6 +5,8 @@ import { useI18n } from '../i18n/I18n';
 import type { CreativePage } from './exploreTracking';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import styles from './BalanceEntry.module.css';
 
 const amount = (value: string) => { const number = Number(value); return value.trim() !== '' && Number.isFinite(number) ? number : null; };
@@ -59,7 +61,15 @@ export function BalanceMenuItem({ balance, quota, trackingPage, openUsage }: { b
   const percent = share === null ? null : `${Math.round(share * 100)}%`;
   const label = percent ? t('Plan quota') : t('Available balance'), left = percent ?? wallet!;
   function open(event: MouseEvent) {
-    if (trackingPage) void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_balance', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+    if (trackingPage) {
+      void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_balance', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+      trackV2ElementClicked({
+        page: mapCreativePageToV2Page(trackingPage),
+        area: 'header',
+        element: 'manage_subscription',
+        nav_target: 'account',
+      });
+    }
     openUsage();
   }
   return <MenuItem className={styles.item} onClick={open} aria-label={`${label} · ${t('Remaining')} ${left}${percent && wallet ? ` · ${t('Available balance')} ${wallet}` : ''}`}>

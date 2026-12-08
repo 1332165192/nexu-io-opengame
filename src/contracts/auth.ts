@@ -63,6 +63,7 @@ export interface AuthContext {
   readonly authMode: AuthMode;
   readonly authMethod: AuthMethod;
   readonly externalWorkspaceId?: string | null;
+  readonly workspaceType?: 'personal' | 'team';
   readonly authUserId?: string | null;
   readonly appUserId?: string | null;
   readonly clientId?: string | null;

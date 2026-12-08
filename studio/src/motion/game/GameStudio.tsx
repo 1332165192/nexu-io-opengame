@@ -76,6 +76,8 @@ import {
   reportGameSearch,
 } from './gameTracking';
 import { newTrackingId } from '../reporting';
+import { trackV2WorkLoadFinished } from '../trackingV2';
+import { generateRandomUuid } from '../../../../tracking/v2/contract.ts';
 import '../monetization/monetizationGate.css';
 import '../sceneDiscovery.css';
 import './gameStudio.css';
@@ -1356,10 +1358,77 @@ function GameProject({
   // One play result per opened game: success when the game frame finished loading, failure when no playable page could be resolved.
   // Reloads and the catalogue swapping the built-in copy for the served game are not new plays.
   const playReported = useRef(false);
+  const v2LoadRef = useRef<{
+    loadId: string;
+    workId: string;
+    loadScene: 'gallery' | 'studio_preview';
+    isOwnerView: boolean;
+    startedAt: number;
+    settled: boolean;
+  } | null>(null);
   const gameTitle = useGameTitle();
   const mine = game.source === 'mine';
   const playable = !pending(game) && game.status !== 'failed';
   const hasCode = playable && !game.external;
+  const settleV2Load = useCallback(
+    (
+      outcome: 'success' | 'failure' | 'cancelled',
+      failure?: { code: 'network_error' | 'runtime_error'; category: 'upstream' | 'product' },
+    ) => {
+      const state = v2LoadRef.current;
+      if (!state || state.settled) return;
+      state.settled = true;
+      trackV2WorkLoadFinished(
+        {
+          load_id: state.loadId,
+          work_id: state.workId,
+          load_scene: state.loadScene,
+          is_owner_view: state.isOwnerView,
+          outcome,
+          ...(outcome === 'failure' && failure
+            ? { failure_code: failure.code, failure_category: failure.category }
+            : {}),
+          duration_ms: Math.max(0, Date.now() - state.startedAt),
+        },
+        { studio: 'game', workType: 'game', traceId: state.loadId },
+      );
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!playable) {
+      v2LoadRef.current = null;
+      return;
+    }
+    const state = {
+      loadId: generateRandomUuid(),
+      workId: game.id,
+      loadScene: (mine ? 'studio_preview' : 'gallery') as 'gallery' | 'studio_preview',
+      isOwnerView: mine,
+      startedAt: Date.now(),
+      settled: false,
+    };
+    v2LoadRef.current = state;
+    return () => {
+      if (!state.settled) {
+        state.settled = true;
+        trackV2WorkLoadFinished(
+          {
+            load_id: state.loadId,
+            work_id: state.workId,
+            load_scene: state.loadScene,
+            is_owner_view: state.isOwnerView,
+            outcome: 'cancelled',
+            duration_ms: Math.max(0, Date.now() - state.startedAt),
+          },
+          { studio: 'game', workType: 'game', traceId: state.loadId },
+        );
+      }
+      if (v2LoadRef.current === state) {
+        v2LoadRef.current = null;
+      }
+    };
+  }, [game.id, mine, playable, reload]);
   // Trailer: record gameplay headlessly, compose an OpenMotion video and render it (runs in the local service).
   const trailer = game.trailer;
   const trailerBusy = trailer && ['recording', 'composing', 'rendering'].includes(trailer.status);
@@ -1379,7 +1448,7 @@ function GameProject({
       return target.pathname + target.search;
     };
     void playableUrl(game).then(withRoom).then(next => { if (cancelled) { if (next.startsWith('blob:')) URL.revokeObjectURL(next); return; } if (next.startsWith('blob:')) revoked = next; setUrl(next); })
-      .catch(() => { if (cancelled) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'failure', game); } notify(t('This game could not be loaded.'), 'error'); });
+      .catch(() => { if (cancelled) return; settleV2Load('failure', { code: 'network_error', category: 'upstream' }); if (!playReported.current) { playReported.current = true; reportGameAction('play', 'failure', game); } notify(t('This game could not be loaded.'), 'error'); });
     return () => { cancelled = true; if (revoked) URL.revokeObjectURL(revoked); };
     // playUrl changes from the built-in copy to the served game once the catalogue loads; follow it so ./assets resolve.
   }, [game.id, game.playUrl, game.templatePublicationId, playable, reload]);
@@ -1797,11 +1866,11 @@ function GameProject({
                 onGameUpdated={onFeedGameUpdated}
               >
                 <div className="om-game-feed-frame-wrap" data-orientation={game.orientation === 'portrait' ? 'portrait' : undefined}>
-                  <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
+                  <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; settleV2Load('success'); if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} onError={() => { if (!gameSourceReady) return; settleV2Load('failure', { code: 'runtime_error', category: 'product' }); }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
                 </div>
               </GameFeedStage>
             ) : (
-              <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
+              <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; settleV2Load('success'); if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} onError={() => { if (!gameSourceReady) return; settleV2Load('failure', { code: 'runtime_error', category: 'product' }); }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
             )
           )
           : <span className="om-muted">{t('Loading game…')}</span>}

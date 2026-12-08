@@ -1,6 +1,7 @@
 import { pickGameTrials } from './gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from './shared/game-trial-request.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
+import { getCloudTrackingBridge } from './gateway/cloud-tracking-context.ts';
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
@@ -2636,7 +2637,19 @@ export class GameProjects {
       }
       const { reaction: _reaction, favorite: _favorite, ...stored } = game;
       await saveJson(path.join(dir, 'game.json'), stored);
-      return { game: await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
+      const createdCard = await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId);
+      const bridge = getCloudTrackingBridge(this.root);
+      if (bridge) {
+        void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          createMode: 'brief',
+          caller: 'user',
+          createdAt: new Date(now),
+        })).catch(() => {});
+      }
+      return { game: createdCard, agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
     });
   }); }
   private async starterFiles(brief: Pick<GameBrief, 'multiplayer' | 'style' | 'genre'>) {
@@ -2975,8 +2988,22 @@ export class GameProjects {
         }
       }
     }
-    return this.commitGame(key, candidate, (stage, intent) =>
+    const committed = await this.commitGame(key, candidate, (stage, intent) =>
       this.prepareRemix(id, options, intent, stage, location, writer, key));
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge && committed?.game?.id) {
+      const isUserRemix = location?.source === 'mine';
+      void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+        workId: committed.game.id,
+        workType: 'game',
+        studio: 'game',
+        createMode: isUserRemix ? 'remix' : 'template',
+        ...(isUserRemix ? { sourceWorkId: id } : { templateId: id }),
+        caller: 'user',
+        createdAt: committed.game.createdAt ? new Date(committed.game.createdAt) : new Date(),
+      })).catch(() => {});
+    }
+    return committed;
   }
   private async commitGame(key: string | undefined, candidate: GameCreationReceipt, prepare: (stage: string, intent: GameCreationReceipt) => Promise<GameCreated>) {
     const requestPath = key && path.join(this.root, `.remix-${key}.json`);
@@ -4309,7 +4336,21 @@ server.listen(port, '127.0.0.1', () => {
     // actually made this game". Playable edits clear pristineTemplateCopy, so a changed copy still moves it.
     const contentUnchanged = game.status === status || (status === 'ready' && game.pristineTemplateCopy === true);
     if (!contentUnchanged) game.updatedAt = new Date().toISOString();
-    game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
+    game.status = status as GameCard['status']; await this.save(id, game);
+    if (status === 'ready') {
+      const bridge = getCloudTrackingBridge(this.root);
+      if (bridge) {
+        void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          dedupKey: `status:${game.updatedAt || 'ready'}`,
+          verification: 'status_set',
+          workCreatedAt: game.createdAt ? new Date(game.createdAt) : null,
+        })).catch(() => {});
+      }
+    }
+    return this.get(id);
   }); }
   async touch(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
@@ -4330,7 +4371,19 @@ server.listen(port, '127.0.0.1', () => {
     game.status = 'published'; game.updatedAt = new Date().toISOString(); await this.save(id, game);
     let plan='';try{plan=(await content.read(id,'design/plan.md')).content;}catch{/* Optional planning input; missing artifacts already have validation reminders. */}
     const nextSteps=gameNextSteps(plan);nextSteps[2]='Make a gameplay trailer for this game with openmotion_game_trailer.';
-    const card = await this.get(id); return { game: card, playUrl: card.playUrl, warnings, nextSteps, ...(card.multiplayer ? { roomInviteUrlPattern: card.playUrl + '?room={room}' } : {}) };
+    const card = await this.get(id);
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge) {
+      void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+        workId: id,
+        workType: 'game',
+        studio: 'game',
+        dedupKey: `publish:${game.updatedAt}`,
+        verification: 'status_set',
+        workCreatedAt: game.createdAt ? new Date(game.createdAt) : null,
+      })).catch(() => {});
+    }
+    return { game: card, playUrl: card.playUrl, warnings, nextSteps, ...(card.multiplayer ? { roomInviteUrlPattern: card.playUrl + '?room={room}' } : {}) };
   }); }
   async simulate(id: string, options: {players?:number;scripts?:GameSimulationScripts;maxTicks?:number} = {}) {
     const players = options.players ?? 1;
@@ -4585,7 +4638,26 @@ server.listen(port, '127.0.0.1', () => {
     const explicitScriptInputs = Array.from({ length: clients }, (_, i) =>
       Boolean(normalizedScripts?.[i]?.some(a => a.type === 'key' || a.type === 'mouse' || a.type === 'action')),
     );
-    return this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
+    const report = await this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge && Array.isArray(report.clients) && report.clients.length > 0) {
+      const allPassed = report.clients.every((client) => {
+        const assertionsPassed = (client as { assertions?: { passed?: boolean } }).assertions?.passed !== false;
+        const consoleErrors = (client as { consoleErrors?: unknown[] }).consoleErrors ?? [];
+        return assertionsPassed && consoleErrors.length === 0;
+      });
+      if (allPassed) {
+        void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          dedupKey: `playtest:${current.updatedAt || current.id}`,
+          verification: 'playtest_passed',
+          workCreatedAt: current.createdAt ? new Date(current.createdAt) : null,
+        })).catch(() => {});
+      }
+    }
+    return report;
   }
   private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]},viewport:GameViewport = LANDSCAPE_GAME_VIEWPORT, selectorTimeoutMs = GAME_RECORDING_READY_TIMEOUT_MS):Promise<boolean> {
     if(report.consoleErrors.length||report.failedRequests.length)throw new GameError('Game failed to load for recording: '+[...report.consoleErrors,...report.failedRequests.map(r=>r.error+' '+r.url)].join('; ').slice(0,1200));

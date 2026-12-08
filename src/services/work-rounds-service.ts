@@ -1,5 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import type { WorkUsableMilestoneService } from './work-usable-milestones.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import type { Database } from '../db/client.ts';
@@ -57,30 +58,17 @@ function toRecord(row: typeof workRounds.$inferSelect): WorkRoundRecord {
 
 export class WorkRoundsService {
   private readonly db: Database;
-  private readonly cloudTracking?: CloudTrackingHandle;
+  private readonly workUsableMilestones?: WorkUsableMilestoneService;
 
-  constructor(db: Database, options?: { readonly cloudTracking?: CloudTrackingHandle }) {
+  constructor(
+    db: Database,
+    options?: {
+      readonly cloudTracking?: CloudTrackingHandle;
+      readonly workUsableMilestones?: WorkUsableMilestoneService;
+    },
+  ) {
     this.db = db;
-    this.cloudTracking = options?.cloudTracking;
-  }
-
-  private emitStage(
-    ctx: AuthContext,
-    record: WorkRoundRecord,
-    stage: 'started' | 'generated' | 'edited' | 'exported',
-    exportRoute?: 'mcp' | 'studio',
-  ): void {
-    this.cloudTracking?.trackWorkGenerationStage({
-      workId: record.id,
-      projectId: record.projectId,
-      stage,
-      taskType: record.mode,
-      versionId: record.versionId,
-      revision: record.revision,
-      ...(exportRoute ? { exportRoute } : {}),
-      userId: ctx.appUserId ?? ctx.userId,
-      entrypoint: 'mcp',
-    });
+    this.workUsableMilestones = options?.workUsableMilestones;
   }
 
   /** Start a new authoring work round bound to a project's current version & revision. */
@@ -123,7 +111,6 @@ export class WorkRoundsService {
       .returning();
 
     const record = toRecord(inserted);
-    this.emitStage(ctx, record, 'started');
     return record;
   }
 
@@ -195,7 +182,6 @@ export class WorkRoundsService {
       error: null,
       ...update,
     });
-    this.emitStage(ctx, record, 'generated');
     return record;
   }
 
@@ -233,7 +219,6 @@ export class WorkRoundsService {
       ...(details.jobId ? { jobId: details.jobId, previousJobId: existing.jobId } : {}),
       generation,
     });
-    this.emitStage(ctx, record, 'exported', details.source === 'mcp' ? 'mcp' : 'studio');
     return record;
   }
 
@@ -248,7 +233,7 @@ export class WorkRoundsService {
       studioEditedAt: new Date().toISOString(),
     };
     const record = await this.updateRound(ctx, projectId, workId, { generation });
-    this.emitStage(ctx, record, 'edited');
+    await this.workUsableMilestones?.markManualEdit(projectId).catch(() => {});
     return record;
   }
 

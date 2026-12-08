@@ -125,6 +125,7 @@ export interface WorkspaceRecord {
   id: string;
   slug: string;
   externalWorkspaceId: string | null;
+  workspaceType?: string;
   name: string;
   ownerUserId: string;
   defaultModels: WorkspaceDefaultModels;
@@ -136,6 +137,7 @@ export interface UserWorkspaceSummary {
   name: string;
   role: WorkspaceRole;
   externalWorkspaceId: string | null;
+  workspaceType?: 'personal' | 'team';
 }
 
 export interface MembershipResolution {
@@ -268,6 +270,7 @@ export interface AuthStore {
     avatarUrl?: string | null;
     externalWorkspaceId: string;
     workspaceName: string;
+    workspaceType?: 'personal' | 'team';
     role: WorkspaceRole;
   }): Promise<MembershipResolution>;
   findWorkspaceByExternalId(externalWorkspaceId: string): Promise<WorkspaceRecord | null>;
@@ -581,6 +584,7 @@ export class InMemoryAuthStore implements AuthStore {
     avatarUrl?: string | null;
     externalWorkspaceId: string;
     workspaceName: string;
+    workspaceType?: 'personal' | 'team';
     role: WorkspaceRole;
   }): Promise<MembershipResolution> {
     let user = await this.findUserByOidcSub(input.oidcSub);
@@ -613,13 +617,21 @@ export class InMemoryAuthStore implements AuthStore {
         id: wsId,
         slug: slugFromIdentifier(input.workspaceName || input.externalWorkspaceId),
         externalWorkspaceId: input.externalWorkspaceId,
+        workspaceType: input.workspaceType ?? 'personal',
         name: input.workspaceName.slice(0, 120),
         ownerUserId: user.id,
         defaultModels: {},
       };
       this.workspaces.set(wsId, workspace);
-    } else if (workspace.name !== input.workspaceName.slice(0, 120)) {
-      workspace = { ...workspace, name: input.workspaceName.slice(0, 120) };
+    } else if (
+      workspace.name !== input.workspaceName.slice(0, 120) ||
+      (input.workspaceType && workspace.workspaceType !== input.workspaceType)
+    ) {
+      workspace = {
+        ...workspace,
+        name: input.workspaceName.slice(0, 120),
+        workspaceType: input.workspaceType ?? workspace.workspaceType ?? 'personal',
+      };
       this.workspaces.set(workspace.id, workspace);
     }
 
@@ -660,6 +672,7 @@ export class InMemoryAuthStore implements AuthStore {
           name: ws.name,
           role,
           externalWorkspaceId: ws.externalWorkspaceId,
+          workspaceType: ws.workspaceType === 'team' ? 'team' : 'personal',
         });
       }
     }
@@ -1315,6 +1328,7 @@ export function createPgAuthStore(db: Database): AuthStore {
             asInsert(workspaces, {
               slug: slugFromIdentifier(wsName || input.externalWorkspaceId),
               externalWorkspaceId: input.externalWorkspaceId,
+              workspaceType: input.workspaceType === 'team' ? 'team' : 'personal',
               name: wsName,
               ownerUserId: user.id,
               defaultModels: {},
@@ -1324,6 +1338,7 @@ export function createPgAuthStore(db: Database): AuthStore {
             target: workspaces.externalWorkspaceId,
             set: asUpdate(workspaces, {
               name: wsName,
+              ...(input.workspaceType ? { workspaceType: input.workspaceType } : {}),
               updatedAt: sql`now()`,
             }),
           })
@@ -1427,11 +1442,15 @@ export function createPgAuthStore(db: Database): AuthStore {
           name: workspaces.name,
           role: workspaceMembers.role,
           externalWorkspaceId: workspaces.externalWorkspaceId,
+          workspaceType: workspaces.workspaceType,
         })
         .from(workspaceMembers)
         .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
         .where(eq(workspaceMembers.userId, userId));
-      return rows;
+      return rows.map((row) => ({
+        ...row,
+        workspaceType: row.workspaceType === 'team' ? ('team' as const) : ('personal' as const),
+      }));
     },
 
     async findMembership(workspaceId, userId) {

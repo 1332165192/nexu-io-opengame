@@ -9,6 +9,7 @@ import {
   blackFridayActive,
   localDay,
 } from './campaignAttribution';
+import { appendV2CheckoutParams } from './trackingV2';
 
 export const MAGI2_MODAL_CAMPAIGN_ID = BLACK_FRIDAY_CAMPAIGN;
 export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
@@ -324,6 +325,12 @@ export function buildMagi2ConsolePlanUrl(
       // Ignore malformed locationHref.
     }
   }
+
+  appendV2CheckoutParams(target.searchParams, {
+    hookId: 'campaign_cta',
+    entryId,
+    studio: 'game',
+  });
 
   return target.toString();
 }

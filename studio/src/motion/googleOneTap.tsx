@@ -8,6 +8,17 @@ import { campaignPricingHref, newCampaignEntryId, productCampaignSource } from '
 import { clearPrivateSwrCache } from './swrCache';
 import { trackMotion } from './tracking';
 import { syncMotionTrackingIdentity } from './trackingIdentity';
+import {
+  buildV2RequestHeaders,
+  getOrCreateV2DeviceId,
+  isTrackingV2Protocol,
+  readV2FirstTouch,
+  readV2LastTouch,
+  trackV2ElementClicked,
+  trackV2ElementViewed,
+} from './trackingV2';
+import { readWorkspacePage } from './workspacePageRouting';
+import { mapCreativePageToV2Page, resolveNavTrackingPage } from '../router/routeRegistry';
 
 export const GOOGLE_GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client' as const;
 export const GOOGLE_GIS_LOAD_TIMEOUT_MS = 5000;
@@ -783,6 +794,20 @@ export function useMotionGoogleOneTap({
 
     const isExplicitRetry = retrySeq > 0;
     const attemptId = crypto.randomUUID();
+    const oneTapEntryId = crypto.randomUUID();
+    const resolveCurrentV2Page = () => {
+      try {
+        const route = readWorkspacePage(window.location.search, window.location.hash, window.location.pathname);
+        return mapCreativePageToV2Page(
+          resolveNavTrackingPage(route, {
+            templatesPage: route.templates,
+            standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
+          }),
+        );
+      } catch {
+        return 'explore' as const;
+      }
+    };
     const deviceType: 'desktop' | 'mobile' =
       window.innerWidth >= ONETAP_DESKTOP_MIN_WIDTH ? 'desktop' : 'mobile';
 
@@ -949,6 +974,24 @@ export function useMotionGoogleOneTap({
           outcome,
           reason: sanitizeTelemetryCode(rawReason) ?? 'unknown',
         });
+        if (outcome === 'displayed') {
+          trackV2ElementViewed({
+            page: resolveCurrentV2Page(),
+            area: 'onetap_prompt',
+            element: 'prompt',
+            hook_id: 'onetap_prompt',
+            entry_id: oneTapEntryId,
+          });
+        } else if (outcome === 'dismissed') {
+          trackV2ElementClicked({
+            page: resolveCurrentV2Page(),
+            area: 'onetap_prompt',
+            element: 'dismiss',
+            option_value: 'close_button',
+            hook_id: 'onetap_prompt',
+            entry_id: oneTapEntryId,
+          });
+        }
       };
 
       // Initialize GIS (no deprecated use_fedcm_for_prompt; auto_select=false; cancel_on_tap_outside=false).
@@ -975,15 +1018,38 @@ export function useMotionGoogleOneTap({
 
             let exchangeRes: Response;
             try {
+              const v2Protocol = isTrackingV2Protocol();
+              const dntOn = typeof navigator !== 'undefined' && navigator.doNotTrack === '1';
+              const v2DeviceId = v2Protocol && !dntOn ? getOrCreateV2DeviceId() : undefined;
+              const v2FirstTouch = v2Protocol ? readV2FirstTouch() : undefined;
+              const v2LastTouch = v2Protocol ? readV2LastTouch() : undefined;
+              const v2Headers = v2Protocol
+                ? buildV2RequestHeaders({
+                    deviceId: v2DeviceId,
+                    hookId: 'onetap_prompt',
+                    entryId: oneTapEntryId,
+                    attemptId,
+                  })
+                : {};
               exchangeRes = await fetch('/auth/one-tap', {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: { 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json', ...v2Headers },
                 body: JSON.stringify({
                   challengeId: challenge.challengeId,
                   idToken,
                   attribution,
                   ...(referralCode ? { referralCode } : {}),
+                  ...(v2Protocol
+                    ? {
+                        ...(v2DeviceId ? { deviceId: v2DeviceId } : {}),
+                        hookId: 'onetap_prompt',
+                        entryId: oneTapEntryId,
+                        attemptId,
+                        ...(v2FirstTouch ? { firstTouch: v2FirstTouch } : {}),
+                        ...(v2LastTouch ? { lastTouch: v2LastTouch } : {}),
+                      }
+                    : {}),
                 }),
                 signal: createFetchSignal(abortController.signal, exchangeTimeoutMs),
               });

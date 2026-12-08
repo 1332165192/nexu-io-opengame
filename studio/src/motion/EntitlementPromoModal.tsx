@@ -17,6 +17,8 @@ import {
 import { PromoClip, usePromoPlayback } from './EntitlementPromoMedia';
 import { cancelActiveAuthPopup, createAuthPopupAttemptId, openAuthPopup } from './popupAuth';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked } from './trackingV2';
+import { normalizeHookId } from '../../../tracking/v2/contract.ts';
 import './EntitlementPromoModal.css';
 
 const MEDIA_BASE = '/editor-assets/epm-';
@@ -158,7 +160,7 @@ export function EntitlementPromoModal({
     />
   );
 
-  const handleClose = () => {
+  const handleClose = (dismissMethod: 'close_button' | 'backdrop' | 'escape_key' = 'close_button') => {
     void trackMotion('ui_click', {
       page_name: 'studio',
       area: 'entitlement_modal',
@@ -167,6 +169,17 @@ export function EntitlementPromoModal({
       entry_id: entryId,
       ...attrFields,
     });
+    trackV2ElementClicked(
+      {
+        page: 'studio',
+        area: 'entitlement_gate',
+        element: 'dismiss',
+        option_value: dismissMethod,
+        hook_id: normalizeHookId(hookId),
+        entry_id: entryId,
+      },
+      { studio: attribution?.studioId },
+    );
     // If popup sign-in has already succeeded and is finishing its async replay, close
     // visually without firing onAuthCancel / cancelling the committed login.
     if (signInCommittedRef.current) {
@@ -189,6 +202,16 @@ export function EntitlementPromoModal({
       entry_id: entryId,
       ...attrFields,
     });
+    trackV2ElementClicked(
+      {
+        page: 'studio',
+        area: 'entitlement_gate',
+        element: isGuest ? 'sign_in' : 'upgrade',
+        hook_id: normalizeHookId(hookId),
+        entry_id: entryId,
+      },
+      { studio: attribution?.studioId },
+    );
     if (isGuest) {
       const fullPageUrl = buildLoginUrl(returnTo, { hookId, entryId });
       if (preferPopup && !isDesktopApp()) {
@@ -318,13 +341,13 @@ export function EntitlementPromoModal({
     <dialog
       ref={dialogRef}
       className="om-epm-dialog"
-      onCancel={e => { e.preventDefault(); handleClose(); }}
+      onCancel={e => { e.preventDefault(); handleClose('escape_key'); }}
     >
-      <div className="om-epm-mask" onClick={e => { if (e.target === e.currentTarget) handleClose(); }}>
+      <div className="om-epm-mask" onClick={e => { if (e.target === e.currentTarget) handleClose('backdrop'); }}>
         <div className="om-epm-modal" role="dialog" aria-modal="true" aria-labelledby="om-epm-title">
           {renderSide(LEFT_TILES, 'left')}
           <div className="om-epm-main">
-            <Button variant="plain" type="button" className="om-epm-close" onClick={handleClose} aria-label={t('Close')}>×</Button>
+            <Button variant="plain" type="button" className="om-epm-close" onClick={() => handleClose('close_button')} aria-label={t('Close')}>×</Button>
 
                 <div className="om-epm-hero">
                   <div className="om-epm-mark"><OpenDesignLogo /><span>OpenDesign</span></div>

@@ -46,7 +46,7 @@ it('opens hosted sign-in from the Account offer with its referring entry and cur
     expect(assign).toHaveBeenCalledTimes(1);
     const login = new URL(String(assign.mock.calls[0]?.[0]), window.location.origin);
     expect(login.pathname).toBe('/auth/login');
-    expect(Object.fromEntries(login.searchParams)).toEqual({ returnTo, hook_id: 'studio_generate', entry_id: entryId });
+    expect(Object.fromEntries(login.searchParams)).toEqual({ returnTo, surface: 'cloud_web', hook_id: 'onboarding_signin', entry_id: entryId });
     expect(hooks.request.mock.calls.every(([, method]) => method !== 'POST')).toBe(true);
   } finally {
     assign.mockRestore();

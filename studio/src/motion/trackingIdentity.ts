@@ -1,4 +1,7 @@
-import { rotateBrowserTrackingDeviceId } from './trackingDeviceId.ts';
+import {
+  isDeviceIdRotationDisabled,
+  rotateBrowserTrackingDeviceId,
+} from './trackingDeviceId.ts';
 import {
   isTracertEnabled,
   resetTracertIdentity,
@@ -36,6 +39,11 @@ export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void
     nextIdentityKey !== lastSyncedIdentityKey;
   lastSyncedIdentityKey = nextIdentityKey;
 
+  if (isDeviceIdRotationDisabled()) {
+    // Cloud Web v2: keep od_device_id persistent across sign-out / account switch.
+    return;
+  }
+
   if (signedOutAfterSignIn || switchedAccount) {
     // Discard pending browser batches and abort in-flight retries before
     // identity or device_id changes so queued events never cross accounts.
@@ -49,6 +57,10 @@ export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void
 
 export function resetMotionTrackingIdentity(): void {
   lastSyncedIdentityKey = null;
+  if (isDeviceIdRotationDisabled()) {
+    // Cloud Web v2: do NOT rotate od_device_id on sign-out.
+    return;
+  }
   hooks.onReset?.();
   resetTracertIdentity();
 }

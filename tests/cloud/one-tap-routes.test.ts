@@ -199,7 +199,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
           assert.equal(req.challengeId, 'otc_motion_123');
           assert.equal(req.idToken, 'google.id.token.jwt');
           assert.equal(req.expectedOrigin, PUBLIC_ORIGIN);
-          assert.equal(req.surface, 'motion_web');
+          assert.equal(req.surface, 'cloud_web');
           assert.equal(req.browserBindingHash, savedBindingHash);
           assert.equal(req.referralCode, 'REF42');
           assert.deepEqual(req.attribution, {
@@ -1586,39 +1586,70 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
         assert.equal(res.status, 202);
         return ((await res.json()) as { acceptedCount?: number }).acceptedCount ?? 0;
       };
-      const promptAttempt = (attemptId: string, suppressed = false) =>
-        makeBrowserEvent('onetap_prompt_attempt', { surface: 'motion_web', attempt_id: attemptId, device_type: 'desktop', suppressed });
-      const loginSuccess = (attemptId: string) =>
-        makeBrowserEvent('onetap_login_success', {
-          surface: 'motion_web',
-          attempt_id: attemptId,
-          is_new_user: false,
-          plan_tier: 'free',
-          post_login_action: 'in_place',
+      const guestDeviceA = '11111111-1111-4111-8111-111111111111';
+      const guestDeviceB = '22222222-2222-4222-8222-222222222222';
+      const guestDeviceC = '33333333-3333-4333-8333-333333333333';
+      const visitId = '99999999-9999-4999-8999-999999999999';
+      const makeV2BrowserEvent = (
+        eventName: 'element_viewed' | 'element_clicked',
+        properties: Record<string, unknown>,
+        extra: Record<string, unknown> = {},
+      ) => ({
+        event_name: eventName,
+        event_id: crypto.randomUUID(),
+        schema_version: 2,
+        occurred_at: new Date().toISOString(),
+        emitter: 'client',
+        product: 'opendesign',
+        surface: 'cloud_web',
+        visit_id: visitId,
+        properties,
+        ...extra,
+      });
+      const promptViewed = (entryId: string) =>
+        makeV2BrowserEvent('element_viewed', {
+          page: 'explore',
+          area: 'onetap_prompt',
+          element: 'prompt',
+          hook_id: 'onetap_prompt',
+          entry_id: entryId,
         });
       const click = (extra: Record<string, unknown> = {}) =>
-        makeBrowserEvent('ui_click', { page_name: 'studio', area: 'workspace', element: 'new_creation' }, extra);
+        makeV2BrowserEvent(
+          'element_clicked',
+          { page: 'studio', area: 'studio_toolbar', element: 'create' },
+          extra,
+        );
 
-      // 1. Guest One Tap prompt events pass the cloud allowlist and stay anonymous (browser device_id).
-      const guestPrompt = promptAttempt('att-g1');
-      assert.equal(await postBatch(null, [guestPrompt], 'guest-device-0001'), 1);
+      // 0. Legacy v1 One Tap events are rejected under direct-replacement Tracking v2 (no dual-run).
+      const legacyPrompt = makeBrowserEvent('onetap_prompt_attempt', {
+        surface: 'motion_web',
+        attempt_id: 'att-legacy',
+        device_type: 'desktop',
+        suppressed: false,
+      });
+      assert.equal(await postBatch(null, [legacyPrompt], guestDeviceA), 0);
 
-      // 2. After One Tap login as A, the live session (not the browser) names the user.
+      // 1. Guest v2 One Tap exposure passes allowlist and stays anonymous (browser device_id).
+      const guestPrompt = promptViewed('entry-g1');
+      assert.equal(await postBatch(null, [guestPrompt], guestDeviceA), 1);
+
+      // 2. After One Tap login as A, the live session (not the browser) names the account.
       const sessionA = await loginOneTap('tok_A');
-      const loginA = loginSuccess('att-g1');
-      assert.equal(await postBatch(sessionA, [loginA], 'guest-device-0001'), 1);
+      const clickA = click();
+      assert.equal(await postBatch(sessionA, [clickA], guestDeviceA), 1);
 
       // 3. A browser-claimed user id is never trusted: such packets are rejected with or without a session.
-      assert.equal(await postBatch(sessionA, [click({ app_user_id: 'usr_spoofed_victim' })], 'guest-device-0001'), 0);
+      assert.equal(await postBatch(sessionA, [click({ app_user_id: 'usr_spoofed_victim' })], guestDeviceA), 0);
       assert.equal(
-        await postBatch(null, [{ ...promptAttempt('att-spoof'), app_user_id: 'usr_spoofed_victim' }], 'guest-device-0002'),
+        await postBatch(null, [{ ...promptViewed('entry-spoof'), app_user_id: 'usr_spoofed_victim' }], guestDeviceB),
         0,
       );
 
       // 4. Switching to account B attributes B's events to B.
       const sessionB = await loginOneTap('tok_B');
       const clickB = click();
-      assert.equal(await postBatch(sessionB, [clickB], 'guest-device-0001'), 1);
+      assert.equal(await postBatch(sessionB, [clickB], guestDeviceA), 1);
 
       // 5. After B logs out, the revoked cookie attributes nothing to B.
       const logoutRes = await app.request('/auth/logout', {
@@ -1626,19 +1657,19 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
         headers: { Origin: PUBLIC_ORIGIN, Cookie: `${SESSION_COOKIE_NAME}=${sessionB}` },
       });
       assert.equal(logoutRes.status, 200);
-      const promptAfterLogout = promptAttempt('att-after-logout', true);
-      assert.equal(await postBatch(sessionB, [promptAfterLogout], 'guest-device-0003'), 1);
+      const promptAfterLogout = promptViewed('entry-after-logout');
+      assert.equal(await postBatch(sessionB, [promptAfterLogout], guestDeviceC), 1);
 
       await cloudTracking.shutdown({ timeoutMs: 2000 });
       assert.equal(sink.events.length, 4);
       const sent = sink.propertiesById();
-      assert.equal(sent.get(guestPrompt.event_id)?.distinct_id, 'guest-device-0001');
-      assert.equal(sent.get(guestPrompt.event_id)?.user_id, undefined);
-      assert.equal(sent.get(loginA.event_id)?.distinct_id, 'usr_app_A');
-      assert.equal(sent.get(loginA.event_id)?.user_id, 'usr_app_A');
-      assert.equal(sent.get(clickB.event_id)?.user_id, 'usr_app_B');
-      assert.equal(sent.get(promptAfterLogout.event_id)?.distinct_id, 'guest-device-0003');
-      assert.equal(sent.get(promptAfterLogout.event_id)?.user_id, undefined);
+      assert.equal(sent.get(guestPrompt.event_id)?.distinct_id, guestDeviceA);
+      assert.equal(sent.get(guestPrompt.event_id)?.account_id, null);
+      assert.equal(sent.get(clickA.event_id)?.distinct_id, 'usr_app_A');
+      assert.equal(sent.get(clickA.event_id)?.account_id, 'usr_app_A');
+      assert.equal(sent.get(clickB.event_id)?.account_id, 'usr_app_B');
+      assert.equal(sent.get(promptAfterLogout.event_id)?.distinct_id, guestDeviceC);
+      assert.equal(sent.get(promptAfterLogout.event_id)?.account_id, null);
       assert.doesNotMatch(JSON.stringify(sink.events), /usr_spoofed_victim|app_user_id/);
 
       // Item 13: Studio main HTML document reports (not enforces) the GIS CSP and enforces Permissions-Policy and compatible COOP
@@ -2556,6 +2587,8 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
       assert.equal(((await prefRes.json()) as { locked?: boolean }).locked, true);
 
       // 3. Guest One Tap events are anonymous; a packet claiming a user id is rejected, never forwarded.
+      const privacyDeviceId = '55555555-5555-4555-8555-555555555555';
+      const privacyVisitId = '66666666-6666-4666-8666-666666666666';
       const postGuest = (events: unknown[]) =>
         app.request('/motion-api/tracking', {
           method: 'POST',
@@ -2565,14 +2598,25 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
             'content-type': 'application/json',
             'x-forwarded-for': '203.0.113.20',
           },
-          body: JSON.stringify({ events, device_id: 'guest-device-privacy' }),
+          body: JSON.stringify({ events, device_id: privacyDeviceId }),
         });
-      const guestPrompt = makeBrowserEvent('onetap_prompt_attempt', {
-        surface: 'motion_web',
-        attempt_id: 'att-1',
-        device_type: 'desktop',
-        suppressed: false,
-      });
+      const guestPrompt = {
+        event_name: 'element_viewed',
+        event_id: crypto.randomUUID(),
+        schema_version: 2,
+        occurred_at: new Date().toISOString(),
+        emitter: 'client',
+        product: 'opendesign',
+        surface: 'cloud_web',
+        visit_id: privacyVisitId,
+        properties: {
+          page: 'explore',
+          area: 'onetap_prompt',
+          element: 'prompt',
+          hook_id: 'onetap_prompt',
+          entry_id: 'entry-privacy-1',
+        },
+      };
       const spoofedRes = await postGuest([{ ...guestPrompt, event_id: crypto.randomUUID(), app_user_id: 'usr_spoofed_victim' }]);
       assert.equal(spoofedRes.status, 202);
       assert.equal(((await spoofedRes.json()) as { acceptedCount?: number }).acceptedCount, 0);
@@ -2583,8 +2627,8 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
 
       await cloudTracking.shutdown({ timeoutMs: 2000 });
       assert.equal(sink.events.length, 1);
-      assert.equal(sink.events[0].properties.distinct_id, 'guest-device-privacy');
-      assert.equal(sink.events[0].properties.user_id, undefined);
+      assert.equal(sink.events[0].properties.distinct_id, privacyDeviceId);
+      assert.equal(sink.events[0].properties.account_id, null);
       assert.doesNotMatch(JSON.stringify(sink.events), /usr_spoofed_victim/);
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });

@@ -1,5 +1,7 @@
 import type { CreativePage } from '../motion/exploreTracking';
 import type { WorkspacePage } from '../motion/workspacePageRouting';
+import type { V2Page, V2PageScene, V2Studio, V2WorkType } from '../../../tracking/v2/enums.ts';
+import { normalizeStudio, normalizeWorkType } from '../../../tracking/v2/contract.ts';
 
 export type WorkspaceRouteId =
   | 'templates'
@@ -266,4 +268,239 @@ export function routeArrivalTarget(view: string, page: WorkspacePage): { studio?
   if (view === 'design:projects') return { studio: 'design', scene: 'projects' };
   if (view === 'design:project') return { studio: 'design', scene: 'project-editor' };
   return {};
+}
+
+export interface V2RouteArrivalDescriptor {
+  readonly arrivalKey: string;
+  readonly page: V2Page;
+  readonly scene?: V2PageScene;
+  readonly studio: V2Studio;
+  readonly workType: V2WorkType;
+  readonly workId?: string;
+  readonly templateId?: string;
+}
+
+/**
+ * Maps any legacy `CreativePage` identifier to the closed Tracking v2 `V2Page` enum.
+ */
+export function mapCreativePageToV2Page(creativePage: string | undefined): V2Page {
+  switch (creativePage) {
+    case 'explore':
+    case 'skills':
+    case 'model_overview':
+    case 'model_hub':
+      return 'explore';
+    case 'studio':
+    case 'creative_studio':
+      return 'studio';
+    case 'assets':
+    case 'projects':
+      return 'home';
+    case 'settings':
+    case 'mcp':
+    case 'brand_kit':
+      return 'settings';
+    case 'pricing':
+      return 'pricing';
+    case 'account':
+      return 'account';
+    default:
+      return 'explore';
+  }
+}
+
+/**
+ * Centralized route-arrival resolver for OpenDesign Tracking v2 `page_viewed`.
+ *
+ * Section 7.1 anti-duplication rule:
+ * - `page_viewed` is emitted ONLY on top-level route arrivals resolved here.
+ * - Changing in-page tabs, filters (`community`, `medium`, `soundTab`, settings tabs)
+ *   or opening embedded sub-views MUST keep `arrivalKey` stable so no duplicate `page_viewed` fires.
+ */
+export function resolveV2PageArrival(
+  page: WorkspacePage,
+  context: WorkspaceRouteMatchContext,
+  projectId?: string,
+): V2RouteArrivalDescriptor | null {
+  if (page.notFound) return null;
+
+  // Standalone template detail route (without library wrapper)
+  if (page.template && !context.templatesPage) {
+    return {
+      arrivalKey: `template_detail:${page.template}`,
+      page: 'template_detail',
+      scene: 'templates',
+      studio: 'motion',
+      workType: 'motion',
+      templateId: page.template,
+    };
+  }
+
+  const route = resolveActiveWorkspaceRoute(page, context);
+  switch (route.id) {
+    case 'explore':
+      return {
+        arrivalKey: 'explore',
+        page: 'explore',
+        scene: 'gallery',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'templates':
+      return {
+        arrivalKey: 'explore:templates',
+        page: 'explore',
+        scene: 'templates',
+        studio: 'motion',
+        workType: 'motion',
+      };
+    case 'agent': {
+      const workType: V2WorkType =
+        page.superAgentMode === 'game'
+          ? 'game'
+          : page.superAgentMode === 'design'
+            ? 'design'
+            : 'none';
+      const scene: V2PageScene =
+        page.superAgentMode === 'game'
+          ? 'game'
+          : page.superAgentMode === 'design'
+            ? 'design'
+            : page.superAgentChat
+              ? 'agent'
+              : 'composer';
+      if (page.superAgentChat) {
+        return {
+          arrivalKey: `chat:${page.superAgentChat}`,
+          page: 'chat',
+          scene,
+          studio: 'super_agent',
+          workType,
+        };
+      }
+      return {
+        arrivalKey: 'home:agent',
+        page: 'home',
+        scene,
+        studio: 'super_agent',
+        workType,
+      };
+    }
+    case 'game':
+      return {
+        arrivalKey: 'studio:game',
+        page: 'studio',
+        scene: 'game',
+        studio: 'game',
+        workType: 'game',
+      };
+    case 'motion':
+      return {
+        arrivalKey: 'studio:motion',
+        page: 'studio',
+        scene: 'video',
+        studio: 'motion',
+        workType: 'motion',
+      };
+    case 'design':
+      return {
+        arrivalKey: page.designProject ? `studio:design:${page.designProject}` : 'studio:design',
+        page: 'studio',
+        scene: 'design',
+        studio: 'design',
+        workType: 'design',
+        ...(page.designProject ? { workId: page.designProject } : {}),
+      };
+    case 'studio': {
+      const rawId = page.studio?.studio.id;
+      const studio = normalizeStudio(rawId);
+      const workType = normalizeWorkType(rawId === 'cinema' ? 'motion' : rawId);
+      const scene: V2PageScene =
+        studio === 'game' ? 'game' : studio === 'design' ? 'design' : 'video';
+      return {
+        arrivalKey: `studio:${rawId ?? 'generic'}`,
+        page: 'studio',
+        scene,
+        studio,
+        workType,
+      };
+    }
+    case 'cinema':
+    case 'scenarios':
+    case 'scenario':
+      return {
+        arrivalKey: `studio:${route.id}`,
+        page: 'studio',
+        scene: 'video',
+        studio: 'motion',
+        workType: 'motion',
+      };
+    case 'skills':
+      return {
+        arrivalKey: 'explore:skills',
+        page: 'explore',
+        scene: 'skills',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'model-overview':
+    case 'model-hub':
+      return {
+        arrivalKey: `explore:${route.id}:${page.modelOverview ?? page.modelHub ?? ''}`,
+        page: 'explore',
+        scene: 'overview',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'assets':
+      return {
+        arrivalKey: 'home:my_works',
+        page: 'home',
+        scene: 'my_works',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'mcp':
+      return {
+        arrivalKey: 'settings:mcp',
+        page: 'settings',
+        scene: 'mcp',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'brand-kit':
+      return {
+        arrivalKey: 'settings:brand_kit',
+        page: 'settings',
+        scene: 'design',
+        studio: 'design',
+        workType: 'design',
+      };
+    case 'settings':
+      if (page.settings === 'account' || page.settings === 'subscription') {
+        return {
+          arrivalKey: 'account',
+          page: 'account',
+          studio: 'none',
+          workType: 'none',
+        };
+      }
+      return {
+        arrivalKey: 'settings',
+        page: 'settings',
+        studio: 'none',
+        workType: 'none',
+      };
+    case 'editor':
+      return {
+        arrivalKey: `studio:editor:${projectId ?? 'default'}`,
+        page: 'studio',
+        scene: 'video',
+        studio: 'motion',
+        workType: 'motion',
+        ...(projectId ? { workId: projectId } : {}),
+      };
+    default:
+      return null;
+  }
 }

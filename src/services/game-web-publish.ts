@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { injectWebFallbackSdkHtml } from '../../shared/game-sdk/web-fallback-script.ts';
 import type { WebPublicationRecord, WebPublishStatusResponse } from '../../shared/web-publish.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import { normalizeClientApp } from '../../tracking/v2/contract.ts';
+import type { V2Caller } from '../../tracking/v2/enums.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { canReadGameDraft, type GamePlayContentSource, type GameProjectReadPort, type GameProjectRecord, type GameShareSnapshotPort, type GameSourceReadOptions } from './game-ports.ts';
@@ -34,15 +37,18 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
   private readonly projects: GameProjectReadPort;
   private readonly store: GamePublicationStore;
   private readonly retire?: (projectId: string) => Promise<void>;
+  private readonly cloudTracking?: CloudTrackingHandle;
   constructor(options: {
     files: GameBundleFiles; projects: GameProjectReadPort; store: GamePublicationStore;
     origin: string; retire?: (projectId: string) => Promise<void>;
+    cloudTracking?: CloudTrackingHandle;
   }) {
     this.files = options.files;
     this.projects = options.projects;
     this.store = options.store;
     this.origin = new URL(options.origin).origin;
     this.retire = options.retire;
+    this.cloudTracking = options.cloudTracking;
   }
 
   async project(auth: AuthContext | null | undefined, id: string, write = false) {
@@ -121,6 +127,35 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
       };
     });
     const publication = publicationRecord(next, 'game', this.origin);
+    if ((mode === 'publish' && !updated) || mode === 'new_link') {
+      const caller: V2Caller =
+        auth.authMethod === 'pilot_turn'
+          ? 'own_agent'
+          : auth.entry === 'mcp' || auth.authMethod === 'oauth_bearer'
+            ? 'external_client'
+            : 'user';
+      const clientApp = caller === 'external_client' ? normalizeClientApp(auth.clientId).clientApp : undefined;
+      this.cloudTracking?.trackShareCreated(
+        {
+          accountId: auth.appUserId ?? auth.userId,
+          workspaceId: auth.externalWorkspaceId ?? null,
+          workspaceType: auth.workspaceType ?? 'personal',
+          email: auth.email ?? null,
+          studio: 'game',
+          workType: 'game',
+          surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+          traceId: next.id,
+        },
+        {
+          share_id: next.slug,
+          work_id: id,
+          share_target: 'cloud_link',
+          is_regenerated: mode === 'new_link',
+          caller,
+          ...(clientApp ? { client_app: clientApp } : {}),
+        },
+      );
+    }
     return { publication, deployment: publication, url: publication.url, updated };
   }
 
@@ -157,5 +192,11 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     const file = await this.readFile(slug, path);
     if (!file) throw notFound();
     return file.data;
+  }
+
+  async getShareTrackingMeta(slug: string): Promise<{ workId: string; ownerId: string } | null> {
+    const row = await this.store.bySlug(slug);
+    if (!row || row.targetKind !== 'game' || row.status !== 'published') return null;
+    return { workId: row.gameId, ownerId: row.ownerId };
   }
 }

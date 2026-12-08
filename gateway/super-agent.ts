@@ -28,6 +28,19 @@ import { sanitizeBrowserAnnotation, sanitizeResourceAttachment } from '../shared
 import { legacyToolName } from '../shared/public-names.mjs';
 import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { scheduleBackgroundSourceUpdate } from '../shared/source-update.ts';
+import { getCloudTrackingBridge } from './cloud-tracking-context.ts';
+import type { CloudTrackingBridgeActor } from '../shared/cloud-tracking-bridge.ts';
+import { normalizeToolName } from '../tracking/v2/contract.ts';
+import type {
+  V2AttachmentKind,
+  V2CanonicalToolName,
+  V2FailureCategory,
+  V2FeedbackReasonTag,
+  V2Studio,
+  V2TurnFailureCode,
+  V2TurnFailureStage,
+  V2WorkType,
+} from '../tracking/v2/enums.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug, uuid } from '../tracking/core.ts';
 import { mcpRawToolNames, mcpToolNames } from '../tracking/events.ts';
@@ -348,6 +361,12 @@ interface ActiveSuperAgentChat {
   contextCompactedCount?: number;
   /** Deduplication set for compaction events carrying an explicit item/event ID. */
   seenCompactionIds?: Set<string>;
+  /** Tracking v2 metadata captured at turn start for `turn_finished` & `lost` reconciliation. */
+  v2AttachmentCount?: number;
+  v2AttachmentKinds?: V2AttachmentKind[];
+  v2IsWorkUsableBeforeTurn?: boolean;
+  v2TraceId?: string;
+  v2Actor?: CloudTrackingBridgeActor;
 }
 
 /** Upper bound for token counts in telemetry (10B tokens), replacing the mistaken 24h duration cap. */
@@ -4163,9 +4182,6 @@ export class SuperAgentConversations {
       }
       const userMessageId = randomUUID();
       active.turnUserMessageId = userMessageId;
-      active.touchedDesignIds = new Set();
-      active.touchedMotionIds = new Set();
-      this.syncProjectDir(chat);
       const priorUserTurns = Math.max(
         typeof chat.turnCount === 'number' && Number.isFinite(chat.turnCount) && chat.turnCount >= 0
           ? Math.trunc(chat.turnCount)
@@ -4174,6 +4190,55 @@ export class SuperAgentConversations {
       );
       chat.turnCount = priorUserTurns + 1;
       active.turnIndex = chat.turnCount;
+      const v2Attachments = Array.isArray(input.attachments) ? input.attachments : [];
+      const v2AttachmentKindSet = new Set<V2AttachmentKind>();
+      for (const att of v2Attachments) {
+        const rawKind = (att as { kind?: string } | null)?.kind ?? '';
+        if (rawKind === 'browser-annotation') v2AttachmentKindSet.add('browser_annotation');
+        else if (rawKind === 'folder' || rawKind === 'directory') v2AttachmentKindSet.add('folder');
+        else if (rawKind === 'runtime-errors' || rawKind === 'console-errors') v2AttachmentKindSet.add('runtime_errors');
+        else if (rawKind === 'game-project' || rawKind === 'motion-project' || rawKind === 'design-project') v2AttachmentKindSet.add('work_project');
+        else if (rawKind === 'asset' || rawKind === 'library-asset') v2AttachmentKindSet.add('asset');
+        else v2AttachmentKindSet.add('file');
+      }
+      active.v2AttachmentCount = v2Attachments.length;
+      active.v2AttachmentKinds = [...v2AttachmentKindSet];
+      active.v2TraceId = input.requestId || userMessageId;
+      const startBridge = getCloudTrackingBridge(this.store.directory);
+      if (startBridge) {
+        active.v2Actor = startBridge.actor;
+        const latestWorkArtifact = [...chat.artifacts].reverse().find(a => a.kind === 'game-project' || a.kind === 'motion-project' || a.kind === 'design-project');
+        const startWorkId = latestWorkArtifact?.projectId;
+        const startWorkType: V2WorkType =
+          latestWorkArtifact?.kind === 'game-project' || chat.intent === 'game'
+            ? 'game'
+            : latestWorkArtifact?.kind === 'motion-project' || chat.intent === 'video'
+              ? 'motion'
+              : latestWorkArtifact?.kind === 'design-project' || chat.intent === 'design'
+                ? 'design'
+                : 'none';
+        const startStudio: V2Studio =
+          startWorkType === 'game' ? 'game' : startWorkType === 'motion' ? 'motion' : startWorkType === 'design' ? 'design' : 'super_agent';
+        const beforeResult = await startBridge.hooks
+          .onTurnStarted(startBridge.actor, {
+            turnId: userMessageId,
+            chatId: chat.id,
+            ...(startWorkId ? { workId: startWorkId } : {}),
+            workType: startWorkType,
+            studio: startStudio,
+            turnIndex: Math.max(1, active.turnIndex),
+            attachmentCount: active.v2AttachmentCount,
+            attachmentKinds: active.v2AttachmentKinds,
+            traceId: active.v2TraceId,
+          })
+          .catch(() => ({ isWorkUsableBeforeTurn: false }));
+        active.v2IsWorkUsableBeforeTurn =
+          beforeResult.isWorkUsableBeforeTurn ||
+          Boolean(latestWorkArtifact && latestWorkArtifact.buildPhase === 'ready');
+      }
+      active.touchedDesignIds = new Set();
+      active.touchedMotionIds = new Set();
+      this.syncProjectDir(chat);
       const sanitizedSegments = sanitizePromptSegments(input.segments);
       const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
       const runInput = sanitizedAttachments ? { ...input, attachments: sanitizedAttachments } : input;
@@ -9194,33 +9259,178 @@ export class SuperAgentConversations {
     const turnArtifactCount = active.turnArtifactIds?.size ?? 0;
     const turnIndex = Math.max(1, active.turnIndex);
     const turnHost = superAgentHostContext(active.chat.engine);
-    this.options.tracking?.track('super_agent_turn_result', {
-      runtime_kind: runtimeKind,
-      engine: safeEngine,
-      ...(safeModelId ? { model_id: safeModelId } : {}),
-      permission_mode: active.chat.permissionMode === 'auto' ? 'auto' : 'on-request',
-      intent: safeIntent as 'chat' | 'coding' | 'design' | 'research' | 'visualization' | 'image' | 'video' | 'audio' | 'game' | 'website' | 'slides' | 'brand' | 'other',
-      outcome: turnOutcome,
-      duration_ms: Math.min(86_400_000, active.chat.lastTurnDurationMs ?? 0),
-      tool_call_count: turnToolCallCount,
-      approval_count: active.turnApprovalCount ?? 0,
-      artifact_count: active.chat.artifacts.length,
-      turn_artifact_count: turnArtifactCount,
-      game_ready_after_turn: gameReadyAfterTurn,
-      turn_index: turnIndex,
-      is_resume: active.isResume,
-      resumed_from_stale: Boolean(active.resumedFromStale),
-      changed_file_count: turnChangedFileCount,
-      ...(inputTokens !== undefined ? { input_tokens: inputTokens } : {}),
-      ...(cachedInputTokens !== undefined ? { cached_input_tokens: cachedInputTokens } : {}),
-      ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
-      ...(reasoningOutputTokens !== undefined ? { reasoning_output_tokens: reasoningOutputTokens } : {}),
-      ...(contextCompactedCount > 0 ? { context_compacted_count: contextCompactedCount } : {}),
-      ...(active.threadLockRecovered ? { thread_lock_recovered: true } : {}),
-      ...(errorAttribution ?? {}),
-      ...(errorSignature ? { error_signature: errorSignature } : {}),
-      ...(failedStage ? { failed_stage: failedStage } : {}),
-    }, undefined, 'worker', turnHost);
+    const finishBridge = getCloudTrackingBridge(this.store.directory);
+    if (finishBridge) {
+      const turnId = active.turnUserMessageId || randomUUID();
+      const latestGameId = [...(active.touchedGameIds ?? [])].at(-1);
+      const latestMotionId = [...(active.touchedMotionIds ?? [])].at(-1);
+      const latestDesignId = [...(active.touchedDesignIds ?? [])].at(-1);
+      const latestArtifact = [...active.chat.artifacts].reverse().find(a => a.kind === 'game-project' || a.kind === 'motion-project' || a.kind === 'design-project');
+      const workId = latestGameId ?? latestMotionId ?? latestDesignId ?? latestArtifact?.projectId;
+      const workType: V2WorkType =
+        latestGameId || latestArtifact?.kind === 'game-project' || safeIntent === 'game'
+          ? 'game'
+          : latestMotionId || latestArtifact?.kind === 'motion-project' || safeIntent === 'video'
+            ? 'motion'
+            : latestDesignId || latestArtifact?.kind === 'design-project' || safeIntent === 'design'
+              ? 'design'
+              : safeIntent === 'website'
+                ? 'website'
+                : safeIntent === 'slides'
+                  ? 'ppt'
+                  : 'none';
+      const studio: V2Studio =
+        workType === 'game'
+          ? 'game'
+          : workType === 'motion'
+            ? 'motion'
+            : workType === 'design'
+              ? 'design'
+              : 'super_agent';
+
+      const toolMessages = capturedTurnMessages.filter(m => m.role === 'tool' && m.toolEvent);
+      const toolSequence: V2CanonicalToolName[] = toolMessages
+        .slice(0, 20)
+        .map(m => normalizeToolName(m.toolEvent?.tool || 'other_tool'));
+      const toolCalls = toolMessages.slice(0, 20).map(m => ({
+        toolName: normalizeToolName(m.toolEvent?.tool || 'other_tool'),
+        status: m.toolEvent?.status ?? 'completed',
+        ...(m.toolEvent?.inputPreview || m.toolEvent?.command
+          ? { inputText: m.toolEvent?.inputPreview ?? m.toolEvent?.command }
+          : {}),
+        ...(m.toolEvent?.outputPreview || m.toolEvent?.summary
+          ? { outputText: m.toolEvent?.outputPreview ?? m.toolEvent?.summary }
+          : {}),
+      }));
+      const toolFailureCount = toolMessages.filter(m => m.toolEvent?.status === 'failed').length;
+      const firstAssistant = capturedTurnMessages.find(m => m.role === 'assistant' && Boolean(m.text?.trim()));
+      const firstOutputMs =
+        firstAssistant && Number.isFinite(firstAssistant.createdAt)
+          ? Math.max(0, Math.round(firstAssistant.createdAt - active.turnStartedAt))
+          : undefined;
+      const isWorkModified =
+        turnChangedFileCount > 0 ||
+        (active.mutatedGameIds?.size ?? 0) > 0 ||
+        (active.writtenGameCodeIds?.size ?? 0) > 0 ||
+        (active.wroteGameFilesIds?.size ?? 0) > 0;
+      const isWorkUsableBeforeTurn = Boolean(active.v2IsWorkUsableBeforeTurn);
+      const isUsableAfterTurn = Boolean(gameReadyAfterTurn || isWorkUsableBeforeTurn);
+
+      const v2Outcome =
+        turnOutcome === 'completed' ? 'success' : turnOutcome === 'cancelled' ? 'cancelled' : 'failure';
+      let v2FailureStage: V2TurnFailureStage | undefined;
+      let v2FailureCode: V2TurnFailureCode | undefined;
+      let v2FailureCategory: V2FailureCategory | undefined;
+      if (v2Outcome === 'failure') {
+        const rawErrCode = (errorAttribution?.error_code ?? '').toUpperCase();
+        const rawErrDetail = (errorAttribution?.error_detail ?? '').toLowerCase();
+        if (failedStage === 'resolve' || failedStage === 'spawn' || failedStage === 'initialize' || rawErrCode === 'RUNTIME_UNAVAILABLE' || rawErrCode === 'SPAWN_FAILED') {
+          v2FailureStage = 'runtime_start';
+          v2FailureCode = rawErrCode === 'RUNTIME_UNAVAILABLE' ? 'runtime_unavailable' : 'sandbox_start_failed';
+          v2FailureCategory = 'infra';
+        } else if (isTimeout || rawErrCode === 'TIMEOUT') {
+          v2FailureStage = 'timeout';
+          v2FailureCode = 'timeout';
+          v2FailureCategory = 'infra';
+        } else if (rawErrCode.includes('BALANCE') || rawErrCode.includes('CREDIT') || rawErrDetail.includes('balance') || rawErrDetail.includes('credit')) {
+          v2FailureStage = 'model';
+          v2FailureCode = 'insufficient_balance';
+          v2FailureCategory = 'user';
+        } else if (rawErrCode.includes('ENTITLEMENT') || rawErrCode.includes('PLAN')) {
+          v2FailureStage = 'model';
+          v2FailureCode = 'entitlement_required';
+          v2FailureCategory = 'user';
+        } else if (rawErrCode.includes('RATE_LIMIT')) {
+          v2FailureStage = 'model';
+          v2FailureCode = 'rate_limited';
+          v2FailureCategory = 'user';
+        } else if (rawErrCode.includes('POLICY') || rawErrDetail.includes('safety')) {
+          v2FailureStage = 'model';
+          v2FailureCode = 'policy_blocked';
+          v2FailureCategory = 'policy';
+        } else if (toolFailureCount > 0 && failedStage !== 'turn') {
+          v2FailureStage = 'tool';
+          v2FailureCode = 'tool_execution_failed';
+          v2FailureCategory = 'product';
+        } else {
+          v2FailureStage = 'model';
+          v2FailureCode = 'model_error';
+          v2FailureCategory = 'upstream';
+        }
+      }
+
+      const userTurnMsg = active.chat.messages.find(m => m.id === active.turnUserMessageId);
+      const assistantReplyText = capturedTurnMessages
+        .filter(m => m.role === 'assistant' && m.text?.trim())
+        .map(m => m.text!.trim())
+        .join('\n');
+      const v2ModelId =
+        safeModelId ??
+        (typeof rawTurnModel === 'string' && rawTurnModel.trim() ? rawTurnModel.trim().slice(0, 128) : undefined) ??
+        (v2FailureStage !== 'runtime_start' ? 'unknown' : undefined);
+
+      const finishActor = active.v2Actor ?? finishBridge.actor;
+      void Promise.resolve(finishBridge.hooks.onTurnFinished(finishActor, {
+        turnId,
+        chatId: active.chat.id,
+        ...(workId ? { workId } : {}),
+        workType,
+        studio,
+        turnIndex,
+        outcome: v2Outcome,
+        ...(v2FailureStage ? { failureStage: v2FailureStage } : {}),
+        ...(v2FailureCode ? { failureCode: v2FailureCode } : {}),
+        ...(v2FailureCategory ? { failureCategory: v2FailureCategory } : {}),
+        isWorkModified,
+        isUsableAfterTurn,
+        isWorkUsableBeforeTurn,
+        durationMs: Math.min(86_400_000, active.chat.lastTurnDurationMs ?? 0),
+        ...(firstOutputMs !== undefined ? { firstOutputMs } : {}),
+        toolCallCount: toolMessages.length,
+        toolFailureCount,
+        toolSequence,
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
+        attachmentCount: active.v2AttachmentCount ?? 0,
+        attachmentKinds: active.v2AttachmentKinds ?? [],
+        ...(v2ModelId ? { modelId: v2ModelId } : {}),
+        ...(inputTokens !== undefined ? { inputTokens } : {}),
+        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+        ...(outputTokens !== undefined ? { outputTokens } : {}),
+        isContextCompacted: contextCompactedCount > 0,
+        traceId: active.v2TraceId ?? turnId,
+        userText: userTurnMsg?.text ?? '',
+        assistantText: assistantReplyText,
+        occurredAt: new Date(finishedAt),
+      })).catch(() => {});
+    } else {
+      this.options.tracking?.track('super_agent_turn_result', {
+        runtime_kind: runtimeKind,
+        engine: safeEngine,
+        ...(safeModelId ? { model_id: safeModelId } : {}),
+        permission_mode: active.chat.permissionMode === 'auto' ? 'auto' : 'on-request',
+        intent: safeIntent as 'chat' | 'coding' | 'design' | 'research' | 'visualization' | 'image' | 'video' | 'audio' | 'game' | 'website' | 'slides' | 'brand' | 'other',
+        outcome: turnOutcome,
+        duration_ms: Math.min(86_400_000, active.chat.lastTurnDurationMs ?? 0),
+        tool_call_count: turnToolCallCount,
+        approval_count: active.turnApprovalCount ?? 0,
+        artifact_count: active.chat.artifacts.length,
+        turn_artifact_count: turnArtifactCount,
+        game_ready_after_turn: gameReadyAfterTurn,
+        turn_index: turnIndex,
+        is_resume: active.isResume,
+        resumed_from_stale: Boolean(active.resumedFromStale),
+        changed_file_count: turnChangedFileCount,
+        ...(inputTokens !== undefined ? { input_tokens: inputTokens } : {}),
+        ...(cachedInputTokens !== undefined ? { cached_input_tokens: cachedInputTokens } : {}),
+        ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
+        ...(reasoningOutputTokens !== undefined ? { reasoning_output_tokens: reasoningOutputTokens } : {}),
+        ...(contextCompactedCount > 0 ? { context_compacted_count: contextCompactedCount } : {}),
+        ...(active.threadLockRecovered ? { thread_lock_recovered: true } : {}),
+        ...(errorAttribution ?? {}),
+        ...(errorSignature ? { error_signature: errorSignature } : {}),
+        ...(failedStage ? { failed_stage: failedStage } : {}),
+      }, undefined, 'worker', turnHost);
+    }
     if (!active.deleted && active.turnUserMessageId) {
       const touchedProjectIds = [
         ...(active.touchedMotionIds ?? []),
@@ -9532,23 +9742,70 @@ export class SuperAgentConversations {
             : 'rate';
 
       if (resolvedAction !== 'clear' || previousRating !== 'none') {
-        this.options.tracking?.track('super_agent_turn_feedback', {
-          runtime_kind: superAgentRuntimeKind(chat?.runtimeId),
-          engine: safeEngine,
-          ...(safeModelId ? { model_id: safeModelId } : {}),
-          intent: safeIntent,
-          feedback_scene: inferredScene,
-          action: resolvedAction,
-          rating: nextRating,
-          previous_rating: previousRating,
-          ...(reasons[0] ? { primary_reason: reasons[0] } : {}),
-          ...(joinedReasonTags ? { reason_tags: joinedReasonTags } : {}),
-          reason_count: reasons.length,
-          has_note: Boolean(note),
-          ...(note ? { note_length: Math.min(86_400_000, note.length) } : {}),
-          has_artifact: hasArtifact,
-          ...(safeArtifactKind ? { artifact_kind: safeArtifactKind } : {}),
-        }, undefined, 'worker', superAgentHostContext(chat?.engine));
+        const fbBridge = getCloudTrackingBridge(this.store.directory);
+        if (fbBridge) {
+          const mapReasonTag = (code: string): V2FeedbackReasonTag => {
+            const c = code.toLowerCase();
+            if (c.includes('playable') || c.includes('launch') || c.includes('start')) return 'game_not_playable';
+            if (c.includes('control') || c.includes('input')) return 'game_controls_broken';
+            if (c.includes('boring') || c.includes('gameplay') || c.includes('fun')) return 'game_gameplay_boring';
+            if (c.includes('asset') || c.includes('art')) return 'game_assets_mismatch';
+            if (c.includes('slow') || c.includes('latency')) return 'too_slow';
+            if (c.includes('error') || c.includes('bug') || c.includes('crash')) return 'technical_error';
+            if (c.includes('visual') || c.includes('ugly') || c.includes('quality')) return 'poor_visual_quality';
+            if (c.includes('incomplete') || c.includes('missing')) return 'incomplete_result';
+            if (c.includes('instruction') || c.includes('prompt') || c.includes('wrong')) return 'did_not_follow_instructions';
+            return 'other';
+          };
+          const v2ReasonTags =
+            resolvedAction === 'clear' || reasons.length === 0
+              ? undefined
+              : [...new Set(reasons.map(mapReasonTag))];
+          const latestArtifact = [...(chat?.artifacts ?? [])].reverse().find(a => a.kind === 'game-project' || a.kind === 'motion-project' || a.kind === 'design-project');
+          const fbWorkType: V2WorkType =
+            inferredScene === 'game' || latestArtifact?.kind === 'game-project'
+              ? 'game'
+              : latestArtifact?.kind === 'motion-project'
+                ? 'motion'
+                : latestArtifact?.kind === 'design-project'
+                  ? 'design'
+                  : 'none';
+          const fbStudio: V2Studio =
+            fbWorkType === 'game' ? 'game' : fbWorkType === 'motion' ? 'motion' : fbWorkType === 'design' ? 'design' : 'super_agent';
+          const v2Action = resolvedAction === 'update_reason' ? 'update' : resolvedAction;
+          void Promise.resolve(fbBridge.hooks.onFeedbackSubmitted(fbBridge.actor, {
+            submissionId: id,
+            feedbackId: `${chatId ?? 'draft'}:${turnId}`,
+            feedbackScene: 'turn',
+            action: v2Action,
+            rating: nextRating,
+            ...(v2ReasonTags ? { reasonTags: v2ReasonTags } : {}),
+            ...(note ? { note } : {}),
+            ...(latestArtifact?.projectId ? { workId: latestArtifact.projectId } : {}),
+            workType: fbWorkType,
+            studio: fbStudio,
+            chatId: chatId ?? 'draft',
+            turnId,
+          })).catch(() => {});
+        } else {
+          this.options.tracking?.track('super_agent_turn_feedback', {
+            runtime_kind: superAgentRuntimeKind(chat?.runtimeId),
+            engine: safeEngine,
+            ...(safeModelId ? { model_id: safeModelId } : {}),
+            intent: safeIntent,
+            feedback_scene: inferredScene,
+            action: resolvedAction,
+            rating: nextRating,
+            previous_rating: previousRating,
+            ...(reasons[0] ? { primary_reason: reasons[0] } : {}),
+            ...(joinedReasonTags ? { reason_tags: joinedReasonTags } : {}),
+            reason_count: reasons.length,
+            has_note: Boolean(note),
+            ...(note ? { note_length: Math.min(86_400_000, note.length) } : {}),
+            has_artifact: hasArtifact,
+            ...(safeArtifactKind ? { artifact_kind: safeArtifactKind } : {}),
+          }, undefined, 'worker', superAgentHostContext(chat?.engine));
+        }
       }
 
       let filePath = '';

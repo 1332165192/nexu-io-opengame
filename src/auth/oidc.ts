@@ -248,7 +248,13 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null; statePrefix?: string; popup?: boolean; popupAttemptId?: string } = {},
+    options: {
+      prompt?: string | null;
+      statePrefix?: string;
+      popup?: boolean;
+      popupAttemptId?: string;
+      v2Handoff?: Record<string, string>;
+    } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
@@ -285,6 +291,11 @@ export class OidcService {
     // signs the user in silently, otherwise it returns `login_required` (see OIDC_CANCELLED_ERRORS).
     if (options.prompt && ['none', 'login', 'select_account', 'consent'].includes(options.prompt)) {
       authUrl.searchParams.set('prompt', options.prompt);
+    }
+    if (options.v2Handoff) {
+      for (const [key, val] of Object.entries(options.v2Handoff)) {
+        if (val) authUrl.searchParams.set(key, val);
+      }
     }
 
     return {

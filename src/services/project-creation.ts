@@ -1,12 +1,18 @@
 import type { AuthContext } from '../contracts/auth.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { ProjectType } from '../db/schema/projects.ts';
+import { normalizeClientApp, sanitizeV2EntityId } from '../../tracking/v2/contract.ts';
+import type { V2Caller, V2CreateMode } from '../../tracking/v2/enums.ts';
 import type { CatalogPort, CloneTemplateResult } from './catalog-service.ts';
+import type { WorkUsableMilestoneService } from './work-usable-milestones.ts';
 import type { CreatedProjectResult, WorkspaceService } from './workspace-service.ts';
 
 export interface ProjectCreationDeps {
   readonly workspace: Pick<WorkspaceService, 'createProject'>;
   readonly catalog?: Pick<CatalogPort, 'cloneTemplateToProject'>;
+  readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
 }
 
 export interface CreateOrCloneProjectInput {
@@ -23,6 +29,9 @@ export interface CreateOrCloneProjectInput {
   readonly initialPrompt?: string;
   readonly sourceMeta?: Record<string, unknown> | null;
   readonly selectActive?: boolean;
+  readonly refShareId?: string;
+  readonly sourceWorkId?: string;
+  readonly createMode?: V2CreateMode;
 }
 
 export interface CreateOrCloneProjectResult {
@@ -43,6 +52,77 @@ const INHERITED_TEMPLATE_FALLBACK_CODES = new Set([
   'TEMPLATE_MEDIA_UNAVAILABLE',
   'NOT_FOUND',
 ]);
+
+function emitMotionWorkCreated(
+  deps: ProjectCreationDeps,
+  auth: AuthContext,
+  input: CreateOrCloneProjectInput,
+  result: CreateOrCloneProjectResult,
+): void {
+  if (result.replayed) return;
+  const caller: V2Caller =
+    auth.authMethod === 'pilot_turn'
+      ? 'own_agent'
+      : auth.entry === 'mcp' || auth.authMethod === 'oauth_bearer'
+        ? 'external_client'
+        : 'user';
+  const clientApp = caller === 'external_client' ? normalizeClientApp(auth.clientId).clientApp : undefined;
+  const sourceWorkId = sanitizeV2EntityId(input.sourceWorkId);
+  const templateId = sanitizeV2EntityId(result.templateId);
+  const refShareId = sanitizeV2EntityId(input.refShareId);
+  const createMode: V2CreateMode =
+    input.createMode ??
+    (sourceWorkId
+      ? 'remix'
+      : result.kind === 'cloned' || templateId
+        ? 'template'
+        : input.initialPrompt || input.requirements
+          ? 'brief'
+          : 'blank');
+  const effectiveCreateMode: V2CreateMode =
+    createMode === 'template' && !templateId
+      ? 'blank'
+      : createMode === 'remix' && !sourceWorkId
+        ? 'blank'
+        : createMode;
+  const accountId = auth.appUserId ?? auth.userId;
+
+  void deps.workUsableMilestones
+    ?.recordWorkCreated({
+      workId: result.projectId,
+      workType: 'motion',
+      studio: 'motion',
+      authorAccountId: accountId,
+      workspaceId: auth.externalWorkspaceId ?? null,
+      createMode: effectiveCreateMode,
+      templateId: templateId ?? null,
+      sourceWorkId: sourceWorkId ?? null,
+    })
+    .catch(() => {});
+
+  deps.cloudTracking?.trackWorkCreated(
+    {
+      accountId,
+      workspaceId: auth.externalWorkspaceId ?? null,
+      workspaceType: auth.workspaceType ?? 'personal',
+      email: auth.email ?? null,
+      studio: 'motion',
+      workType: 'motion',
+      surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+      traceId: sanitizeV2EntityId(input.requestId) ?? result.projectId,
+    },
+    {
+      work_id: result.projectId,
+      create_mode: effectiveCreateMode,
+      ...(effectiveCreateMode === 'template' && templateId ? { template_id: templateId } : {}),
+      ...(effectiveCreateMode === 'remix' && sourceWorkId ? { source_work_id: sourceWorkId } : {}),
+      ...(refShareId ? { ref_share_id: refShareId } : {}),
+      ...(result.sessionId ? { chat_id: result.sessionId } : {}),
+      caller,
+      ...(clientApp ? { client_app: clientApp } : {}),
+    },
+  );
+}
 
 /**
  * Shared project-creation capability backing `POST /motion-api/projects`,
@@ -80,7 +160,7 @@ export async function createOrCloneProject(
         locale: input.locale,
         activateWorkspace: input.selectActive !== false,
       });
-      return {
+      const result: CreateOrCloneProjectResult = {
         kind: 'cloned',
         projectId: cloned.projectId,
         sessionId: cloned.sessionId,
@@ -92,6 +172,8 @@ export async function createOrCloneProject(
         replayed: cloned.replayed === true,
         payload: cloned,
       };
+      emitMotionWorkCreated(deps, auth, input, result);
+      return result;
     } catch (error) {
       const code = isCloudError(error) ? error.code : undefined;
       const canFallback =
@@ -120,7 +202,7 @@ export async function createOrCloneProject(
     selectActive: input.selectActive,
   });
 
-  return {
+  const result: CreateOrCloneProjectResult = {
     kind: 'created',
     projectId: created.projectId,
     sessionId: created.sessionId,
@@ -132,6 +214,8 @@ export async function createOrCloneProject(
     replayed: created.replayed,
     payload: created,
   };
+  emitMotionWorkCreated(deps, auth, input, result);
+  return result;
 }
 
 export function formatProjectCreationHttpResponse(result: CreateOrCloneProjectResult): {

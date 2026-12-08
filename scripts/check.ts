@@ -11,6 +11,7 @@ import { checkI18n } from './check-i18n.ts';
 import { checkLayout } from './check-layout.ts';
 import { checkRouting } from './check-routing.ts';
 import { checkRuntimeEnv } from './check-runtime-env.ts';
+import { checkTrackingV2 } from './check-tracking-v2.ts';
 import { checkGameDownloadIndex } from './game-template-publication.ts';
 import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills, opendesignKernelSkills } from '../shared/workflow.ts';
 import { evaluateKernelGates, kernelInstructions, OPENDESIGN_KERNEL_TOOLS } from '../shared/opendesign-kernel-tools.ts';
@@ -193,6 +194,7 @@ export async function check() {
   await checkI18n();
   await checkRouting();
   await checkRuntimeEnv();
+  await checkTrackingV2();
   await checkDesign();
   await checkLayout();
   console.log('Plugin manifest, marketplace, skill, i18n, routing, layout and TypeScript syntax checks passed.');

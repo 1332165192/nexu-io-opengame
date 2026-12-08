@@ -10,6 +10,7 @@ import type { MotionSkill } from './skillCatalog';
 import { skillCategoryId } from './pageTracking';
 import { rememberActiveTemplateAttribution } from './entitlementAttribution';
 import { optionId, send, slugField, searchKeyword } from './reporting';
+import { trackV2ElementClicked, trackV2SearchFinished } from './trackingV2';
 import type { AssetUploadReason } from './assetUploadError';
 
 import type { Fields } from './reporting';
@@ -55,6 +56,16 @@ export function reportCardShown(template: Template, position: number, context: L
 export function reportCardOpened(template: Template, placement: Extract<Placement, 'catalog' | 'related' | 'black_friday'>, position: number, context: ListContext, source?: Template, view?: DetailView) {
   const tid = templateId(template).template_id;
   if (tid) rememberActiveTemplateAttribution({ templateId: tid });
+  trackV2ElementClicked(
+    {
+      page: placement === 'related' ? 'template_detail' : 'explore',
+      area: 'template_library',
+      element: 'open_template',
+      ...(position >= 1 ? { position } : {}),
+      ...(tid ? { template_id: tid } : {}),
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('ui_click', { ...studio, area: 'template_card', element: 'open_detail', ...templateId(template), ...resource(template), placement, position, ...list(context),
     ...(source ? slugField('source_template_id', source.id) : {}), ...(source ? detail(view) : {}) });
 }
@@ -98,6 +109,15 @@ export function reportDetailShown(template: Template, view: DetailView, position
 export function reportUseClicked(template: Template, action: TemplateAction, view: ActionView | undefined, copyAttemptId?: string, operationId?: string) {
   const tid = templateId(template).template_id;
   if (tid) rememberActiveTemplateAttribution({ templateId: tid });
+  trackV2ElementClicked(
+    {
+      page: 'template_detail',
+      area: 'template_library',
+      element: 'use_template',
+      ...(tid ? { template_id: tid } : {}),
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('ui_click', { ...studio, area: actionArea(view), element: 'start_use', ...templateId(template), ...resource(template), template_action: action,
     ...(copyAttemptId ? { copy_attempt_id: copyAttemptId } : {}), ...(operationId ? { operation_id: operationId } : {}), ...detail(view) });
 }
@@ -112,11 +132,31 @@ export function reportCopyResult(template: Template, status: Fields<'template_in
   send('template_instruction_copy_result', { ...studio, host_product: 'codex', template_entry: 'editor', copy_status: status, ...(copyMethod ? { copy_method: copyMethod } : {}), copy_attempt_id: copyAttemptId, ...templateId(template), ...resource(template), ...instruction(template, submit), ...detail(view) });
 }
 export function reportTemplateSuperAgentClicked(template: Template, view: DetailView | undefined) {
+  const tid = templateId(template).template_id;
+  trackV2ElementClicked(
+    {
+      page: 'template_detail',
+      area: 'template_library',
+      element: 'create',
+      ...(tid ? { template_id: tid } : {}),
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('ui_click', { ...studio, area: 'template_detail', element: 'run_super_agent', ...templateId(template), ...resource(template), ...detail(view) });
 }
 export function reportSearchResult(searchId: string, query: string, resultCount: number, context: Omit<ListContext, 'searchId'>) {
   const keyword = searchKeyword(query);
   if (!keyword) return;
+  trackV2SearchFinished(
+    {
+      search_id: searchId,
+      search_scope: 'template',
+      query_text: query,
+      result_count: resultCount,
+      duration_ms: 0,
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('template_search_result', { ...studio, area: 'template_discovery', search_id: searchId, search_keyword: keyword, query_length: query.trim().length,
     result_count: resultCount, outcome: 'success', sort: context.sort, applied_filter_count: context.filterCount, ...contextIds(context) });
 }
@@ -127,6 +167,14 @@ export function reportBlackFridayEntry() {
 export function reportDiscoveryClick(element: Extract<Click['element'], 'category_select' | 'filter_open' | 'filter_clear' | 'filter_option' | 'sort_option' | 'submit_video'>,
   context: ListContext, extra: Pick<Click, 'filter_group' | 'selected' | 'previous_sort' | 'changed'> & { option?: string } = {}) {
   const { option, ...fields } = extra;
+  trackV2ElementClicked(
+    {
+      page: 'explore',
+      area: 'template_library',
+      element: element === 'sort_option' ? 'sort' : element === 'submit_video' ? 'create' : 'filter',
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('ui_click', { ...studio, area: 'template_discovery', element, ...fields, ...(option === undefined ? {} : optionId(option)), ...list(context) });
 }
 /** Reported once the changed list is on screen, so `result_count` is what the user actually got. */
@@ -134,6 +182,16 @@ export function reportFilterResult(action: FilterAction, resultCount: number, co
   send('template_filter_result', { ...studio, area: 'template_discovery', action, result_count: resultCount, outcome: 'success', ...list(context) });
 }
 export function reportDownloadClicked(template: Template, kind: 'download_guide' | 'download_project', downloadAttemptId: string | undefined, view: ActionView | undefined) {
+  const tid = templateId(template).template_id;
+  trackV2ElementClicked(
+    {
+      page: 'template_detail',
+      area: 'template_library',
+      element: 'download_resource',
+      ...(tid ? { template_id: tid } : {}),
+    },
+    { studio: 'motion', workType: 'motion' },
+  );
   send('ui_click', { ...studio, area: actionArea(view), element: kind, ...templateId(template), resource_kind: kind === 'download_guide' ? 'motion_guide' : 'editable_project',
     ...(downloadAttemptId ? { download_attempt_id: downloadAttemptId } : {}), ...detail(view) });
 }

@@ -10,6 +10,21 @@ import type { CopyMethod } from '../utils/clipboard';
 import type { MotionSkill, SkillParameters } from './skillCatalog';
 import type { SearchItemKind, SearchScope } from './workspaceSearchTypes';
 import { embeddedView, newTrackingId, optionId, searchKeyword, send, slugField, type Fields, modelFields } from './reporting';
+import { trackV2ElementClicked, trackV2SearchFinished } from './trackingV2';
+import type { V2SearchScope } from '../../../tracking/v2/enums.ts';
+
+function mapCommandPaletteScopeToV2(scope: SearchScope): V2SearchScope {
+  switch (scope) {
+    case 'templates':
+      return 'template';
+    case 'files':
+      return 'asset';
+    case 'tools':
+      return 'skill';
+    default:
+      return 'work';
+  }
+}
 
 export { newTrackingId };
 type Click = Fields<'ui_click'>;
@@ -39,6 +54,14 @@ export function reportSkillSearch(searchId: string, query: string, resultCount: 
   if (!keyword) return;
   send('skill_search_result', { ...skills, area: 'skill_discovery', search_id: searchId, search_keyword: keyword, query_length: query.trim().length,
     result_count: resultCount, outcome: 'success', ...(category ? { skill_category: skillCategoryId(category) } : {}) });
+  trackV2SearchFinished({
+    search_id: searchId,
+    search_scope: 'skill',
+    query_text: query,
+    result_count: resultCount,
+    ...(category ? { filter_category: 'other' } : {}),
+    duration_ms: 0,
+  });
 }
 export function reportSkillCardOpened(skill: MotionSkill, position: number, searchId: string | undefined, placement?: 'black_friday') {
   send('ui_click', { ...skills, area: 'skill_card', element: 'open_detail', ...skillFields(skill), position, ...(placement ? { placement } : {}), ...(searchId ? { search_id: searchId } : {}) });
@@ -50,6 +73,13 @@ export function reportSkillDetailClick(skill: MotionSkill, element: Extract<Clic
   detailViewId: string | undefined, copyAttemptId?: string, expanded?: boolean) {
   send('ui_click', { ...skills, area: 'skill_detail', element, ...skillFields(skill), ...(detailViewId ? { detail_view_id: detailViewId } : {}),
     ...(copyAttemptId ? { copy_attempt_id: copyAttemptId } : {}), ...(expanded === undefined ? {} : { expanded }) });
+  if (element === 'copy_instruction') {
+    trackV2ElementClicked({
+      page: 'explore',
+      area: 'skills_library',
+      element: 'copy_instruction',
+    });
+  }
 }
 export function reportSkillCommandCopyClicked(skill: MotionSkill, detailViewId: string | undefined, copyAttemptId: string) {
   send('ui_click', { ...skills, area: 'skill_command', element: 'copy_command', ...skillFields(skill), copy_attempt_id: copyAttemptId,
@@ -105,6 +135,13 @@ export function reportBrandDetailShown(kit: Pick<BrandKit, 'catalogId' | 'state'
 export function reportBrandDetailClick(kit: Pick<BrandKit, 'catalogId'>, element: Extract<Click['element'], 'copy_instruction' | 'download_package' | 'detail_previous' | 'detail_next'>,
   detailViewId: string | undefined, attempt: { copy_attempt_id?: string; download_attempt_id?: string } = {}) {
   send('ui_click', { ...brandPage, area: 'brand_detail', element, ...brandFields(kit), ...attempt, ...(detailViewId ? { detail_view_id: detailViewId } : {}) });
+  if (element === 'copy_instruction' || element === 'download_package') {
+    trackV2ElementClicked({
+      page: 'settings',
+      area: 'card',
+      element: element === 'download_package' ? 'download_resource' : 'copy_instruction',
+    });
+  }
 }
 export function reportBrandCopyResult(kit: Pick<BrandKit, 'catalogId'>, status: 'clipboard_written' | 'failed', copyAttemptId: string, detailViewId: string | undefined, copyMethod?: CopyMethod) {
   send('brand_kit_instruction_copy_result', { ...brandPage, ...brandFields(kit), copy_status: status, ...(copyMethod ? { copy_method: copyMethod } : {}), copy_attempt_id: copyAttemptId,
@@ -135,6 +172,13 @@ export function reportMcpClick(area: McpClickArea, element: Click['element'], fi
   & { capability?: string; template?: string; option?: string } = {}) {
   const { capability, template, option, ...rest } = fields;
   send('ui_click', { ...mcpPage, area, element, ...rest, ...slugField('capability_id', capability), ...slugField('template_id', template), ...(option === undefined ? {} : optionId(option)) });
+  if (element === 'copy' || element === 'copy_instruction' || element === 'copy_command') {
+    trackV2ElementClicked({
+      page: 'settings',
+      area: 'mcp_connect',
+      element: element === 'copy_instruction' ? 'copy_instruction' : 'copy_config',
+    });
+  }
 }
 /** Only `clipboard_written` is a successful copy. Instruction text itself is never reported. */
 export function reportMcpCopyResult(kind: McpCopyKind, status: 'clipboard_written' | 'failed', client: McpClient,
@@ -313,6 +357,13 @@ export function reportCommandPaletteSearch(searchId: string, query: string, resu
   const keyword = searchKeyword(query);
   if (!keyword) return;
   send('command_palette_search_result', { ...palettePage, search_id: searchId, search_keyword: keyword, query_length: query.trim().length, result_count: resultCount, search_scope: scope, outcome: 'success' });
+  trackV2SearchFinished({
+    search_id: searchId,
+    search_scope: mapCommandPaletteScopeToV2(scope),
+    query_text: query,
+    result_count: resultCount,
+    duration_ms: 0,
+  });
 }
 export function reportCommandPaletteScope(scope: SearchScope, resultCount: number) {
   send('ui_click', { ...palettePage, element: 'scope_tab', search_scope: scope, result_count: resultCount });
