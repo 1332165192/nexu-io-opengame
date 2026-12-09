@@ -28,6 +28,8 @@ import {
 } from './googleOneTap';
 import { OD_SILENT_SIGNIN_OPT_OUT_KEY, odSilentSignInFrame } from './odSilentSignIn';
 import { WorkspaceGoogleOneTap } from './WorkspaceFrame';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config.ts';
+import { configureTrackingV2, resetTrackingV2ForTests } from './trackingV2';
 
 const tracked: Array<{ event: string; properties: Record<string, unknown> }> = [];
 const syncedIdentities = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -269,7 +271,7 @@ it('prefetches the challenge and fixed GIS URL at once, prompts 2000ms after pag
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  expect(syncedIdentities).toEqual([{ signedIn: true, userId: 'usr_app_999' }]);
+  expect(syncedIdentities).toEqual([{ signedIn: true, userId: 'usr_app_999', workspaceId: 'ws_1' }]);
   expect(refreshAccount).toHaveBeenCalledTimes(1);
   expect(accountChanged).toHaveBeenCalledTimes(1);
   expect(document.getElementById(ONETAP_ANCHOR_ID)).toBeNull();
@@ -974,7 +976,7 @@ it('supports cross-tab logout cancellation and in-place retry with a fresh chall
     await Promise.resolve();
   });
   expect(refreshAccount).toHaveBeenCalledTimes(1);
-  expect(syncedIdentities.at(-1)).toEqual({ signedIn: true, userId: 'usr_app_retry' });
+  expect(syncedIdentities.at(-1)).toEqual({ signedIn: true, userId: 'usr_app_retry', workspaceId: 'ws_2' });
   // Paid accounts stay signed in on the current page.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -1182,4 +1184,113 @@ it('stays hidden after a manual Studio sign-out, across refreshes, until the use
     await Promise.resolve();
   });
   expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
+it('Round 4 Fix 3: One Tap never mints od_device_id or forwards v2 touch cookies when tracking is disabled or GPC-only is active', async () => {
+  const runCase = async (mode: 'disabled' | 'gpc') => {
+    resetTrackingV2ForTests();
+    resetOneTapStateForTests();
+    localStorage.clear();
+    document.cookie = 'od_device_id=; Path=/; Max-Age=0';
+    document.cookie = `od_first_touch=${encodeURIComponent(JSON.stringify({ utm_source: 'ads' }))}; Path=/`;
+    document.cookie = `od_last_touch=${encodeURIComponent(JSON.stringify({ ref_share_id: 'sh_1' }))}; Path=/`;
+
+    const origDnt = Object.getOwnPropertyDescriptor(navigator, 'doNotTrack');
+    const origGpc = Object.getOwnPropertyDescriptor(navigator, 'globalPrivacyControl');
+    if (mode === 'gpc') {
+      Object.defineProperty(navigator, 'doNotTrack', { value: '0', configurable: true });
+      Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
+    }
+    try {
+      configureTrackingV2(
+        buildBrowserTrackingRuntimeConfig({
+          posthogEnabled: mode === 'gpc',
+          allowlistEnabled: mode === 'gpc',
+          protocol: 'v2',
+          env: 'test',
+          surface: 'cloud_web',
+          appVersion: '2.0.0',
+          appCommit: '1234567',
+        }),
+      );
+
+      let capturedInit: GoogleAccountsIdInitializeConfig | null = null;
+      window.google = {
+        accounts: {
+          id: {
+            initialize: vi.fn(cfg => { capturedInit = cfg; }),
+            prompt: vi.fn(),
+            disableAutoSelect: vi.fn(),
+            cancel: vi.fn(),
+          },
+        },
+      };
+
+      const exchangeCalls: Array<{ body: Record<string, unknown>; headers: Record<string, string> }> = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (url === '/auth/one-tap/challenge') {
+            return Response.json({
+              challengeId: `otc_${mode}`,
+              nonce: `nonce_${mode}`,
+              clientId: `gid-${mode}`,
+              expiresAt: '2026-12-09T00:00:00.000Z',
+            });
+          }
+          if (url === '/auth/one-tap') {
+            const headers: Record<string, string> = {};
+            new Headers(init?.headers).forEach((v, k) => { headers[k.toLowerCase()] = v; });
+            exchangeCalls.push({
+              body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+              headers,
+            });
+            return Response.json({
+              authenticated: true,
+              user: { id: 'om_u_gpc', appUserId: `usr_${mode}`, email: 'u@example.test', displayName: 'U' },
+              activeWorkspaceId: 'ws_gpc',
+              isNewUser: false,
+              planTier: 'plus',
+            });
+          }
+          throw new Error(`Unexpected fetch: ${url}`);
+        }),
+      );
+
+      mountOneTap();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MOTION_ONETAP_DELAY_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        capturedInit!.callback({ credential: `jwt_${mode}`, select_by: 'user' });
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(exchangeCalls).toHaveLength(1);
+      expect(exchangeCalls[0]!.body.deviceId).toBeUndefined();
+      expect(exchangeCalls[0]!.body.firstTouch).toBeUndefined();
+      expect(exchangeCalls[0]!.body.lastTouch).toBeUndefined();
+      expect(exchangeCalls[0]!.headers['x-od-device-id']).toBeUndefined();
+      expect(document.cookie).not.toMatch(/od_device_id=[^;]+/);
+      expect(localStorage.getItem('openmotion:tracking:device_id')).toBeNull();
+    } finally {
+      if (root) {
+        act(() => root!.unmount());
+      }
+      if (origDnt) Object.defineProperty(navigator, 'doNotTrack', origDnt);
+      else delete (navigator as { doNotTrack?: unknown }).doNotTrack;
+      if (origGpc) Object.defineProperty(navigator, 'globalPrivacyControl', origGpc);
+      else delete (navigator as { globalPrivacyControl?: unknown }).globalPrivacyControl;
+      document.cookie = 'od_first_touch=; Path=/; Max-Age=0';
+      document.cookie = 'od_last_touch=; Path=/; Max-Age=0';
+      resetTrackingV2ForTests();
+    }
+  };
+
+  await runCase('disabled');
+  await runCase('gpc');
 });

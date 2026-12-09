@@ -10,6 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, PILOT_TURN_SCAN_MS, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import {
+  clearCloudTrackingActorCacheForTests,
+  getCloudTrackingBridge,
+  installCloudTrackingBridgeHooks,
+} from '../gateway/cloud-tracking-context.ts';
+import type { CloudTrackingBridgeActor, CloudTrackingBridgeHooks } from '../shared/cloud-tracking-bridge.ts';
 import { createMemorySuperAgentClusterHub } from '../src/services/super-agent-cluster.ts';
 import { sharedConversations } from './shared-conversations.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
@@ -649,6 +655,70 @@ describe('cloud bridge multi-replica HTTP & session coordination (OPEND-6159)', 
         new Promise<void>(resolve => serverB.close(() => resolve())),
       ]);
       await rm(dataDirA, { recursive: true, force: true });
+      await rm(dataDirB, { recursive: true, force: true });
+    }
+  });
+
+  it('Round 5 Fix 5: cold replica resolves and caches tracking actor on turn-detached failover (OPEND-6159)', async () => {
+    const dataDirB = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-failover-b-'));
+    const hub = createMemorySuperAgentClusterHub();
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    const chatId = '00000000-0000-4000-8000-0000000000f5';
+    const resolvedActor: CloudTrackingBridgeActor = {
+      accountId: 'acct_failover_cold_pod',
+      externalWorkspaceId: 'ws_ext_failover_cold_pod',
+      workspaceType: 'team',
+      email: 'failover@example.test',
+      caller: 'user',
+    };
+    const resolverCalls: Array<{ workspaceId: string; userId: string }> = [];
+    const noopHooks: CloudTrackingBridgeHooks = {
+      onWorkCreated: () => {},
+      onWorkUsableReached: async () => {},
+      onTurnStarted: async () => ({ isWorkUsableBeforeTurn: false }),
+      onTurnFinished: () => {},
+      onFeedbackSubmitted: () => {},
+    };
+
+    clearCloudTrackingActorCacheForTests();
+    const bridgeB = await createCloudBridge({
+      dataDir: dataDirB,
+      publicOrigin: PUBLIC_ORIGIN,
+      cluster: hub.replica('pod-b'),
+      amrPilotAuth: {
+        revokePilotGrant: async () => {},
+      } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>,
+      pilotSession: (key) => ({
+        key,
+        readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }),
+      }),
+      trackingHooks: noopHooks,
+      resolveTrackingActor: async (targetOwner) => {
+        resolverCalls.push(targetOwner);
+        return resolvedActor;
+      },
+    });
+    const podA = hub.replica('pod-a');
+    try {
+      const ownerDirB = cloudDataDir(dataDirB, owner);
+      assert.equal(getCloudTrackingBridge(ownerDirB), null, 'cold pod starts without cached owner tracking actor');
+
+      // Pod A shuts down and broadcasts turn-detached; cold Pod B picks it up via resumeDetachedOwnerTurn.
+      await podA.forOwner(owner).publishTurnDetached(chatId);
+      for (let i = 0; i < 100 && !getCloudTrackingBridge(ownerDirB); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
+      assert.equal(resolverCalls.length, 1, 'cold pod must resolve owner tracking actor on turn-detached failover');
+      assert.deepEqual(resolverCalls[0], owner);
+      const recovered = getCloudTrackingBridge(ownerDirB);
+      assert.ok(recovered, 'cold pod must remember recovered owner tracking actor for store directory');
+      assert.deepEqual(recovered.actor, resolvedActor);
+    } finally {
+      await podA.close();
+      await bridgeB.close();
+      installCloudTrackingBridgeHooks(null);
+      clearCloudTrackingActorCacheForTests();
       await rm(dataDirB, { recursive: true, force: true });
     }
   });

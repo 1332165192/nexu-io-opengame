@@ -257,6 +257,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
       args,
       {
         auth: options.auth,
+        clientName: options.sessionState?.clientInfo?.name,
         boundSessionId: options.sessionState?.boundSessionId,
         boundProjectId: options.sessionState?.boundProjectId,
         ...(options.sessionState?.clientInfo ? { clientInfo: options.sessionState.clientInfo } : {}),

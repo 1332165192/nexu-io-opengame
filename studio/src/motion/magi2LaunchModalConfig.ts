@@ -9,6 +9,7 @@ import {
   blackFridayActive,
   localDay,
 } from './campaignAttribution';
+import { appendV2CheckoutParams, isTrackingV2Active } from './trackingV2';
 
 export const MAGI2_MODAL_CAMPAIGN_ID = BLACK_FRIDAY_CAMPAIGN;
 export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
@@ -293,6 +294,7 @@ export function buildMagi2ConsolePlanUrl(
     at?: Date;
     locationHref?: string;
     campaign?: boolean;
+    persistAuthContext?: boolean;
   },
 ): string {
   const at = options?.at ?? new Date();
@@ -313,7 +315,12 @@ export function buildMagi2ConsolePlanUrl(
   if (rawHref) {
     try {
       const current = new URL(rawHref);
-      const owned = new Set([...target.searchParams.keys(), ...CLOUD_QUERY_CONTROL_PARAMS]);
+      const v2Active = isTrackingV2Active();
+      const owned = new Set([
+        ...target.searchParams.keys(),
+        ...CLOUD_QUERY_CONTROL_PARAMS,
+        ...(!v2Active ? ['device_id', 'od_device_id'] : []),
+      ]);
       for (const [key, value] of current.searchParams) {
         if (!owned.has(key)) target.searchParams.append(key, value);
       }
@@ -324,6 +331,13 @@ export function buildMagi2ConsolePlanUrl(
       // Ignore malformed locationHref.
     }
   }
+
+  appendV2CheckoutParams(target.searchParams, {
+    hookId: 'campaign_cta',
+    entryId,
+    studio: 'game',
+    persistAuthContext: options?.persistAuthContext,
+  });
 
   return target.toString();
 }

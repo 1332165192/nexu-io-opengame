@@ -6,6 +6,10 @@ import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { CatalogTemplateKind } from '../db/schema/blobs-assets.ts';
 import type { Logger } from '../infra/logger.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import type { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
+import { normalizeClientApp, sanitizeV2EntityId } from '../../tracking/v2/contract.ts';
+import type { V2Caller } from '../../tracking/v2/enums.ts';
 import {
   normalizeCatalogAssetPath,
   type CatalogHead,
@@ -24,6 +28,8 @@ export type CatalogRouteEnv = {
 export interface CatalogRoutesDeps {
   catalog: CatalogPort;
   logger?: Logger;
+  cloudTracking?: CloudTrackingHandle;
+  workUsableMilestones?: WorkUsableMilestoneService;
   /** Mount prefix for catalog endpoints. Defaults to `'/api'`. Pass `''` when mounted at `/api` or `'/motion-api'`. */
   basePath?: string;
   /** Optional custom AuthContext extractor (defaults to `c.get('auth') ?? c.get('authContext')`). */
@@ -445,6 +451,52 @@ export function createCatalogRoutes(deps: CatalogRoutesDeps): Hono<CatalogRouteE
       locale: body.locale,
       activateWorkspace: body.activateWorkspace,
     });
+
+    if (!cloned.replayed) {
+      const caller: V2Caller =
+        auth.authMethod === 'pilot_turn'
+          ? 'own_agent'
+          : auth.authMethod === 'oauth_bearer' || auth.entry === 'mcp'
+            ? 'external_client'
+            : 'user';
+      const clientApp = caller === 'external_client' ? normalizeClientApp(auth.clientId).clientApp : undefined;
+      const accountId = auth.appUserId ?? auth.userId;
+      const templateId = sanitizeV2EntityId(c.req.param('id'));
+      const createMode = templateId ? 'template' : 'blank';
+
+      void deps.workUsableMilestones
+        ?.recordWorkCreated({
+          workId: cloned.projectId,
+          workType: 'motion',
+          studio: 'motion',
+          authorAccountId: accountId,
+          workspaceId: auth.externalWorkspaceId ?? null,
+          createMode,
+          templateId: templateId ?? null,
+        })
+        .catch(() => {});
+
+      deps.cloudTracking?.trackWorkCreated(
+        {
+          accountId,
+          workspaceId: auth.externalWorkspaceId ?? null,
+          workspaceType: auth.workspaceType ?? 'personal',
+          email: auth.email ?? null,
+          studio: 'motion',
+          workType: 'motion',
+          surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+          traceId: sanitizeV2EntityId(body.requestId) ?? cloned.projectId,
+        },
+        {
+          work_id: cloned.projectId,
+          create_mode: createMode,
+          ...(createMode === 'template' && templateId ? { template_id: templateId } : {}),
+          ...(cloned.sessionId ? { chat_id: cloned.sessionId } : {}),
+          caller,
+          ...(clientApp ? { client_app: clientApp } : {}),
+        },
+      );
+    }
 
     return c.json(
       {

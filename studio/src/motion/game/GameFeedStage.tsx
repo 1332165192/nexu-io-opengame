@@ -54,6 +54,7 @@ import { useAccountSummary } from '../AccountSettings';
 import { startAccountLogin } from '../accountLogin';
 import { getMotionSignedIn } from '../trackingContext';
 import { newTrackingId, send as sendMotionReport } from '../reporting';
+import { trackV2ElementClicked } from '../trackingV2';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { useGameStageOverride } from './gameStageOverride';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
@@ -275,6 +276,7 @@ export interface GameFeedStageProps {
    * Never called for card edits such as a trailer job, which must not speak for the viewer state.
    */
   onGameUpdated?: (game: GameCard, reactionToken?: number) => void;
+  loadScene?: 'gallery' | 'random_trial' | 'studio_preview';
   children?: ReactNode;
 }
 
@@ -294,6 +296,7 @@ export function GameFeedStage({
   reloadKey,
   useWarmFramePool = false,
   viewportOverride,
+  loadScene,
   audioPref: controlledAudioPref,
   onChangeAudioPref,
   onBackgroundLoadingChange,
@@ -1148,6 +1151,7 @@ export function GameFeedStage({
     event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_bf_banner', clickedEntryId, {
       studioId: 'game',
       modality: 'all',
+      persistAuthContext: true,
     });
     routeUpgradeClick(event, 'openmotion_bf_banner', clickedEntryId, {
       context: { studioId: 'game', modality: 'all' },
@@ -1174,8 +1178,19 @@ export function GameFeedStage({
         const signInToRemix = isCloudMode && !isSignedIn ? () => {
           const hookId = 'template_use';
           const entryId = newTrackingId();
+          trackV2ElementClicked(
+            {
+              page: 'explore',
+              area: 'game_gallery',
+              element: 'sign_in',
+              work_id: game.id,
+              hook_id: 'onboarding_signin',
+              entry_id: entryId,
+            },
+            { studio: 'game', workType: 'game' },
+          );
           sendMotionReport('ui_click', { page_name: 'creative_studio', area: 'game_detail', element: 'sign_in', studio_id: 'game', hook_id: hookId, entry_id: entryId });
-          void startAccountLogin({ hookId, entryId }).catch(() => toast.showToast(t('Could not update account'), 'error'));
+          void startAccountLogin({ hookId, entryId, studioId: 'game' }).catch(() => toast.showToast(t('Could not update account'), 'error'));
         } : undefined;
         if (canRemix && onRemix) {
           list.push({
@@ -1334,6 +1349,7 @@ export function GameFeedStage({
               audioPref={audioPref}
               reloadEpochById={localReloadById}
               viewportOverride={viewportOverride}
+              loadScene={loadScene}
               activeIframeRef={syncedPoolIframeRef}
               bridgeToken={bridgeToken}
               onActiveFrameLoad={onActiveFrameLoad}

@@ -621,6 +621,29 @@ export class StorageService implements StoragePort {
     });
   }
 
+  async listKeys(prefix: string): Promise<string[]> {
+    const cleaned = prefix.replace(/^\/+/, '');
+    if (!cleaned || cleaned.includes('..')) {
+      throw new CloudError('INVALID_PATH', 'listKeys requires a safe non-empty prefix', { status: 400 });
+    }
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const listed = await this.internalClient.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: cleaned,
+          ContinuationToken: continuationToken,
+        }),
+      );
+      for (const item of listed.Contents ?? []) {
+        if (item.Key) keys.push(item.Key);
+      }
+      continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+    } while (continuationToken);
+    return keys.sort();
+  }
+
   async presignPut(key: string, options: PresignPutOptions): Promise<string> {
     const command = new PutObjectCommand({
       Bucket: this.bucket,

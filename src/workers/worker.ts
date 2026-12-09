@@ -3,6 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { VERSION } from '../../shared/version.ts';
+import { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import { createCloudTracking, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
   QUEUE_NAMES,
@@ -436,6 +437,7 @@ export interface RenderWorkerDeps {
   readonly logger: Logger;
   readonly workerId: string;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly shutdown: ShutdownCoordinator;
 }
 
@@ -484,7 +486,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
   workers: Worker[];
   heartbeat: RenderHealthHeartbeatHandle;
 }> {
-  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown } = deps;
+  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, workUsableMilestones, shutdown } = deps;
   const concurrency = config.RENDER_CONCURRENCY;
 
   const swept = await sweepStaleRenderTempDirs(os.tmpdir(), logger);
@@ -525,6 +527,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
               logger: logger.child({ queue: QUEUE_NAMES.renderExport, bullJobId: job.id, jobName: name }),
               workerId,
               cloudTracking,
+              workUsableMilestones,
               concurrency,
               captureWorkers: config.RENDER_CAPTURE_WORKERS,
               bakeState,
@@ -649,6 +652,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
     createCloudTracking(VERSION, effectiveTrackingEnv, {
       serviceEntrypoint: role === 'media' ? 'worker-media' : 'worker-render',
     });
+  const workUsableMilestones = new WorkUsableMilestoneService(dbHandle.db);
 
   // Register base infrastructure close hooks first (so LIFO shuts workers down -> flushes tracking -> closes DB/S3/Redis!).
   shutdown.register('db-pool', async () => {
@@ -663,7 +667,9 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
   shutdown.register('bullmq-queues', async () => {
     await queues.close();
   });
-  shutdown.register('cloud-tracking', () => cloudTracking.shutdown({ timeoutMs: 3000 }));
+  shutdown.register('cloud-tracking', async () => {
+    await cloudTracking.shutdown({ timeoutMs: 3000 });
+  });
 
   const metricsQueues =
     role === 'media'
@@ -713,6 +719,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         logger,
         workerId,
         cloudTracking,
+        workUsableMilestones,
         shutdown,
       });
       workers = started.workers;

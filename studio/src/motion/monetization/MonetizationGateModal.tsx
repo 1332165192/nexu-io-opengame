@@ -11,6 +11,9 @@ import { routeUpgradeClick } from '../upgradeRouting';
 import { evaluateEntitlementRefresh, readAccountPlan, readActiveTemplateAttribution } from '../entitlementAttribution';
 import { gatewayRequest } from '../gatewayClient';
 import { reportEntitlementModalClick, reportEntitlementModalView, reportEntitlementRefresh } from '../pageTracking';
+import { trackV2ElementClicked, trackV2ElementViewed } from '../trackingV2';
+import { mapCreativePageToV2Page } from '../../router/routeRegistry';
+import { normalizeHookId } from '../../../../tracking/v2/contract.ts';
 import { notifyProvidersChanged } from '../useProviderDirectory';
 import {
   closeMonetizationGate,
@@ -121,6 +124,16 @@ export function MonetizationGateModal() {
       entry_id: nextEntryId,
       ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
     });
+    trackV2ElementViewed(
+      {
+        page: mapCreativePageToV2Page(gate.pageName ?? 'creative_studio'),
+        area: 'entitlement_gate',
+        element: 'gate',
+        hook_id: normalizeHookId(hookId),
+        entry_id: nextEntryId,
+      },
+      { studio: gate.studioId },
+    );
 
     void refresh(true).then(summary => {
       baselineRef.current = {
@@ -285,19 +298,40 @@ export function MonetizationGateModal() {
           })
         : t('Your current plan reached its concurrent task limit. Wait a moment or upgrade for more parallel builds.');
 
-  function handleDismiss() {
+  function handleDismiss(method: 'close_button' | 'backdrop' | 'escape_key' = 'close_button') {
     reportEntitlementModalClick(pageName, 'close_modal', hookId, {
       ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
       ...(gate?.modality ? { modality: gate.modality } : {}),
       entry_id: entryId,
       ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
     });
+    trackV2ElementClicked(
+      {
+        page: mapCreativePageToV2Page(pageName),
+        area: 'entitlement_gate',
+        element: 'dismiss',
+        option_value: method,
+        hook_id: normalizeHookId(hookId),
+        entry_id: entryId,
+      },
+      { studio: gate?.studioId },
+    );
     setPolling(false);
     closeMonetizationGate();
   }
 
   function handleOpenPricing(event: MouseEvent<HTMLAnchorElement>) {
     const activeTpl = readActiveTemplateAttribution();
+    trackV2ElementClicked(
+      {
+        page: mapCreativePageToV2Page(pageName),
+        area: 'entitlement_gate',
+        element: isBalance && !isPlanNotIncluded ? 'recharge' : 'upgrade',
+        hook_id: normalizeHookId(hookId),
+        entry_id: entryId,
+      },
+      { studio: gate?.studioId },
+    );
     routeUpgradeClick(event, source, entryId, {
       context: {
         studioId: gate?.studioId ?? 'unknown',
@@ -328,13 +362,13 @@ export function MonetizationGateModal() {
   }
 
   return (
-    <Dialog.Root open onOpenChange={open => { if (!open) handleDismiss(); }}>
+    <Dialog.Root open onOpenChange={(open, details) => { if (!open) handleDismiss(details.reason === 'escape-key' ? 'escape_key' : 'backdrop'); }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="om-mg-backdrop" />
         <Dialog.Popup className="om-mg-popup" data-testid={isBalance ? 'balance-gate-dialog' : isResolution ? 'resolution-gate-dialog' : 'concurrency-gate-dialog'}>
           <header className="om-mg-head">
             <Dialog.Title className="om-mg-title">{title}</Dialog.Title>
-            <Button variant="plain" type="button" className="om-mg-close" aria-label={t('Close')} onClick={handleDismiss}>
+            <Button variant="plain" type="button" className="om-mg-close" aria-label={t('Close')} onClick={() => handleDismiss('close_button')}>
               <RemixIcon name="close-line" size={16} />
             </Button>
           </header>
@@ -421,7 +455,7 @@ export function MonetizationGateModal() {
           </div>
 
           <footer className="om-mg-foot">
-            <Button variant="plain" type="button" className="om-mg-secondary" onClick={handleDismiss}>
+            <Button variant="plain" type="button" className="om-mg-secondary" onClick={() => handleDismiss('close_button')}>
               {t('Not now')}
             </Button>
             {isPastDue && gate.onRecovered && !recovered && (

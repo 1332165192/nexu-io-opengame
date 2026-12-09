@@ -9,6 +9,8 @@ import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, camp
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 
 export { COUNTDOWN_CYCLE_SECONDS, readBlackFridayCountdown };
@@ -54,7 +56,14 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
     if (impressionReported) return;
     impressionReported = true;
     void trackMotion('surface_view', { page_name: trackingPage, area: 'campaign_banner', element: 'banner', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner' });
-  }, [trackingPage]);
+    trackV2ElementViewed({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: 'campaign_banner',
+      element: 'banner',
+      hook_id: 'campaign_cta',
+      entry_id: entryId,
+    });
+  }, [trackingPage, entryId]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -95,8 +104,19 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
     const interactionMethod = method(event);
+    trackV2ElementClicked({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: 'campaign_banner',
+      element: 'cta_primary',
+      hook_id: 'campaign_cta',
+      entry_id: clickedEntryId,
+    });
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingUrl(locale, productCampaignSource('bf_banner'), clickedEntryId, { studioId: 'header', modality: 'all' });
+    event.currentTarget.href = campaignPricingUrl(locale, productCampaignSource('bf_banner'), clickedEntryId, {
+      studioId: 'header',
+      modality: 'all',
+      persistAuthContext: true,
+    });
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'claim_offer', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner', entry_id: clickedEntryId, destination, interaction_method: interactionMethod });
     if (cloudWeb) report('landing_pricing');
     else routeUpgradeClick(event, productCampaignSource('bf_banner'), clickedEntryId, { context: { studioId: 'header', modality: 'all' }, report });
@@ -108,6 +128,14 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
   }
   function close(event: MouseEvent) {
     void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'close_banner', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner', interaction_method: method(event) });
+    trackV2ElementClicked({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: 'campaign_banner',
+      element: 'dismiss',
+      option_value: 'close_button',
+      hook_id: 'campaign_cta',
+      entry_id: entryId,
+    });
     onClose();
   }
   const bannerStyle = {

@@ -10,8 +10,22 @@ import { MAX_MEDIA_BYTES, mediaType } from '../../gateway/network.ts';
 import type { AssetReference } from '../../shared/asset-library.ts';
 import type { Model } from '../../shared/gateway.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
-import { validHostContext, type HostContext } from '../../tracking/host.ts';
-import { mediaGenerationEntrySurfaces, type MediaGenerationEntrySurface } from '../../tracking/tool-fields.ts';
+import { workspaces } from '../db/schema/auth.ts';
+import {
+  normalizeClientApp,
+  normalizeStudio,
+  normalizeWorkType,
+  normalizeWorkspaceType,
+  sanitizeV2EntityId,
+} from '../../tracking/v2/contract.ts';
+import type {
+  V2BillingRoute,
+  V2Caller,
+  V2FailureCategory,
+  V2GenerationFailureCode,
+  V2GenerationFailureStage,
+  V2Modality,
+} from '../../tracking/v2/enums.ts';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { JobProgressEvent } from '../contracts/events.ts';
 import type { MediaGenerateJobName, MediaGeneratePayloadMap } from '../contracts/jobs.ts';
@@ -141,11 +155,7 @@ function requireLibrary(deps: Pick<MediaGenerateDeps, 'library'>): LibraryFileSt
 interface ParsedGenerationInput {
   modality: AssetModality;
   mode: 'text-to-image' | 'text-to-video' | 'text-to-audio' | 'text-to-speech';
-  modelProvider: string;
   modelId: string;
-  entrySurface: MediaGenerationEntrySurface;
-  capabilityId?: string;
-  hostContext?: HostContext;
   prompt: string;
   parameters: Record<string, unknown>;
   assetId?: string;
@@ -163,9 +173,22 @@ interface ParsedGenerationInput {
   externalWorkspaceId?: string;
   externalUserId?: string;
   appUserId?: string;
+  accountId?: string;
   amrWorkspaceMemberId?: string;
   amrWorkspaceRole?: 'owner' | 'admin' | 'member';
   amrWorkspaceLifecycleState?: string;
+  workspaceType?: 'personal' | 'team' | 'none';
+  attemptNo: number;
+  modelProvider: string;
+  capabilityId?: string;
+  billingRoute: V2BillingRoute;
+  caller: V2Caller;
+  clientApp?: string;
+  studio?: string;
+  workType?: string;
+  chatId?: string;
+  turnId?: string;
+  traceId?: string;
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
@@ -214,17 +237,6 @@ function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInp
   if (!modelId) {
     throw new CloudError('INVALID_ARGUMENT', 'Generation job is missing modelId', { status: 400 });
   }
-  const modelProvider =
-    typeof raw.modelProvider === 'string' && raw.modelProvider.trim()
-      ? raw.modelProvider.trim().toLowerCase()
-      : 'opendesign';
-  const entrySurface: MediaGenerationEntrySurface =
-    typeof raw.entrySurface === 'string' && (mediaGenerationEntrySurfaces as readonly string[]).includes(raw.entrySurface)
-      ? (raw.entrySurface as MediaGenerationEntrySurface)
-      : 'unknown';
-  const capabilityId =
-    typeof raw.capabilityId === 'string' && raw.capabilityId.trim() ? raw.capabilityId.trim() : undefined;
-  const hostContext = validHostContext(raw.hostContext) ? raw.hostContext : undefined;
   const prompt = typeof raw.prompt === 'string' ? raw.prompt : '';
   const parameters =
     raw.parameters && typeof raw.parameters === 'object' && !Array.isArray(raw.parameters)
@@ -261,11 +273,7 @@ function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInp
   return {
     modality: modalityRaw,
     mode,
-    modelProvider,
     modelId,
-    entrySurface,
-    ...(capabilityId ? { capabilityId } : {}),
-    ...(hostContext ? { hostContext } : {}),
     prompt,
     parameters,
     assetId: typeof raw.assetId === 'string' ? raw.assetId : undefined,
@@ -275,6 +283,7 @@ function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInp
     externalWorkspaceId: typeof raw.externalWorkspaceId === 'string' ? raw.externalWorkspaceId : undefined,
     externalUserId: typeof raw.externalUserId === 'string' ? raw.externalUserId : undefined,
     appUserId: typeof raw.appUserId === 'string' ? raw.appUserId : undefined,
+    accountId: typeof raw.accountId === 'string' ? raw.accountId : undefined,
     amrWorkspaceMemberId: typeof raw.amrWorkspaceMemberId === 'string' ? raw.amrWorkspaceMemberId : undefined,
     amrWorkspaceRole:
       raw.amrWorkspaceRole === 'owner' || raw.amrWorkspaceRole === 'admin' || raw.amrWorkspaceRole === 'member'
@@ -282,6 +291,31 @@ function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInp
         : undefined,
     amrWorkspaceLifecycleState:
       typeof raw.amrWorkspaceLifecycleState === 'string' ? raw.amrWorkspaceLifecycleState : undefined,
+    workspaceType:
+      raw.workspaceType === 'team' || raw.workspaceType === 'personal' || raw.workspaceType === 'none'
+        ? raw.workspaceType
+        : undefined,
+    attemptNo:
+      typeof raw.attemptNo === 'number' && Number.isInteger(raw.attemptNo) && raw.attemptNo >= 1
+        ? raw.attemptNo
+        : 1,
+    modelProvider:
+      typeof raw.modelProvider === 'string' && raw.modelProvider.trim()
+        ? raw.modelProvider.trim()
+        : 'opendesign_gateway',
+    capabilityId:
+      typeof raw.capabilityId === 'string' && raw.capabilityId.trim() ? raw.capabilityId.trim() : undefined,
+    billingRoute: raw.billingRoute === 'byok' ? 'byok' : 'platform',
+    caller:
+      raw.caller === 'user' || raw.caller === 'own_agent' || raw.caller === 'external_client'
+        ? raw.caller
+        : 'user',
+    clientApp: typeof raw.clientApp === 'string' ? raw.clientApp : undefined,
+    studio: typeof raw.studio === 'string' ? raw.studio : undefined,
+    workType: typeof raw.workType === 'string' ? raw.workType : undefined,
+    chatId: typeof raw.chatId === 'string' ? raw.chatId : undefined,
+    turnId: typeof raw.turnId === 'string' ? raw.turnId : undefined,
+    traceId: typeof raw.traceId === 'string' ? raw.traceId : undefined,
   };
 }
 
@@ -383,39 +417,130 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
   let parsedModality: AssetModality | null = null;
   let parsedSpec: ParsedGenerationInput | null = null;
   let actorUserId: string | undefined;
-  let startedAtMs = Date.now();
+  let resolvedExternalWorkspaceId: string | null = null;
+  let resolvedWorkspaceType: 'personal' | 'team' | 'none' = 'personal';
   let terminalResultTracked = false;
-  const attemptKind: 'initial' | 'resume' | 'retry_save' = retrySave
-    ? 'retry_save'
-    : name === 'resume_generation'
-      ? 'resume'
-      : 'initial';
+  const startedRunMs = Date.now();
 
-  const emitMediaResult = (jobState: 'completed' | 'failed' | 'cancelled', assetCount: number) => {
+  const classifyGenerationFailure = (
+    rawCode?: string,
+    stage?: string,
+  ): {
+    failureStage: V2GenerationFailureStage;
+    failureCode: V2GenerationFailureCode;
+    failureCategory: V2FailureCategory;
+  } => {
+    const code = (rawCode ?? '').toUpperCase();
+    const mappedStage: V2GenerationFailureStage =
+      stage === 'saving' || savePending
+        ? 'save'
+        : stage === 'downloading'
+          ? 'download'
+          : stage === 'validation'
+            ? 'validation'
+            : stage === 'enqueue' || stage === 'queue'
+              ? 'queue'
+              : 'upstream';
+
+    if (code.includes('POLICY') || code.includes('SAFETY') || code.includes('NSFW') || code.includes('CONTENT_FILTER') || code.includes('MODERATION')) {
+      return { failureStage: mappedStage, failureCode: 'policy_blocked', failureCategory: 'policy' };
+    }
+    if (code.includes('BALANCE') || code.includes('CREDIT') || code.includes('INSUFFICIENT_FUNDS') || code.includes('PAYMENT_REQUIRED')) {
+      return { failureStage: mappedStage, failureCode: 'insufficient_balance', failureCategory: 'user' };
+    }
+    if (code.includes('ENTITLEMENT') || code.includes('PLAN_REQUIRED') || code.includes('UPGRADE')) {
+      return { failureStage: mappedStage, failureCode: 'entitlement_required', failureCategory: 'user' };
+    }
+    if (code.includes('RATE_LIMIT') || code.includes('TOO_MANY')) {
+      return { failureStage: mappedStage, failureCode: 'rate_limited', failureCategory: 'user' };
+    }
+    if (code.includes('INVALID')) {
+      return { failureStage: 'validation', failureCode: 'invalid_input', failureCategory: 'user' };
+    }
+    if (code.includes('TIMEOUT')) {
+      return {
+        failureStage: mappedStage,
+        failureCode: mappedStage === 'upstream' ? 'upstream_timeout' : 'timeout',
+        failureCategory: mappedStage === 'upstream' ? 'upstream' : 'infra',
+      };
+    }
+    if (mappedStage === 'download') {
+      return { failureStage: 'download', failureCode: 'download_failed', failureCategory: 'infra' };
+    }
+    if (mappedStage === 'save') {
+      return { failureStage: 'save', failureCode: 'storage_failed', failureCategory: 'infra' };
+    }
+    if (code.includes('STORAGE')) {
+      return { failureStage: mappedStage, failureCode: 'storage_failed', failureCategory: 'infra' };
+    }
+    return {
+      failureStage: mappedStage,
+      failureCode: mappedStage === 'upstream' ? 'upstream_error' : 'internal_error',
+      failureCategory: mappedStage === 'upstream' ? 'upstream' : 'infra',
+    };
+  };
+
+  const emitMediaResult = (
+    jobState: 'completed' | 'failed' | 'cancelled',
+    _assetCount: number,
+    failure?: { errorCode?: string; stage?: string },
+  ) => {
     if (terminalResultTracked || !parsedModality || !deps.cloudTracking) return;
     terminalResultTracked = true;
-    deps.cloudTracking.trackMediaGenerationResult({
-      modality: parsedModality,
-      jobId,
-      jobState,
-      assetCount,
-      userId: actorUserId,
-      ...(parsedSpec
-        ? {
-            entrySurface: parsedSpec.entrySurface,
-            destination: claimedJob?.projectId ? 'project' : 'library',
-            generationMode: parsedSpec.mode,
-            modelProvider: parsedSpec.modelProvider,
-            modelId: parsedSpec.modelId,
-            ...(parsedSpec.capabilityId ? { capabilityId: parsedSpec.capabilityId } : {}),
-            referenceCount: parsedSpec.references.length,
-            isEdit: parsedSpec.references.length > 0,
-            ...(parsedSpec.hostContext ? { hostContext: parsedSpec.hostContext } : {}),
-          }
-        : {}),
-      durationMs: Math.max(0, Date.now() - startedAtMs),
-      attemptKind,
-    });
+    const spec = parsedSpec;
+    const outcome =
+      jobState === 'completed' ? 'success' : jobState === 'cancelled' ? 'cancelled' : 'failure';
+    const failInfo =
+      outcome === 'failure'
+        ? classifyGenerationFailure(failure?.errorCode, failure?.stage)
+        : undefined;
+    const createdAtMs = claimedJob?.createdAt ? claimedJob.createdAt.getTime() : startedRunMs;
+    const queueMs = Math.max(0, Math.round(startedRunMs - createdAtMs));
+    const durationMs = Math.max(0, Math.round(Date.now() - createdAtMs));
+    const caller = spec?.caller ?? 'user';
+    const clientApp =
+      caller === 'external_client' ? normalizeClientApp(spec?.clientApp).clientApp : undefined;
+    const attemptNo = Math.max(1, spec?.attemptNo ?? 1);
+    const workId = sanitizeV2EntityId(claimedJob?.projectId ?? undefined);
+    const chatId = sanitizeV2EntityId(spec?.chatId);
+    const turnId = sanitizeV2EntityId(spec?.turnId);
+    const v2Modality: V2Modality = parsedModality;
+
+    deps.cloudTracking.trackGenerationFinished(
+      {
+        accountId: actorUserId,
+        workspaceId: resolvedExternalWorkspaceId,
+        workspaceType: resolvedWorkspaceType,
+        studio: normalizeStudio(spec?.studio ?? 'motion'),
+        workType: normalizeWorkType(spec?.workType ?? (workId ? 'motion' : 'none')),
+        surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+        traceId: spec?.traceId ?? claimedJob?.requestId ?? jobId,
+      },
+      {
+        generation_id: jobId,
+        attempt_no: attemptNo,
+        modality: v2Modality,
+        model_id: spec?.modelId ?? 'unknown',
+        model_provider: spec?.modelProvider ?? 'opendesign_gateway',
+        ...(spec?.capabilityId ? { capability_id: spec.capabilityId } : {}),
+        billing_route: spec?.billingRoute ?? 'platform',
+        caller,
+        ...(clientApp ? { client_app: clientApp } : {}),
+        outcome,
+        ...(failInfo
+          ? {
+              failure_stage: failInfo.failureStage,
+              failure_code: failInfo.failureCode,
+              failure_category: failInfo.failureCategory,
+            }
+          : {}),
+        duration_ms: durationMs,
+        queue_ms: queueMs,
+        ...(workId ? { work_id: workId } : {}),
+        ...(chatId ? { chat_id: chatId } : {}),
+        ...(turnId ? { turn_id: turnId } : {}),
+      },
+    );
   };
 
   const publishProgress = async (
@@ -477,8 +602,28 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     const spec = parseGenerationInput(claimedJob.inputPayload ?? {});
     parsedSpec = spec;
     parsedModality = spec.modality;
-    actorUserId = spec.appUserId ?? spec.externalUserId;
-    startedAtMs = Date.now();
+    actorUserId = spec.appUserId ?? spec.accountId ?? spec.externalUserId;
+    resolvedExternalWorkspaceId = spec.externalWorkspaceId ?? null;
+    resolvedWorkspaceType = normalizeWorkspaceType(spec.workspaceType ?? 'personal');
+    if (!resolvedExternalWorkspaceId && deps.cloudTracking?.isEnabled()) {
+      try {
+        const query = deps.db
+          .select({
+            externalWorkspaceId: workspaces.externalWorkspaceId,
+            workspaceType: workspaces.workspaceType,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId));
+        const rows = typeof query?.limit === 'function' ? await query.limit(1) : await query;
+        const ws = Array.isArray(rows) ? rows[0] : undefined;
+        if (ws) {
+          resolvedExternalWorkspaceId = ws.externalWorkspaceId ?? null;
+          resolvedWorkspaceType = normalizeWorkspaceType(ws.workspaceType);
+        }
+      } catch {
+        // Best-effort workspace lookup for telemetry enrichment
+      }
+    }
     const callCtx: GatewayCallContext = {
       workspaceId,
       externalWorkspaceId: spec.externalWorkspaceId,
@@ -695,7 +840,10 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
             errorMessage,
             remoteTerminal: !outcomeUnknown,
           });
-          emitMediaResult('failed', 0);
+          emitMediaResult('failed', 0, {
+            errorCode,
+            stage: outcomeUnknown && savePending ? 'saving' : 'upstream',
+          });
         }
         terminalHandled = true;
         throw new CloudError('STORAGE_ERROR', errorMessage, { status: 502 });
@@ -1021,7 +1169,10 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
             errorMessage,
             remoteTerminal: false,
           });
-          emitMediaResult('failed', 0);
+          emitMediaResult('failed', 0, {
+            errorCode,
+            stage: savePending ? 'saving' : 'upstream',
+          });
         }
       }
     }

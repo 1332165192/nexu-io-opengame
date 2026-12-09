@@ -140,6 +140,12 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: OPENDESIGN_LINK_URL
+            - name: OPENDESIGN_INTERNAL_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: OPENDESIGN_INTERNAL_API_TOKEN
+                  optional: true
             - name: OPENDESIGN_S2S_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -182,6 +188,60 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: APP_TRACKING_ENABLED
+                  optional: true
+            - name: APP_TRACKING_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_ENV
+                  optional: true
+            - name: APP_TRACKING_PROD_HOSTS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_PROD_HOSTS
+                  optional: true
+            - name: APP_TRACKING_TEST_RUN_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_TEST_RUN_ID
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_ACCOUNTS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_ACCOUNTS
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_DEVICES
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_DEVICES
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+                  optional: true
+            - name: APP_COMMIT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_COMMIT
+                  optional: true
+            - name: APP_TRACKING_PROD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: APP_TRACKING_PROD_API_KEY
+                  optional: true
+            - name: APP_TRACKING_NONPROD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: APP_TRACKING_NONPROD_API_KEY
                   optional: true
             - name: APP_POSTHOG_TOKEN
               valueFrom:

@@ -350,6 +350,7 @@ export async function resolveBrowserSession(
       authMethod: 'session_cookie',
       entry: 'web',
       externalWorkspaceId: membership.workspace.externalWorkspaceId,
+      workspaceType: membership.workspace.workspaceType === 'team' ? 'team' : 'personal',
       authUserId: membership.user.oidcSub,
       appUserId: membership.user.appUserId ?? null,
       sessionId: sessionMeta.id,

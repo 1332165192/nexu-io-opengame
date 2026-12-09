@@ -1563,8 +1563,8 @@ describe('Sub-scene (<template>) Export Expectation, Parity Injection & Settings
     }
   });
 
-  it('suppresses worker export_result, task_terminal, and work_generation_stage telemetry on both success and failure when telemetryOptOut is true, while emitting them for normal renders', async () => {
-    const tmpBase = await mkdtemp(path.join(os.tmpdir(), 'om-test-render-telemetry-optout-'));
+  it('emits v2 export_finished and work_usable_reached server business facts on success and failure regardless of browser telemetryOptOut (Section 7.3)', async () => {
+    const tmpBase = await mkdtemp(path.join(os.tmpdir(), 'om-test-render-telemetry-v2-'));
     try {
       const storage = new MemoryStorage();
       const eventBus = new MemoryEventBus();
@@ -1576,21 +1576,20 @@ describe('Sub-scene (<template>) Export Expectation, Parity Injection & Settings
       ];
       const fakeMp4 = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from('ftypisom'), Buffer.alloc(64, 7)]);
 
-      const recorded: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+      const recorded: Array<{ kind: string; actor: Record<string, unknown>; props: Record<string, unknown> }> = [];
       const mockCloudTracking = {
         isEnabled: () => true,
-        trackExportResult: (input: Record<string, unknown>) => {
-          recorded.push({ kind: 'export_result', payload: input });
+        trackExportFinished: (actor: Record<string, unknown>, props: Record<string, unknown>) => {
+          recorded.push({ kind: 'export_finished', actor, props });
+          return true;
         },
-        trackTaskTerminal: (input: Record<string, unknown>) => {
-          recorded.push({ kind: 'task_terminal', payload: input });
-        },
-        trackWorkGenerationStage: (input: Record<string, unknown>) => {
-          recorded.push({ kind: 'work_generation_stage', payload: input });
+        trackWorkUsableReached: (actor: Record<string, unknown>, props: Record<string, unknown>) => {
+          recorded.push({ kind: 'work_usable_reached', actor, props });
+          return true;
         },
       };
 
-      // 1. Opted-out render (success path via payload flag) emits zero worker telemetry.
+      // 1. Even with browser telemetryOptOut=true, server business facts (export_finished + work_usable_reached) still emit.
       const optedOutOkDb = createFakeRenderDb(snapshotRows, () => [
         { id: JID_OK, inputPayload: { telemetryOptOut: true }, workId: null },
       ]);
@@ -1627,16 +1626,23 @@ describe('Sub-scene (<template>) Export Expectation, Parity Injection & Settings
           format: 'mp4',
           phase1: true,
           telemetryOptOut: true,
-          userId: 'amr_should_not_emit',
+          userId: 'amr_user_optout',
           exportRoute: 'studio',
         },
       );
       assert.equal(optedOutOk.state, 'completed');
-      assert.equal(recorded.length, 0);
+      assert.deepEqual(
+        recorded.map((entry) => entry.kind),
+        ['export_finished', 'work_usable_reached'],
+      );
+      assert.equal(recorded[0].actor.accountId, 'amr_user_optout');
+      assert.equal(recorded[0].props.outcome, 'success');
+      assert.equal(recorded[1].props.verification, 'export_completed');
 
-      // 2. Opted-out render (failure path via persisted inputPayload flag) throws without emitting worker telemetry.
+      // 2. Failure render emits export_finished(outcome='failure') with failure classification and no work_usable_reached.
+      recorded.length = 0;
       const optedOutFailDb = createFakeRenderDb(snapshotRows, () => [
-        { id: JID_FAIL, inputPayload: { telemetryOptOut: true, userId: 'amr_should_not_emit' }, workId: '77777777-7777-4777-8777-777777777777' },
+        { id: JID_FAIL, inputPayload: { telemetryOptOut: true, userId: 'amr_user_fail' }, workId: '77777777-7777-4777-8777-777777777777' },
       ]);
       await assert.rejects(
         () =>
@@ -1665,9 +1671,18 @@ describe('Sub-scene (<template>) Export Expectation, Parity Injection & Settings
           ),
         /Hyperframes render exited with code 1/,
       );
-      assert.equal(recorded.length, 0);
+      assert.deepEqual(
+        recorded.map((entry) => entry.kind),
+        ['export_finished'],
+      );
+      assert.equal(recorded[0].actor.accountId, 'amr_user_fail');
+      assert.equal(recorded[0].props.outcome, 'failure');
+      assert.ok(recorded[0].props.failure_stage);
+      assert.ok(recorded[0].props.failure_code);
+      assert.ok(recorded[0].props.failure_category);
 
-      // 3. Normal non-opted-out render emits export_result, task_terminal, and work_generation_stage(exported).
+      // 3. Normal non-opted-out render emits export_finished + work_usable_reached with has_manual_edit boolean.
+      recorded.length = 0;
       const workId = '88888888-8888-4888-8888-888888888888';
       const normalDb = createFakeRenderDb(snapshotRows, () => [
         { id: JID_OK, inputPayload: { userId: 'amr_normal_user', exportRoute: 'studio' }, workId },
@@ -1712,12 +1727,13 @@ describe('Sub-scene (<template>) Export Expectation, Parity Injection & Settings
       assert.equal(normalOk.state, 'completed');
       assert.deepEqual(
         recorded.map((entry) => entry.kind),
-        ['export_result', 'task_terminal', 'work_generation_stage'],
+        ['export_finished', 'work_usable_reached'],
       );
-      assert.equal(recorded[0].payload.userId, 'amr_normal_user');
-      assert.equal(recorded[1].payload.userId, 'amr_normal_user');
-      assert.equal(recorded[2].payload.stage, 'exported');
-      assert.equal(recorded[2].payload.workId, workId);
+      assert.equal(recorded[0].actor.accountId, 'amr_normal_user');
+      assert.equal(recorded[0].props.format, 'mp4');
+      assert.equal(recorded[1].props.work_id, PID_A);
+      assert.equal(recorded[1].props.verification, 'export_completed');
+      assert.equal(typeof recorded[1].props.has_manual_edit, 'boolean');
     } finally {
       await rm(tmpBase, { recursive: true, force: true });
     }

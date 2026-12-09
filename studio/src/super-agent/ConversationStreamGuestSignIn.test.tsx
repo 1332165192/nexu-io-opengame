@@ -22,6 +22,11 @@ const startAccountLogin = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../motion/accountLogin', () => ({ startAccountLogin }));
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
+const trackV2ElementClicked = vi.hoisted(() => vi.fn(() => 'queued'));
+vi.mock('../motion/trackingV2', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/trackingV2')>()),
+  trackV2ElementClicked,
+}));
 
 const DRAFT_KEY = 'om:sa-guest-send-draft';
 let container: HTMLDivElement | null = null;
@@ -37,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   cloudState.guest = true;
   startAccountLogin.mockClear();
+  trackV2ElementClicked.mockClear();
   sessionStorage.clear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
@@ -125,6 +131,17 @@ it('lets a cloud guest press send to sign in, keeping the prompt for the return 
 
   expect(startAccountLogin).toHaveBeenCalledTimes(1);
   expect(startAccountLogin).toHaveBeenCalledWith(expect.objectContaining({ hookId: 'studio_generate', studioId: 'game' }));
+  const loginArgs = startAccountLogin.mock.calls[0]?.[0] as { entryId?: string } | undefined;
+  expect(trackV2ElementClicked).toHaveBeenCalledWith(
+    {
+      page: 'chat',
+      area: 'composer',
+      element: 'sign_in',
+      hook_id: 'onboarding_signin',
+      entry_id: loginArgs?.entryId,
+    },
+    { studio: 'game', workType: 'game' },
+  );
   expect(onSend).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({ text: 'Make a game like Turbo Kart', example: false });
 });

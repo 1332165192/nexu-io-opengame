@@ -4,6 +4,51 @@
 import type { GameCard } from '../../../../shared/game-contract';
 import { rememberActiveTemplateAttribution } from '../entitlementAttribution';
 import { newTrackingId, optionId, searchKeyword, send, slugField, type Fields } from '../reporting';
+import { trackV2ElementClicked, trackV2SearchFinished } from '../trackingV2';
+import { V2_FILTER_CATEGORIES, type V2Element, type V2FilterCategory, type V2OptionValue } from '../../../../tracking/v2/enums.ts';
+
+const FILTER_CATEGORY_SET: ReadonlySet<string> = new Set(V2_FILTER_CATEGORIES);
+
+function toV2FilterCategory(raw?: string): V2FilterCategory | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (FILTER_CATEGORY_SET.has(normalized)) return normalized as V2FilterCategory;
+  return 'other';
+}
+
+function mapLegacyGameClickToV2Element(element: string): V2Element | null {
+  switch (element) {
+    case 'like_game':
+    case 'like_post':
+    case 'react_post':
+      return 'like';
+    case 'favorite_game':
+      return 'favorite';
+    case 'remix_game':
+    case 'make_mine':
+    case 'remix_again':
+      return 'remix';
+    case 'open_game':
+    case 'play_game':
+    case 'play_new_version':
+    case 'random_game':
+      return 'play';
+    case 'filter_option':
+    case 'collection_tab':
+      return 'filter';
+    case 'sort_option':
+      return 'sort';
+    case 'promo_video':
+    case 'play_promo_video':
+      return 'promo_video';
+    case 'share_copy':
+      return 'share';
+    case 'try_prompt':
+      return 'create';
+    default:
+      return null;
+  }
+}
 
 type Click = Fields<'ui_click'>;
 type GameArea = Extract<Click['area'], `game_${string}`>;
@@ -39,6 +84,26 @@ export function reportGameClick(area: GameArea, element: Click['element'], game?
   extra: Pick<Click, 'game_option_kind' | 'game_view' | 'selected' | 'position' | 'filter_value' | 'collection_id' | 'hub_id' | 'leaderboard_id' | 'leaderboard_data'> = {}) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
+  const v2Element = mapLegacyGameClickToV2Element(element);
+  if (v2Element) {
+    const optionValue: V2OptionValue | undefined =
+      v2Element === 'like' && typeof extra.selected === 'boolean'
+        ? (extra.selected ? 'like_add' : 'like_remove')
+        : v2Element === 'favorite' && typeof extra.selected === 'boolean'
+          ? (extra.selected ? 'favorite_add' : 'favorite_remove')
+          : undefined;
+    trackV2ElementClicked(
+      {
+        page: 'studio',
+        area: 'game_gallery',
+        element: v2Element,
+        ...(extra.position ? { position: extra.position } : {}),
+        ...(optionValue ? { option_value: optionValue } : {}),
+        ...(game && gameId.test(game.id) ? { work_id: game.id } : {}),
+      },
+      { studio: 'game', workType: 'game' },
+    );
+  }
 }
 
 /** One click in the remix panel (looks, numbers, make it mine, Agent hand-offs). `value` is a look or number id, never free text. */
@@ -46,6 +111,19 @@ export function reportGameRemixClick(
   element: Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version' | 'hero_option' | 'hero_ai_open' | 'hero_ai_generate' | 'hero_ai_keep_current' | 'theme_ai_open' | 'theme_ai_generate' | 'theme_ai_keep_current'>,
   game?: GameCard | null, value?: string, position?: number) {
   send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+  const v2Element = mapLegacyGameClickToV2Element(element);
+  if (v2Element) {
+    trackV2ElementClicked(
+      {
+        page: 'studio',
+        area: 'studio_toolbar',
+        element: v2Element,
+        ...(position ? { position } : {}),
+        ...(game && gameId.test(game.id) ? { work_id: game.id } : {}),
+      },
+      { studio: 'game', workType: 'game' },
+    );
+  }
 }
 
 /** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
@@ -138,6 +216,17 @@ export function reportGameSearch(searchId: string, query: string, resultCount: n
     query_length: query.trim().length, result_count: resultCount, outcome: 'success',
     ...(category && category !== 'all' ? optionId(category) : {}),
   });
+  trackV2SearchFinished(
+    {
+      search_id: searchId,
+      search_scope: 'work',
+      query_text: query,
+      result_count: resultCount,
+      ...(category ? { filter_category: toV2FilterCategory(category) } : {}),
+      duration_ms: 0,
+    },
+    { studio: 'game', workType: 'game' },
+  );
 }
 
 type Leaderboard = LeaderboardOrigin;
@@ -151,6 +240,16 @@ export function reportLeaderboardShown(board: Leaderboard) {
 export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
+  trackV2ElementClicked(
+    {
+      page: 'studio',
+      area: 'game_gallery',
+      element: 'play',
+      position: rank,
+      ...(gameId.test(game.id) ? { work_id: game.id } : {}),
+    },
+    { studio: 'game', workType: 'game' },
+  );
 }
 
 /** The Leaderboards tab of Discover templates was opened; reported once each time the tab is shown. */
@@ -167,6 +266,16 @@ export function reportLeaderboardChipClick(board: Leaderboard) {
 export function reportLeaderboardRemix(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'remix_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
+  trackV2ElementClicked(
+    {
+      page: 'studio',
+      area: 'game_gallery',
+      element: 'remix',
+      position: rank,
+      ...(gameId.test(game.id) ? { work_id: game.id } : {}),
+    },
+    { studio: 'game', workType: 'game' },
+  );
 }
 
 /** Region selector changed on the Leaderboards tab (slug id only, never free text). */

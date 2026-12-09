@@ -2,12 +2,12 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTrackingHandle } from '../cloud-tracking.ts';
+import { V2_COOKIE_NAMES, V2_HEADER_NAMES } from '../../tracking/v2/enums.ts';
+import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId, sanitizeV2ShortText, sanitizeV2Uuid } from '../../tracking/v2/contract.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { recordPilotGrantToken } from '../observability/metrics.ts';
 import { isUuid } from '../../shared/project-validation.ts';
-import { identifyHost, type HostContext } from '../../tracking/host.ts';
-import type { WebLoginStage } from '../../tracking/tool-fields.ts';
 import {
   AUTH_POPUP_CHANNEL_NAME,
   AUTH_POPUP_MESSAGE_TYPE,
@@ -92,10 +92,20 @@ const PUBLIC_PRICING_TARGET_PREFIXES = ['/pricing', '/plans', '/zh/pricing'] as 
 // `od_placement_id`, so the allowlist must carry it or placement attribution survives the direct console URL only.
 const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'billing',
+  'surface',
+  'device_id',
+  'hook_id',
+  'entry_id',
+  'studio',
+  'work_type',
   'od_origin',
   'od_entry_source',
   'od_entry_id',
   'od_entry_at',
+  'od_ref_share',
+  'od_ref_work',
+  'ref',
+  'test_run_id',
   'od_placement_id',
   'game_id',
   'template_id',
@@ -116,20 +126,96 @@ function sanitizeOptionalShortString(raw: unknown, maxLength = 256): string | un
 }
 
 
+function sanitizeTouchAttributionRecord(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of [
+    'utm_source',
+    'utm_medium',
+    'utm_campaign',
+    'utm_content',
+    'utm_term',
+    'landing_path',
+    'referrer_host',
+    'referrer_kind',
+    'utmSource',
+    'utmMedium',
+    'utmCampaign',
+    'utmContent',
+    'utmTerm',
+    'landingPath',
+    'referrerHost',
+    'referrerKind',
+  ] as const) {
+    const val = sanitizeV2ShortText(typeof obj[key] === 'string' ? obj[key] : undefined, 256);
+    if (val) out[key] = val;
+  }
+  for (const key of ['ref_share_id', 'ref_work_id', 'referral_code', 'refShareId', 'refWorkId', 'referralCode'] as const) {
+    const val = sanitizeV2EntityId(typeof obj[key] === 'string' ? obj[key] : undefined);
+    if (val) out[key] = val;
+  }
+  for (const key of ['captured_at', 'capturedAt', 'at'] as const) {
+    const rawTs = sanitizeOptionalShortString(obj[key], 64);
+    if (rawTs && !Number.isNaN(Date.parse(rawTs))) {
+      out[key] = rawTs;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseJsonCookieRecord(rawCookieValue: string | undefined): Record<string, unknown> | undefined {
+  if (!rawCookieValue) return undefined;
+  try {
+    const decoded = decodeURIComponent(rawCookieValue);
+    const parsed = JSON.parse(decoded) as unknown;
+    return sanitizeTouchAttributionRecord(parsed);
+  } catch {
+    // Ignore malformed cookies.
+  }
+  return undefined;
+}
+
 /**
- * Allowlists the landing attribution a browser may forward with a One Tap exchange. Device identifiers
- * (`odDeviceId`, `odDeviceIdConsent`) are never forwarded to AMR, whatever the client claims.
+ * Allowlists the landing attribution a browser may forward with a One Tap exchange.
+ * Legacy unvalidated `odEntry.odDeviceId` / `odEntry.odDeviceIdConsent` fields are stripped;
+ * validated v2 UUID `deviceId`, explicit boolean `odDeviceIdConsent`, `hookId`, `entryId`,
+ * `refShareId`, `refWorkId`, `firstTouch`, and `lastTouch` are forwarded under the v2 handoff contract.
  */
 function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of ['utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'landingPath'] as const) {
-    const val = sanitizeOptionalShortString(obj[key], 256);
+    const val = sanitizeV2ShortText(typeof obj[key] === 'string' ? obj[key] : undefined, 256);
     if (val) out[key] = val;
+  }
+  const v2DeviceId = sanitizeV2Uuid(typeof obj.deviceId === 'string' ? obj.deviceId : undefined);
+  if (v2DeviceId) out.deviceId = v2DeviceId;
+  if (typeof obj.odDeviceIdConsent === 'boolean') {
+    out.odDeviceIdConsent = obj.odDeviceIdConsent;
+  }
+  const v2HookId = sanitizeHookId(typeof obj.hookId === 'string' ? obj.hookId : undefined);
+  if (v2HookId) out.hookId = v2HookId;
+  const v2EntryId = sanitizeEntryId(typeof obj.entryId === 'string' ? obj.entryId : undefined);
+  if (v2EntryId) out.entryId = v2EntryId;
+  const v2RefShareId = sanitizeV2EntityId(typeof obj.refShareId === 'string' ? obj.refShareId : undefined);
+  if (v2RefShareId) out.refShareId = v2RefShareId;
+  const v2RefWorkId = sanitizeV2EntityId(typeof obj.refWorkId === 'string' ? obj.refWorkId : undefined);
+  if (v2RefWorkId) out.refWorkId = v2RefWorkId;
+  const sanitizedFirstTouch = sanitizeTouchAttributionRecord(obj.firstTouch);
+  if (sanitizedFirstTouch) {
+    out.firstTouch = sanitizedFirstTouch;
+  }
+  const sanitizedLastTouch = sanitizeTouchAttributionRecord(obj.lastTouch);
+  if (sanitizedLastTouch) {
+    out.lastTouch = sanitizedLastTouch;
   }
   if (obj.odEntry && typeof obj.odEntry === 'object' && !Array.isArray(obj.odEntry)) {
     const rawEntry = obj.odEntry as Record<string, unknown>;
+    if (rawEntry.odDeviceIdConsent === false) {
+      out.odDeviceIdConsent = false;
+    }
     const sanitizedEntry: Record<string, string> = {};
     const sourceProduct = sanitizeOptionalShortString(rawEntry.sourceProduct, 64);
     const entryId = sanitizeOptionalShortString(rawEntry.entryId, 128);
@@ -409,78 +495,6 @@ export const SILENT_SIGNIN_MISS_QUERY_PARAM = 'od_sso';
 
 function isSilentSignInState(state: string): boolean {
   return state.startsWith(SILENT_SIGNIN_STATE_PREFIX);
-}
-
-type WebSignInFailureMeta = {
-  errorCode: 'connector_unavailable' | 'setup_failed' | 'interrupted' | 'authorization_expired' | 'credentials_rejected';
-  errorKind: 'network_error' | 'browser_open_error' | 'oauth_timeout' | 'oauth_denied' | 'invalid_state' | 'credential_persist_error' | 'internal_error' | 'unknown';
-  httpStatus: number;
-};
-
-function classifyWebSignInFailure(error: unknown, stage: WebLoginStage): WebSignInFailureMeta {
-  const isTimeout =
-    (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
-    (isCloudError(error) && /timeout/i.test(error.message));
-  const rawStatus = isCloudError(error) ? error.status : isTimeout ? 504 : 500;
-  const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
-  const upstreamStatus =
-    cause && typeof cause === 'object' && typeof (cause as { upstreamStatus?: unknown }).upstreamStatus === 'number'
-      ? (cause as { upstreamStatus: number }).upstreamStatus
-      : undefined;
-  const candidateStatus = upstreamStatus ?? rawStatus;
-  const httpStatus =
-    Number.isInteger(candidateStatus) && candidateStatus >= 100 && candidateStatus <= 599
-      ? candidateStatus
-      : 500;
-
-  if (isTimeout) {
-    return { errorCode: 'connector_unavailable', errorKind: 'oauth_timeout', httpStatus };
-  }
-  if (upstreamStatus !== undefined) {
-    if (upstreamStatus >= 500 || upstreamStatus === 429) {
-      return { errorCode: 'connector_unavailable', errorKind: 'network_error', httpStatus };
-    }
-    return { errorCode: 'credentials_rejected', errorKind: 'oauth_denied', httpStatus };
-  }
-  if (stage === 'session_creation') {
-    return {
-      errorCode: httpStatus === 503 ? 'connector_unavailable' : 'setup_failed',
-      errorKind: 'credential_persist_error',
-      httpStatus,
-    };
-  }
-  if (
-    (isCloudError(error) && (error.code === 'SERVICE_UNAVAILABLE' || error.code === 'AUTH_UNAVAILABLE' || httpStatus === 502 || httpStatus === 503)) ||
-    error instanceof TypeError
-  ) {
-    return { errorCode: 'connector_unavailable', errorKind: 'network_error', httpStatus };
-  }
-  if (
-    isCloudError(error) &&
-    httpStatus === 401 &&
-    /expired|invalid state|missing oidc callback|corrupted|binding mismatch|nonce mismatch/i.test(error.message)
-  ) {
-    return {
-      errorCode: /expired|invalid state/i.test(error.message) ? 'authorization_expired' : 'credentials_rejected',
-      errorKind: 'invalid_state',
-      httpStatus,
-    };
-  }
-  if (stage === 'authorization_start') {
-    return {
-      errorCode: 'connector_unavailable',
-      errorKind: isCloudError(error) ? 'oauth_denied' : 'internal_error',
-      httpStatus,
-    };
-  }
-  if (stage === 'token_exchange' || stage === 'identity_verification' || stage === 'workspace_access') {
-    return {
-      errorCode: 'credentials_rejected',
-      errorKind: stage === 'identity_verification' ? 'invalid_state' : 'oauth_denied',
-      httpStatus,
-    };
-  }
-  return { errorCode: 'setup_failed', errorKind: 'internal_error', httpStatus };
 }
 
 function silentSignInCookieName(state: string): string {
@@ -841,15 +855,50 @@ function renderAuthPopupCallbackResponse(options: {
 
   app.get('/auth/login', async (c) => {
     const returnTo = assertSafeReturnTo(c.req.query('returnTo'));
-    const hookId = sanitizeHookId(c.req.query('hook_id'));
-    const entryId = sanitizeEntryId(c.req.query('entry_id'));
-    const deviceId = sanitizeBrowserDeviceId(c.req.query('device_id'));
+    const cookies = parseCookies(c.req.header('cookie'));
+    const hookId = sanitizeHookId(c.req.query('hook_id') ?? c.req.header(V2_HEADER_NAMES.hookId));
+    const entryId =
+      sanitizeEntryId(c.req.query('entry_id') ?? c.req.header(V2_HEADER_NAMES.entryId)) ??
+      (hookId ? randomUUID() : undefined);
+    const traceId =
+      sanitizeV2EntityId(c.req.query('trace_id') ?? c.req.header(V2_HEADER_NAMES.traceId) ?? c.req.header('x-request-id'));
+    const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
+    const deviceId = dntSuppressed
+      ? undefined
+      : (sanitizeBrowserDeviceId(c.req.query('device_id')) ??
+        sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+        sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]));
     const switchAccount = c.req.query('switch') === '1';
     const prompt = c.req.query('prompt') ?? (switchAccount ? 'login' : null);
     const popup = c.req.query('popup') === '1' && !parseDesktopStartReturnTo(returnTo);
     const popupAttemptId = popup ? sanitizeAuthPopupAttemptId(c.req.query('popup_id')) : undefined;
     const silent = prompt === 'none' && !switchAccount && !popup && !parseDesktopStartReturnTo(returnTo);
-    const cookies = parseCookies(c.req.header('cookie'));
+
+    // Build Tracking v2 login handoff parameters forwarded to AMR (AMR owns `signin_finished`).
+    const v2Handoff: Record<string, string> = { surface: 'cloud_web' };
+    if (deviceId) v2Handoff.device_id = deviceId;
+    if (hookId) v2Handoff.hook_id = hookId;
+    if (entryId) v2Handoff.entry_id = entryId;
+    if (traceId) v2Handoff.trace_id = traceId;
+    const rawStudio = c.req.query('studio') ?? c.req.header(V2_HEADER_NAMES.studio);
+    if (rawStudio) v2Handoff.studio = normalizeStudio(rawStudio);
+    const rawWorkType = c.req.query('work_type') ?? c.req.header(V2_HEADER_NAMES.workType);
+    if (rawWorkType) v2Handoff.work_type = normalizeWorkType(rawWorkType);
+    if (!dntSuppressed) {
+      for (const key of ['od_ref_share', 'od_ref_work', 'ref'] as const) {
+        const val = sanitizeV2EntityId(c.req.query(key));
+        if (val) v2Handoff[key] = val;
+      }
+      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const) {
+        const val = sanitizeV2ShortText(c.req.query(key), 256);
+        if (val) v2Handoff[key] = val;
+      }
+    }
+    const testRunId =
+      sanitizeV2Uuid(c.req.query('test_run_id')) ??
+      sanitizeV2Uuid(c.req.header(V2_HEADER_NAMES.testRunId)) ??
+      sanitizeV2Uuid(cookies[V2_COOKIE_NAMES.testRunId]);
+    if (testRunId) v2Handoff.test_run_id = testRunId;
 
     if (switchAccount) {
       const rawSession = readBrowserSessionToken(cookies);
@@ -879,19 +928,7 @@ function renderAuthPopupCallbackResponse(options: {
       popup, popupAttemptId,
       prompt: switchAccount ? 'login' : prompt,
       ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : {}),
-    }).catch(error => {
-      if (silent || hookId || entryId || deviceId) {
-        const failureMeta = classifyWebSignInFailure(error, 'authorization_start');
-        deps.cloudTracking?.trackWebSignInResult({
-          outcome: 'failure',
-          webFailedStage: 'authorization_start',
-          ...failureMeta,
-          hookId: hookId ?? (silent ? 'silent_sync' : undefined),
-          entryId,
-          deviceId,
-        });
-      }
-      throw error;
+      v2Handoff,
     });
     const headers = new Headers();
     if (silent) {
@@ -994,17 +1031,9 @@ function renderAuthPopupCallbackResponse(options: {
     };
     const canonicalAppOrigin = new URL(deps.config.APP_PUBLIC_ORIGIN).origin;
     let verifiedPopupMeta: { popup: boolean; popupAttemptId?: string; returnTo: string } | null = null;
-    const hasAttribution = Boolean(
-      authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId,
-    );
-    const resolvedHookId = authAttribution.hookId;
-    let failedStage: WebLoginStage | undefined;
 
     try {
       if (oauthError) {
-        if (hasAttribution) {
-          failedStage = 'authorization_start';
-        }
         const { returnTo, verified, popup, popupAttemptId } = await deps.oidc.resolveCancelledCallback({
           state,
           txCookieValue,
@@ -1014,34 +1043,13 @@ function renderAuthPopupCallbackResponse(options: {
             verifiedPopupMeta = meta;
           },
         });
-        failedStage = undefined;
         if (silentSignIn) {
           // No usable OpenDesign session (or the IdP needs interaction): return quietly so Studio shows its normal
-          // signed-out state. Reported as `cancelled` under the silent hook, so it never mixes with user cancels.
-          if (verified && hasAttribution) {
-            deps.cloudTracking?.trackWebSignInResult({
-              outcome: 'cancelled',
-              cancelSource: 'silent_sync',
-              hookId: resolvedHookId,
-              entryId: authAttribution.entryId,
-              deviceId: authAttribution.deviceId,
-              durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-            });
-          }
+          // signed-out state. AMR owns `signin_finished` reporting.
           const headers = new Headers();
           clearAttemptCookies(headers);
           headers.set('Location', silentSignInMissLocation(verified ? returnTo : silentSignIn.returnTo));
           return new Response(null, { status: 302, headers });
-        }
-        if (verified && (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId)) {
-          deps.cloudTracking?.trackWebSignInResult({
-            outcome: 'cancelled',
-            cancelSource: 'browser',
-            hookId: resolvedHookId,
-            entryId: authAttribution.entryId,
-            deviceId: authAttribution.deviceId,
-            durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-          });
         }
         const headers = new Headers();
         if (verified) {
@@ -1064,10 +1072,7 @@ function renderAuthPopupCallbackResponse(options: {
         return new Response(null, { status: 302, headers });
       }
 
-      if (hasAttribution) {
-        failedStage = 'authorization_start';
-      }
-      const { membership, isNewUser, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
+      const { membership, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
         code,
         state,
         txCookieValue,
@@ -1077,9 +1082,6 @@ function renderAuthPopupCallbackResponse(options: {
         amrPilotAuth,
         onTransactionVerified: (meta) => {
           verifiedPopupMeta = meta;
-        },
-        onVerifiedStage: (stage) => {
-          if (hasAttribution) failedStage = stage;
         },
       });
 
@@ -1092,22 +1094,17 @@ function renderAuthPopupCallbackResponse(options: {
           authMode: deps.config.AUTH_MODE, cache: deps.cache,
         });
         if (active) {
-          failedStage = undefined;
           headers.set('Location', active.auth.userId === membership.user.id ? returnTo : silentSignInMissLocation(returnTo));
           return new Response(null, { status: 302, headers });
         }
         const grant = await deps.oidc.readSilentSession(txCookieValue!);
         if (!grant || grant.binding !== silentSessionBinding(cookies) || cookies[OIDC_TX_COOKIE_NAME]) {
-          failedStage = undefined;
           headers.set('Location', silentSignInMissLocation(returnTo));
           return new Response(null, { status: 302, headers });
         }
         silentToken = grant.token;
       } else {
         await cancelPendingSilentSignIns(cookies);
-      }
-      if (hasAttribution) {
-        failedStage = 'session_creation';
       }
       if (amrPilotIdentity && !deps.cache) {
         throw new CloudError('AUTH_UNAVAILABLE', 'Unable to save your AMR session.', { status: 503 });
@@ -1132,7 +1129,6 @@ function renderAuthPopupCallbackResponse(options: {
       }
 
       if (silentSignIn && !await deps.oidc.readSilentSession(txCookieValue!)) {
-        failedStage = undefined;
         await discardSilentSession(session.token);
         headers.set('Location', silentSignInMissLocation(returnTo));
         return new Response(null, { status: 302, headers });
@@ -1141,19 +1137,6 @@ function renderAuthPopupCallbackResponse(options: {
         const existing = readBrowserSessionToken(cookies);
         if (existing && existing !== cookies[SESSION_COOKIE_NAME]) await discardSilentSession(existing);
         rotateSignInIntent(headers, cookies);
-      }
-
-      failedStage = undefined;
-      if (hasAttribution) {
-        deps.cloudTracking?.trackWebSignInResult({
-          outcome: 'success',
-          ...(typeof isNewUser === 'boolean' ? { isNewUser } : {}),
-          hookId: resolvedHookId,
-          entryId: authAttribution.entryId,
-          deviceId: authAttribution.deviceId,
-          userId: membership.user.appUserId ?? membership.user.id,
-          durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-        });
       }
 
       headers.append(
@@ -1199,18 +1182,6 @@ function renderAuthPopupCallbackResponse(options: {
       headers.set('Location', returnTo);
       return new Response(null, { status: 302, headers });
     } catch (error) {
-      if (failedStage && hasAttribution) {
-        const failureMeta = classifyWebSignInFailure(error, failedStage);
-        deps.cloudTracking?.trackWebSignInResult({
-          outcome: 'failure',
-          webFailedStage: failedStage,
-          ...failureMeta,
-          hookId: resolvedHookId,
-          entryId: authAttribution.entryId,
-          deviceId: authAttribution.deviceId,
-          durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
-        });
-      }
       const verifiedPopup = verifiedPopupMeta as { popup: boolean; popupAttemptId?: string; returnTo: string } | null;
       if (verifiedPopup?.popup) {
         const clearHeaders = new Headers();
@@ -1539,8 +1510,112 @@ function renderAuthPopupCallbackResponse(options: {
         );
       }
 
-      const attribution = sanitizeOneTapAttribution(rawBody.attribution);
-      const referralCode = sanitizeOptionalShortString(rawBody.referralCode, 128);
+      const dntSuppressed = c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1';
+      const baseAttribution = sanitizeOneTapAttribution(rawBody.attribution);
+      const explicitDeviceIdConsent =
+        baseAttribution?.odDeviceIdConsent === false || rawBody.odDeviceIdConsent === false
+          ? false
+          : typeof baseAttribution?.odDeviceIdConsent === 'boolean'
+            ? baseAttribution.odDeviceIdConsent
+            : typeof rawBody.odDeviceIdConsent === 'boolean'
+              ? rawBody.odDeviceIdConsent
+              : undefined;
+      const effectiveDeviceIdConsent =
+        explicitDeviceIdConsent === false
+          ? false
+          : dntSuppressed
+            ? (explicitDeviceIdConsent !== undefined ? false : undefined)
+            : explicitDeviceIdConsent;
+      const deviceIdSuppressed = dntSuppressed || explicitDeviceIdConsent === false;
+      if (baseAttribution) {
+        const mutableBase = baseAttribution as Record<string, unknown>;
+        if (deviceIdSuppressed) {
+          delete mutableBase.deviceId;
+        }
+        if (dntSuppressed) {
+          delete mutableBase.utmSource;
+          delete mutableBase.utmMedium;
+          delete mutableBase.utmCampaign;
+          delete mutableBase.utmContent;
+          delete mutableBase.utmTerm;
+          delete mutableBase.refShareId;
+          delete mutableBase.refWorkId;
+          delete mutableBase.firstTouch;
+          delete mutableBase.lastTouch;
+        }
+        if (effectiveDeviceIdConsent !== undefined) {
+          mutableBase.odDeviceIdConsent = effectiveDeviceIdConsent;
+        }
+      }
+      const referralCode = dntSuppressed
+        ? undefined
+        : sanitizeV2EntityId(typeof rawBody.referralCode === 'string' ? rawBody.referralCode : undefined);
+      const v2DeviceId = deviceIdSuppressed
+        ? undefined
+        : (baseAttribution?.deviceId ??
+          sanitizeBrowserDeviceId(rawBody.deviceId) ??
+          sanitizeBrowserDeviceId(c.req.header(V2_HEADER_NAMES.deviceId)) ??
+          sanitizeBrowserDeviceId(cookies[V2_COOKIE_NAMES.deviceId]));
+      const explicitV2HookId =
+        baseAttribution?.hookId ??
+        sanitizeHookId(typeof rawBody.hookId === 'string' ? rawBody.hookId : undefined) ??
+        sanitizeHookId(c.req.header(V2_HEADER_NAMES.hookId));
+      const v2HookId = explicitV2HookId ?? 'onetap_prompt';
+      const explicitV2EntryId =
+        baseAttribution?.entryId ??
+        sanitizeEntryId(typeof rawBody.entryId === 'string' ? rawBody.entryId : undefined) ??
+        sanitizeEntryId(c.req.header(V2_HEADER_NAMES.entryId));
+      // AMR's v2 signin_finished validator strictly requires `entry_id` whenever `hook_id` is sent.
+      const v2EntryId = explicitV2EntryId ?? (v2HookId ? randomUUID() : undefined);
+      const v2AttemptId =
+        sanitizeV2EntityId(typeof rawBody.attemptId === 'string' ? rawBody.attemptId : undefined) ??
+        sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.attemptId));
+      const v2Studio = c.req.header(V2_HEADER_NAMES.studio)
+        ? normalizeStudio(c.req.header(V2_HEADER_NAMES.studio))
+        : undefined;
+      const v2WorkType = c.req.header(V2_HEADER_NAMES.workType)
+        ? normalizeWorkType(c.req.header(V2_HEADER_NAMES.workType))
+        : undefined;
+      const v2TestRunId =
+        sanitizeV2Uuid(c.req.header(V2_HEADER_NAMES.testRunId)) ??
+        sanitizeV2Uuid(cookies[V2_COOKIE_NAMES.testRunId]);
+      const v2TraceId =
+        sanitizeV2EntityId(c.req.header(V2_HEADER_NAMES.traceId)) ??
+        sanitizeV2EntityId(c.req.header('x-request-id'));
+      const rawFirstTouch = !dntSuppressed ? sanitizeTouchAttributionRecord(rawBody.firstTouch) : undefined;
+      const rawLastTouch = !dntSuppressed ? sanitizeTouchAttributionRecord(rawBody.lastTouch) : undefined;
+      const firstTouch = dntSuppressed
+        ? undefined
+        : (baseAttribution?.firstTouch ??
+          rawFirstTouch ??
+          parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.firstTouch]));
+      const lastTouch = dntSuppressed
+        ? undefined
+        : (baseAttribution?.lastTouch ??
+          rawLastTouch ??
+          parseJsonCookieRecord(cookies[V2_COOKIE_NAMES.lastTouch]));
+
+      const enrichedAttribution: AmrOneTapAttribution = {
+        ...(baseAttribution ?? {}),
+        ...(v2DeviceId ? { deviceId: v2DeviceId } : {}),
+        ...(effectiveDeviceIdConsent !== undefined ? { odDeviceIdConsent: effectiveDeviceIdConsent } : {}),
+        ...(explicitV2HookId ? { hookId: explicitV2HookId } : {}),
+        ...(explicitV2EntryId ? { entryId: explicitV2EntryId } : {}),
+        ...(firstTouch ? { firstTouch } : {}),
+        ...(lastTouch ? { lastTouch } : {}),
+      };
+      const attribution = Object.keys(enrichedAttribution).length > 0 ? enrichedAttribution : undefined;
+      const v2Headers: Record<string, string> = {
+        [V2_HEADER_NAMES.surface]: 'cloud_web',
+        ...(v2DeviceId ? { [V2_HEADER_NAMES.deviceId]: v2DeviceId } : {}),
+        ...(v2HookId ? { [V2_HEADER_NAMES.hookId]: v2HookId } : {}),
+        ...(v2EntryId ? { [V2_HEADER_NAMES.entryId]: v2EntryId } : {}),
+        ...(v2AttemptId ? { [V2_HEADER_NAMES.attemptId]: v2AttemptId } : {}),
+        ...(v2Studio ? { [V2_HEADER_NAMES.studio]: v2Studio } : {}),
+        ...(v2WorkType ? { [V2_HEADER_NAMES.workType]: v2WorkType } : {}),
+        ...(v2TestRunId ? { [V2_HEADER_NAMES.testRunId]: v2TestRunId } : {}),
+        ...(v2TraceId ? { [V2_HEADER_NAMES.traceId]: v2TraceId } : {}),
+      };
 
       try {
         const exchanged = await amrIdentity.exchangeOneTapCredential({
@@ -1549,8 +1624,9 @@ function renderAuthPopupCallbackResponse(options: {
           expectedOrigin,
           surface: 'motion_web',
           browserBindingHash,
-          ...(attribution ? { attribution } : {}),
+          attribution,
           ...(referralCode ? { referralCode } : {}),
+          v2Headers,
         });
 
         const { membership } = await amrIdentity.resolveAndProjectLogin(deps.store, {
@@ -2075,12 +2151,6 @@ function renderAuthPopupCallbackResponse(options: {
       c.req.header('x-real-ip')?.trim() ||
       'local';
     if (!(await checkDcrRateLimit(clientIp))) {
-      deps.cloudTracking?.trackMcpOAuthResult({
-        stage: 'register',
-        outcome: 'failure',
-        errorCode: 'rate_limited',
-        httpStatus: 429,
-      });
       c.header('Retry-After', '60');
       return c.json(
         { error: 'too_many_requests', error_description: 'Dynamic client registration rate limit exceeded' },
@@ -2091,16 +2161,8 @@ function renderAuthPopupCallbackResponse(options: {
     try {
       body = (await c.req.json()) as Record<string, unknown>;
     } catch {
-      deps.cloudTracking?.trackMcpOAuthResult({
-        stage: 'register',
-        outcome: 'failure',
-        errorCode: 'invalid_client_metadata',
-        httpStatus: 400,
-      });
       return c.json({ error: 'invalid_client_metadata', error_description: 'Invalid JSON body' }, 400);
     }
-    const rawClientName = typeof body.client_name === 'string' && body.client_name.trim() ? body.client_name.trim() : undefined;
-    const dcrHostContext: HostContext | undefined = rawClientName ? identifyHost({ name: rawClientName }) : undefined;
     try {
       const registered = await registerOAuthClient(deps.store, body, {
         blockedHttpsHosts: oauthCfg.blockedHttpsHosts,
@@ -2113,25 +2175,12 @@ function renderAuthPopupCallbackResponse(options: {
           .map(httpsRedirectHostname)
           .filter((host): host is string => host !== null && !isAllowedHttpsHost(host, oauthCfg.verifiedHttpsHosts)),
       });
-      deps.cloudTracking?.trackMcpOAuthResult({
-        stage: 'register',
-        outcome: 'success',
-        httpStatus: 201,
-        hostContext: identifyHost({ name: registered.client_name }),
-      });
       return c.json(registered, 201);
     } catch (error) {
       if (isCloudError(error)) {
         oauthLog.warn('oauth dcr registration rejected', {
           reason: error.message,
           redirectHosts: describeRedirectHosts(body.redirect_uris),
-        });
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'register',
-          outcome: 'failure',
-          errorCode: 'invalid_client_metadata',
-          httpStatus: 400,
-          hostContext: dcrHostContext,
         });
         return c.json({ error: 'invalid_client_metadata', error_description: error.message }, 400);
       }
@@ -2158,24 +2207,15 @@ function renderAuthPopupCallbackResponse(options: {
       });
     } catch (error) {
       if (isCloudError(error)) {
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'authorize_prompt',
-          outcome: 'failure',
-          errorCode: 'invalid_request',
-          httpStatus: 400,
-        });
         return c.json({ error: 'invalid_request', error_description: error.message }, 400);
       }
       throw error;
     }
 
-    const promptHostContext = identifyHost({ name: validated.client.clientName });
-
     // Resolve browser user session (or dev tenant in AUTH_MODE=dev).
     const cookies = parseCookies(c.req.header('cookie'));
     const rawSession = readBrowserSessionToken(cookies);
     let userId: string | null = null;
-    let trackingUserId: string | null = null;
     let workspaceId: string | null = null;
     let workspaceName = 'Workspace';
     let userEmail: string | null = null;
@@ -2194,7 +2234,6 @@ function renderAuthPopupCallbackResponse(options: {
               ? await deps.amrIdentity.verifyAndEnrichAuthContext(deps.store, resolved.auth)
               : resolved.auth;
           userId = auth.userId;
-          trackingUserId = auth.appUserId ?? auth.userId;
           workspaceId = auth.workspaceId;
           userEmail = auth.email ?? null;
           userDisplayName = auth.displayName ?? null;
@@ -2216,7 +2255,6 @@ function renderAuthPopupCallbackResponse(options: {
         userId: deps.config.DEV_USER_ID,
       });
       userId = dev.user.id;
-      trackingUserId = dev.user.appUserId ?? dev.user.id;
       workspaceId = dev.workspace.id;
       workspaceName = dev.workspace.name;
       userEmail = dev.user.email;
@@ -2226,13 +2264,6 @@ function renderAuthPopupCallbackResponse(options: {
 
     const currentPath = new URL(c.req.url).pathname + new URL(c.req.url).search;
     if (!userId || !workspaceId) {
-      deps.cloudTracking?.trackMcpOAuthResult({
-        stage: 'authorize_prompt',
-        outcome: 'success',
-        loginRequired: true,
-        httpStatus: 302,
-        hostContext: promptHostContext,
-      });
       return c.redirect(`/auth/login?returnTo=${encodeURIComponent(currentPath)}`, 302);
     }
 
@@ -2273,14 +2304,6 @@ function renderAuthPopupCallbackResponse(options: {
         ...(validated.state ? { state: validated.state } : {}),
         ...(validated.resource ? { resource: validated.resource } : {}),
       },
-    });
-    deps.cloudTracking?.trackMcpOAuthResult({
-      stage: 'authorize_prompt',
-      outcome: 'success',
-      loginRequired: false,
-      httpStatus: 200,
-      hostContext: promptHostContext,
-      userId: trackingUserId,
     });
     return c.html(html, 200);
   });
@@ -2353,31 +2376,15 @@ function renderAuthPopupCallbackResponse(options: {
       return c.json({ error: 'access_denied', error_description: 'Authentication required' }, 401);
     }
 
-    const consentActorUserId = auth.appUserId ?? auth.userId;
-
     // Require and verify single-use consent token whenever cache is available.
     if (deps.cache) {
       if (!fields.consent_token) {
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'authorize_consent',
-          outcome: 'failure',
-          errorCode: 'invalid_request',
-          httpStatus: 400,
-          userId: consentActorUserId,
-        });
         return c.json({ error: 'invalid_request', error_description: 'Missing consent_token' }, 400);
       }
       const key = `om:oauth:consent:${sha256Hex(fields.consent_token)}`;
       const stored = await deps.cache.get(key);
       await deps.cache.del(key);
       if (!stored) {
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'authorize_consent',
-          outcome: 'failure',
-          errorCode: 'invalid_request',
-          httpStatus: 400,
-          userId: consentActorUserId,
-        });
         return c.json(
           { error: 'invalid_request', error_description: 'Consent token expired or already used' },
           400,
@@ -2385,13 +2392,6 @@ function renderAuthPopupCallbackResponse(options: {
       }
       const parsed = JSON.parse(stored) as { userId: string; clientId: string };
       if (!timingSafeStringEqual(parsed.userId, auth.userId) || parsed.clientId !== fields.client_id) {
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'authorize_consent',
-          outcome: 'failure',
-          errorCode: 'access_denied',
-          httpStatus: 403,
-          userId: consentActorUserId,
-        });
         return c.json({ error: 'access_denied', error_description: 'Consent token mismatch' }, 403);
       }
     }
@@ -2410,29 +2410,12 @@ function renderAuthPopupCallbackResponse(options: {
       });
     } catch (error) {
       if (isCloudError(error)) {
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'authorize_consent',
-          outcome: 'failure',
-          errorCode: 'invalid_request',
-          httpStatus: 400,
-          userId: consentActorUserId,
-        });
         return c.json({ error: 'invalid_request', error_description: error.message }, 400);
       }
       throw error;
     }
 
-    const consentHostContext = identifyHost({ name: validated.client.clientName });
-
     if (fields.decision === 'deny') {
-      deps.cloudTracking?.trackMcpOAuthResult({
-        stage: 'authorize_consent',
-        outcome: 'denied',
-        errorCode: 'access_denied',
-        httpStatus: 302,
-        hostContext: consentHostContext,
-        userId: consentActorUserId,
-      });
       const denyUrl = new URL(validated.redirectUri);
       denyUrl.searchParams.set('error', 'access_denied');
       if (validated.state) denyUrl.searchParams.set('state', validated.state);
@@ -2442,13 +2425,6 @@ function renderAuthPopupCallbackResponse(options: {
 
     const { redirectUrl } = await issueAuthorizationCode(deps.store, auth, validated, {
       issuer: oauthCfg.issuer,
-    });
-    deps.cloudTracking?.trackMcpOAuthResult({
-      stage: 'authorize_consent',
-      outcome: 'success',
-      httpStatus: 302,
-      hostContext: consentHostContext,
-      userId: consentActorUserId,
     });
     return c.redirect(redirectUrl, 302);
   });
@@ -2507,64 +2483,19 @@ function renderAuthPopupCallbackResponse(options: {
       return c.json({ error: 'unsupported_operation' }, 404);
     }
 
-    let resolvedClientName: string | undefined;
-    let mintedMeta: { userId: string; workspaceId: string; clientId: string; clientName: string } | undefined;
     try {
-      const tokenResponse = await exchangeOAuthToken(
-        deps.store,
-        oauthCfg,
-        {
-          grantType: body.grant_type ?? '',
-          code: body.code,
-          redirectUri: body.redirect_uri,
-          codeVerifier: body.code_verifier,
-          refreshToken: body.refresh_token,
-          clientId,
-          clientSecret,
-          resource: body.resource,
-        },
-        {
-          onClientResolved: (client) => {
-            resolvedClientName = client.clientName;
-          },
-          onTokenMinted: (meta) => {
-            mintedMeta = meta;
-          },
-        },
-      );
-      if (deps.cloudTracking && mintedMeta) {
-        const membership = await deps.store
-          .findMembership(mintedMeta.workspaceId, mintedMeta.userId)
-          .catch(() => null);
-        deps.cloudTracking.trackMcpOAuthResult({
-          stage: 'token_exchange',
-          outcome: 'success',
-          grantType: body.grant_type,
-          httpStatus: 200,
-          hostContext: identifyHost({ name: mintedMeta.clientName }),
-          userId: membership?.user.appUserId ?? mintedMeta.userId,
-        });
-      }
+      const tokenResponse = await exchangeOAuthToken(deps.store, oauthCfg, {
+        grantType: body.grant_type ?? '',
+        code: body.code,
+        redirectUri: body.redirect_uri,
+        codeVerifier: body.code_verifier,
+        refreshToken: body.refresh_token,
+        clientId,
+        clientSecret,
+        resource: body.resource,
+      });
       return c.json(tokenResponse, 200);
     } catch (error) {
-      if (isCloudError(error)) {
-        const oauthError =
-          error.status === 401
-            ? 'invalid_client'
-            : error.status === 503
-              ? 'temporarily_unavailable'
-              : error.message.startsWith('unsupported_grant_type')
-                ? 'unsupported_grant_type'
-                : 'invalid_grant';
-        deps.cloudTracking?.trackMcpOAuthResult({
-          stage: 'token_exchange',
-          outcome: 'failure',
-          grantType: body.grant_type,
-          errorCode: oauthError,
-          httpStatus: error.status,
-          ...(resolvedClientName ? { hostContext: identifyHost({ name: resolvedClientName }) } : {}),
-        });
-      }
       return tokenError(error);
     }
   });

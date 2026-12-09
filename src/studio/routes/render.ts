@@ -10,6 +10,8 @@ import {
 import { CloudError } from '../../contracts/errors.ts';
 import type { JobProgressEvent, RenderWorkerHealth } from '../../contracts/events.ts';
 import type { JobState } from '../../contracts/jobs.ts';
+import { trackingWorks } from '../../db/schema/tracking-v2.ts';
+import type { V2ExportFormat } from '../../../tracking/v2/enums.ts';
 import { asInsert, asUpdate } from '../../db/helpers.ts';
 import { jobs } from '../../db/schema/jobs.ts';
 import { cancelChannel, jobChannel } from '../../infra/redis.ts';
@@ -349,6 +351,29 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
       ...(variables ? { variables } : {}),
     };
 
+    let priorExports: Array<{ id: string }> = [];
+    try {
+      priorExports = await deps.db
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.workspaceId, auth.workspaceId), eq(jobs.projectId, project.id), eq(jobs.kind, 'export_render')));
+    } catch {
+      priorExports = [];
+    }
+    const attemptNo = priorExports.length + 1;
+    let hasManualEdit = false;
+    try {
+      const [workMeta] = await deps.db
+        .select({ hasManualEdit: trackingWorks.hasManualEdit })
+        .from(trackingWorks)
+        .where(eq(trackingWorks.workId, project.id))
+        .limit(1);
+      hasManualEdit = Boolean(workMeta?.hasManualEdit);
+    } catch {
+      hasManualEdit = false;
+    }
+    const traceId = requestId ?? jobId;
+
     try {
       await deps.db.insert(jobs).values(
         asInsert(jobs, {
@@ -368,7 +393,18 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
             outputName: filename,
             format,
             compositionPath: compositionPath ?? 'index.html',
-            ...(telemetryOptOut ? { telemetryOptOut: true } : { userId: actorUserId }),
+            userId: actorUserId,
+            accountId: actorUserId,
+            ...(auth.externalWorkspaceId ? { externalWorkspaceId: auth.externalWorkspaceId } : {}),
+            workspaceType: auth.workspaceType ?? 'personal',
+            attemptNo,
+            hasManualEdit,
+            ...(project.sessionId ? { chatId: project.sessionId } : {}),
+            caller: 'user',
+            studio: 'motion',
+            workType: 'motion',
+            traceId,
+            ...(telemetryOptOut ? { telemetryOptOut: true } : {}),
             exportRoute: 'studio',
             ...(variables ? { variables } : {}),
             settings,
@@ -408,12 +444,16 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
           outputName: filename,
           format,
           phase1: true,
-          ...(telemetryOptOut
-            ? { telemetryOptOut: true }
-            : {
-                userId: actorUserId,
-                ...(workId ? { workId } : {}),
-              }),
+          userId: actorUserId,
+          ...(auth.externalWorkspaceId ? { externalWorkspaceId: auth.externalWorkspaceId } : {}),
+          workspaceType: auth.workspaceType ?? 'personal',
+          attemptNo,
+          hasManualEdit,
+          ...(project.sessionId ? { chatId: project.sessionId } : {}),
+          caller: 'user',
+          traceId,
+          ...(workId ? { workId } : {}),
+          ...(telemetryOptOut ? { telemetryOptOut: true } : {}),
           exportRoute: 'studio',
           settings,
         });
@@ -432,20 +472,35 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
             }),
           )
           .where(and(eq(jobs.workspaceId, auth.workspaceId), eq(jobs.id, jobId)));
+        const v2Format: V2ExportFormat = format === 'webm' || format === 'gif' ? format : 'mp4';
+        deps.cloudTracking?.trackExportFinished(
+          {
+            accountId: actorUserId,
+            workspaceId: auth.externalWorkspaceId ?? null,
+            workspaceType: auth.workspaceType ?? 'personal',
+            email: auth.email ?? null,
+            studio: 'motion',
+            workType: 'motion',
+            surface: 'cloud_web',
+            traceId,
+          },
+          {
+            export_id: jobId,
+            attempt_no: attemptNo,
+            work_id: project.id,
+            format: v2Format,
+            has_manual_edit: hasManualEdit,
+            ...(project.sessionId ? { chat_id: project.sessionId } : {}),
+            caller: 'user',
+            outcome: 'failure',
+            failure_stage: 'validation',
+            failure_code: 'internal_error',
+            failure_category: 'infra',
+            duration_ms: 0,
+          },
+        );
         throw err;
       }
-    }
-
-    if (!telemetryOptOut) {
-      deps.cloudTracking?.trackTaskAccepted({
-        taskId: jobId,
-        taskType: 'export',
-        projectId: project.id,
-        acceptedAt: now,
-        deadlineAt,
-        userId: actorUserId,
-        entrypoint: 'worker',
-      });
     }
 
     return c.json({

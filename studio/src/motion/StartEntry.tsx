@@ -10,6 +10,8 @@ import { notifyProvidersChanged } from './useProviderDirectory';
 import type { CreativePage } from './exploreTracking';
 import { newTrackingId } from './reporting';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import styles from './StartEntry.module.css';
 
 /**
@@ -113,6 +115,13 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
       hook_id: 'header_signin',
       entry_id: entryId,
       interaction_method: interactionMethod,
+    });
+    trackV2ElementClicked({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: 'header',
+      element: 'start_entry',
+      hook_id: 'header_signin',
+      entry_id: entryId,
     });
     own(entryId);
     setBusy(true);

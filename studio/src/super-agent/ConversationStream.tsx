@@ -160,6 +160,7 @@ import { startAccountLogin } from '../motion/accountLogin';
 import { currentReturnToPath } from '../motion/authRecoveryStore';
 import { hasEntitlementModalListeners, openEntitlementModal } from '../motion/entitlementModalBus';
 import { newTrackingId, send as sendMotionReport } from '../motion/reporting';
+import { trackV2ElementClicked } from '../motion/trackingV2';
 
 // A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277 / OPEND-6439 / OPEND-6463).
 const GUEST_SEND_DRAFT_KEY = 'om:sa-guest-send-draft';
@@ -1093,6 +1094,19 @@ export function ConversationStream({
       entry_id: entryId,
       ...(studioId ? { studio_id: studioId } : {}),
     });
+    trackV2ElementClicked(
+      {
+        page: 'chat',
+        area: 'composer',
+        element: 'sign_in',
+        hook_id: 'onboarding_signin',
+        entry_id: entryId,
+      },
+      {
+        studio: studioId ?? 'super_agent',
+        workType: studioId === 'game' ? 'game' : 'none',
+      },
+    );
     const draft: GuestSendDraft = {
       text,
       example: Boolean(text.trim()) && text === gameExampleDraftRef.current,

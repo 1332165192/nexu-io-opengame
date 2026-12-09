@@ -194,6 +194,7 @@ async function resolvePilotTurnAuth(
     authMethod: 'pilot_turn',
     entry: 'mcp',
     externalWorkspaceId: membership.workspace.externalWorkspaceId,
+    workspaceType: membership.workspace.workspaceType === 'team' ? 'team' : 'personal',
     authUserId: membership.user.oidcSub,
     appUserId: membership.user.appUserId ?? null,
     tokenId: claims.turnId,

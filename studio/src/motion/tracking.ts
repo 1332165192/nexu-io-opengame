@@ -14,7 +14,18 @@ import {
 import {
   getBrowserTrackingDeviceId,
   resetBrowserTrackingDeviceIdForTests,
+  setDeviceIdRotationDisabled,
 } from './trackingDeviceId.ts';
+import {
+  clearTrackingV2Queue,
+  configureTrackingV2,
+  flushTrackingV2,
+  isTrackingV2Active,
+  isTrackingV2Protocol,
+  resetTrackingV2ForTests,
+  setTrackingV2Enabled,
+  trackingV2PendingCount,
+} from './trackingV2.ts';
 import {
   captureTracertEvent,
   configureTracert,
@@ -89,6 +100,23 @@ let posthogEnabled = true;
 let allowlistEnabled = false;
 
 function applyRuntimeConfig(runtimeConfig: BrowserTrackingRuntimeConfig): void {
+  configureTrackingV2(runtimeConfig);
+  const isV2 = runtimeConfig.protocol === 'v2';
+  setDeviceIdRotationDisabled(isV2);
+
+  if (isV2) {
+    // OpenDesign Cloud v2 direct replacement (no dual-run):
+    // disable legacy v1 browser queue and client-side Tracert SDK (server handles PostHog + TracertNode).
+    posthogEnabled = false;
+    allowlistEnabled = true;
+    tracking.setEnabled(false);
+    tracking.reset();
+    configureTracert(null, false);
+    configuration = runtimeConfig.enabled ? 'ready' : 'disabled';
+    retryAt = 0;
+    return;
+  }
+
   posthogEnabled = runtimeConfig.posthogEnabled;
   allowlistEnabled = runtimeConfig.allowlistEnabled;
   tracking.setEnabled(runtimeConfig.enabled && runtimeConfig.posthogEnabled);
@@ -154,6 +182,7 @@ export async function trackMotion<E extends StudioEvent>(event: E, fields: Event
         }
       : undefined;
   await initializeTracking();
+  if (isTrackingV2Protocol()) return 'disabled' as const;
   if (configuration === 'unavailable' && !isDoNotTrackEnabled()) return 'config_unavailable' as const;
   if (isDoNotTrackEnabled()) return 'disabled' as const;
 
@@ -201,6 +230,14 @@ export async function trackMotion<E extends StudioEvent>(event: E, fields: Event
 }
 
 export function getMotionTrackingStatus() {
+  if (isTrackingV2Protocol()) {
+    return {
+      configuration,
+      enabled: isTrackingV2Active(),
+      pending: trackingV2PendingCount(),
+      retryAfterMs: Math.max(0, retryAt - Date.now()),
+    };
+  }
   return {
     configuration,
     enabled: tracking.enabled() || isTracertEnabled(),
@@ -212,6 +249,7 @@ export function getMotionTrackingStatus() {
 export function getMotionTrackingDiagnostics() {
   return {
     ...getMotionTrackingStatus(),
+    protocol: isTrackingV2Protocol() ? ('v2' as const) : ('legacy' as const),
     posthogEnabled,
     allowlistEnabled,
     tracert: getTracertStatus(),
@@ -219,6 +257,9 @@ export function getMotionTrackingDiagnostics() {
 }
 
 export async function flushMotionTracking() {
+  if (isTrackingV2Protocol()) {
+    return flushTrackingV2();
+  }
   const tracertPromise = flushTracert();
   if (!posthogEnabled && isTracertEnabled()) {
     await tracertPromise;
@@ -234,6 +275,13 @@ export async function flushMotionTracking() {
 
 export function setMotionTrackingEnabled(enabled: boolean) {
   controller?.abort(); retryAt = 0;
+  setTrackingV2Enabled(enabled);
+  if (isTrackingV2Protocol()) {
+    tracking.setEnabled(false);
+    setTracertEnabled(false);
+    configuration = enabled ? 'ready' : 'disabled';
+    return;
+  }
   tracking.setEnabled(enabled && posthogEnabled);
   setTracertEnabled(enabled);
   configuration = enabled ? 'ready' : 'disabled';
@@ -246,6 +294,7 @@ registerTrackingIdentityHooks({
     }
   },
   onReset: () => {
+    clearTrackingV2Queue();
     tracking.reset();
   },
 });
@@ -262,12 +311,17 @@ export function resetMotionTrackingForTests() {
   tracking.reset();
   tracking.setEnabled(false);
   resetTracertForTests();
+  resetTrackingV2ForTests();
   resetBrowserTrackingDeviceIdForTests();
   resetLandingAttributionForTests();
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
+    if (isTrackingV2Protocol()) {
+      void flushTrackingV2();
+      return;
+    }
     void tracking.flush();
     void flushTracert();
   });
@@ -275,6 +329,10 @@ if (typeof window !== 'undefined') {
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      if (isTrackingV2Protocol()) {
+        void flushTrackingV2();
+        return;
+      }
       void tracking.flush();
       void flushTracert();
     }

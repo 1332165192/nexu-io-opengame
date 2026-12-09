@@ -16,7 +16,8 @@ afterEach(resetOdSilentSignInAfterSignIn);
 
 it('requires fresh authentication for full-page and popup sign-in after confirmed logout', () => {
   const returnTo = '/game?from=gallery#play';
-  const attribution = { hookId: 'header_signin', entryId: 'entry', deviceId: 'device' };
+  const deviceId = '11111111-1111-4111-8111-111111111111';
+  const attribution = { hookId: 'header_signin', entryId: 'entry', deviceId };
   const params = (popup: boolean) => new URL(buildLoginUrl(returnTo, {
     ...attribution,
     popup,
@@ -29,18 +30,20 @@ it('requires fresh authentication for full-page and popup sign-in after confirme
   expect(Object.fromEntries(params(false))).toEqual({
     returnTo,
     prompt: 'login',
+    surface: 'cloud_web',
     hook_id: 'header_signin',
     entry_id: 'entry',
-    device_id: 'device',
+    device_id: deviceId,
   });
   expect(Object.fromEntries(params(true))).toEqual({
     returnTo,
     prompt: 'login',
     popup: '1',
     popup_id: 'attempt',
+    surface: 'cloud_web',
     hook_id: 'header_signin',
     entry_id: 'entry',
-    device_id: 'device',
+    device_id: deviceId,
   });
 
   // Merely starting (or cancelling) sign-in does not reset the logout choice.

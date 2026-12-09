@@ -148,6 +148,7 @@ export interface StoragePort {
   headObject(key: string): Promise<HeadObjectResult | null>;
   deleteObject(key: string): Promise<void>;
   deletePrefix(prefix: string): Promise<number>;
+  listKeys?(prefix: string): Promise<string[]>;
   presignPut(key: string, options: PresignPutOptions): Promise<string>;
   presignGet(key: string, options?: PresignGetOptions): Promise<string>;
   createMultipartUpload?(key: string, contentType: string): Promise<{ uploadId: string }>;

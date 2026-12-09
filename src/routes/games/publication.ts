@@ -1,12 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import type { PublishApprovals } from '../../../shared/publish-approval.ts';
 import { isCloudPublishBrowserActor, requireCloudPublishApproval } from '../../services/publish-approval.ts';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { withGameRequestHeaders } from '../../../gateway/cloud/shelf/request-context.ts';
-import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import type { CloudTrackingHandle } from '../../cloud-tracking.ts';
+import {
+  TRACKING_V2_PRODUCT,
+  TRACKING_V2_SCHEMA_VERSION,
+  type V2ExportFormat,
+} from '../../../tracking/v2/enums.ts';
+import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
+import { WindowedRateLimiter, resolveTrustedClientIp } from '../../infra/request-rate-limit.ts';
 import { gameMimeForPath, normalizeGamePlayAssetPath } from '../../services/game-play-service.ts';
 import { getMimeType } from '../../studio/etag.ts';
 import type { MotionWebPublishService } from '../../services/motion-web-publish.ts';
@@ -31,7 +39,11 @@ function publicationRouter() {
   return router;
 }
 
-export function gameFileRoutes(service: GameWebPublishService, auth?: MiddlewareHandler<AuthEnv>) {
+export function gameFileRoutes(
+  service: GameWebPublishService,
+  auth?: MiddlewareHandler<AuthEnv>,
+  options?: { cloudTracking?: CloudTrackingHandle },
+) {
   const router = publicationRouter();
   if (auth) router.use('/:id/files', auth).use('/:id/export', auth).use('/:id/compliance-audit', auth).use('/:id/playtests/:file', auth);
   router.get('/:id/files', async c => {
@@ -57,35 +69,96 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
     const actor = getAuthContext(c);
     const game = await service.project(actor, c.req.param('id'));
     const url = new URL(c.req.url);
-    if (url.searchParams.has('format') && url.searchParams.get('format') !== 'zip') {
-      const options = channelExportOptions(url.searchParams, game.title || game.id);
-      const { data, ...report } = await exportGameChannel(service.files, actor, game, c.req.query('revision'), options);
-      if (url.searchParams.get('report') === '1') {
-        url.searchParams.delete('report');
-        url.searchParams.set('revision', report.revision);
-        return c.json({ ...report, downloadUrl: url.pathname + url.search }, 200, { 'Cache-Control': 'no-store' });
+    const startedMs = Date.now();
+    const exportId = randomUUID();
+    const rawFormat = url.searchParams.get('format') ?? 'zip';
+    const v2Format: V2ExportFormat =
+      rawFormat === 'wechat' || rawFormat === 'wechat_minigame'
+        ? 'wechat_package'
+        : rawFormat === 'playable_ad' || rawFormat.includes('playable')
+          ? 'playable_ad'
+          : rawFormat === 'zip'
+            ? 'source_zip'
+            : 'html_bundle';
+    const isReportOnly = url.searchParams.get('report') === '1';
+    const emitGameExport = (
+      outcome: 'success' | 'failure',
+      failure?: {
+        stage: 'validation' | 'package';
+        code: 'invalid_project' | 'package_failed';
+        category: 'user' | 'infra';
+      },
+    ) => {
+      if (isReportOnly) return;
+      options?.cloudTracking?.trackExportFinished(
+        {
+          accountId: actor.appUserId ?? actor.userId,
+          workspaceId: actor.externalWorkspaceId ?? null,
+          workspaceType: actor.workspaceType ?? 'personal',
+          email: actor.email ?? null,
+          studio: 'game',
+          workType: 'game',
+          surface: 'cloud_web',
+          traceId: exportId,
+        },
+        {
+          export_id: exportId,
+          attempt_no: 1,
+          work_id: game.id,
+          format: v2Format,
+          caller: 'user',
+          outcome,
+          ...(outcome === 'failure'
+            ? {
+                failure_stage: failure?.stage ?? 'package',
+                failure_code: failure?.code ?? 'package_failed',
+                failure_category: failure?.category ?? 'infra',
+              }
+            : {}),
+          duration_ms: Math.max(0, Date.now() - startedMs),
+        },
+      );
+    };
+    try {
+      if (url.searchParams.has('format') && url.searchParams.get('format') !== 'zip') {
+        const optionsExport = channelExportOptions(url.searchParams, game.title || game.id);
+        const { data, ...report } = await exportGameChannel(service.files, actor, game, c.req.query('revision'), optionsExport);
+        if (isReportOnly) {
+          url.searchParams.delete('report');
+          url.searchParams.set('revision', report.revision);
+          return c.json({ ...report, downloadUrl: url.pathname + url.search }, 200, { 'Cache-Control': 'no-store' });
+        }
+        emitGameExport(report.passed ? 'success' : 'failure');
+        return new Response(new Uint8Array(data), { headers: {
+          'Content-Type': report.mimeType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Disposition': 'attachment; filename="' + encodeURIComponent(report.fileName) + '"',
+          'X-OpenMotion-Export-Passed': String(report.passed),
+          'Content-Security-Policy': "sandbox; default-src 'none'",
+        } });
       }
-      return new Response(new Uint8Array(data), { headers: {
-        'Content-Type': report.mimeType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Disposition': 'attachment; filename="' + encodeURIComponent(report.fileName) + '"',
-        'X-OpenMotion-Export-Passed': String(report.passed),
-        'Content-Security-Policy': "sandbox; default-src 'none'",
+      const mode = url.searchParams.get('bundle') ?? 'default';
+      if (mode !== 'default' && mode !== 'es2017') throw new CloudError('INVALID_ARGUMENT', 'Unsupported bundle mode.');
+      const data = await service.files.export(actor, game, c.req.query('revision'), mode);
+      emitGameExport('success');
+      return new Response(data, { headers: {
+        'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'attachment; filename="' + encodeURIComponent(game.id) + '.zip"',
       } });
+    } catch (error) {
+      if (error instanceof CloudError && error.code === 'INVALID_ARGUMENT') {
+        emitGameExport('failure', { stage: 'validation', code: 'invalid_project', category: 'user' });
+      } else {
+        emitGameExport('failure');
+      }
+      throw error;
     }
-    const mode = url.searchParams.get('bundle') ?? 'default';
-    if (mode !== 'default' && mode !== 'es2017') throw new CloudError('INVALID_ARGUMENT', 'Unsupported bundle mode.');
-    const data = await service.files.export(actor, game, c.req.query('revision'), mode);
-    return new Response(data, { headers: {
-      'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      'Content-Disposition': 'attachment; filename="' + encodeURIComponent(game.id) + '.zip"',
-    } });
   });
   return router;
 }
 
 export function webPublicationRoutes(
   service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>,
-  gate?: { approvals: PublishApprovals; origin: string; kind: 'motion' | 'game'; cloudTracking?: Pick<CloudTrackingHandle, 'trackMcpPublishApproval'> },
+  gate?: { approvals: PublishApprovals; origin: string; kind: 'motion' | 'game' },
 ) {
   const router = publicationRouter();
   router.use('/:id', gameRequestContext, auth);
@@ -108,8 +181,7 @@ export function webPublicationRoutes(
     let expectedPublication: string | undefined;
     if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, mode, body.revision, body.approvalId,
-        () => service.approvalSelection(actor, id, mode),
-        gate.cloudTracking ? { cloudTracking: gate.cloudTracking } : undefined);
+        () => service.approvalSelection(actor, id, mode));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
       expectedPublication = approval.expectedPublication;
       expectedRevision = approval.expectedRevision;
@@ -122,14 +194,49 @@ export function webPublicationRoutes(
     let expectedPublication: string | undefined;
     if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'),
-        () => service.approvalSelection(actor, id, 'stop'),
-        gate.cloudTracking ? { cloudTracking: gate.cloudTracking } : undefined);
+        () => service.approvalSelection(actor, id, 'stop'));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
       expectedPublication = approval.expectedPublication;
     }
     return c.json(await service.change(actor, id, 'stop', undefined, expectedPublication));
   });
   return router;
+}
+
+const SHARE_TRACK_EVENTS = new Set(['page_viewed', 'work_load_finished', 'element_clicked']);
+const SHARE_TRACK_PER_IP_PER_MIN = 60;
+const SHARE_TRACK_PER_SLUG_PER_MIN = 300;
+const SHARE_TRACK_GLOBAL_PER_MIN = 1200;
+
+function escapeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e')
+    .replaceAll('&', '\\u0026')
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+}
+
+function buildShareTrackingSnippet(params: {
+  slug: string;
+  workId: string;
+  kind: 'game' | 'motion';
+  appOrigin: string;
+  trackUrl: string;
+}): string {
+  const cfg = escapeInlineJson(params);
+  // Deterministic script (no server-side random tokens) so frozen share HTML bytes stay stable across requests.
+  return `<script data-od-tracking-v2="1">(function(){try{if(navigator&&(navigator.doNotTrack==="1"||navigator.globalPrivacyControl===true))return;var C=${cfg};var uuid=function(){try{if(crypto&&crypto.randomUUID)return crypto.randomUUID();}catch(_){}return"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(ch){var r=Math.random()*16|0;return(ch==="x"?r:(r&3|8)).toString(16);});};var devId=uuid(),visId=uuid(),loadId=uuid(),t0=Date.now(),settled=false;var refKind=function(){var r=document.referrer||"";if(!r)return"direct";var l=r.toLowerCase();if(l.indexOf("open-design.ai")>=0)return"internal";if(l.indexOf("weixin")>=0||l.indexOf("wechat")>=0)return"wechat";if(l.indexOf("twitter.com")>=0||l.indexOf("x.com")>=0||l.indexOf("t.co")>=0)return"x";if(l.indexOf("discord")>=0)return"discord";if(l.indexOf("reddit.com")>=0)return"reddit";if(l.indexOf("google.")>=0||l.indexOf("bing.")>=0||l.indexOf("baidu.")>=0)return"search";return"other";};var qs=new URLSearchParams(location.search||"");var utm={};["utm_source","utm_medium","utm_campaign","utm_content","utm_term"].forEach(function(k){var v=qs.get(k);if(v)utm[k]=v.slice(0,128);});var locale=(navigator&&navigator.language)?String(navigator.language).slice(0,32):undefined;var tz;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(_){}var utcOff=-new Date().getTimezoneOffset();var send=function(name,props,traceId){var pkt={event_id:uuid(),event_name:name,schema_version:${TRACKING_V2_SCHEMA_VERSION},occurred_at:new Date().toISOString(),emitter:"client",product:"${TRACKING_V2_PRODUCT}",surface:"cloud_web",studio:C.kind,work_type:C.kind,device_id:devId,visit_id:visId,properties:props};if(traceId)pkt.trace_id=traceId;if(locale)pkt.locale=locale;if(tz)pkt.timezone=tz;if(typeof utcOff==="number"&&isFinite(utcOff))pkt.utc_offset_minutes=utcOff;try{fetch(C.trackUrl,{method:"POST",credentials:"omit",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify({device_id:devId,events:[pkt]})}).catch(function(){});}catch(_){}};var pv=Object.assign({page:"share",share_id:C.slug,work_id:C.workId,is_owner_view:false,referrer_kind:refKind(),load_ms:typeof performance!=="undefined"?Math.max(0,Math.round(performance.now())):0},utm);send("page_viewed",pv);var finishLoad=function(outcome,code,cat){if(settled)return;settled=true;var p={load_id:loadId,work_id:C.workId,load_scene:"share_page",share_id:C.slug,is_owner_view:false,outcome:outcome,duration_ms:Math.max(0,Date.now()-t0)};if(code)p.failure_code=code;if(cat)p.failure_category=cat;send("work_load_finished",p,loadId);};if(document.readyState==="complete"){finishLoad("success");}else{window.addEventListener("load",function(){finishLoad("success");},{once:true});}window.addEventListener("error",function(){finishLoad("failure","runtime_error","product");},{once:true});window.addEventListener("pagehide",function(){finishLoad("cancelled");},{once:true});document.addEventListener("click",function(ev){var el=ev.target&&ev.target.closest?ev.target.closest("[data-od-share-cta],a[href]"):null;if(!el)return;var href=el.getAttribute("href")||"";var isCta=el.hasAttribute("data-od-share-cta")||href.indexOf(C.appOrigin)===0;if(!isCta)return;try{if(href){var u=new URL(href,C.appOrigin);u.searchParams.set("od_ref_share",C.slug);u.searchParams.set("od_ref_work",C.workId);el.setAttribute("href",u.toString());}}catch(_){}send("element_clicked",{page:"share",area:"share_page",element:"make_one_like_this",share_id:C.slug,work_id:C.workId,hook_id:"share_remix",entry_id:uuid()});},true);}catch(_){}})();</script>`;
+}
+
+function injectShareTrackingIntoHtml(html: Buffer, snippet: string): Buffer {
+  const text = html.toString('utf8');
+  if (text.includes('data-od-tracking-v2="1"')) return html;
+  const bodyClose = text.lastIndexOf('</body>');
+  if (bodyClose !== -1) {
+    return Buffer.from(`${text.slice(0, bodyClose)}${snippet}${text.slice(bodyClose)}`, 'utf8');
+  }
+  return Buffer.from(`${text}${snippet}`, 'utf8');
 }
 
 export const GAME_RUNTIME_ANALYTICS_RELAY_PATH = '/t/events';
@@ -319,13 +426,29 @@ export function publicPreviewRoutes(
   service: {
     origin: string;
     readShare(slug: string, name: string): Promise<Buffer>;
-    readShareWithMeta?(slug: string, name: string): Promise<{ data: Buffer; projectId?: string }>;
+    getShareTrackingMeta?(slug: string): Promise<{ workId: string; ownerId: string } | null>;
   },
   appOrigin: string,
-  cloudTracking?: Pick<CloudTrackingHandle, 'trackWebShareView'>,
-  options?: { analyticsEndpoint?: string },
+  options?: {
+    cloudTracking?: CloudTrackingHandle;
+    rateLimiter?: WindowedRateLimiter;
+    trustProxyHops?: number;
+    analyticsEndpoint?: string;
+    shareTrackLimits?: {
+      perIpPerMin?: number;
+      perSlugPerMin?: number;
+      globalPerMin?: number;
+    };
+  },
+  legacyOptions?: { analyticsEndpoint?: string },
 ) {
+  const analyticsEndpoint = options?.analyticsEndpoint ?? legacyOptions?.analyticsEndpoint;
   const router = publicationRouter();
+  const shareRateLimiter = options?.rateLimiter ?? new WindowedRateLimiter();
+  const trustProxyHops = options?.trustProxyHops ?? 0;
+  const perIpLimit = options?.shareTrackLimits?.perIpPerMin ?? SHARE_TRACK_PER_IP_PER_MIN;
+  const perSlugLimit = options?.shareTrackLimits?.perSlugPerMin ?? SHARE_TRACK_PER_SLUG_PER_MIN;
+  const globalLimit = options?.shareTrackLimits?.globalPerMin ?? SHARE_TRACK_GLOBAL_PER_MIN;
   if (kind === 'game') router.use('*', gameRequestContext);
   router.use('*', async (c, next) => {
     c.header('Origin-Agent-Cluster', '?1');
@@ -335,6 +458,123 @@ export function publicPreviewRoutes(
     c.header('Referrer-Policy', 'no-referrer');
     await next();
   });
+
+  // Anonymous share-page Tracking v2 beacon scoped strictly to the valid published share slug.
+  router.options('/:slug/__od_track', (c) => {
+    c.header('Access-Control-Allow-Origin', '*');
+    c.header('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'content-type');
+    return c.body(null, 204);
+  });
+  router.post('/:slug/__od_track', bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+    c.header('Access-Control-Allow-Origin', '*');
+    const cloudTracking = options?.cloudTracking;
+    if (!cloudTracking || !cloudTracking.isEnabled()) {
+      return c.json({ ok: true, acceptedCount: 0, droppedCount: 0 }, 202);
+    }
+    const slug = c.req.param('slug');
+    const clientIp = resolveTrustedClientIp(c.req.raw.headers, {
+      trustProxyHops,
+      fallback: 'unknown',
+    });
+    const ipAllowed = await shareRateLimiter.allow('share-tracking-ip', clientIp, {
+      perKeyLimit: perIpLimit,
+    });
+    if (!ipAllowed) {
+      return c.json({ error: 'Rate limit exceeded' }, 429);
+    }
+    const slugAllowed = await shareRateLimiter.allow('share-tracking-slug', `${kind}:${slug}`, {
+      perKeyLimit: perSlugLimit,
+      globalLimit,
+    });
+    if (!slugAllowed) {
+      return c.json({ error: 'Rate limit exceeded' }, 429);
+    }
+    const meta = (await service.getShareTrackingMeta?.(slug)) ?? null;
+    if (!meta) return c.notFound();
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON payload' }, 400);
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return c.json({ error: 'Invalid tracking payload' }, 400);
+    }
+    const raw = payload as { device_id?: unknown; events?: unknown };
+    const rawEvents = Array.isArray(raw.events) ? raw.events.slice(0, 10) : [];
+    const sanitizedEvents: Array<Record<string, unknown>> = [];
+    for (const item of rawEvents) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const evt = item as Record<string, unknown>;
+      const eventName = typeof evt.event_name === 'string' ? evt.event_name : '';
+      if (!SHARE_TRACK_EVENTS.has(eventName)) continue;
+      const rawProps =
+        evt.properties && typeof evt.properties === 'object' && !Array.isArray(evt.properties)
+          ? ({ ...(evt.properties as Record<string, unknown>) })
+          : {};
+      // Server-stamped authoritative share fields so untrusted HTML cannot spoof cross-work events.
+      if (eventName === 'page_viewed') {
+        rawProps.page = 'share';
+        rawProps.share_id = slug;
+        rawProps.work_id = meta.workId;
+        rawProps.is_owner_view = false;
+      } else if (eventName === 'work_load_finished') {
+        rawProps.load_scene = 'share_page';
+        rawProps.share_id = slug;
+        rawProps.work_id = meta.workId;
+        rawProps.is_owner_view = false;
+      } else if (eventName === 'element_clicked') {
+        rawProps.page = 'share';
+        rawProps.area = 'share_page';
+        rawProps.share_id = slug;
+        rawProps.work_id = meta.workId;
+      }
+      sanitizedEvents.push({
+        ...evt,
+        emitter: 'client',
+        product: TRACKING_V2_PRODUCT,
+        schema_version: TRACKING_V2_SCHEMA_VERSION,
+        surface: 'cloud_web',
+        studio: kind,
+        work_type: kind,
+        properties: rawProps,
+      });
+    }
+    if (sanitizedEvents.length === 0) {
+      return c.json({ ok: true, acceptedCount: 0, droppedCount: rawEvents.length }, 202);
+    }
+    const geoHeaders: Record<string, string | undefined> = {
+      'cf-ipcountry': c.req.header('cf-ipcountry'),
+      'x-vercel-ip-country': c.req.header('x-vercel-ip-country'),
+      'cloudfront-viewer-country': c.req.header('cloudfront-viewer-country'),
+      'x-geo-country': c.req.header('x-geo-country'),
+      'x-country-code': c.req.header('x-country-code'),
+      'cf-region-code': c.req.header('cf-region-code'),
+      'cf-region': c.req.header('cf-region'),
+      'x-vercel-ip-country-region': c.req.header('x-vercel-ip-country-region'),
+      'cloudfront-viewer-country-region': c.req.header('cloudfront-viewer-country-region'),
+      'x-geo-region': c.req.header('x-geo-region'),
+      'x-region-code': c.req.header('x-region-code'),
+    };
+    const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
+    const resolvedHost = forwardedHost || c.req.header('host') || new URL(c.req.url).host;
+    const acceptedCount = cloudTracking.acceptBrowserBatch(
+      { device_id: raw.device_id, events: sanitizedEvents },
+      {
+        host: resolvedHost,
+        userAgent: c.req.header('user-agent') ?? null,
+        doNotTrack: c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1',
+        traceId: c.req.header('x-od-trace-id') ?? c.req.header('x-request-id') ?? null,
+        headers: geoHeaders,
+      },
+    );
+    return c.json(
+      { ok: true, acceptedCount, droppedCount: Math.max(0, rawEvents.length - acceptedCount) },
+      202,
+    );
+  });
+
   router.get('/:slug/*', async c => {
     const slug = c.req.param('slug');
     const prefix = '/share/' + kind + '/' + slug + '/';
@@ -345,24 +585,44 @@ export function publicPreviewRoutes(
       !part || part.startsWith('.') || /[\\:\x00-\x1f]/.test(part),
     )) throw new CloudError('INVALID_PATH', 'Invalid Motion preview path.');
     const name = kind === 'motion' ? relative || 'index.html' : normalizeGamePlayAssetPath(relative);
-    const loaded = service.readShareWithMeta
-      ? await service.readShareWithMeta(slug, name)
-      : { data: await service.readShare(slug, name) };
-    const { data, projectId } = loaded;
-    if (c.req.method === 'GET' && name === 'index.html') {
+    let data = await service.readShare(slug, name);
+    const assets = service.origin + prefix;
+    if (name === 'index.html' && options?.cloudTracking?.isEnabled() && typeof service.getShareTrackingMeta === 'function') {
+      let meta: { workId: string; ownerId: string } | null = null;
       try {
-        cloudTracking?.trackWebShareView({
-          publishTarget: kind,
-          shareId: slug,
-          projectId,
+        meta = await new Promise<{ workId: string; ownerId: string } | null>((resolve) => {
+          let settled = false;
+          const finish = (value: { workId: string; ownerId: string } | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+          };
+          const timer = setTimeout(() => finish(null), 150);
+          timer.unref?.();
+          Promise.resolve()
+            .then(() => service.getShareTrackingMeta?.(slug))
+            .then((resolved) => finish(resolved ?? null))
+            .catch(() => finish(null));
         });
       } catch {
-        // Public share telemetry must never disrupt share serving.
+        meta = null;
+      }
+      if (meta) {
+        data = injectShareTrackingIntoHtml(
+          data,
+          buildShareTrackingSnippet({
+            slug,
+            workId: meta.workId,
+            kind,
+            appOrigin,
+            trackUrl: `${assets}__od_track`,
+          }),
+        );
       }
     }
-    const assets = service.origin + prefix;
     const scopedScripts = kind === 'motion' ? assets : assets + ' ' + GAME_CDN_ORIGINS;
-    const analyticsConnect = kind === 'game' && options?.analyticsEndpoint ? ` ${options.analyticsEndpoint}` : '';
+    const analyticsConnect = kind === 'game' && analyticsEndpoint ? ` ${analyticsEndpoint}` : '';
     const csp = [
       kind === 'motion' ? 'sandbox allow-scripts' : 'sandbox allow-scripts allow-pointer-lock', "default-src 'none'",
       `script-src 'unsafe-inline' 'unsafe-eval' ${scopedScripts}`,

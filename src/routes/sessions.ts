@@ -4,6 +4,8 @@ import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { CatalogPort } from '../services/catalog-service.ts';
 import type { ExportService } from '../services/export-service.ts';
 import { createOrCloneProject, formatProjectCreationHttpResponse } from '../services/project-creation.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import type { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import { DEFAULT_SESSION_TITLE, type WorkspaceService } from '../services/workspace-service.ts';
 import { assertAuthAccess } from '../studio/context.ts';
 import { artifactViewers, creationModes } from '../../shared/session.ts';
@@ -13,6 +15,8 @@ export interface SessionsRouterDeps {
   readonly workspace: WorkspaceService;
   readonly catalog?: Pick<CatalogPort, 'getTemplate' | 'cloneTemplateToProject'>;
   readonly exports?: Pick<ExportService, 'listProjectExports'>;
+  readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly resolveAuth?: (c: Context<{ Variables: ProductRouteVariables }>) => AuthContext | Promise<AuthContext>;
 }
 
@@ -215,7 +219,12 @@ export function createSessionsRouter(deps: SessionsRouterDeps): Hono<{ Variables
     const title = explicitTitle ?? sessionFallbackTitle;
 
     const result = await createOrCloneProject(
-      { workspace: deps.workspace, catalog: deps.catalog },
+      {
+        workspace: deps.workspace,
+        catalog: deps.catalog,
+        cloudTracking: deps.cloudTracking,
+        workUsableMilestones: deps.workUsableMilestones,
+      },
       auth,
       {
         sessionId,

@@ -39,6 +39,7 @@ export const workspaces = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     slug: varchar('slug', { length: 100 }).notNull().unique(),
     externalWorkspaceId: varchar('external_workspace_id', { length: 128 }).unique(),
+    workspaceType: varchar('workspace_type', { length: 16 }).notNull().default('personal'),
     name: varchar('name', { length: 120 }).notNull(),
     ownerUserId: uuid('owner_user_id')
       .notNull()

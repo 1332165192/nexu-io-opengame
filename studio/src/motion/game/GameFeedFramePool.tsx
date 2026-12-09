@@ -17,6 +17,8 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { warmExternalGameOrigins } from './externalPlayableGames';
 import { postGameAudioState, type GameAudioPref } from './gameAudioPref';
+import { trackV2WorkLoadFinished } from '../trackingV2';
+import { generateRandomUuid } from '../../../../tracking/v2/contract.ts';
 import {
   coverUrl,
   fetchGameLoadStatus,
@@ -54,6 +56,7 @@ export interface GameFeedFramePoolProps {
   audioPref: GameAudioPref;
   reloadEpochById: Record<string, number>;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
+  loadScene?: 'gallery' | 'random_trial' | 'studio_preview';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
   bridgeToken?: string;
   onActiveFrameLoad?: () => void;
@@ -226,6 +229,7 @@ interface GameFeedWarmSlotProps {
   audioPref: GameAudioPref;
   reloadEpoch: number;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
+  loadScene?: 'gallery' | 'random_trial' | 'studio_preview';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
   bridgeToken?: string;
   onActiveFrameLoad?: () => void;
@@ -244,6 +248,7 @@ function GameFeedWarmSlot({
   audioPref,
   reloadEpoch,
   viewportOverride,
+  loadScene,
   activeIframeRef,
   bridgeToken,
   onActiveFrameLoad,
@@ -436,14 +441,102 @@ function GameFeedWarmSlot({
     onLoadedChange?.(game.id, frameLoaded);
   }, [frameLoaded, game.id, onLoadedChange]);
 
+  const v2LoadStateRef = useRef<{
+    attempt: string;
+    loadId: string;
+    startedAt: number;
+    settled: boolean;
+    workId: string;
+    loadScene: 'gallery' | 'random_trial' | 'studio_preview';
+    isOwnerView: boolean;
+  } | null>(null);
+
   useEffect(() => {
     if (!isActive) return;
+    const resolvedScene: 'gallery' | 'random_trial' | 'studio_preview' =
+      loadScene ?? (game.source === 'mine' ? 'studio_preview' : 'gallery');
+    const state = {
+      attempt: attemptIdentity,
+      loadId: generateRandomUuid(),
+      startedAt: Date.now(),
+      settled: false,
+      workId: game.id,
+      loadScene: resolvedScene,
+      isOwnerView: game.source === 'mine',
+    };
+    v2LoadStateRef.current = state;
+    return () => {
+      if (!state.settled) {
+        state.settled = true;
+        trackV2WorkLoadFinished(
+          {
+            load_id: state.loadId,
+            work_id: state.workId,
+            load_scene: state.loadScene,
+            is_owner_view: state.isOwnerView,
+            outcome: 'cancelled',
+            duration_ms: Math.max(0, Date.now() - state.startedAt),
+          },
+          { studio: 'game', workType: 'game', traceId: state.loadId },
+        );
+      }
+      if (v2LoadStateRef.current === state) {
+        v2LoadStateRef.current = null;
+      }
+    };
+  }, [attemptIdentity, game.id, game.source, isActive, loadScene]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const loadState = v2LoadStateRef.current;
     if (frameLoaded) {
       onPlayOutcome?.(game, 'success', attemptIdentity);
+      if (loadState && loadState.attempt === attemptIdentity && !loadState.settled) {
+        loadState.settled = true;
+        trackV2WorkLoadFinished(
+          {
+            load_id: loadState.loadId,
+            work_id: loadState.workId,
+            load_scene: loadState.loadScene,
+            is_owner_view: loadState.isOwnerView,
+            outcome: 'success',
+            duration_ms: Math.max(0, Date.now() - loadState.startedAt),
+          },
+          { studio: 'game', workType: 'game', traceId: loadState.loadId },
+        );
+      }
     } else if (isFailed) {
       onPlayOutcome?.(game, 'failure', attemptIdentity);
+      if (loadState && loadState.attempt === attemptIdentity && !loadState.settled) {
+        loadState.settled = true;
+        const failureCode =
+          activeLoadStatus?.phase === 'failed'
+            ? ('network_error' as const)
+            : stalled
+              ? ('timeout' as const)
+              : ('runtime_error' as const);
+        const failureCategory =
+          failureCode === 'network_error'
+            ? ('upstream' as const)
+            : failureCode === 'timeout'
+              ? ('infra' as const)
+              : ('product' as const);
+        trackV2WorkLoadFinished(
+          {
+            load_id: loadState.loadId,
+            work_id: loadState.workId,
+            load_scene: loadState.loadScene,
+            is_owner_view: loadState.isOwnerView,
+            outcome: 'failure',
+            failure_code: failureCode,
+            failure_category: failureCategory,
+            duration_ms: Math.max(0, Date.now() - loadState.startedAt),
+          },
+          { studio: 'game', workType: 'game', traceId: loadState.loadId },
+        );
+      }
     }
-  }, [attemptIdentity, frameLoaded, game, isActive, isFailed, onPlayOutcome]);
+  }, [activeLoadStatus?.phase, attemptIdentity, frameLoaded, game, isActive, isFailed, onPlayOutcome, stalled]);
 
   useEffect(() => {
     onDownloadBusyChange?.(game.id, isDownloadingBundle);
@@ -839,6 +932,7 @@ export function GameFeedFramePool({
   audioPref,
   reloadEpochById,
   viewportOverride,
+  loadScene,
   activeIframeRef,
   bridgeToken,
   onActiveFrameLoad,
@@ -1011,6 +1105,7 @@ export function GameFeedFramePool({
           audioPref={audioPref}
           reloadEpoch={reloadEpochById[slot.game.id] ?? 0}
           viewportOverride={viewportOverride}
+          loadScene={loadScene}
           activeIframeRef={activeIframeRef}
           bridgeToken={bridgeToken}
           onActiveFrameLoad={slot.role === 'active' ? onActiveFrameLoad : undefined}

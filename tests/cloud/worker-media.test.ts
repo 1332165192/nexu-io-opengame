@@ -1014,7 +1014,7 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
     }
   });
 
-  it('forwards persisted entrySurface, modelProvider, modelId, destination, and hostContext from job inputPayload to cloudTracking.trackMediaGenerationResult', async () => {
+  it('forwards persisted modelProvider, modelId, caller, clientApp, and work_id from job inputPayload to cloudTracking.trackGenerationFinished', async () => {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-gen-track-'));
     try {
       const storage = new InMemoryStorage();
@@ -1022,10 +1022,12 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
         create: { width: 16, height: 16, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 1 } },
       }).png().toBuffer();
 
-      const trackedResults: Array<Record<string, unknown>> = [];
+      const trackedResults: Array<{ actor: Record<string, unknown>; props: Record<string, unknown> }> = [];
       const cloudTracking = {
-        trackMediaGenerationResult: (params: Record<string, unknown>) => {
-          trackedResults.push(params);
+        isEnabled: () => true,
+        trackGenerationFinished: (actor: Record<string, unknown>, props: Record<string, unknown>) => {
+          trackedResults.push({ actor, props });
+          return true;
         },
       } as unknown as import('../../src/cloud-tracking.ts').CloudTrackingHandle;
 
@@ -1087,29 +1089,25 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
         );
       };
 
-      const codexHost = {
-        host_agent: 'codex',
-        host_agent_source: 'mcp_client_info',
-        mcp_client_name: 'codex-mcp-client',
-        mcp_client_version: '0.1.0',
-      };
       await runWithPayload(JID_A, PID_A, {
         modality: 'image',
         mode: 'text-to-image',
         modelProvider: 'opendesign',
         modelId: 'google/nano-banana-pro',
-        entrySurface: 'mcp_assets_use',
-        hostContext: codexHost,
+        caller: 'external_client',
+        clientApp: 'codex',
+        externalWorkspaceId: 'ws_ext_worker_1',
         prompt: 'pixel knight',
         parameters: {},
         assetName: 'Knight',
         appUserId: 'amr_user_worker_1',
       });
-      // Legacy queued job without entrySurface/modelProvider/hostContext falls back safely.
+      // Legacy queued job without modelProvider/caller falls back safely.
       await runWithPayload(JID_B, null, {
         modality: 'image',
         mode: 'text-to-image',
         modelId: 'mock-image-1',
+        externalWorkspaceId: 'ws_ext_worker_1',
         prompt: 'legacy sunrise',
         parameters: {},
         assetName: 'Legacy',
@@ -1117,22 +1115,23 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
       });
 
       assert.equal(trackedResults.length, 2);
-      assert.equal(trackedResults[0]?.jobId, JID_A);
-      assert.equal(trackedResults[0]?.entrySurface, 'mcp_assets_use');
-      assert.equal(trackedResults[0]?.destination, 'project');
-      assert.equal(trackedResults[0]?.modelProvider, 'opendesign');
-      assert.equal(trackedResults[0]?.modelId, 'google/nano-banana-pro');
-      assert.equal(trackedResults[0]?.generationMode, 'text-to-image');
-      assert.equal(trackedResults[0]?.attemptKind, 'initial');
-      assert.deepEqual(trackedResults[0]?.hostContext, codexHost);
-      assert.equal(typeof trackedResults[0]?.durationMs, 'number');
+      assert.equal(trackedResults[0]?.props.generation_id, JID_A);
+      assert.equal(trackedResults[0]?.props.work_id, PID_A);
+      assert.equal(trackedResults[0]?.props.model_provider, 'opendesign');
+      assert.equal(trackedResults[0]?.props.model_id, 'google/nano-banana-pro');
+      assert.equal(trackedResults[0]?.props.caller, 'external_client');
+      assert.equal(trackedResults[0]?.props.client_app, 'codex');
+      assert.equal(trackedResults[0]?.props.attempt_no, 1);
+      assert.equal(trackedResults[0]?.props.outcome, 'success');
+      assert.equal(trackedResults[0]?.actor.surface, 'external_mcp');
+      assert.equal(typeof trackedResults[0]?.props.duration_ms, 'number');
 
-      assert.equal(trackedResults[1]?.jobId, JID_B);
-      assert.equal(trackedResults[1]?.entrySurface, 'unknown');
-      assert.equal(trackedResults[1]?.destination, 'library');
-      assert.equal(trackedResults[1]?.modelProvider, 'opendesign');
-      assert.equal(trackedResults[1]?.modelId, 'mock-image-1');
-      assert.equal(trackedResults[1]?.hostContext, undefined);
+      assert.equal(trackedResults[1]?.props.generation_id, JID_B);
+      assert.equal(trackedResults[1]?.props.work_id, undefined);
+      assert.equal(trackedResults[1]?.props.model_provider, 'opendesign_gateway');
+      assert.equal(trackedResults[1]?.props.model_id, 'mock-image-1');
+      assert.equal(trackedResults[1]?.props.caller, 'user');
+      assert.equal(trackedResults[1]?.actor.surface, 'cloud_web');
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });
     }

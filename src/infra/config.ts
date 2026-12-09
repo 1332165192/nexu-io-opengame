@@ -13,6 +13,8 @@ import {
   parseTracertEndpoint,
   parseTracertSpmA,
 } from '../../shared/tracking-runtime-config.ts';
+import { resolveTrackingEnvironmentGate } from '../../tracking/v2/ingest-helpers.ts';
+import { cloudTrackingLockReason } from '../cloud-tracking.ts';
 
 const booleanEnv = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -172,6 +174,18 @@ const rawConfigSchema = z.object({
   APP_TRACERT_SPM_A: optionalNonEmptyString,
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
 
+  // OpenDesign Tracking v2 governance & environment leak gates
+  APP_TRACKING_ENV: optionalNonEmptyString,
+  APP_TRACKING_PROD_HOSTS: optionalNonEmptyString,
+  APP_TRACKING_TEST_RUN_ID: optionalNonEmptyString,
+  APP_TRACKING_COLD_ARCHIVE_ENABLED: booleanEnv.default(false),
+  APP_TRACKING_INTERNAL_ACCOUNTS: optionalNonEmptyString,
+  APP_TRACKING_INTERNAL_DEVICES: optionalNonEmptyString,
+  APP_TRACKING_INTERNAL_EMAIL_DOMAINS: optionalNonEmptyString,
+  APP_COMMIT: optionalNonEmptyString,
+  APP_TRACKING_PROD_API_KEY: optionalNonEmptyString,
+  APP_TRACKING_NONPROD_API_KEY: optionalNonEmptyString,
+
   // Public game runtime analytics relay (same-origin /t/events proxy on share host; empty = disabled)
   GAME_RUNTIME_TRACERT_SPM_A: optionalNonEmptyString,
   GAME_RUNTIME_TRACERT_ENDPOINT: optionalNonEmptyString,
@@ -283,6 +297,27 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(
       'INVALID_CONFIG: APP_TRACERT_ENDPOINT must be an HTTPS URL, loopback HTTP URL, or same-origin path without query/hash.',
     );
+  }
+
+  // Tracking v2 Gate 1 & Gate 2: strict 3-state env, container fail-fast, key isolation.
+  const runtimeVars = new RuntimeEnv(env);
+  const trackingFlag = (runtimeVars.get('trackingEnabled') ?? '').toLowerCase();
+  const posthogToken = runtimeVars.get('posthogToken') || runtimeVars.get('posthogKey') || '';
+  const trackingLockedOff = cloudTrackingLockReason(env) !== null;
+  const hasTrackingSink =
+    !trackingLockedOff &&
+    (Boolean(config.APP_TRACERT_SPM_A) ||
+      ((trackingFlag === '1' || trackingFlag === 'true') && Boolean(posthogToken)));
+  const envGate = resolveTrackingEnvironmentGate({
+    rawTrackingEnv: config.APP_TRACKING_ENV ?? runtimeVars.raw('trackingEnv'),
+    nodeEnv: config.NODE_ENV,
+    hasAnySinkConfigured: hasTrackingSink,
+    activeApiKey: posthogToken || undefined,
+    prodApiKey: config.APP_TRACKING_PROD_API_KEY,
+    nonProdApiKey: config.APP_TRACKING_NONPROD_API_KEY,
+  });
+  if (envGate.startupError) {
+    throw new Error(`INVALID_CONFIG: ${envGate.startupError}`);
   }
 
   if (config.GAME_RUNTIME_TRACERT_SPM_A) {
