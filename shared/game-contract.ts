@@ -34,6 +34,14 @@ export const gameGenreLabels: Record<GameGenre, string> = {
 
 /** Lifecycle of a game project. Only `published` games appear in Explore. */
 export type GameStatus = 'draft' | 'building' | 'ready' | 'published' | 'failed';
+/**
+ * Whether the playable source of a game was actually played by the Agent (OPEND-6489).
+ * `verified`: played in the sandbox or local headless browser; `unverified_env`: the host could not run it;
+ * `unverified_missing`: no report for the current source; `exempt`: built by an external client that cannot playtest.
+ */
+export type GameSelfTestOutcome = 'verified' | 'unverified_env' | 'unverified_missing' | 'exempt';
+/** At most this many playtest screenshots are kept per game, as project-relative paths under `assets/`. */
+export const GAMEPLAY_SCREENSHOTS_MAX = 3;
 /** Whether a game workspace contains directly editable source files or a pre-compiled engine bundle (e.g. Cocos Creator). */
 export type GameEditableKind = 'source' | 'compiled-bundle';
 

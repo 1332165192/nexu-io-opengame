@@ -866,6 +866,7 @@ export async function distributionFiles(profile: string, include: (file: string)
   files.push('skills/openmotion-game/cinematic-scene-rendering/assets/canister.glb',
     'skills/openmotion-game/cinematic-scene-rendering/web/index.html');
   for (const skill of [...packagedSkills, ...opendesignKernelSkills]) await walk('skills/' + skill, /\.(?:md|mjs|ts|py|json|ya?ml)$/);
+  await walk('skills-v2', /\.md$/);
   await walk('studio/build', /\.(?:html|js|css|json|svg|png|jpg|webp|woff2?|ttf|txt)$|^(?:draco_decoder|basis_transcoder)-[\w-]+\.wasm$/);
   await walk('studio/public', /\.(?:html|js|css|json|svg|png|jpg|webp|woff2?|ttf|txt)$/);
   // A lightweight application must not require optional showcase bytes that its

@@ -48,6 +48,7 @@ export const RUNTIME_DIRECTORIES = [
   'tracking',
   'scripts',
   'skills',
+  'skills-v2',
   'library',
   'web',
   'templates',

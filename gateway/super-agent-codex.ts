@@ -617,9 +617,10 @@ function checkTargetPathAllowed(
     allowedRoots: string[][];
     protectedRoots: string[][];
     blockedRepoRoots: string[] | null;
+    readonlySkillRoots: string[][];
     homeDir: string;
   },
-  options: { allowSystemBinary?: boolean } = {},
+  options: { allowSystemBinary?: boolean; allowReadonlySkills?: boolean } = {},
 ): CodexAutoApprovalDecision {
   const trimmed = rawTarget.trim().replace(/^['"]|['"]$/g, '');
   if (!trimmed) return { allowed: true };
@@ -660,6 +661,15 @@ function checkTargetPathAllowed(
     if (candidateVariants.some(c => protectedVariants.some(r => isSameOrSubpath(c, r)))) {
       return { allowed: false, reason: `Blocked access to protected workspace path "${path.basename(resolvedTarget)}".` };
     }
+  }
+
+  if (
+    options.allowReadonlySkills
+    && state.readonlySkillRoots.some(rootVariants =>
+      candidateVariants.some(c => rootVariants.some(r => isSameOrSubpath(c, r))),
+    )
+  ) {
+    return { allowed: true };
   }
 
   if (state.blockedRepoRoots) {
@@ -704,6 +714,7 @@ function inspectShellCommandText(
     allowedRoots: string[][];
     protectedRoots: string[][];
     blockedRepoRoots: string[] | null;
+    readonlySkillRoots: string[][];
     homeDir: string;
   },
 ): CodexAutoApprovalDecision {
@@ -733,7 +744,11 @@ function inspectShellCommandText(
   // Check file:// URIs.
   const fileUriRe = /\bfile:\/\/[^\s'"`<>|;&)]+/gi;
   for (const match of withoutWebUrls.matchAll(fileUriRe)) {
-    const verdict = checkTargetPathAllowed(match[0], baseDir, state);
+    const prefixContext = withoutWebUrls.slice(Math.max(0, (match.index ?? 0) - 24), match.index ?? 0);
+    const looksLikeWriteTarget = WRITE_TARGET_CONTEXT_RE.test(prefixContext);
+    const verdict = checkTargetPathAllowed(match[0], baseDir, state, {
+      allowReadonlySkills: !looksLikeWriteTarget,
+    });
     if (!verdict.allowed) return verdict;
   }
 
@@ -761,6 +776,7 @@ function inspectShellCommandText(
     const looksLikeWriteTarget = WRITE_TARGET_CONTEXT_RE.test(prefixContext);
     const verdict = checkTargetPathAllowed(token, baseDir, state, {
       allowSystemBinary: !looksLikeWriteTarget,
+      allowReadonlySkills: !looksLikeWriteTarget,
     });
     if (!verdict.allowed) return verdict;
   }
@@ -817,7 +833,10 @@ export function evaluateCodexAutoApproval(
     repoRootVariants && explicitWorkingDirVariants?.some(w => repoRootVariants.some(r => isSameOrSubpath(w, r))),
   );
   const blockedRepoRoots = workingInsideRepo ? null : repoRootVariants;
-  const state = { allowedRoots, protectedRoots, blockedRepoRoots, homeDir };
+  const readonlySkillRoots: string[][] = context.repoRoot?.trim()
+    ? [normalizePathVariants(path.join(context.repoRoot.trim(), 'skills-v2'))]
+    : [];
+  const state = { allowedRoots, protectedRoots, blockedRepoRoots, readonlySkillRoots, homeDir };
 
   const defaultBaseDir = context.explicitWorkingDir || context.chatWorkDir;
   let effectiveCwd = defaultBaseDir;
@@ -834,11 +853,13 @@ export function evaluateCodexAutoApproval(
   // Validate any additional filesystem permissions requested by Codex.
   const extraFs = (params.additionalPermissions as { fileSystem?: Record<string, unknown> } | null | undefined)?.fileSystem;
   if (extraFs && typeof extraFs === 'object') {
-    const requestedPaths: string[] = [];
+    const requestedPaths: Array<{ path: string; readonlyAllowed: boolean }> = [];
     for (const field of ['read', 'write'] as const) {
       if (Array.isArray(extraFs[field])) {
         for (const p of extraFs[field] as unknown[]) {
-          if (typeof p === 'string' && p.trim()) requestedPaths.push(p.trim());
+          if (typeof p === 'string' && p.trim()) {
+            requestedPaths.push({ path: p.trim(), readonlyAllowed: kind === 'command' && field === 'read' });
+          }
         }
       }
     }
@@ -846,12 +867,17 @@ export function evaluateCodexAutoApproval(
       for (const entry of extraFs.entries as unknown[]) {
         if (entry && typeof entry === 'object' && typeof (entry as { path?: unknown }).path === 'string') {
           const p = (entry as { path: string }).path.trim();
-          if (p) requestedPaths.push(p);
+          const mode = (entry as { access?: unknown; mode?: unknown }).access ?? (entry as { mode?: unknown }).mode;
+          if (p) {
+            requestedPaths.push({ path: p, readonlyAllowed: kind === 'command' && mode === 'read' });
+          }
         }
       }
     }
-    for (const reqPath of requestedPaths) {
-      const verdict = checkTargetPathAllowed(reqPath, effectiveCwd, state);
+    for (const req of requestedPaths) {
+      const verdict = checkTargetPathAllowed(req.path, effectiveCwd, state, {
+        allowReadonlySkills: req.readonlyAllowed,
+      });
       if (!verdict.allowed) {
         return { allowed: false, reason: `Additional filesystem permission rejected: ${verdict.reason}` };
       }
@@ -906,8 +932,11 @@ export function evaluateCodexAutoApproval(
     for (const action of params.commandActions) {
       if (action && typeof action === 'object' && typeof (action as { path?: unknown }).path === 'string') {
         const actionPath = (action as { path: string }).path.trim();
+        const actionType = (action as { type?: unknown }).type;
         if (actionPath) {
-          const verdict = checkTargetPathAllowed(actionPath, effectiveCwd, state);
+          const verdict = checkTargetPathAllowed(actionPath, effectiveCwd, state, {
+            allowReadonlySkills: actionType === 'read' || actionType === 'listFiles' || actionType === 'search',
+          });
           if (!verdict.allowed) return verdict;
         }
       }

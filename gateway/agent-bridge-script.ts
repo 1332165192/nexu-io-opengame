@@ -547,6 +547,9 @@ function checkTargetPathAllowed(rawTarget, baseDir, state, options = {}) {
       return { allowed: false, reason: \`Blocked access to protected workspace path "\${path.basename(resolvedTarget)}".\` };
     }
   }
+  if (options.allowReadonlySkills && state.readonlySkillRoots?.some(rootVariants => candidateVariants.some(c => rootVariants.some(r => isSameOrSubpath(c, r))))) {
+    return { allowed: true };
+  }
   if (state.blockedRepoRoots) {
     if (candidateVariants.some(c => state.blockedRepoRoots.some(r => isSameOrSubpath(c, r)))) {
       return { allowed: false, reason: 'Blocked access to OpenMotion source repository internals.' };
@@ -613,7 +616,7 @@ function inspectShellCommandText(command, baseDir, state) {
     }
     const prefixContext = withoutWebUrls.slice(Math.max(0, (match.index ?? 0) - 24), match.index ?? 0);
     const looksLikeWriteTarget = WRITE_TARGET_CONTEXT_RE.test(prefixContext);
-    const verdict = checkTargetPathAllowed(token, baseDir, state, { allowSystemBinary: !looksLikeWriteTarget });
+    const verdict = checkTargetPathAllowed(token, baseDir, state, { allowSystemBinary: !looksLikeWriteTarget, allowReadonlySkills: !looksLikeWriteTarget });
     if (!verdict.allowed) return verdict;
   }
   const traversalRe = /(?:^|[\\s'"\`=(:<>,;|&\\n])((?:\\.\\.[\\\\/])+[^\\s'"\`<>|;&),]*|\\.\\.(?=$|[\\s'"\`<>|;&),]))/g;
@@ -642,7 +645,8 @@ function evaluateCodexAutoApproval(kind, rawParams, context) {
   ];
   const workingInsideRepo = Boolean(repoRootVariants && explicitWorkingDirVariants?.some(w => repoRootVariants.some(r => isSameOrSubpath(w, r))));
   const blockedRepoRoots = workingInsideRepo ? null : repoRootVariants;
-  const state = { allowedRoots, protectedRoots, blockedRepoRoots, homeDir };
+  const readonlySkillRoots = context.repoRoot?.trim() ? [normalizePathVariants(path.join(context.repoRoot.trim(), 'skills-v2'))] : [];
+  const state = { allowedRoots, protectedRoots, blockedRepoRoots, readonlySkillRoots, homeDir };
 
   const defaultBaseDir = context.explicitWorkingDir || context.chatWorkDir;
   let effectiveCwd = defaultBaseDir;
@@ -704,7 +708,9 @@ function evaluateCodexAutoApproval(kind, rawParams, context) {
   if (Array.isArray(params.commandActions)) {
     for (const action of params.commandActions) {
       if (action && typeof action === 'object' && typeof action.path === 'string' && action.path.trim()) {
-        const verdict = checkTargetPathAllowed(action.path.trim(), effectiveCwd, state);
+        const verdict = checkTargetPathAllowed(action.path.trim(), effectiveCwd, state, {
+          allowReadonlySkills: action.type === 'read' || action.type === 'listFiles' || action.type === 'search',
+        });
         if (!verdict.allowed) return verdict;
       }
     }

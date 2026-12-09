@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { CLAUDE_SUPER_AGENT_INSTRUCTIONS, SUPER_AGENT_INSTRUCTIONS } from '../gateway/super-agent.ts';
 import { getWorkflow, markdownHrefs, readWorkflowResource, workflowDocumentAliases, workflowReferences } from '../shared/workflow.ts';
 
 test('legacy video Skill paths resolve through aliases without leaving stale copies on disk', async () => {
@@ -612,22 +613,17 @@ test('openmotion-game prioritizes multimodal discovery, 3-view->3D slot, and man
   assert.doesNotMatch(gameAssetInstructions, /1–2 focal images/);
   assert.match(gameAssetInstructions, /startsWith\("\/"\)/);
 
-  const superAgentSource = await readFile(new URL('../gateway/super-agent.ts', import.meta.url), 'utf8');
-  const codexStart = superAgentSource.indexOf('export const SUPER_AGENT_INSTRUCTIONS =');
-  const claudeStart = superAgentSource.indexOf('export const CLAUDE_SUPER_AGENT_INSTRUCTIONS =');
-  assert.ok(codexStart >= 0 && claudeStart > codexStart, 'both Super Agent instruction constants must exist');
-  const codexPrompt = superAgentSource.slice(codexStart, claudeStart);
-  const claudePrompt = superAgentSource.slice(claudeStart);
-  for (const [label, prompt] of [['Codex', codexPrompt], ['Claude', claudePrompt]] as const) {
+  for (const [label, prompt] of [['Codex', SUPER_AGENT_INSTRUCTIONS], ['Claude', CLAUDE_SUPER_AGENT_INSTRUCTIONS]] as const) {
     assert.doesNotMatch(prompt, /no extra cosmetic rewrite\/playtest loops/, `${label} must not carry V1 polish ban`);
     assert.doesNotMatch(prompt, /visuals may stay lightweight/, `${label} must not contradict playable-ad visual guidance`);
     assert.match(prompt, /allow at most 1 focused visual\/cohesion\/onboarding polish pass/, `${label} must align with V2 polish pass`);
-    assert.match(prompt, /without startsWith\('\/'\) guards/, `${label} must align with cloud-publish asset loading guard`);
-    assert.match(prompt, /\$\{gameIntentPrecedenceInstructions\}/, `${label} must keep PR #246 intent precedence`);
-    assert.match(prompt, /\$\{wechatPublishInstructions\}/, `${label} must keep PR #246 WeChat publish contract`);
-    assert.match(prompt, /\$\{gameSdkAndPlaygamaInstructions\}/, `${label} must route OpenDesignGameSDK and Playgama workflows`);
+    assert.match(prompt, /without `startsWith\('\/'\)` guards|without startsWith\('\/'\) guards/, `${label} must align with cloud-publish asset loading guard`);
+    assert.match(prompt, /Treat UI composer selections .* as neutral metadata, never hard overrides/, `${label} must keep PR #246 intent precedence`);
+    assert.match(prompt, /Publish → WeChat Mini Game panel/, `${label} must keep PR #246 WeChat publish contract`);
+    assert.match(prompt, /<business_instructions>[\s\S]*<\/business_instructions>/, `${label} must wrap L1 in <business_instructions>`);
+    assert.match(prompt, /<host_environment>[\s\S]*<\/host_environment>/, `${label} must wrap L2 in <host_environment>`);
+    assert.match(prompt, /<available_skills>[\s\S]*<skill name="game"[\s\S]*<skill name="publish"[\s\S]*<\/available_skills>/, `${label} must index Tier-1 skills in <available_skills>`);
   }
-  assert.match(superAgentSource, /const gameSdkAndPlaygamaInstructions =[\s\S]*id="game\/sdk"[\s\S]*id="game\/playgama"/);
 
   const gameSdk = await getWorkflow('sdk', 'game');
   assert.match(gameSdk.content, /window\.OpenDesignGameSDK/);

@@ -16,6 +16,7 @@ import { rankSearchResults } from './shared/fuzzy-search.ts';
 import { gameProjectsFor, queryGameCommunityFeed } from './game-projects.ts';
 import type { CommunityFeedQuery } from './shared/game-community-feed.ts';
 import { assetManage } from './gateway/capability-center.ts';
+import { isSkillV2Id, loadSkillsV2Entries, readSkillV2Document } from './gateway/super-agent-instructions.ts';
 import { opendesignStartSkillByDomain, phase1WorkflowNames, readWorkflowResource, workflowRegistry } from './shared/workflow.ts';
 
 export type CatalogQueryInput = {
@@ -302,6 +303,25 @@ export async function dispatchCatalogQuery(
     }
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for skills get', 'id', 'missing');
+      if (isSkillV2Id(id)) {
+        const doc = await readSkillV2Document(id, referencePath);
+        return {
+          kind: 'skill',
+          tier: 1,
+          id: doc.id,
+          path: doc.path,
+          ...(doc.referencePath ? { referencePath: doc.referencePath } : {}),
+          description: doc.description,
+          content: doc.content,
+          skill: {
+            id: doc.id,
+            name: doc.id,
+            description: doc.description,
+            path: doc.path,
+            content: doc.content,
+          },
+        };
+      }
       if (studio !== 'motion' && studio !== 'game') {
         const catalog = designCatalog();
         const designDetail = catalog.skill(id);
@@ -338,6 +358,9 @@ export async function dispatchCatalogQuery(
     const designPage = sliceCatalogItems(designSkills, limit, cursor);
     return {
       kind: 'skills',
+      core: loadSkillsV2Entries()
+        .filter(item => matchesQuery([item.name, item.description, item.path], query))
+        .map(item => ({ id: item.name, name: item.name, tier: 1 as const, description: item.description, path: item.path })),
       ...(motionIndex ? { motion: motionIndex } : {}),
       design: designPage.items,
       designTotal: designPage.total,
