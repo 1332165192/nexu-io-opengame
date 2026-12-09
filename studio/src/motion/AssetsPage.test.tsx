@@ -1624,6 +1624,11 @@ it('uploads a local file directly from inside the unified AssetPicker modal and 
   await click('References'); await flush();
   const picker = document.querySelector<HTMLElement>('.om-asset-picker')!;
   expect(picker.querySelector('.om-picker-upload-tile')).not.toBeNull();
+  expect(picker.querySelector('.om-asset-picker-toolbar')).toBeNull();
+  const sourceLabels = [...picker.querySelectorAll('[aria-label="Source"] .om-picker-segment-btn')].map(el => el.textContent);
+  expect(sourceLabels).toEqual(['All', 'Generated', 'Uploaded']);
+  const sortLabels = [...picker.querySelectorAll('[aria-label="Sort"] .om-picker-segment-btn')].map(el => el.textContent);
+  expect(sortLabels).toEqual(['Descending', 'Ascending']);
   const uploaded = { ...fixture('picked-local'), name: 'Studio Ref' };
   vi.mocked(uploadLibraryAsset).mockResolvedValueOnce(uploaded);
   const pickerInput = picker.querySelector<HTMLInputElement>('input[data-picker-upload="true"]')!;

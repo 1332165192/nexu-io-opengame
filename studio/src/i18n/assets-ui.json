@@ -475,7 +475,11 @@
     "Try Case 1 · Bullet Time": "试拍案例 1 · 子弹时间",
     "Try Case 2 · Liquid VFX": "试拍案例 2 · 液态爆破",
     "Try Case 3 · FPV Drift": "试拍案例 3 · 夜景漂移",
-    "Try": "试拍"
+    "Try": "试拍",
+    "Generated": "生成",
+    "Uploaded": "上传",
+    "Descending": "倒序",
+    "Ascending": "顺序"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -622,7 +626,11 @@
     "Try Case 1 · Bullet Time": "事例 1 を試す · バレットタイム",
     "Try Case 2 · Liquid VFX": "事例 2 を試す · リキッド VFX",
     "Try Case 3 · FPV Drift": "事例 3 を試す · FPV ドリフト",
-    "Try": "試す"
+    "Try": "試す",
+    "Generated": "生成",
+    "Uploaded": "アップロード",
+    "Descending": "降順",
+    "Ascending": "昇順"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -769,7 +777,11 @@
     "Try Case 1 · Bullet Time": "사례 1 체험 · 불릿 타임",
     "Try Case 2 · Liquid VFX": "사례 2 체험 · 리퀴드 VFX",
     "Try Case 3 · FPV Drift": "사례 3 체험 · FPV 드리프트",
-    "Try": "체험"
+    "Try": "체험",
+    "Generated": "생성",
+    "Uploaded": "업로드",
+    "Descending": "내림차순",
+    "Ascending": "오름차순"
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -916,7 +928,11 @@
     "Try Case 1 · Bullet Time": "Beispiel 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Beispiel 2 · Liquid VFX",
     "Try Case 3 · FPV Drift": "Beispiel 3 · FPV Drift",
-    "Try": "Testen"
+    "Try": "Testen",
+    "Generated": "Erstellt",
+    "Uploaded": "Hochgeladen",
+    "Descending": "Absteigend",
+    "Ascending": "Aufsteigend"
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -1063,7 +1079,11 @@
     "Try Case 1 · Bullet Time": "Essayer Cas 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Essayer Cas 2 · Effet Liquide",
     "Try Case 3 · FPV Drift": "Essayer Cas 3 · Drift FPV",
-    "Try": "Essayer"
+    "Try": "Essayer",
+    "Generated": "Généré",
+    "Uploaded": "Importé",
+    "Descending": "Décroissant",
+    "Ascending": "Croissant"
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -1210,7 +1230,11 @@
     "Try Case 1 · Bullet Time": "Пример 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Пример 2 · Жидкий VFX",
     "Try Case 3 · FPV Drift": "Пример 3 · FPV-дрифт",
-    "Try": "Пробовать"
+    "Try": "Пробовать",
+    "Generated": "Создано",
+    "Uploaded": "Загружено",
+    "Descending": "По убыванию",
+    "Ascending": "По возрастанию"
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -1357,7 +1381,11 @@
     "Try Case 1 · Bullet Time": "Probar Caso 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Probar Caso 2 · VFX Líquido",
     "Try Case 3 · FPV Drift": "Probar Caso 3 · Drift FPV",
-    "Try": "Probar"
+    "Try": "Probar",
+    "Generated": "Generado",
+    "Uploaded": "Subido",
+    "Descending": "Descendente",
+    "Ascending": "Ascendente"
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -1516,7 +1544,11 @@
     "Try Case 1 · Bullet Time": "Testar Caso 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Testar Caso 2 · VFX Líquido",
     "Try Case 3 · FPV Drift": "Testar Caso 3 · Drift FPV",
-    "Try": "Testar"
+    "Try": "Testar",
+    "Generated": "Gerado",
+    "Uploaded": "Enviado",
+    "Descending": "Decrescente",
+    "Ascending": "Crescente"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1663,7 +1695,11 @@
     "Try Case 1 · Bullet Time": "Prova Caso 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Prova Caso 2 · VFX Liquido",
     "Try Case 3 · FPV Drift": "Prova Caso 3 · Drift FPV",
-    "Try": "Prova"
+    "Try": "Prova",
+    "Generated": "Generato",
+    "Uploaded": "Caricato",
+    "Descending": "Decrescente",
+    "Ascending": "Crescente"
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1810,6 +1846,10 @@
     "Try Case 1 · Bullet Time": "Örnek 1 · Bullet Time",
     "Try Case 2 · Liquid VFX": "Örnek 2 · Sıvı VFX",
     "Try Case 3 · FPV Drift": "Örnek 3 · FPV Drift",
-    "Try": "Dene"
+    "Try": "Dene",
+    "Generated": "Oluşturulan",
+    "Uploaded": "Yüklenen",
+    "Descending": "Azalan",
+    "Ascending": "Artan"
   }
 }

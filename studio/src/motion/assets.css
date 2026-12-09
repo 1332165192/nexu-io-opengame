@@ -1265,6 +1265,35 @@
   color: var(--motion-accent);
   background: var(--motion-accent-soft);
 }
+/* Compact Source (All / Generated / Uploaded) and Sort (Descending / Ascending) segmented pills in AssetPicker */
+.om-picker-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-raised);
+  border: 1px solid var(--motion-border-subtle);
+  flex: none;
+}
+[data-motion-studio] .om-picker-segment-btn {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 var(--motion-space-8);
+  border-radius: var(--motion-radius-sm);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  color: var(--motion-muted);
+  white-space: nowrap;
+}
+[data-motion-studio] .om-picker-segment-btn:hover {
+  color: var(--motion-strong);
+}
+[data-motion-studio] .om-picker-segment-btn[aria-pressed="true"] {
+  background: var(--motion-hover);
+  color: var(--motion-strong);
+  font-weight: var(--motion-weight-semibold);
+}
 [data-motion-studio] .om-picker-upload-btn {
   display: inline-flex;
   align-items: center;

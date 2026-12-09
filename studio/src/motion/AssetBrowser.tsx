@@ -274,9 +274,49 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
   return <section data-compact={compact} aria-label={t('Asset library')}>
     {toolbar ?? <div className="om-asset-filters om-control-row">
       <label className="om-field om-asset-search"><RemixIcon name="search-line" size={16} /><input type="search" aria-label={t('Search assets')} placeholder={t('Search assets...')} value={query} onChange={e => setQuery(e.target.value)} maxLength={200} /></label>
-      {!compact && <><Select label={t('Source')} value={source} onCommit={setSource} options={[{ value: 'all', label: t('All sources') }, { value: 'generated', label: t('AI generated') }, { value: 'upload', label: t('Local upload') }]} />
-      <Select label={t('Sort')} value={sort} onCommit={setSort} options={[{ value: 'newest', label: t('Newest first') }, { value: 'oldest', label: t('Oldest first') }, { value: 'name', label: t('Name') }]} /></>}
-      {(query || source !== 'all') && <Button variant="plain" className="om-nav-item" onClick={() => { setQuery(''); setSource('all'); }}>{t('Clear filters')}</Button>}
+      {!compact && (minimalTiles ? (
+        <>
+          <div className="om-picker-segment" role="group" aria-label={t('Source')}>
+            {([
+              { value: 'all', label: 'All' },
+              { value: 'generated', label: 'Generated' },
+              { value: 'upload', label: 'Uploaded' },
+            ] as const).map(item => (
+              <Button
+                variant="plain"
+                type="button"
+                key={item.value}
+                className="om-picker-segment-btn"
+                aria-pressed={source === item.value}
+                onClick={() => setSource(item.value)}
+              >
+                {t(item.label)}
+              </Button>
+            ))}
+          </div>
+          <div className="om-picker-segment" role="group" aria-label={t('Sort')}>
+            {([
+              { value: 'newest', label: 'Descending' },
+              { value: 'oldest', label: 'Ascending' },
+            ] as const).map(item => (
+              <Button
+                variant="plain"
+                type="button"
+                key={item.value}
+                className="om-picker-segment-btn"
+                aria-pressed={sort === item.value}
+                onClick={() => setSort(item.value)}
+              >
+                {t(item.label)}
+              </Button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <><Select label={t('Source')} value={source} onCommit={setSource} options={[{ value: 'all', label: t('All sources') }, { value: 'generated', label: t('AI generated') }, { value: 'upload', label: t('Local upload') }]} />
+        <Select label={t('Sort')} value={sort} onCommit={setSort} options={[{ value: 'newest', label: t('Newest first') }, { value: 'oldest', label: t('Oldest first') }, { value: 'name', label: t('Name') }]} /></>
+      ))}
+      {(query || (!minimalTiles && source !== 'all')) && <Button variant="plain" className="om-nav-item" onClick={() => { setQuery(''); setSource('all'); }}>{t('Clear filters')}</Button>}
     </div>}
     <div className="om-asset-results" aria-busy={loading} inert={stale && !error}>
       {error && !leadingTiles ? <div className="om-empty"><RemixIcon name="error-warning-line" size={32} /><p>{t('Could not load assets')}</p><Button variant="ghost" className="om-button h-auto" onClick={retry}>{t('Retry')}</Button></div>
@@ -544,42 +584,21 @@ export function AssetPicker({
         }}
       />
     )}
-    {(!imageOnly || onUploadFiles) && (
+    {!imageOnly && (
       <div className="om-asset-picker-toolbar">
-        {!imageOnly && (
-          <div className="om-asset-tabs">{assetKinds.map(item => <Button variant="plain" key={item.id} className="om-nav-item" disabled={effectiveBusy} aria-pressed={kind === item.id} onClick={() => setKind(item.id)}>{t(item.label)}</Button>)}</div>
-        )}
-        <div className="om-asset-picker-bulk">
-          {onUploadFiles && (
-            <Button
-              variant="primary"
-              size="sm"
-              type="button"
-              disabled={effectiveBusy}
-              aria-busy={uploading || undefined}
-              onClick={() => uploadInputRef.current?.click()}
-            >
-              <RemixIcon
-                name={uploading ? 'loader-4-line' : 'upload-2-line'}
-                size={14}
-                className={uploading ? 'animate-spin motion-reduce:animate-none' : undefined}
-              />
-              {t(uploading ? 'Uploading…' : 'Upload local media')}
+        <div className="om-asset-tabs">{assetKinds.map(item => <Button variant="plain" key={item.id} className="om-nav-item" disabled={effectiveBusy} aria-pressed={kind === item.id} onClick={() => setKind(item.id)}>{t(item.label)}</Button>)}</div>
+        {multiple && (
+          <div className="om-asset-picker-bulk">
+            <Button variant="secondary" size="sm" type="button" disabled={effectiveBusy || selectableLoadedAssets.length === 0} onClick={toggleSelectAllLoaded}>
+              {t(allLoadedSelected ? 'Deselect all' : 'Select all ({count})', { count: selectableLoadedAssets.length })}
             </Button>
-          )}
-          {!imageOnly && multiple && (
-            <>
-              <Button variant="secondary" size="sm" type="button" disabled={effectiveBusy || selectableLoadedAssets.length === 0} onClick={toggleSelectAllLoaded}>
-                {t(allLoadedSelected ? 'Deselect all' : 'Select all ({count})', { count: selectableLoadedAssets.length })}
+            {selectedMap.size > 0 && (
+              <Button variant="ghost" size="sm" type="button" disabled={effectiveBusy} onClick={() => { setSelectedMap(new Map()); setStatusNotice(undefined); }}>
+                {t('Clear')}
               </Button>
-              {selectedMap.size > 0 && (
-                <Button variant="ghost" size="sm" type="button" disabled={effectiveBusy} onClick={() => { setSelectedMap(new Map()); setStatusNotice(undefined); }}>
-                  {t('Clear')}
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     )}
     <AssetBrowser
@@ -609,9 +628,9 @@ export function AssetPicker({
           </>
         ) : selectedList.length > 1 ? (
           <strong>{maxSelect !== undefined ? t('{count} / {max} selected', { count: selectedList.length, max: maxSelect }) : t('{count} selected', { count: selectedList.length })}</strong>
-        ) : (
-          <span className="om-muted">{maxSelect !== undefined ? t('Select up to {count} images.', { count: maxSelect }) : t('Click items to select one, several, or all assets.')}</span>
-        )}
+        ) : maxSelect !== undefined ? (
+          <span className="om-sr-only">{t('Select up to {count} images.', { count: maxSelect })}</span>
+        ) : null}
         {statusNotice && <span className="om-muted" role="status">{t(statusNotice === 'attached' ? 'Already attached' : 'Reference limit reached.')}</span>}
         <div className="om-asset-picker-footer-actions">
           {imageOnly && selectedList.length > 0 && (
