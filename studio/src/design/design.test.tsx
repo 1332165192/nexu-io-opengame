@@ -591,6 +591,42 @@ describe('DesignProjectEditor', () => {
     expect(Array.from(container.querySelectorAll('button')).some(button => button.textContent?.trim() === 'v1')).toBe(true);
   });
 
+  it('previews a cloud project on its signed preview address, without allow-same-origin', async () => {
+    const base = (token: string) => `https://preview.example.test/motion-api/design/raw/${projectId}/~t/${token}/`;
+    let project = { ...mockProject, previewBase: base('t1') };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    vi.spyOn(designClient, 'getProject').mockImplementation(async () => ({ project }));
+    vi.spyOn(designClient, 'getState').mockImplementation(async () => ({
+      revision: project.revision, versionId: project.versionId, openComments: project.openComments, updatedAt: project.updatedAt,
+    }));
+    vi.spyOn(designClient, 'readFile').mockImplementation(async (_id, file) => ({
+      path: file, content: '<h1>Deck</h1>', revision: project.revision, size: 13, nextOffset: null,
+    }));
+    const frame = () => container.querySelector('.om-design-iframe');
+
+    await act(async () => {
+      root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} embedded /></I18nProvider>);
+    });
+    expect(frame()?.getAttribute('src')).toMatch(new RegExp(`^${base('t1')}index\\.html\\?r=0`));
+    expect(frame()?.getAttribute('sandbox')).not.toContain('allow-same-origin');
+
+    const poll = async () => {
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    };
+    // A reload that only rotates the token keeps the open page where it is.
+    project = { ...project, previewBase: base('t2'), openComments: project.openComments + 1 };
+    await poll();
+    expect(frame()?.getAttribute('src')).toContain(base('t1'));
+
+    // A new revision reloads the frame, with the newest token.
+    project = { ...project, previewBase: base('t3'), revision: 'c'.repeat(64) };
+    await poll();
+    expect(frame()?.getAttribute('src')).toContain(base('t3'));
+  });
+
   it('renders line numbers and syntax token classes in CodeViewer', async () => {
     await act(async () => {
       root.render(<CodeViewer content={'<!-- hero -->\n<h1 class="title">Hello</h1>\nconst count = 42;'} />);

@@ -886,8 +886,9 @@ export function DesignProjectEditor({
       ?? previewVersion.files.find(file => /\.html?$/i.test(file.path))?.path
     : activeFile;
   // A cloud preview address carries a token that rotates when the project reloads; a frame keeps the address it
-  // opened with until it reloads for its own reasons, so a token refresh never restarts the page being viewed.
-  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? ''}:${activeFile}:${reloadNonce}` : '';
+  // opened with until it reloads for its own reasons (another file, version or revision, or Reload), so a token
+  // refresh alone never restarts the page being viewed, and a frame that does reload takes the newest token.
+  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? ''}:${project.revision}:${activeFile}:${reloadNonce}` : '';
   const framePreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
   if (framePreview.current.identity !== frameIdentity) framePreview.current = { identity: frameIdentity, project };
   const previewProject = framePreview.current.project ?? project;

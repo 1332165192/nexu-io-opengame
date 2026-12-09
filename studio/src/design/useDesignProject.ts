@@ -18,12 +18,13 @@ export type DesignProjectState = {
   setComments: (next: DesignComment[]) => void;
 };
 
+/** Reload the project, and so its signed preview address, well before the cloud's one-hour preview token ends. */
+const PREVIEW_ADDRESS_REFRESH_MS = 30 * 60_000;
+
 /**
  * Loads a Design Studio project and polls its lightweight state endpoint while visible
  * so external Agent writes via MCP automatically refresh the preview, files and comments.
  */
-/** Reload the project, and so its signed preview address, well before the cloud's one-hour preview token ends. */
-const PREVIEW_ADDRESS_REFRESH_MS = 30 * 60_000;
 
 export function useDesignProject(projectId: string): DesignProjectState {
   const [project, setProject] = useState<DesignProjectDetail | null>(null);
