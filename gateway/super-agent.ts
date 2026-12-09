@@ -4747,6 +4747,12 @@ export class SuperAgentConversations {
 
     const gamesService = gameProjectsFor(this.store.directory);
     const designService = designProjectsFor(this.store.directory);
+    let motionCatalogProjects: ReadonlyArray<{ id: string; title: string; trashedAt?: number }> = [];
+    try {
+      motionCatalogProjects = this.store.projectCatalog().projects;
+    } catch {
+      motionCatalogProjects = [];
+    }
 
     type ResolvedCandidate = {
       project: TurnContextProject;
@@ -4755,59 +4761,66 @@ export class SuperAgentConversations {
     };
 
     const resolved: ResolvedCandidate[] = [];
-    for (const candidate of candidates.slice(0, TURN_CONTEXT_MAX_REFERENCES + 1)) {
+    for (const candidate of candidates) {
+      if (resolved.length >= TURN_CONTEXT_MAX_REFERENCES + 1) break;
       if (candidate.studio === 'game') {
         const card = await gamesService.get(candidate.id).catch(() => null);
-        const isTemplate = card?.source === 'template';
+        if (!card || (card as { trashedAt?: number | null }).trashedAt) continue;
+        const isTemplate = card.source === 'template';
         const canWrite = !isTemplate && !candidate.forceReferenceOnly && (!targetStudio || targetStudio === 'game');
-        const rawVerif = (card as { selfTestVerification?: { outcome?: GameSelfTestOutcome; passed?: boolean } } | null)?.selfTestVerification;
+        const rawVerif = (card as { selfTestVerification?: { outcome?: GameSelfTestOutcome; passed?: boolean } }).selfTestVerification;
         const selfTest: GameSelfTestOutcome | undefined = rawVerif?.outcome
           ?? (rawVerif?.passed === true ? 'verified' : undefined);
         const rawScreenshots = [
-          normalizeRelativeProjectScreenshot(card?.cover, candidate.id),
-          ...(((card as { gameplayScreenshots?: unknown[] } | null)?.gameplayScreenshots ?? [])
+          normalizeRelativeProjectScreenshot(card.cover, candidate.id),
+          ...(((card as { gameplayScreenshots?: unknown[] }).gameplayScreenshots ?? [])
             .map(item => normalizeRelativeProjectScreenshot(item, candidate.id))
             .filter((item): item is string => Boolean(item))),
         ].filter((item): item is string => Boolean(item));
         const screenshots = [...new Set(rawScreenshots)].slice(0, TURN_CONTEXT_MAX_SCREENSHOTS);
-        const dirPath = trailingSlashPath(path.join(this.store.directory, 'games', candidate.id));
+        const rawDir = path.join(this.store.directory, 'games', candidate.id);
+        const hasLocalDir = !isTemplate && exposeLocalMounts && Boolean((await stat(rawDir).catch(() => null))?.isDirectory());
+        const dirPath = trailingSlashPath(rawDir);
         resolved.push({
-          canBeActive: canWrite,
+          canBeActive: canWrite && (!exposeLocalMounts || hasLocalDir),
           explicitAttachment: candidate.explicitAttachment,
           project: {
             studio: 'game',
             category: 'game',
             id: candidate.id,
-            title: card?.title || candidate.fallbackTitle,
-            ...(exposeLocalMounts
+            title: card.title || candidate.fallbackTitle,
+            ...(hasLocalDir
               ? {
                   mount: {
                     path: dirPath,
                     writable: canWrite,
-                    ...(!canWrite ? { ownership: isTemplate ? 'public_snapshot' : 'owned' } : {}),
+                    ...(!canWrite ? { ownership: 'owned' } : {}),
                   },
                 }
               : {}),
-            ...(card?.status ? { status: card.status } : {}),
+            ...(card.status ? { status: card.status } : {}),
             ...(selfTest ? { selfTest } : {}),
-            ...(card?.controls ? { controls: card.controls } : {}),
-            ...(screenshots.length ? { screenshots } : {}),
-            ...(card?.description ? { description: card.description } : {}),
+            ...(card.controls ? { controls: card.controls } : {}),
+            ...(hasLocalDir && screenshots.length ? { screenshots } : {}),
+            ...(card.description ? { description: card.description } : {}),
           },
         });
       } else if (candidate.studio === 'design') {
         const proj = await designService.get(candidate.id).catch(() => null);
+        if (!proj || proj.trashedAt) continue;
         const canWrite = !targetStudio || targetStudio === 'design';
-        const dirPath = trailingSlashPath(path.join(this.store.directory, 'design', 'projects', candidate.id));
+        const rawDir = path.join(this.store.directory, 'design', 'projects', candidate.id);
+        const hasLocalDir = exposeLocalMounts && Boolean((await stat(rawDir).catch(() => null))?.isDirectory());
+        const dirPath = trailingSlashPath(rawDir);
         resolved.push({
-          canBeActive: canWrite,
+          canBeActive: canWrite && (!exposeLocalMounts || hasLocalDir),
           explicitAttachment: candidate.explicitAttachment,
           project: {
             studio: 'design',
-            category: mapDesignScenarioCategory(proj?.scenario),
+            category: mapDesignScenarioCategory(proj.scenario),
             id: candidate.id,
-            title: proj?.title || candidate.fallbackTitle,
-            ...(exposeLocalMounts
+            title: proj.title || candidate.fallbackTitle,
+            ...(hasLocalDir
               ? {
                   mount: {
                     path: dirPath,
@@ -4819,21 +4832,23 @@ export class SuperAgentConversations {
           },
         });
       } else {
+        const motionEntry = motionCatalogProjects.find(item => item.id === candidate.id);
+        if (!motionEntry || motionEntry.trashedAt) continue;
         const canWrite = !targetStudio || targetStudio === 'motion';
-        const dirPath = trailingSlashPath(
-          candidate.id === 'project'
-            ? path.join(this.store.directory, 'project')
-            : path.join(this.store.directory, 'projects', candidate.id),
-        );
+        const rawDir = candidate.id === 'project'
+          ? path.join(this.store.directory, 'project')
+          : path.join(this.store.directory, 'projects', candidate.id);
+        const hasLocalDir = exposeLocalMounts && Boolean((await stat(rawDir).catch(() => null))?.isDirectory());
+        const dirPath = trailingSlashPath(rawDir);
         resolved.push({
-          canBeActive: canWrite,
+          canBeActive: canWrite && (!exposeLocalMounts || hasLocalDir),
           explicitAttachment: candidate.explicitAttachment,
           project: {
             studio: 'motion',
             category: 'motion',
             id: candidate.id,
-            title: candidate.fallbackTitle,
-            ...(exposeLocalMounts
+            title: motionEntry.title || candidate.fallbackTitle,
+            ...(hasLocalDir
               ? {
                   mount: {
                     path: dirPath,
