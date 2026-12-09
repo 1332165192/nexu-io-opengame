@@ -7825,19 +7825,19 @@ test('Super Agent exposes the lean 15-tool OpenDesign Kernel v2 and preserves al
   }
 }));
 
-test('SuperAgentConversations pins Shelf-backed game delivery artifacts to distinct per-revision IDs and URLs (SA-09)', fixture(async dir => {
-  const games = gameProjectsFor(dir);
-  const created = await games.create({ title: 'Neon Runner', genre: 'casual' });
+test('SuperAgentConversations pins Shelf-backed game delivery artifacts to distinct per-revision IDs and URLs (SA-09)', () => fixture(async store => {
+  const games = gameProjectsFor(store.directory);
+  const created = await games.create({ prompt: 'Neon Runner', genre: 'casual' }, 'Neon Runner');
   const gameId = created.game.id;
-  const service = new SuperAgentConversations(dir);
+  const service = new SuperAgentConversations(store);
   try {
     const chat = await service.create({ title: 'SA-09 revision pinning', intent: 'game' });
     const loaded = (await service.get(chat.id))!;
 
     let shelfRevision = '18';
     const originalGet = games.get.bind(games);
-    games.get = async (id: string) => {
-      const card = await originalGet(id);
+    games.get = async (id: string, pin?: string, playDetails?: boolean) => {
+      const card = await originalGet(id, pin, playDetails);
       if (id !== gameId) return card;
       return {
         ...card,
@@ -7848,38 +7848,42 @@ test('SuperAgentConversations pins Shelf-backed game delivery artifacts to disti
       };
     };
 
-    const internal = service as unknown as {
-      resolvePresentedArtifact: (ref: { kind: 'game-project'; projectId: string; shelfRevision?: string }) => Promise<{
-        id: string;
-        projectId?: string;
-        url?: string;
-        playableRevision?: string;
-      }>;
-      presentChatArtifactSync: (active: { chat: typeof loaded; presentedArtifactIds?: Set<string> }, artifact: unknown) => unknown;
-    };
+    try {
+      const internal = service as unknown as {
+        resolvePresentedArtifact: (ref: { kind: 'game-project'; projectId: string; shelfRevision?: string }) => Promise<{
+          id: string;
+          projectId?: string;
+          url?: string;
+          playableRevision?: string;
+        }>;
+        presentChatArtifactSync: (active: { chat: typeof loaded; presentedArtifactIds?: Set<string> }, artifact: unknown) => unknown;
+      };
 
-    const v1 = await internal.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId, shelfRevision: '18' });
-    assert.equal(v1.id, `game:${gameId}@18`);
-    assert.equal(v1.projectId, gameId);
-    assert.equal(v1.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=18`);
-    assert.equal(v1.playableRevision, '18');
+      const v1 = await internal.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId, shelfRevision: '18' });
+      assert.equal(v1.id, `game:${gameId}@18`);
+      assert.equal(v1.projectId, gameId);
+      assert.equal(v1.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=18`);
+      assert.equal(v1.playableRevision, '18');
 
-    internal.presentChatArtifactSync({ chat: loaded }, v1);
-    assert.equal(loaded.artifacts.length, 1);
+      internal.presentChatArtifactSync({ chat: loaded }, v1);
+      assert.equal(loaded.artifacts.length, 1);
 
-    shelfRevision = '19';
-    const v2 = await internal.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId, shelfRevision: '19' });
-    assert.equal(v2.id, `game:${gameId}@19`);
-    assert.equal(v2.projectId, gameId);
-    assert.equal(v2.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=19`);
-    assert.equal(v2.playableRevision, '19');
+      shelfRevision = '19';
+      const v2 = await internal.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId, shelfRevision: '19' });
+      assert.equal(v2.id, `game:${gameId}@19`);
+      assert.equal(v2.projectId, gameId);
+      assert.equal(v2.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=19`);
+      assert.equal(v2.playableRevision, '19');
 
-    internal.presentChatArtifactSync({ chat: loaded }, v2);
-    assert.equal(loaded.artifacts.length, 2, 'V2 delivery must keep V1 artifact intact as a distinct historical card');
-    assert.equal(loaded.artifacts[0]?.id, `game:${gameId}@18`);
-    assert.equal(loaded.artifacts[0]?.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=18`);
-    assert.equal(loaded.artifacts[1]?.id, `game:${gameId}@19`);
-    assert.equal(loaded.artifacts[1]?.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=19`);
+      internal.presentChatArtifactSync({ chat: loaded }, v2);
+      assert.equal(loaded.artifacts.length, 2, 'V2 delivery must keep V1 artifact intact as a distinct historical card');
+      assert.equal(loaded.artifacts[0]?.id, `game:${gameId}@18`);
+      assert.equal(loaded.artifacts[0]?.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=18`);
+      assert.equal(loaded.artifacts[1]?.id, `game:${gameId}@19`);
+      assert.equal(loaded.artifacts[1]?.url, `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?revision=19`);
+    } finally {
+      games.get = originalGet;
+    }
   } finally {
     await service.close();
   }
