@@ -18,7 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnStores } from '../src/contracts/pilot-turns.ts';
 import type { ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
-import { setChatProjectStore } from './chat-project-bindings.ts';
+import { setChatProjectStore, setPilotWriteAccess } from './chat-project-bindings.ts';
 import type { CloudGameCreateCall, CloudGameCreated, CloudGameToolCall } from './cloud/game-tools.ts';
 import type { ConversationStoresByOwner } from '../src/contracts/agent-conversations.ts';
 import type { SuperAgentCluster } from '../src/contracts/super-agent-cluster.ts';
@@ -73,6 +73,11 @@ export type CloudBridgeOptions = {
    * game tools are unavailable.
    */
   projects?: ChatProjectStores;
+  /**
+   * Whether a person may still change projects in their workspace (an editor or above). A cloud Agent session of
+   * someone who may not mounts every project read-only (OPEND-6489). Without it projects are mounted as recorded.
+   */
+  pilotWriteAccess?: (owner: CloudDataOwner) => Promise<boolean>;
   /**
    * Where conversations, Agent preferences and upload records are kept, so every replica serves them (OPEND-6399);
    * the api binds it to PostgreSQL. Without it they stay in each person's data directory.
@@ -167,6 +172,11 @@ export type CloudBridge = {
    * `CloudError` while this instance shuts down, since it can no longer tell.
    */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
+  /**
+   * Stops the Pilot turn the token names, when it is still running, because its person can no longer change
+   * projects (OPEND-6489). The conversation shows `reason`.
+   */
+  stopPilotTurn(claims: PilotTurnClaims, reason: string): Promise<void>;
   /**
    * Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` (and
    * optional string `code`) on failure.
@@ -265,6 +275,8 @@ export async function createCloudBridge(
       if (options.turns) superAgent.setPilotTurnStore(store.directory, options.turns.forOwner(owner));
       if (options.conversations) superAgent.setConversationStores(store.directory, options.conversations.forOwner(owner));
       if (options.projects) setChatProjectStore(store.directory, options.projects.forOwner(owner));
+      const pilotWriteAccess = options.pilotWriteAccess;
+      if (pilotWriteAccess) setPilotWriteAccess(store.directory, () => pilotWriteAccess(owner));
       if (options.cluster) superAgent.setSuperAgentCluster(store.directory, options.cluster.forOwner(owner));
       if (pilotAuthorization && pilotSession) {
         superAgent.setSuperAgentPilotAccessResolver(
@@ -443,6 +455,11 @@ export async function createCloudBridge(
       // "ended" would make Pilot wind the turn down and a refresh revoke its grant; 503 is retried instead.
       if (closing) throw new CloudError('SERVICE_UNAVAILABLE', 'The server is shutting down');
       return gameTools.isPilotTurnActive(claims);
+    },
+    async stopPilotTurn(claims, reason) {
+      // Another instance carries the turn on while this one shuts down; its next MCP call stops it there.
+      if (closing) return;
+      await gameTools.stopPilotTurn(claims, reason);
     },
     async callGameTool(claims, call) {
       if (closing) throw new games.GameError('The server is shutting down', 503, 'SHUTTING_DOWN', false);

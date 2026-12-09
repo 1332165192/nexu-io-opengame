@@ -10,7 +10,8 @@
  *   result was lost is retried with the same ID on the next turn and returns the same session.
  * - A new session is started only when the conversation has none (first turn, or compaction cleared it),
  *   when the game or its Shelf project changes, when the instructions or Skills version changes (OPEND-6188),
- *   or when Pilot no longer has a usable session.
+ *   when a mounted project must be mounted with other access because the person's write access changed
+ *   (OPEND-6489), or when Pilot no longer has a usable session.
  *   Shelf-backed sessions must attest their project before each turn. Timeouts and unavailability
  *   preserve the current session because a new session loses the conversation's context.
  * - A new session's first input carries a local summary of the earlier conversation (`sessionSummary`).
@@ -29,7 +30,7 @@ import { conversationDigest } from '../../conversation-digest.ts';
 import { observePilotRequest } from '../../../src/observability/metrics.ts';
 import { projectMountPath, type ProjectAccess } from '../../../shared/agent-projects.ts';
 import type { ChatProjectRecord, ChatProjectStore } from '../../../src/contracts/agent-chat-projects.ts';
-import { chatProjectStoreFor } from '../../chat-project-bindings.ts';
+import { chatProjectStoreFor, pilotWriteAccessFor } from '../../chat-project-bindings.ts';
 import { pilotClient } from './client.ts';
 import { attachedGameId } from './attachments.ts';
 import { buildPilotInstructions, PILOT_INSTRUCTIONS_VERSION } from './instructions.ts';
@@ -158,6 +159,12 @@ export type PilotSessionsDeps = {
   projects?: ChatProjectStore;
   /** Finds one of the workspace's own games; throws when it does not exist. Defaults to the game store. */
   locateGame?: (gameId: string) => Promise<PilotSessionGame>;
+  /**
+   * Whether the person may still change projects (an editor or above). When they may not, every project is mounted
+   * read-only, so the Agent cannot change a game through its sandbox files. Defaults to the check bound to
+   * `workspaceDir`; without one, projects are mounted as the project table records them.
+   */
+  canWrite?: () => Promise<boolean>;
   /** OpenGame's Skills package for new sessions; a different version starts a new session. */
   skills?: PilotSkills;
   /** OpenGame's cloud MCP endpoint for new sessions. */
@@ -192,6 +199,14 @@ function mountOf(project: ChatProjectRecord): SuperAgentPilotMount | undefined {
 
 function sameMount(a: SuperAgentPilotMount, b: SuperAgentPilotMount): boolean {
   return a.projectId === b.projectId && a.shelfProjectId === b.shelfProjectId && a.access === b.access;
+}
+
+/** Whether a project the session mounted must now be mounted differently, which a running session cannot change. */
+function remountNeeded(current: readonly SuperAgentPilotMount[], projects: readonly ChatProjectRecord[]): boolean {
+  return projects.some(project => {
+    const mount = mountOf(project);
+    return mount !== undefined && current.some(item => item.projectId === mount.projectId && !sameMount(item, mount));
+  });
 }
 
 function sameMounts(a: readonly SuperAgentPilotMount[] | undefined, b: readonly SuperAgentPilotMount[]): boolean {
@@ -296,6 +311,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
   const log = deps.log ?? ((message, detail) => console.info(`[pilot-sessions] ${message}`, detail));
   const deadlineMs = deps.deadlineMs ?? PILOT_SESSION_DEADLINE_MS;
   const projectStore = deps.projects ?? chatProjectStoreFor(deps.workspaceDir);
+  const canWrite = deps.canWrite ?? pilotWriteAccessFor(deps.workspaceDir);
 
   function requireClient(): PilotSessionsClient {
     const client = getClient();
@@ -338,7 +354,19 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
     return produced?.projectId ? findGame(produced.projectId, false) : undefined;
   }
 
-  /** The conversation's projects, after recording the turn's game as one the conversation edits. */
+  async function mayWrite(): Promise<boolean> {
+    if (!canWrite) return true;
+    try {
+      return await canWrite();
+    } catch (error) {
+      throw new PilotSessionError('pilot_unavailable', 'Could not check access to this workspace.', { cause: error });
+    }
+  }
+
+  /**
+   * The conversation's projects, after recording the turn's game as one the conversation edits. For a person who
+   * can no longer write (a viewer, OPEND-6489) every project is mounted read-only; the table keeps its access.
+   */
   async function conversationProjects(turn: PilotTurn, game: PilotSessionGame | undefined): Promise<ChatProjectRecord[]> {
     if (game) {
       await projectStore.add(turn.chat.id, {
@@ -348,7 +376,8 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         access: 'rw',
       });
     }
-    return projectStore.list(turn.chat.id);
+    const projects = await projectStore.list(turn.chat.id);
+    return (await mayWrite()) ? projects : projects.map(project => ({ ...project, access: 'ro' as const }));
   }
 
   function turnDeadline(turn: PilotTurn): AbortSignal {
@@ -478,7 +507,11 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       const projects = await conversationProjects(turn, game);
       const skills = effectivePilotSkills(deps.skills, chat);
       const current = chat.remote?.session;
-      if (chat.threadId && current && !current.pendingRequestId && current.mounts && currentSetup(current, skills)) {
+      // A project mounted with other access (the person lost or regained write access) needs a new session.
+      if (
+        chat.threadId && current && !current.pendingRequestId && current.mounts && currentSetup(current, skills)
+        && !remountNeeded(current.mounts, projects)
+      ) {
         const sessionId = chat.threadId;
         const signal = turn.abortController?.signal;
         try {

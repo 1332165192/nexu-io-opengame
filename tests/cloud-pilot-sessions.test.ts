@@ -279,6 +279,48 @@ describe('Pilot session management', () => {
     assert.equal(chat.remote?.session?.gameId, 'game-a');
   });
 
+  it('mounts every project read-only for a person who can no longer write, keeping the table as recorded (OPEND-6489)', async () => {
+    const { pilot, chat, sessions, projects } = setup({
+      locateGame: async gameId => ({ gameId, shelfProjectId: `shelf-${gameId}` }),
+      canWrite: async () => false,
+    });
+    await projects.add(chat.id, { studio: 'game', projectId: 'game-b', shelfProjectId: 'shelf-game-b', access: 'rw' });
+    const session = await sessions.ensureSession(userTurn(chat, 'm1', 'Look', 'game-a'));
+    assert.deepEqual(pilot.calls[0].config.projects, [
+      { shelfProjectId: 'shelf-game-b', name: 'game-b', access: 'ro' },
+      { shelfProjectId: 'shelf-game-a', name: 'game-a', access: 'ro' },
+    ]);
+    assert.deepEqual(session.projects.map(project => project.access), ['ro', 'ro']);
+    assert.deepEqual((await projects.list(chat.id)).map(project => project.access), ['rw', 'rw']);
+  });
+
+  it('replaces the session when the person loses or regains write access, since a mount cannot change (OPEND-6489)', async () => {
+    let writable = true;
+    const { pilot, chat, sessions } = setup({
+      locateGame: async gameId => ({ gameId, shelfProjectId: `shelf-${gameId}` }),
+      canWrite: async () => writable,
+    });
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Edit', 'game-a'));
+    writable = false;
+    const readOnly = await sessions.ensureSession(userTurn(chat, 'm2', 'Again'));
+    assert.equal(readOnly.sessionId, 'session-2');
+    assert.equal(readOnly.fresh, true);
+    assert.deepEqual(chat.remote?.session?.mounts, [{ projectId: 'game-a', shelfProjectId: 'shelf-game-a', access: 'ro' }]);
+    const kept = await sessions.ensureSession(userTurn(chat, 'm3', 'Still looking'));
+    assert.equal(kept.sessionId, 'session-2');
+    writable = true;
+    const restored = await sessions.ensureSession(userTurn(chat, 'm4', 'Edit again'));
+    assert.equal(restored.sessionId, 'session-3');
+    assert.deepEqual(pilot.calls.at(-1)?.config.projects, [{ shelfProjectId: 'shelf-game-a', name: 'game-a', access: 'rw' }]);
+    assert.deepEqual(pilot.mountCalls, []);
+  });
+
+  it('does not start a session when write access cannot be checked', async () => {
+    const { pilot, chat, sessions } = setup({ canWrite: async () => { throw new Error('database down'); } });
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Edit', 'game-a')), 'pilot_unavailable');
+    assert.equal(pilot.calls.length, 0);
+  });
+
   it('mounts a game once it has a Shelf project', async () => {
     const shelf: Record<string, string | undefined> = { 'game-a': undefined };
     const { pilot, chat, sessions } = setup({ locateGame: async gameId => ({ gameId, ...(shelf[gameId] ? { shelfProjectId: shelf[gameId] } : {}) }) });

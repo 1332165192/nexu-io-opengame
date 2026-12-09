@@ -303,6 +303,28 @@ describe('cloud game tools', () => {
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), true, 'a turn without a session game');
   });
 
+  test('stops only the running turn the token names, once its person lost write access (OPEND-6489)', async () => {
+    const store = await storeFor(OWNER);
+    const conversations = superAgentConversations(store);
+    const chat = await conversations.create({ title: 'Cloud game' });
+    const file = await conversations.file(chat.id);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    const session = { seq: 1, gameId, modelProvider: 'test', modelId: 'test', instructionsVersion: 1 };
+    const turnId = `og-turn:${chat.id}:turn-1`;
+    await writeFile(file, JSON.stringify({ ...saved, state: 'running', engine: 'pilot', threadId: 's-1',
+      remote: { session, activeInput: { requestId: turnId, sessionId: 's-1', startedAt: Date.now() } } }));
+
+    await tools.stopPilotTurn(claims({ chatId: chat.id, turnId: `og-turn:${chat.id}:turn-0` }), 'Access lost');
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), true, 'another turn is left running');
+    await tools.stopPilotTurn(claims({ chatId: '00000000-0000-4000-8000-0000000000c3', turnId }), 'Access lost');
+
+    await tools.stopPilotTurn(claims({ chatId: chat.id, turnId }), 'Access lost');
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false);
+    const stopped = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(stopped.remote.activeInput.stopRequested, true);
+    assert.equal(stopped.state, 'cancelled');
+  });
+
   test('a revision Shelf does not show after the wait is a retryable 503', async () => {
     const waits = shelf.revisionWaits.length;
     await assert.rejects(tools.callGameTool(claims(), call('openmotion_game_get', { id: gameId }, 'r9')),

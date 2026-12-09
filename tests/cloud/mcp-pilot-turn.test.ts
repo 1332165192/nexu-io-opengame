@@ -12,6 +12,8 @@ import { signPilotTurnToken, type PilotShelfRevisions, type PilotTurnClaims } fr
 import type { PilotGameCreation } from '../../src/mcp/pilot-game-kernel.ts';
 import { PAT_SCOPES } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
+import { PILOT_TURN_ACCESS_LOST_MESSAGE } from '../../src/auth/middleware.ts';
+import type { AmrIdentityClient, AmrIdentityLookupResult, AmrWorkspaceSnapshot } from '../../src/auth/amr-identity.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import {
   InMemoryMcpSessionStore,
@@ -63,10 +65,30 @@ type BridgeCall = {
   call: { gameId: string; name: string; args: Record<string, unknown>; write: boolean; revisions: PilotShelfRevisions };
 };
 
-function setup(options: { active?: boolean; activeError?: Error; withBridge?: boolean; bridgeError?: Error; role?: WorkspaceRole } = {}) {
+/** AMR's answer for the person's workspace: a member with the given write access. */
+function amrWorkspace(effectiveWriteAccess: AmrWorkspaceSnapshot['effectiveWriteAccess']): AmrIdentityLookupResult {
+  return {
+    kind: 'ok',
+    data: {
+      active: true, status: 'active', authUserId: 'auth-1', appUserId: 'app-1', email: null, name: null, image: null,
+      workspace: {
+        workspaceId: 'amr-ws-1', workspaceName: 'Team', workspaceType: 'team', workspaceMemberId: 'member-1',
+        role: 'member', lifecycleState: 'active', effectiveWriteAccess,
+      },
+    },
+  };
+}
+
+function setup(options: {
+  active?: boolean; activeError?: Error; withBridge?: boolean; bridgeError?: Error; role?: WorkspaceRole;
+  /** AMR's live answer for the person's workspace; without it the turn uses the local membership only. */
+  amr?: () => Promise<AmrIdentityLookupResult>;
+} = {}) {
   const config = makeConfig();
   const store = new InMemoryAuthStore();
   const tenant = store.seedWorkspace({ displayName: 'Pilot Tester', ...(options.role ? { role: options.role } : {}) });
+  if (options.amr) (tenant.workspace as { externalWorkspaceId: string | null }).externalWorkspaceId = 'amr-ws-1';
+  const stops: Array<{ claims: PilotTurnClaims; reason: string }> = [];
   const claims: PilotTurnClaims = {
     workspaceId: tenant.workspace.id,
     userId: tenant.user.id,
@@ -88,8 +110,12 @@ function setup(options: { active?: boolean; activeError?: Error; withBridge?: bo
             if (options.activeError) throw options.activeError;
             return options.active ?? true;
           },
+          stopPilotTurn: async (c: PilotTurnClaims, reason: string) => {
+            stops.push({ claims: c, reason });
+          },
         }
       : {}),
+    ...(options.amr ? { amrIdentity: { lookupIdentity: options.amr } as unknown as AmrIdentityClient } : {}),
   };
   const motion = (name: string) => async (auth: AuthContext, args: Record<string, unknown>) => {
     motionCalls.push({ name, auth, args });
@@ -120,7 +146,7 @@ function setup(options: { active?: boolean; activeError?: Error; withBridge?: bo
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
   seedGrant(store, claims);
-  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET, { ttlSec: 3600 }), app, auth, activeChecks, bridgeCalls, creations, motionCalls };
+  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET, { ttlSec: 3600 }), app, auth, activeChecks, bridgeCalls, creations, motionCalls, stops };
 }
 
 async function rpc(
@@ -445,6 +471,50 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const read = await callTool(app, token, 'opendesign_project_read', { ...project, action: 'get' });
     assert.notEqual(read.result.isError, true, JSON.stringify(read));
     assert.equal(bridgeCalls.length, 1);
+  });
+
+  it('stops the running turn of a viewer, since sandbox edits reach Shelf without a tool call (OPEND-6489)', async () => {
+    const { app, token, claims, stops } = setup({ role: 'viewer' });
+    const read = await callTool(app, token, 'opendesign_project_read', { ...project, action: 'get' });
+    assert.notEqual(read.result.isError, true, JSON.stringify(read));
+    assert.deepEqual(stops, [{ claims, reason: PILOT_TURN_ACCESS_LOST_MESSAGE }]);
+
+    const editor = setup();
+    await callTool(editor.app, editor.token, 'opendesign_project_read', { ...project, action: 'get' });
+    assert.deepEqual(editor.stops, []);
+  });
+
+  it('checks AMR on each call: a read-only workspace refuses writes and stops the turn (OPEND-6489)', async () => {
+    const readOnly = setup({ amr: async () => amrWorkspace('read_only') });
+    const write = await callTool(readOnly.app, readOnly.token, 'opendesign_project_write', { ...project, action: 'set_status', status: 'ready' }, null);
+    assert.equal(write.result.isError, true, JSON.stringify(write));
+    assert.match(JSON.stringify(write.result), /read-only/);
+    assert.equal(readOnly.bridgeCalls.length, 0);
+    assert.deepEqual(readOnly.stops.map(stop => stop.reason), [PILOT_TURN_ACCESS_LOST_MESSAGE]);
+
+    // AMR has no viewer role: a local viewer stays a viewer when AMR lists a member.
+    const viewer = setup({ role: 'viewer', amr: async () => amrWorkspace('writable') });
+    const refused = await callTool(viewer.app, viewer.token, 'opendesign_project_write', { ...project, action: 'set_status', status: 'ready' }, null);
+    assert.equal(refused.result.isError, true, JSON.stringify(refused));
+    assert.equal(viewer.stops.length, 1);
+
+    const writable = setup({ amr: async () => amrWorkspace('writable') });
+    const allowed = await callTool(writable.app, writable.token, 'opendesign_project_write', { ...project, action: 'set_status', status: 'ready' }, null);
+    assert.notEqual(allowed.result.isError, true, JSON.stringify(allowed));
+    assert.deepEqual(writable.stops, []);
+  });
+
+  it('holds writes without stopping the turn while AMR cannot be asked, and rejects a person AMR no longer lists', async () => {
+    const down = setup({ amr: async () => { throw new CloudError('AUTH_UNAVAILABLE', 'AMR is down', { status: 503 }); } });
+    const write = await callTool(down.app, down.token, 'opendesign_project_write', { ...project, action: 'set_status', status: 'ready' }, null);
+    assert.equal(write.result.isError, true, JSON.stringify(write));
+    const read = await callTool(down.app, down.token, 'opendesign_project_read', { ...project, action: 'get' });
+    assert.notEqual(read.result.isError, true, JSON.stringify(read));
+    assert.deepEqual(down.stops, []);
+
+    const gone = setup({ amr: async () => ({ kind: 'workspace_not_found' }) });
+    const res = await rpc(gone.app, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Authorization: `Bearer ${gone.token}` });
+    assert.equal(res.status, 401);
   });
 
   it('rejects a create or duplicate call without a request ID, or with fields it does not use', async () => {

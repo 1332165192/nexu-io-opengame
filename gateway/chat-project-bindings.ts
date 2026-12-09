@@ -43,3 +43,21 @@ export function chatProjectStoreFor(directory: string): ChatProjectStore {
   if (!bound.has(key)) inMemory.set(key, store);
   return store;
 }
+
+/** Whether the person a workspace directory belongs to may still change projects: an editor or above (OPEND-6489). */
+export type PilotWriteAccessCheck = () => Promise<boolean>;
+
+const writeAccess = new Map<string, PilotWriteAccessCheck>();
+
+/**
+ * Binds the check that decides how a cloud Agent session mounts the person's projects. The cloud bridge binds each
+ * person's directory; an unbound directory (tests, the desktop) mounts projects as the project table records them.
+ */
+export function setPilotWriteAccess(directory: string, check: PilotWriteAccessCheck | undefined): void {
+  if (check) writeAccess.set(path.resolve(directory), check);
+  else writeAccess.delete(path.resolve(directory));
+}
+
+export function pilotWriteAccessFor(directory: string): PilotWriteAccessCheck | undefined {
+  return writeAccess.get(path.resolve(directory));
+}

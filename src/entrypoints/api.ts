@@ -499,6 +499,8 @@ interface CloudBridge {
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
+  /** Stops the Pilot turn the token names while it still runs; the conversation shows `reason`. */
+  stopPilotTurn(claims: PilotTurnClaims, reason: string): Promise<void>;
   /**
    * Runs one game tool against the Shelf revision Pilot committed, for a game the conversation's project table mounts.
    * Throws an Error with numeric `status` on failure.
@@ -525,6 +527,7 @@ interface CloudBridgeModule {
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
     turns?: PilotTurnStores;
+    pilotWriteAccess?: (owner: CloudDataOwner) => Promise<boolean>;
     cluster?: SuperAgentCluster;
     motionCatalog?: {
       skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
@@ -685,6 +688,15 @@ export function loadCloudBridge(config: Pick<AppConfig,
           }
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
+      ...(authStore
+        ? {
+            // A cloud Agent session of someone below editor mounts every project read-only (OPEND-6489).
+            pilotWriteAccess: async (owner: CloudDataOwner) => {
+              const membership = await authStore.findMembership(owner.workspaceId, owner.userId);
+              return Boolean(membership && hasMinRole(membership, 'editor'));
+            },
+          }
+        : {}),
       ...(db
         ? {
             turns: createPgPilotTurnStores(db, {
@@ -2874,7 +2886,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     requireBearerOnDevMcp: deps.requireBearerOnDevMcp,
     // Pilot turn tokens need the cloud bridge to confirm the turn is running; without it they are rejected.
     ...(isCloudBridgeEnabled(config)
-      ? { isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config, authStore)).isPilotTurnActive(claims) }
+      ? {
+          isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config, authStore)).isPilotTurnActive(claims),
+          stopPilotTurn: async (claims: PilotTurnClaims, reason: string) => (await loadCloudBridge(config, authStore)).stopPilotTurn(claims, reason),
+        }
       : {}),
   };
   const authMiddleware = createAuthMiddleware(authDeps);

@@ -98,6 +98,8 @@ export type CloudGameToolsOptions = {
 
 export type CloudGameTools = {
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
+  /** Stops the turn the token names while it still runs; the conversation shows `reason` (OPEND-6489). */
+  stopPilotTurn(claims: PilotTurnClaims, reason: string): Promise<void>;
   callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
   /**
    * Creates or copies a game for the turn's conversation, records it there as writable and mounts it into the
@@ -255,6 +257,23 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       }
       const input = chat.remote?.activeInput;
       return Boolean(input && !input.stopRequested && input.requestId === claims.turnId);
+    },
+
+    async stopPilotTurn(claims, reason) {
+      const owner = ownerOf(claims);
+      if (!isCloudDataOwner(owner)) return;
+      const conversations = superAgentConversations(await storeFor(owner));
+      let chat;
+      try {
+        chat = await conversations.get(claims.chatId);
+      } catch (error) {
+        if ((error as Error).message === 'CONVERSATION_NOT_FOUND') return;
+        throw error;
+      }
+      const input = chat.remote?.activeInput;
+      if (!input || input.stopRequested || input.requestId !== claims.turnId) return;
+      // Asks Pilot to cancel the input, also when another process runs the turn.
+      await conversations.stop(claims.chatId, reason, 'cancelled');
     },
 
     async createGame(claims, call) {
