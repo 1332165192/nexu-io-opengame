@@ -10,3 +10,4 @@ export * from './games.ts';
 export * from './community.ts';
 export * from './agent-turns.ts';
 export * from './agent-conversations.ts';
+export * from './design-projects.ts';

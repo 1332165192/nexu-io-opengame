@@ -168,6 +168,9 @@ import {
 } from '../services/super-agent-cluster.ts';
 import type { SuperAgentCluster } from '../contracts/super-agent-cluster.ts';
 import { createPgGameStores } from '../services/game-stores.ts';
+import { createPgDesignRecords } from '../services/design-stores.ts';
+import type { DesignRecordsByOwner } from '../contracts/design-store.ts';
+import { DESIGN_PREVIEW_PATH_RE, designPreviewBase, signDesignPreviewToken, verifyDesignPreviewToken } from '../auth/design-preview-token.ts';
 import { createPgGameTrailerStores } from '../services/game-trailer-store.ts';
 import type { GameReadersByOwner } from '../contracts/game-store.ts';
 import { diskGameRecords } from '../services/disk-game-records.ts';
@@ -499,6 +502,11 @@ interface CloudBridge {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  /**
+   * A file of a person's design project as the isolated preview origin serves it (OPEND-6489): the current file, or
+   * the one of version `?version=`, with the preview headers. Throws an Error with numeric `status` on failure.
+   */
+  previewDesignFile(owner: CloudDataOwner, projectId: string, filePath: string, params: URLSearchParams): Promise<{ body: Buffer; headers: Record<string, string> }>;
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession, trackingUserId?: string): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
@@ -533,6 +541,8 @@ interface CloudBridgeModule {
     turns?: PilotTurnStores;
     pilotWriteAccess?: (owner: CloudDataOwner) => Promise<boolean>;
     cluster?: SuperAgentCluster;
+    designs?: DesignRecordsByOwner;
+    designPreviewBase?: (owner: CloudDataOwner, projectId: string) => string;
     motionCatalog?: {
       skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
       template(id: string): Promise<{ title: string } | null>;
@@ -648,6 +658,23 @@ let cloudBridgeTracking: CloudTrackingHandle | undefined;
 
 
 /**
+ * The isolated preview origin, when it is a host of its own: project previews, game play and cloud Design Studio files
+ * are served there, away from the session cookie. Null when it is unset or the app's own host.
+ */
+export function isolatedPreviewOrigin(config: Pick<AppConfig, 'APP_PUBLIC_ORIGIN' | 'PREVIEW_PUBLIC_ORIGIN'>): URL | null {
+  const preview = config.PREVIEW_PUBLIC_ORIGIN ? new URL(config.PREVIEW_PUBLIC_ORIGIN) : null;
+  return preview && preview.host.toLowerCase() !== new URL(config.APP_PUBLIC_ORIGIN).host.toLowerCase() ? preview : null;
+}
+
+/**
+ * Whether the cloud serves Design Studio (OPEND-6489): it needs Shelf for the files, PostgreSQL for the records and
+ * the isolated preview origin for the pages, which run the projects' own scripts. Without any of them it stays off.
+ */
+export function cloudDesignStudioEnabled(config: Pick<AppConfig, 'APP_PUBLIC_ORIGIN' | 'PREVIEW_PUBLIC_ORIGIN'>, hasDb: boolean): boolean {
+  return hasDb && Boolean(gameShelf()) && Boolean(isolatedPreviewOrigin(config));
+}
+
+/**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
  * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
@@ -658,7 +685,7 @@ let cloudBridgeTracking: CloudTrackingHandle | undefined;
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
   | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
-> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED' | 'PILOT_GRANT_ENCRYPTION_KEY' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>, db?: Database, clusterDeps?: { redis: SuperAgentClusterRedisHash; eventBus: SuperAgentClusterEventBus }): Promise<CloudBridge> {
+> & Partial<Pick<AppConfig, 'PAT_AUTH_ENABLED' | 'PILOT_GRANT_ENCRYPTION_KEY' | 'ALLOW_INSECURE_DEV_AUTH' | 'NODE_ENV' | 'PREVIEW_PUBLIC_ORIGIN'>>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'> & Partial<Pick<AuthKeyValueCache, 'set'>>, db?: Database, clusterDeps?: { redis: SuperAgentClusterRedisHash; eventBus: SuperAgentClusterEventBus }): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
@@ -717,6 +744,16 @@ export function loadCloudBridge(config: Pick<AppConfig,
             trailers: createPgGameTrailerStores(db),
             // Which projects each conversation may read or write; game tools of a Pilot turn check it (OPEND-6489).
             projects: createPgChatProjectStores(db),
+          }
+        : {}),
+      ...(db && cloudDesignStudioEnabled(config, true)
+        ? {
+            designs: createPgDesignRecords(db),
+            designPreviewBase: (owner: CloudDataOwner, projectId: string) => designPreviewBase(
+              isolatedPreviewOrigin(config)!.origin,
+              projectId,
+              signDesignPreviewToken({ projectId, workspaceId: owner.workspaceId, userId: owner.userId }, resolvePreviewTokenSecret(config)).token,
+            ),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -2930,9 +2967,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   };
 
   const previewOriginUrl = config.PREVIEW_PUBLIC_ORIGIN ? new URL(config.PREVIEW_PUBLIC_ORIGIN) : null;
-  const previewHostIsolationEnabled = Boolean(
-    previewOriginUrl && previewOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
-  );
+  const previewHostIsolationEnabled = Boolean(isolatedPreviewOrigin(config));
+  // Cloud Design Studio fails closed: without Shelf or the isolated preview origin its routes stay deferred (OPEND-6489).
+  const designStudioEnabled = isCloudBridgeEnabled(config) && cloudDesignStudioEnabled(config, Boolean(db));
+  /** Who a design preview request on the preview origin reads for, from its verified token. */
+  const designPreviewOwners = new WeakMap<Request, CloudDataOwner>();
   const parsedExtraFrameOrigins = parseStudioCspExtraFrameOrigins(config.STUDIO_CSP_EXTRA_FRAME_ORIGINS);
   if (parsedExtraFrameOrigins.rejected.length > 0) {
     logger.warn('Ignoring invalid STUDIO_CSP_EXTRA_FRAME_ORIGINS entries; only exact https:// origins are allowed', {
@@ -3104,8 +3143,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const isReadOnlyFontAsset = pathname === '/api/fonts' || pathname.startsWith('/api/fonts/');
     const projectPreviewMatch = PREVIEW_PROJECT_PATH_RE.exec(pathname);
     const gamePlayPreviewMatch = PREVIEW_GAME_PLAY_PATH_RE.exec(pathname);
+    const designPreviewMatch = designStudioEnabled ? DESIGN_PREVIEW_PATH_RE.exec(pathname) : null;
 
-    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch && !gamePlayPreviewMatch) {
+    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch && !gamePlayPreviewMatch && !designPreviewMatch) {
       return rejectIsolated(`Route ${pathname} is blocked on the isolated preview origin.`);
     }
 
@@ -3125,7 +3165,27 @@ export function createApiApp(deps: CreateApiAppDeps): {
       );
     }
 
-    if (gamePlayPreviewMatch) {
+    if (designPreviewMatch) {
+      let projectId = '';
+      let token = '';
+      try {
+        projectId = decodeURIComponent(designPreviewMatch[1]);
+        token = decodeURIComponent(designPreviewMatch[2]);
+      } catch {
+        // A malformed segment carries no valid token.
+      }
+      const claims = verifyDesignPreviewToken(token, previewTokenSecret, projectId);
+      if (!claims) {
+        return applyIsolatedPreviewHeaders(
+          c.json({ code: 'UNAUTHORIZED', error: 'A valid design preview token is required on the isolated preview origin.', applied: false }, 401),
+          appOriginUrl.origin,
+          corsAllowedOriginSet,
+          requestOrigin,
+        );
+      }
+      designPreviewOwners.set(c.req.raw, { workspaceId: claims.wid, userId: claims.uid });
+      previewHostRequests.add(c.req.raw);
+    } else if (gamePlayPreviewMatch) {
       let gameId: string;
       try {
         gameId = decodeURIComponent(gamePlayPreviewMatch[1]);
@@ -4049,8 +4109,40 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json(featureDeferredP2(feature).toJSON(), 501);
   };
 
+  // Design project files are served only on the isolated preview origin, to the token's owner (OPEND-6489).
+  app.on(['GET', 'HEAD'], '/motion-api/design/raw/:projectId/~t/:token/*', async (c, next) => {
+    const owner = designPreviewOwners.get(c.req.raw);
+    if (!owner) return next();
+    const url = new URL(c.req.url);
+    const match = DESIGN_PREVIEW_PATH_RE.exec(url.pathname)!;
+    let filePath: string;
+    try {
+      filePath = decodeURIComponent(match[3]);
+    } catch {
+      return c.json({ code: 'NOT_FOUND', error: 'Design file not found.' }, 404);
+    }
+    try {
+      const bridge = await loadCloudBridge(config, authStore, authCache);
+      const { body, headers } = await bridge.previewDesignFile(owner, decodeURIComponent(match[1]), filePath, url.searchParams);
+      return new Response(c.req.method === 'HEAD' ? null : new Uint8Array(body), { status: 200, headers });
+    } catch (error) {
+      const status = Number((error as { status?: unknown }).status);
+      if (status >= 400 && status < 500) return c.json({ code: 'NOT_FOUND', error: 'Design file not found.' }, 404);
+      // Storage that is unavailable for now, or an old version whose files are gone, keeps its own status.
+      if (status === 501 || status === 503) {
+        return c.json({ code: status === 503 ? 'SERVICE_UNAVAILABLE' : 'UNSUPPORTED', error: (error as Error).message }, status);
+      }
+      throw error;
+    }
+  });
+  // The design routes the cloud serves: projects, their files, versions, edits, asset imports, comments, exports and
+  // export downloads. Comment preview images, verification and desktop-only actions stay deferred, and so does all of
+  // Design Studio without its storage (OPEND-6489).
+  const CLOUD_DESIGN_ROUTE_RE = /^\/motion-api\/design\/(?:catalog\/.+|projects|exports\/[^/]+|projects\/[^/]+(?:\/(?:state|duplicate|trash|restore|versions|versions\/[^/]+\/restore|files\/.+|write|import-asset|comments|comments\/[^/]+|export|exports\/[^/]+))?)$/;
   app.all('/motion-api/design', authMiddleware, sendDeferredP2('design_studio'));
-  app.all('/motion-api/design/*', authMiddleware, sendDeferredP2('design_studio'));
+  app.all('/motion-api/design/*', authMiddleware, async c => (
+    designStudioEnabled && CLOUD_DESIGN_ROUTE_RE.test(c.req.path) ? guardedCloudBridge(c) : sendDeferredP2('design_studio')(c)
+  ));
   app.all('/motion-api/scenarios', authMiddleware, sendDeferredP2('scenario_workflows'));
   app.all('/motion-api/scenarios/*', authMiddleware, sendDeferredP2('scenario_workflows'));
 
@@ -4327,7 +4419,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
           : []),
       ].join('');
       // Features this server turns on beyond the compiled cloud defaults (shared/cloud-features.ts).
-      const cloudFeaturesMeta = cloudBridgeEnabled ? '<meta name="cloud-features" content="gameStudio">' : '';
+      const cloudFeaturesMeta = cloudBridgeEnabled
+        ? `<meta name="cloud-features" content="${designStudioEnabled ? 'gameStudio,designStudio' : 'gameStudio'}">` : '';
       const previewOriginMeta = previewHostIsolationEnabled && previewOriginUrl
         ? `<meta name="openmotion-preview-origin" content="${previewOriginUrl.origin}">`
         : '';

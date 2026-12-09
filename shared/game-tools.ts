@@ -84,7 +84,7 @@ export const communityGameTool = { name:'openmotion_game_community', title:'Open
       query:{ type:'string', maxLength:200 }, limit:{ type:'integer', minimum:1, maximum:50, description:'Default 10 posts, 8 hot posts or 6 hot topics.' }, offset:{ type:'integer', minimum:0, description:'view="posts" only; continue with the returned nextOffset.' } },[]), annotations:reads };
 
 export const gameCustomizeTool = { name: 'openmotion_game_customize', title: 'OpenMotion · Edit Remix Settings',
-    description: 'Read or replace the selection on an owned game copy. For save, supply the full customization and the shelfRevision returned by get for hosted games.',
+    description: 'Read or replace the selection on an owned game copy. Get returns customization, the current selection ready to save. For save, supply the full customization (start from the latest get\'s) and the shelfRevision returned by that get for hosted games; get again after writing files. Pictures in images and hero are a data URL, a picture the template ships, or a PNG/JPEG/WebP of at most 4 MiB under the copy\'s assets/ folder (for example one you generated there); pictures under assets/remix/ are moved into the selection.',
     inputSchema: object({ id, ...gameCustomizeFields }, ['id', 'subAction']), annotations: destructiveActionAnnotations };
 
 const adsPlacement = object({

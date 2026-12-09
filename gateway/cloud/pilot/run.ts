@@ -430,6 +430,8 @@ export async function followPilotTurn(input: {
   onEvent?: PilotEventSink;
   /** Continues a turn whose earlier events are already shown. */
   resume?: PilotTranslatorResume;
+  /** The game the turn works on. */
+  gameId?: string;
   /** Called after each settled event is shown, with its cursor and the number of settled replies. */
   onProgress?: (cursor: string, replies: number) => void;
   signal: AbortSignal;
@@ -440,7 +442,7 @@ export async function followPilotTurn(input: {
 }): Promise<{ final: FinalInput; cursor: string | null }> {
   const { client, sessionId, requestId, signal } = input;
   const translator = input.onEvent && input.after !== undefined
-    ? createPilotEventTranslator(input.onEvent, requestId, input.resume)
+    ? createPilotEventTranslator(input.onEvent, requestId, input.resume, { gameId: input.gameId })
     : null;
   let cursor = input.after ?? null;
   const shown = (eventCursor: string) => {
@@ -582,6 +584,7 @@ async function followToEnd(input: {
       after: input.after,
       onEvent: deps.onEvent,
       resume: input.resume,
+      ...(input.game ? { gameId: input.game.gameId } : {}),
       onProgress: (cursor, replies) => {
         if (chat.remote?.activeInput !== record) return;
         chat.remote.cursor = { sessionId: record.sessionId, value: cursor };
