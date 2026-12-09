@@ -501,6 +501,16 @@ describe('cloud game tools', () => {
     await assert.rejects(capture(blank), status(422, 'GAME_BLANK_SCREEN'));
     assert.equal(await coverOf(), before, 'a rejected cover leaves the game unchanged');
 
+    // The cover is checked at the revision the call names, not at a later one (OPEND-6489).
+    const pinnedTooSmall = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(320, 180) });
+    shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(1280, 720) });
+    await assert.rejects(capture(pinnedTooSmall), status(400, 'GAME_COVER_INVALID'));
+    assert.equal(await coverOf(), before);
+    const pinnedGood = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(1280, 720) });
+    shelf.commit(projectId, { 'index.html': playableHtml });
+    const pinned = await capture(pinnedGood) as { cover: string };
+    assert.equal(pinned.cover, 'assets/cover.png');
+
     const saved = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'assets/cover.png': pngHeader(1280, 720) });
     const commits = shelf.commits();
     const captured = await kernelCall('opendesign_studio_action', { action: 'capture_cover' }, saved);

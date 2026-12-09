@@ -235,8 +235,9 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       throw fail(`${COVER_PATH} is blank/monochrome (${(frame.dominantRatio * 100).toFixed(2)}% uniform ${frame.dominantColor}). Wait until the game has drawn its scene, then screenshot it again.`, 422, 'GAME_BLANK_SCREEN');
     }
     try {
-      // updateMeta reads the cover from Shelf and accepts only an image of cover size, as it does for local covers.
-      return { game: await games.updateMeta(location.id, { cover: COVER_PATH }), cover: COVER_PATH };
+      // updateMeta accepts only an image of cover size, as it does for local covers. It checks the bytes read at this
+      // revision: the game's latest revision may already differ.
+      return { game: await games.updateMeta(location.id, { cover: COVER_PATH }, { coverBytes: bytes }), cover: COVER_PATH };
     } catch (error) {
       if (error instanceof GameError && error.status === 400 && !error.code) throw fail(error.message, 400, 'GAME_COVER_INVALID');
       throw error;
