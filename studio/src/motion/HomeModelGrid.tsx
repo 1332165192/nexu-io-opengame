@@ -2,6 +2,8 @@ import { Button } from 'open-design-ui/button';
 import type { Modality, Model } from '../../../shared/gateway';
 import { openDesignModels } from '../../../shared/opendesign-models';
 import { useI18n } from '../i18n/I18n';
+import { RemixIcon } from '../icons/RemixIcons';
+import { useAccountSummary } from './AccountSettings';
 import { ModelAvatar } from './settingsPrimitives';
 import { mediaEditorDestination, modelDestination, type StudioDestination } from './creativeStudios';
 import { useMediaCatalog } from './useMediaCatalog';
@@ -25,6 +27,7 @@ const GRID_MODELS: { modelId: string; modality: Extract<Modality, 'image' | 'vid
 const FEATURED_MODEL = {
   title: 'Nano Banana 3',
   subtitle: 'Native 8K game characters with real layer split & clean Alpha',
+  promo: 'Sign up to get 100 free Nano Banana 3 generations',
   modelIds: ['nano-banana-3', 'nano-banana-2'] as const,
 };
 
@@ -39,9 +42,21 @@ function cloudModel(models: readonly Model[] | undefined, modelId: string) {
 /** Editorial full-bleed spotlight card beside the model tiles: artwork background with bottom-left lime title and subtitle. */
 function FeaturedModelCard({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
+  const { account } = useAccountSummary();
+  const showSignUpPromo = account?.state === 'signed-out';
   return (
     <Button variant="plain" type="button" className="om-home-card om-home-grid-featured" onClick={onOpen}>
       <img className="om-home-grid-featured-art" src={nanoBanana3Hero} alt="" />
+      {showSignUpPromo && (
+        <span className="om-home-grid-featured-promo">
+          <svg className="om-home-grid-featured-promo-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5" />
+            <path d="M17 14h.01" />
+          </svg>
+          <span>{t(FEATURED_MODEL.promo)}</span>
+          <RemixIcon name="arrow-right-line" size={13} />
+        </span>
+      )}
       <strong className="om-home-grid-featured-title" lang="en">{FEATURED_MODEL.title}</strong>
       <span className="om-home-grid-featured-subtitle">{t(FEATURED_MODEL.subtitle)}</span>
     </Button>
