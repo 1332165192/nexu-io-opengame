@@ -127,6 +127,13 @@
       "when": 1797062400000,
       "tag": "0017_game_trailer_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797235200000,
+      "tag": "0019_design_projects",
+      "breakpoints": true
     }
   ]
 }
