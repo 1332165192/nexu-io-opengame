@@ -1359,6 +1359,8 @@ const LEGACY_HOOK_MAP: Readonly<Record<string, V2HookId>> = {
   assets_empty: 'onboarding_signin',
   template_use: 'onboarding_signin',
   studio_generate: 'onboarding_signin',
+  community_signin: 'onboarding_signin',
+  game_remix_signin: 'share_remix',
   settings_subscription: 'workspace_upgrade',
   mcp_oauth: 'cli_login',
   session_expired_401: 'other_hook',

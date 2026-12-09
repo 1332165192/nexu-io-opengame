@@ -92,6 +92,7 @@ import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
+import { startDirectAccountSignIn } from '../motion/directSignIn';
 import { readRemixSpec } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
@@ -2623,7 +2624,7 @@ export function ArtifactBrowserPane({
   onOpenFilePath,
   onOpenArtifact,
   onModelCatalogAction,
-  onAskAgentToDownload,
+  onAskAgent,
   onOpenResource,
   onToggleExpand,
   onClosePane,
@@ -2668,8 +2669,8 @@ export function ArtifactBrowserPane({
   onOpenWebUrl: (url: string) => void;
   onOpenFilePath?: (filePath: string, label?: string, rootKey?: string) => void;
   onOpenArtifact: (artifactId: string) => void;
-  onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
-  onAskAgentToDownload?: (conversationId: string, prompt: string) => void;
+  onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<SuperAgentArtifact | void>;
+  onAskAgent?: (conversationId: string, prompt: string) => void;
   onOpenResource: (item: SuperAgentResourceAttachment) => void;
   onToggleExpand: () => void;
   onClosePane: () => void;
@@ -5190,7 +5191,7 @@ export function ArtifactBrowserPane({
           </div>
         ) : activeArtifact.kind === 'model-catalog' && onModelCatalogAction ? (
           <ModelCatalogView key={catalogKey} reloadKey={reloadKey} conversationId={chatId ?? undefined}
-            onAskAgent={onAskAgentToDownload}
+            onAskAgent={onAskAgent}
             query={currentCatalog.query} dimension={currentCatalog.dimension}
             onQuery={query => setCatalogSearch({ key: catalogKey, query, dimension: currentCatalog.dimension })}
             onDimension={dimension => setCatalogSearch({ key: catalogKey, dimension, query: '' })}
@@ -5316,7 +5317,7 @@ export function ArtifactBrowserPane({
             onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
             onShare={() => openGameShareFromRemix(viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger'))}
-            onSignIn={onOpenAccountSettings}
+            onSignIn={() => void startDirectAccountSignIn('game_remix_signin', onOpenAccountSettings)}
             onOpenCardSettings={onOpenActionCardSettings}
           >
           <GameProjectArtifactView
