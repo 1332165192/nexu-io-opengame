@@ -24,6 +24,7 @@ import { ATTACHMENT_MESSAGES, attachmentProjectRequestId, shelfAttachmentStore }
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { collectWorkspaceResources } from '../gateway/super-agent-resources.ts';
 import { SuperAgentConversations, setConversationStores, uploadRelativePath } from '../gateway/super-agent.ts';
+import type { ConversationStores } from '../src/contracts/agent-conversations.ts';
 import type { SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { fixture } from './fixtures.ts';
 import { sharedConversations } from './shared-conversations.ts';
@@ -616,5 +617,127 @@ test('uploads enforce conversation ownership across start, enqueueMessage, and u
     setGameShelfForTesting(undefined);
     pilot.server.closeAllConnections?.();
     await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
+
+/** Holds every claim until `count` have arrived, so the claims of a test really are in flight together. */
+function claimBarrier(count: number) {
+  let arrived = 0;
+  let release = () => {};
+  const all = new Promise<void>(resolve => { release = resolve; });
+  // A test that never reaches the count ends by itself instead of hanging on the barrier.
+  setTimeout(release, 5_000).unref?.();
+  return async () => {
+    arrived += 1;
+    if (arrived >= count) release();
+    await all;
+  };
+}
+
+/** The stores, with every upload claim waiting for the others of the test before it is made. */
+function racingClaims(stores: ConversationStores, arrive: () => Promise<void>): ConversationStores {
+  return {
+    ...stores,
+    uploads: {
+      ...stores.uploads,
+      claimChat: async (uploadId, chatId) => {
+        await arrive();
+        return await stores.uploads.claimChat(uploadId, chatId);
+      },
+    },
+  };
+}
+
+test('a queued edit another replica drops before the save does not lock its draft upload (OPEND-6430)', () => fixture(async store => {
+  const conversations = sharedConversations();
+  setConversationStores(store.directory, conversations.replica('replica-a'));
+  const service = new SuperAgentConversations(store);
+  try {
+    const editing = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+    const other = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+    const draft = await service.saveUploadedFile('draft.txt', Buffer.from('draft notes'), 'text/plain');
+    assert.equal((await service.uploadMeta(draft.id))?.chatId, undefined, 'an upload without a conversation is a draft');
+    const queueId = (await service.enqueueMessage(editing.id, { requestId: 'req-edit-1', text: 'Draft without the file' }))
+      .queuedMessages?.[0]?.id;
+    const otherQueueId = (await service.enqueueMessage(other.id, { requestId: 'req-other-1', text: 'Draft without the file' }))
+      .queuedMessages?.[0]?.id;
+    assert.ok(queueId && otherQueueId);
+
+    // The queued message is gone before this edit's save lands, so the edit cannot be saved at all.
+    conversations.beforeSave.push(() => conversations.saveElsewhere(editing.id, saved => {
+      saved.queuedMessages = saved.queuedMessages?.filter(item => item.id !== queueId);
+    }));
+    await assert.rejects(
+      service.updateQueuedMessage(editing.id, queueId!, { text: 'Send the draft', attachments: [draft] }),
+      /Queued message is no longer pending|CHAT_SAVE_CONFLICT/,
+    );
+    assert.equal((await service.uploadMeta(draft.id))?.chatId, undefined, 'a rejected edit claims no draft upload');
+    assert.equal(
+      conversations.stored(editing.id).queuedMessages?.some(item => item.id === queueId) ?? false,
+      false,
+      'the queued message another replica removed stays removed',
+    );
+
+    // The person moves the same draft into the other conversation, which is still allowed to claim it.
+    await service.updateQueuedMessage(other.id, otherQueueId!, { text: 'Send the draft here', attachments: [draft] });
+    assert.equal((await service.uploadMeta(draft.id))?.chatId, other.id, 'the draft is attachable elsewhere after the failed edit');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('two conversations claiming one draft upload at once: one wins and the other is refused (OPEND-6430)', () => fixture(async store => {
+  const conversations = sharedConversations();
+  const arrive = claimBarrier(2);
+  setConversationStores(store.directory, racingClaims(conversations.replica('replica-a'), arrive));
+  const replicaA = new SuperAgentConversations(store);
+  setConversationStores(store.directory, racingClaims(conversations.replica('replica-b'), arrive));
+  const replicaB = new SuperAgentConversations(store);
+  try {
+    const chatA = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    const chatB = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    const draft = await replicaA.saveUploadedFile('shared.txt', Buffer.from('one file, two conversations'), 'text/plain');
+
+    // Both replicas queue a message with the same draft upload; both claims are in flight before either is made.
+    const settle = (run: Promise<unknown>) => run.then(() => 'queued' as const, (error: unknown) => error);
+    const outcomes = await Promise.all([
+      settle(replicaA.enqueueMessage(chatA.id, { requestId: 'req-a-1', text: 'Use it here', attachments: [draft] })),
+      settle(replicaB.enqueueMessage(chatB.id, { requestId: 'req-b-1', text: 'Use it there', attachments: [draft] })),
+    ]);
+    const winner = outcomes.findIndex(outcome => outcome === 'queued');
+    assert.equal(outcomes.filter(outcome => outcome === 'queued').length, 1, 'exactly one conversation claims the draft');
+    const refused = outcomes[1 - winner];
+    assert.ok(
+      refused instanceof CloudTurnError && refused.status === 409 && refused.code === 'ATTACHMENT_CHAT_MISMATCH',
+      'the claim that lost reports the draft as another conversation\'s',
+    );
+    const winnerId = winner === 0 ? chatA.id : chatB.id;
+    const loserId = winner === 0 ? chatB.id : chatA.id;
+    assert.equal((await replicaA.uploadMeta(draft.id))?.chatId, winnerId, 'the winner keeps the draft');
+    assert.equal((await replicaA.get(loserId)).queuedMessages?.length ?? 0, 0, 'the refused message is not left queued');
+
+    // The losing claim never overwrites the winner: that conversation cannot take the draft afterwards either.
+    await assert.rejects(
+      replicaA.enqueueMessage(loserId, { requestId: 'req-loser-2', text: 'Try the draft again', attachments: [draft] }),
+      (error: unknown) => error instanceof CloudTurnError && error.code === 'ATTACHMENT_CHAT_MISMATCH',
+    );
+    assert.equal((await replicaA.uploadMeta(draft.id))?.chatId, winnerId, 'the winner\'s conversation is unchanged');
+
+    // The upload record itself refuses the second claim, not only the queue in front of it.
+    const direct = await replicaA.saveUploadedFile('direct.txt', Buffer.from('claimed once'), 'text/plain');
+    const claims = await Promise.all([
+      conversations.replica('replica-a').uploads.claimChat(direct.id, 'chat-one'),
+      conversations.replica('replica-b').uploads.claimChat(direct.id, 'chat-two'),
+    ]);
+    assert.deepEqual([...claims].sort(), ['claimed', 'conflict'], 'one claim binds the upload and the other is refused');
+    const boundTo = claims[0] === 'claimed' ? 'chat-one' : 'chat-two';
+    assert.equal(
+      (await conversations.replica('replica-a').uploads.read(direct.id))?.chatId,
+      boundTo,
+      'the refused claim never overwrites the winner',
+    );
+  } finally {
+    await replicaA.close();
+    await replicaB.close();
   }
 }));

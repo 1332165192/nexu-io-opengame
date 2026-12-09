@@ -4549,27 +4549,32 @@ export class SuperAgentConversations {
     return [...unboundToClaim.values()];
   }
 
-  /** Claims previously unbound draft uploads for `chatId` after verifying no concurrent chat claimed them first. */
+  /**
+   * Claims previously unbound draft uploads for `chatId`, one atomic claim each, after the turn or queue write that
+   * names them is accepted. A claim another conversation took first fails with `ATTACHMENT_CHAT_MISMATCH`, and the
+   * claims this call made are given back, so a rejected turn or edit never leaves a file locked to a conversation
+   * that does not use it (OPEND-6430).
+   */
   private async claimUnboundUploads(chatId: string, unbound: readonly UploadMeta[]): Promise<void> {
     if (!unbound.length) return;
     const normalizedChatId = chatId.toLowerCase();
-    const latestToSave: UploadMeta[] = [];
-    for (const candidate of unbound) {
-      const latest = await this.uploadMeta(candidate.id);
-      if (!latest) continue;
-      if (latest.chatId && latest.chatId.toLowerCase() !== normalizedChatId) {
-        throw new CloudTurnError(
-          409,
-          'ATTACHMENT_CHAT_MISMATCH',
-          'An uploaded file belongs to another conversation. Remove it and upload it here again.',
-        );
+    const claimed: string[] = [];
+    try {
+      for (const candidate of unbound) {
+        const claim = await this.stores.uploads.claimChat(candidate.id, normalizedChatId);
+        if (claim === 'conflict') {
+          throw new CloudTurnError(
+            409,
+            'ATTACHMENT_CHAT_MISMATCH',
+            'An uploaded file belongs to another conversation. Remove it and upload it here again.',
+          );
+        }
+        if (claim === 'claimed') claimed.push(candidate.id);
       }
-      if (!latest.chatId) {
-        latestToSave.push(latest);
-      }
-    }
-    for (const meta of latestToSave) {
-      await this.stores.uploads.save({ ...meta, chatId: normalizedChatId } as unknown as StoredUpload);
+    } catch (error) {
+      await Promise.all(claimed.map(uploadId =>
+        this.stores.uploads.releaseChat(uploadId, normalizedChatId).catch(() => {})));
+      throw error;
     }
   }
 
@@ -5182,16 +5187,14 @@ export class SuperAgentConversations {
       ? await this.validateUploadAttachmentsForChat(id, sanitizeSuperAgentAttachments(patch.attachments))
       : [];
     if (!this.cluster) await this.assertNotOwnedExternally(id);
-    if (unboundUploads.length) {
-      const current = await this.get(id);
-      if (!current.queuedMessages?.some(entry => entry.id === queueId)) {
-        throw new Error('Queued message is no longer pending');
-      }
-      await this.claimUnboundUploads(id, unboundUploads);
-    }
-    return this.changeChat(id, chat => {
+    // The entry the patch replaces, and the entry it wrote, so a claim another conversation took first can put the
+    // queue back as it was (OPEND-6430).
+    let before: SuperAgentQueuedMessage | undefined;
+    let written: SuperAgentQueuedMessage | undefined;
+    const saved = await this.changeChat(id, chat => {
       const item = chat.queuedMessages?.find(entry => entry.id === queueId);
       if (!item) throw new Error('Queued message is no longer pending');
+      if (unboundUploads.length) before = structuredClone(item);
 
       item.text = patch.text!;
       if (patch.hiddenInstructions !== undefined) {
@@ -5245,7 +5248,27 @@ export class SuperAgentConversations {
         item.permissionMode = patch.permissionMode;
       }
       item.updatedAt = Date.now();
+      if (unboundUploads.length) written = structuredClone(item);
     });
+    if (!unboundUploads.length) return saved;
+    try {
+      // Only an accepted edit claims its draft uploads, so an edit that fails leaves them attachable elsewhere.
+      await this.claimUnboundUploads(id, unboundUploads);
+    } catch (error) {
+      const undoing = written!;
+      const restoring = before!;
+      await this.changeChat(id, chat => {
+        const remaining = chat.queuedMessages ?? [];
+        const index = remaining.findIndex(entry => entry.id === queueId);
+        if (index < 0) return false;
+        const item = remaining[index];
+        // Undo only this edit: one another client made meanwhile keeps the queue as that client left it.
+        if (item.updatedAt !== undoing.updatedAt || item.text !== undoing.text) return false;
+        remaining[index] = restoring;
+      }).catch(() => {});
+      throw error;
+    }
+    return saved;
   }
 
   async removeQueuedMessage(id: string, queueId: string): Promise<SuperAgentChat> {
