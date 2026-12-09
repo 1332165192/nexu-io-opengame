@@ -560,9 +560,36 @@ jobs:
         run: |
           npm run build:studio
           npm run build:tracking
+      - name: Cache apt archives for FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cloud-ffmpeg-apt
+          key: ${{ runner.os }}-cloud-ffmpeg-apt-v1
+      - name: Install FFmpeg for media worker tests
+        run: |
+          if dpkg-query -W -f='${Status}\n' ffmpeg 2>/dev/null | grep -qx 'install ok installed'; then
+            ffmpeg -version | head -n 1
+            ffprobe -version | head -n 1
+            exit 0
+          fi
+          APT_CACHE_DIR="$RUNNER_TEMP/cloud-ffmpeg-apt"
+          mkdir -p "$APT_CACHE_DIR/partial"
+          if compgen -G "$APT_CACHE_DIR/*.deb" > /dev/null; then
+            sudo dpkg -i "$APT_CACHE_DIR"/*.deb || sudo apt-get install -f -y --no-install-recommends
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends \
+              -o Dir::Cache::archives="$APT_CACHE_DIR" \
+              ffmpeg
+            sudo rm -f "$APT_CACHE_DIR"/lock "$APT_CACHE_DIR"/partial/* 2>/dev/null || true
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Run PostgreSQL migrations & cloud suite
         env:
           APP_TELEMETRY: '0'
+          HYPERFRAMES_FFMPEG_PATH: /usr/bin/ffmpeg
+          HYPERFRAMES_FFPROBE_PATH: /usr/bin/ffprobe
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/opengame_test
           OPENMOTION_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/opengame_test
           TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/opengame_test

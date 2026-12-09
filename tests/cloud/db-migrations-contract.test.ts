@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createDbPool } from '../../src/db/client.ts';
-import { runMigrations } from '../../src/db/migrate.ts';
+import { createMigrationPool, runMigrations } from '../../src/db/migrate.ts';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../../src/db/migrations', import.meta.url));
 const JOURNAL_PATH = path.join(MIGRATIONS_DIR, 'meta', '_journal.json');
@@ -81,6 +81,18 @@ describe('Database migrations contract', () => {
         /\bTRUNCATE\b(?:\s+TABLE)?/i,
         `Migration ${expectedFile} contains destructive TRUNCATE unsafe for rolling two-replica deployments`,
       );
+    }
+  });
+
+  it('disables the 30s statement_timeout on migration pools unless explicitly overridden', async () => {
+    const connectionString = 'postgres://postgres:postgres@127.0.0.1:5432/opengame';
+    const defaultMigrationPool = createMigrationPool({ connectionString });
+    const overriddenMigrationPool = createMigrationPool({ connectionString, statementTimeoutMs: 300_000 });
+    try {
+      assert.equal(defaultMigrationPool.options.statement_timeout, 0);
+      assert.equal(overriddenMigrationPool.options.statement_timeout, 300_000);
+    } finally {
+      await Promise.all([defaultMigrationPool.end(), overriddenMigrationPool.end()]);
     }
   });
 

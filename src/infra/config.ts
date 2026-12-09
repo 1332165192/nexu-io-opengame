@@ -58,6 +58,8 @@ const pgStatementTimeoutEnv = z.preprocess((value) => {
 /** Default hard limit of one Pilot turn in minutes (OPEND-6261). */
 export const DEFAULT_PILOT_TURN_TIMEOUT_MINUTES = 60;
 
+const NON_PROD_CLOUD_TRACKING_ENVS = new Set(['test', 'staging', 'development', 'preview']);
+
 const rawConfigSchema = z.object({
   // Core service
   APP_PRODUCT: z.enum(['openmotion', 'opengame']),
@@ -260,6 +262,47 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('INVALID_CONFIG: PILOT_OAUTH_CLIENT_ID and PILOT_OAUTH_CLIENT_SECRET must be set together.');
   }
 
+  // Fail-closed production cloud startup latch: forbid dev/eval/mock overrides and unencrypted/unauthenticated Pilot grants.
+  const normalizedTrackingEnv = (config.APP_TRACKING_ENV ?? '').trim().toLowerCase();
+  const isProductionCloud =
+    config.APP_DEPLOYMENT_MODE === 'cloud' &&
+    (
+      normalizedTrackingEnv === 'production' ||
+      normalizedTrackingEnv === 'prod' ||
+      (config.NODE_ENV === 'production' && !NON_PROD_CLOUD_TRACKING_ENVS.has(normalizedTrackingEnv))
+    );
+  if (isProductionCloud) {
+    if (config.ALLOW_INSECURE_DEV_AUTH === true) {
+      throw new Error('INVALID_CONFIG: ALLOW_INSECURE_DEV_AUTH cannot be enabled in production cloud mode.');
+    }
+    if (config.PAT_AUTH_ENABLED === true) {
+      throw new Error('INVALID_CONFIG: PAT_AUTH_ENABLED cannot be enabled in production cloud mode.');
+    }
+    if (config.AUTH_MODE !== 'oidc') {
+      throw new Error('INVALID_CONFIG: AUTH_MODE must be oidc in production cloud mode.');
+    }
+    if (config.MODEL_GATEWAY_MODE === 'mock') {
+      throw new Error('INVALID_CONFIG: MODEL_GATEWAY_MODE=mock cannot be used in production cloud mode.');
+    }
+    if (config.APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE === true) {
+      throw new Error('INVALID_CONFIG: APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE cannot be enabled in production cloud mode.');
+    }
+    if (config.APP_GAME_ARCHIVE_IMPORT_ENABLED === true) {
+      throw new Error('INVALID_CONFIG: APP_GAME_ARCHIVE_IMPORT_ENABLED cannot be enabled in production cloud mode.');
+    }
+    const hasPilotUrls = Boolean(config.PILOT_URLS?.split(',').some((entry) => entry.trim().length > 0));
+    if (hasPilotUrls && !config.PILOT_GRANT_ENCRYPTION_KEY) {
+      throw new Error(
+        'INVALID_CONFIG: PILOT_GRANT_ENCRYPTION_KEY is required in production cloud mode when PILOT_URLS is configured.',
+      );
+    }
+    if (hasPilotUrls && !config.PILOT_OAUTH_CLIENT_SECRET) {
+      throw new Error(
+        'INVALID_CONFIG: PILOT_OAUTH_CLIENT_SECRET is required in production cloud mode when PILOT_URLS is configured.',
+      );
+    }
+  }
+
   // Hard production safety latch: never allow dev auth bypass in production unless explicitly overridden.
   if (config.NODE_ENV === 'production' && config.AUTH_MODE === 'dev' && !config.ALLOW_INSECURE_DEV_AUTH) {
     throw new Error(
@@ -345,31 +388,6 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!parsedEndpoint || parsedEndpoint.startsWith('/')) {
       throw new Error(
         'INVALID_CONFIG: GAME_RUNTIME_TRACERT_ENDPOINT must be an absolute HTTPS URL (or loopback HTTP URL for local testing) without query/hash.',
-      );
-    }
-  }
-
-  // Fail-closed production cloud startup latch: forbid dev/eval/mock overrides and unencrypted Pilot grants.
-  if (
-    config.APP_DEPLOYMENT_MODE === 'cloud' &&
-    (config.APP_TRACKING_ENV ?? '').trim().toLowerCase() === 'production'
-  ) {
-    if (config.ALLOW_INSECURE_DEV_AUTH === true) {
-      throw new Error('INVALID_CONFIG: ALLOW_INSECURE_DEV_AUTH cannot be enabled in production cloud mode.');
-    }
-    if (config.PAT_AUTH_ENABLED === true) {
-      throw new Error('INVALID_CONFIG: PAT_AUTH_ENABLED cannot be enabled in production cloud mode.');
-    }
-    if (config.MODEL_GATEWAY_MODE === 'mock') {
-      throw new Error('INVALID_CONFIG: MODEL_GATEWAY_MODE=mock cannot be used in production cloud mode.');
-    }
-    if (config.APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE === true) {
-      throw new Error('INVALID_CONFIG: APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE cannot be enabled in production cloud mode.');
-    }
-    const hasPilotUrls = Boolean(config.PILOT_URLS?.split(',').some((entry) => entry.trim().length > 0));
-    if (hasPilotUrls && !config.PILOT_GRANT_ENCRYPTION_KEY) {
-      throw new Error(
-        'INVALID_CONFIG: PILOT_GRANT_ENCRYPTION_KEY is required in production cloud mode when PILOT_URLS is configured.',
       );
     }
   }
