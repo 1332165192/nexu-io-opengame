@@ -74,12 +74,14 @@ async function cloudDesigns() {
   const records = diskDesignRecords(path.join(dir, 'design'));
   /** Record saves that fail, as a database write can after the Shelf step succeeded. */
   const failSaves = { count: 0 };
+  const failVersions = { count: 0 };
   service.setStores({
-    records: { ...records, save: async project => { if (failSaves.count > 0) { failSaves.count--; throw new Error('database unavailable'); } return records.save(project); } },
+    records: { ...records, save: async project => { if (failSaves.count > 0) { failSaves.count--; throw new Error('database unavailable'); } return records.save(project); },
+      addVersion: async (id, version) => { if (failVersions.count > 0) { failVersions.count--; throw new Error('database unavailable'); } return records.addVersion(id, version); } },
     files: shelfDesignFiles({ client: shelf.client, ownerKey: 'ws/w1/u/u1' }),
     previewBase: projectId => `https://preview.example/motion-api/design/raw/${projectId}/~t/token/`,
   });
-  return { dir, shelf, service, failSaves };
+  return { dir, shelf, service, failSaves, failVersions };
 }
 
 test('cloud design projects keep files in Shelf and versions by Shelf revision', async () => {
@@ -135,11 +137,16 @@ test('cloud design projects keep files in Shelf and versions by Shelf revision',
 });
 
 test('a create retried after a failure part-way keeps one Shelf project', async () => {
-  const { dir, shelf, service, failSaves } = await cloudDesigns();
+  const { dir, shelf, service, failSaves, failVersions } = await cloudDesigns();
   try {
     failSaves.count = 1;
     await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' }), /database unavailable/);
     assert.equal(shelf.projects.size, 1, 'the files were stored before the record failed');
+    failVersions.count = 1;
+    await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' }), /database unavailable/);
+    // The record is saved now; a retry with other arguments is refused rather than answered with this project.
+    await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Other' }),
+      (error: unknown) => error instanceof DesignError && error.code === 'INVALID_ARGUMENT');
     const created = await service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' });
     assert.equal(shelf.projects.size, 1, 'the retry reuses the Shelf project');
     assert.equal((await service.listVersions(created.id)).versions.length, 1);

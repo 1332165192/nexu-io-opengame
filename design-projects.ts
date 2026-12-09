@@ -1485,13 +1485,19 @@ export class DesignProjects {
   private async readAll(stored: StoredProject, files: DesignFile[], version?: DesignVersion): Promise<Map<string, Buffer>> {
     const read = new Array<Buffer>(files.length);
     let next = 0;
-    // A few reads at a time: cloud files are separate Shelf reads.
+    let failed = false;
+    // A few reads at a time: cloud files are separate Shelf reads. After a failure the others stop.
     await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, async () => {
-      while (next < files.length) {
+      while (!failed && next < files.length) {
         const index = next++;
-        const bytes = await this.files.read(stored, files[index].path, version);
-        if (!bytes) throw new DesignError(version ? 'UNSUPPORTED' : 'NOT_FOUND', `File ${files[index].path} is missing${version ? ` in ${version.label}` : ''}`);
-        read[index] = bytes;
+        try {
+          const bytes = await this.files.read(stored, files[index].path, version);
+          if (!bytes) throw new DesignError(version ? 'UNSUPPORTED' : 'NOT_FOUND', `File ${files[index].path} is missing${version ? ` in ${version.label}` : ''}`);
+          read[index] = bytes;
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     }));
     return new Map(files.map((file, index) => [file.path, read[index]]));
@@ -1533,6 +1539,10 @@ export class DesignProjects {
    */
   private async addProject(stored: StoredProject, files: ReadonlyMap<string, Buffer>, version: { source: DesignVersion['source']; summary: string }): Promise<StoredProject> {
     const existing = await this.records.read(stored.id);
+    const same = (keys: (keyof StoredProject)[]) => keys.every(key => existing?.[key] === stored[key]);
+    if (existing && !same(['title', 'scenario', 'templateId', 'designSystemId', 'source'])) {
+      throw new DesignError('INVALID_ARGUMENT', 'This request ID was already used with different arguments');
+    }
     const located: StoredProject = existing ?? { ...stored, ...(await this.files.create(stored, files)) };
     if (!existing) await this.records.save(located);
     if (!(await this.records.versions(located.id)).versions.length) {
