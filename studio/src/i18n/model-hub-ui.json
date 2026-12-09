@@ -738,7 +738,8 @@
     "Sunset Painters on Crooked Cloud Ladders": "斜梯云端落日粉刷匠",
     "Long-Exposure Motion Blur Suit & Camel Knit": "慢门拖影驼色针织西装",
     "Oversized Pinstripe Coat Against Limestone Cliff": "石灰岩悬崖宽廓形条纹大衣",
-    "Houndstooth Overcoat & Cable-Knit Collar Close-Up": "千鸟格大衣与粗针织高领特写"
+    "Houndstooth Overcoat & Cable-Knit Collar Close-Up": "千鸟格大衣与粗针织高领特写",
+    "{seconds}s": "{seconds} 秒"
   },
   "ja": {
     "New model": "新モデル",
@@ -1208,7 +1209,8 @@
     "Craft & Nature": "クラフト・自然",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "最大8Kの写実的画像生成、レイヤー編集、最大14枚の参照画像に対応。",
     "Templates coming soon": "テンプレート準備中",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} の厳選テンプレートはまもなく公開されます。スタジオですぐに制作を始められます。"
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} の厳選テンプレートはまもなく公開されます。スタジオですぐに制作を始められます。",
+    "{seconds}s": "{seconds}秒"
   },
   "ko": {
     "New model": "새 모델",
@@ -1678,7 +1680,8 @@
     "Craft & Nature": "공예 & 자연",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "최대 8K 실사 이미지 생성, 레이어 편집 및 최대 14장 참조 이미지 지원.",
     "Templates coming soon": "템플릿 곧 공개",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} 엄선 템플릿이 곧 추가됩니다. 지금 바로 스튜디오에서 제작을 시작해 보세요."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} 엄선 템플릿이 곧 추가됩니다. 지금 바로 스튜디오에서 제작을 시작해 보세요.",
+    "{seconds}s": "{seconds}초"
   },
   "de": {
     "New model": "Neues Modell",
@@ -2148,7 +2151,8 @@
     "Craft & Nature": "Handwerk & Natur",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Fotorealistische Bilderzeugung bis 8K, Ebenenbearbeitung und bis zu 14 Referenzbilder.",
     "Templates coming soon": "Vorlagen folgen in Kürze",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Kuratierte {model}-Vorlagen erscheinen bald hier. Du kannst sofort im Studio loslegen."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Kuratierte {model}-Vorlagen erscheinen bald hier. Du kannst sofort im Studio loslegen.",
+    "{seconds}s": "{seconds} Sek."
   },
   "fr": {
     "New model": "Nouveau modèle",
@@ -2618,7 +2622,8 @@
     "Craft & Nature": "Artisanat & Nature",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Génération d’images photoréalistes jusqu’en 8K, édition par calques et jusqu’à 14 images de référence.",
     "Templates coming soon": "Modèles bientôt disponibles",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Les modèles {model} sélectionnés arriveront bientôt ici. Vous pouvez déjà créer dans le studio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Les modèles {model} sélectionnés arriveront bientôt ici. Vous pouvez déjà créer dans le studio.",
+    "{seconds}s": "{seconds} s"
   },
   "ru": {
     "New model": "Новая модель",
@@ -3088,7 +3093,8 @@
     "Craft & Nature": "Ремесло и природа",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Фотореалистичная генерация до 8K, послойное редактирование и до 14 референсов.",
     "Templates coming soon": "Шаблоны скоро появятся",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Подборка шаблонов {model} скоро появится здесь. Вы уже можете начать создавать в студии."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Подборка шаблонов {model} скоро появится здесь. Вы уже можете начать создавать в студии.",
+    "{seconds}s": "{seconds} с"
   },
   "es": {
     "New model": "Nuevo modelo",
@@ -3558,7 +3564,8 @@
     "Craft & Nature": "Artesanía y Naturaleza",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Generación fotorrealista hasta 8K, edición por capas y hasta 14 imágenes de referencia.",
     "Templates coming soon": "Plantillas muy pronto",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Las plantillas seleccionadas de {model} aparecerán aquí pronto. Ya puedes empezar a crear en el estudio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Las plantillas seleccionadas de {model} aparecerán aquí pronto. Ya puedes empezar a crear en el estudio.",
+    "{seconds}s": "{seconds} s"
   },
   "pt-BR": {
     "New model": "Novo modelo",
@@ -4028,7 +4035,8 @@
     "Craft & Nature": "Artesanato e Natureza",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Geração fotorrealista até 8K, edição em camadas e até 14 imagens de referência.",
     "Templates coming soon": "Modelos em breve",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Os modelos selecionados de {model} aparecerão aqui em breve. Você já pode começar a criar no estúdio agora."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Os modelos selecionados de {model} aparecerão aqui em breve. Você já pode começar a criar no estúdio agora.",
+    "{seconds}s": "{seconds} s"
   },
   "it": {
     "New model": "Nuovo modello",
@@ -4498,7 +4506,8 @@
     "Craft & Nature": "Artigianato e Natura",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "Generazione fotorealistica fino a 8K, modifica a livelli e fino a 14 immagini di riferimento.",
     "Templates coming soon": "Modelli in arrivo",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "I modelli selezionati di {model} arriveranno presto qui. Puoi iniziare subito a creare nello studio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "I modelli selezionati di {model} arriveranno presto qui. Puoi iniziare subito a creare nello studio.",
+    "{seconds}s": "{seconds} s"
   },
   "tr": {
     "New model": "Yeni model",
@@ -4968,6 +4977,7 @@
     "Craft & Nature": "Zanaat ve Doğa",
     "Up to 8K photorealistic image generation, layered editing & up to 14 reference images.": "8K’ya kadar fotogerçekçi görsel üretimi, katmanlı düzenleme ve 14’e kadar referans görsel.",
     "Templates coming soon": "Şablonlar çok yakında",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Özenle seçilmiş {model} şablonları yakında burada olacak. Stüdyoda hemen üretmeye başlayabilirsiniz."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Özenle seçilmiş {model} şablonları yakında burada olacak. Stüdyoda hemen üretmeye başlayabilirsiniz.",
+    "{seconds}s": "{seconds} sn"
   }
 }
