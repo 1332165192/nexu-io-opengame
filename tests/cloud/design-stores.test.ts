@@ -78,3 +78,41 @@ test('PostgreSQL design records: projects and versions per person, receipts and 
       await handle.close();
     }
   });
+
+test('PostgreSQL design records: changes by as many people as the pool has connections each hold one',
+  { skip: !process.env.OPENMOTION_TEST_DATABASE_URL }, async () => {
+    const { createDbHandle } = await import('../../src/db/client.ts');
+    const { runMigrations } = await import('../../src/db/migrate.ts');
+    const connectionString = process.env.OPENMOTION_TEST_DATABASE_URL!;
+    await runMigrations({ connectionString });
+    // A change that held a second connection for its queries would wait here until the pool timed out.
+    const handle = createDbHandle({ connectionString, max: 2, connectionTimeoutMs: 2_000 });
+    const workspaceId = randomUUID();
+    const users = [randomUUID(), randomUUID()];
+    try {
+      for (const user of users) {
+        await handle.pool.query('INSERT INTO users(id,oidc_sub,display_name) VALUES($1,$2,$2)', [user, user]);
+      }
+      await handle.pool.query('INSERT INTO workspaces(id,slug,name,owner_user_id) VALUES($1,$2,$2,$3)', [workspaceId, workspaceId, users[0]]);
+      const records = createPgDesignRecords(handle.db);
+      let inside = 0;
+      const bothInside = new Promise<void>(resolve => {
+        const check = setInterval(() => { if (inside === users.length) { clearInterval(check); resolve(); } }, 10);
+      });
+      const ids = await Promise.all(users.map(userId => {
+        const store = records.forOwner({ workspaceId, userId });
+        return store.withLock(async () => {
+          inside++;
+          await bothInside;
+          const id = randomUUID();
+          await store.save({ id, title: 'Deck', scenario: 'deck', entry: 'index.html', templateId: null, designSystemId: null, source: 'blank', createdAt: 1, updatedAt: 1, trashedAt: null } as never);
+          return (await store.read(id))?.id;
+        });
+      }));
+      assert.equal(ids.every(Boolean), true);
+    } finally {
+      await handle.pool.query('DELETE FROM workspaces WHERE id=$1', [workspaceId]).catch(() => {});
+      await handle.pool.query('DELETE FROM users WHERE id = ANY($1)', [users]).catch(() => {});
+      await handle.close();
+    }
+  });

@@ -6,7 +6,7 @@ import { asInsert, asUpdate } from '../db/helpers.ts';
 import { designProjects, designProjectVersions } from '../db/schema/design-projects.ts';
 import { idempotencyReceipts } from '../db/schema/jobs.ts';
 import { jsonbText } from './agent-conversations.ts';
-import { heldAdvisoryLocks } from './pg-held-lock.ts';
+import { sessionAdvisoryLocks } from './pg-held-lock.ts';
 
 /** How long a design change waits for another one of the same person, as the desktop's design lock does. */
 const DESIGN_LOCK_WAIT_MS = 30_000;
@@ -20,10 +20,10 @@ const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
  * files are in Shelf. A person's changes run one at a time under an advisory lock, as on the desktop.
  */
 export function createPgDesignRecords(pool: Database): DesignRecordsByOwner {
-  const locks = heldAdvisoryLocks(pool, { waitMs: DESIGN_LOCK_WAIT_MS, retryMs: DESIGN_LOCK_RETRY_MS });
-  // Each record write lands on its own, outside the lock's transaction, as each file write does on the desktop: a
-  // change whose Shelf commit succeeded keeps its records when a later step fails, instead of rolling them back.
-  const db = () => pool;
+  // Each record write lands on its own, as each file write does on the desktop: a change whose Shelf commit
+  // succeeded keeps its records when a later step fails, instead of rolling them back.
+  const locks = sessionAdvisoryLocks(pool, { waitMs: DESIGN_LOCK_WAIT_MS, retryMs: DESIGN_LOCK_RETRY_MS });
+  const db = locks.executor;
   return {
     forOwner(owner: DesignOwner): DesignRecordStore {
       const mine = and(eq(designProjects.workspaceId, owner.workspaceId), eq(designProjects.userId, owner.userId))!;
