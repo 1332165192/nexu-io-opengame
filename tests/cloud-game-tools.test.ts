@@ -3,12 +3,14 @@
 // (OPEND-6489).
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import { createCloudGameTools, type CloudGameToolCall, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
+import { checkPilotDelivery } from '../gateway/cloud/pilot/delivery.ts';
 import { PilotSessionError, type PilotProjectMount } from '../gateway/cloud/pilot/sessions.ts';
 import type { ChatProjectRecord, ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
 import { loadShelfSdk, setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
@@ -523,5 +525,197 @@ describe('cloud game tools', () => {
     assert.deepEqual(served.data, pngHeader(1280, 720));
     assert.equal(shelf.commits(), commits, 'the tool never writes Shelf');
     assert.deepEqual(await readdir(snapshotDir), [], 'no snapshot is made');
+  });
+
+  test('validate records selfTestReport + 1–3 gameplayScreenshots, enforces write access, and ignores cover/screenshot churn on delivery', async () => {
+    const store = await storeFor(OWNER);
+    const games = gameProjectsFor(store.directory);
+    const shot1 = pngHeader(800, 450);
+    const shot2 = pngHeader(800, 450);
+    const shot3 = pngHeader(800, 450);
+    const shot4 = pngHeader(800, 450);
+
+    const revWithShots = shelf.commit(projectId, {
+      'index.html': playableHtml,
+      'main.js': playableMain,
+      'assets/playtest-shot-1.png': shot1,
+      'assets/playtest-shot-2.png': shot2,
+      'assets/playtest-shot-3.png': shot3,
+      'assets/playtest-shot-4.png': shot4,
+    });
+
+    // Read-only mounted reference games cannot record selfTestReport writes.
+    const roChat = 'chat-ro-selftest';
+    await projects.forOwner(OWNER).add(roChat, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'ro' });
+    await assert.rejects(
+      tools.callGameTool(claims({ chatId: roChat }), {
+        ...call('openmotion_game_validate', {
+          id: gameId,
+          selfTestReport: { outcome: 'verified', checks: [{ name: 'boot', pass: true }] },
+        }, revWithShots),
+        write: true,
+      }),
+      status(403, 'project_read_only'),
+    );
+
+    // Invalid traversal paths, missing screenshot files, blank PNG screenshots, and failed checks are rejected.
+    await assert.rejects(
+      tools.callGameTool(claims(), {
+        ...call('openmotion_game_validate', {
+          id: gameId,
+          selfTestReport: { outcome: 'verified', checks: [{ name: 'boot', pass: true }], screenshotPaths: ['../secret.png'] },
+        }, revWithShots),
+        write: true,
+      }),
+      status(400, 'INVALID_ARGUMENT'),
+    );
+    await assert.rejects(
+      tools.callGameTool(claims(), {
+        ...call('openmotion_game_validate', {
+          id: gameId,
+          selfTestReport: { outcome: 'verified', checks: [{ name: 'boot', pass: true }], screenshotPaths: ['assets/missing-shot.png'] },
+        }, revWithShots),
+        write: true,
+      }),
+      status(404, 'GAME_SCREENSHOT_NOT_FOUND'),
+    );
+    await assert.rejects(
+      tools.callGameTool(claims(), {
+        ...call('openmotion_game_validate', {
+          id: gameId,
+          selfTestReport: { outcome: 'verified', checks: [{ name: 'score', pass: false }] },
+        }, revWithShots),
+        write: true,
+      }),
+      status(422, 'GAME_SELF_TEST_FAILED'),
+    );
+    const revBlankShot = shelf.commit(projectId, {
+      'index.html': playableHtml,
+      'main.js': playableMain,
+      'assets/playtest-shot-1.png': solidPng(640, 360),
+    });
+    await assert.rejects(
+      tools.callGameTool(claims(), {
+        ...call('openmotion_game_validate', {
+          id: gameId,
+          selfTestReport: { outcome: 'verified', checks: [{ name: 'boot', pass: true }], screenshotPath: 'assets/playtest-shot-1.png' },
+        }, revBlankShot),
+        write: true,
+      }),
+      status(422, 'GAME_BLANK_SCREEN'),
+    );
+
+    // Kernel MCP opendesign_verify(verifier="validate") normalizes screenshotPaths + legacy screenshotPath, deduplicating and capping to 3.
+    const verified = await kernelCall('opendesign_verify', {
+      verifier: 'validate',
+      params: {
+        selfTestReport: {
+          outcome: 'verified',
+          checks: [{ name: 'boot', pass: true }, { name: 'move', pass: true, detail: 'x advanced' }],
+          screenshotPaths: [
+            './assets/playtest-shot-1.png',
+            'assets/playtest-shot-1.png',
+            'assets/playtest-shot-2.png',
+            'assets/playtest-shot-3.png',
+          ],
+          screenshotPath: 'assets/playtest-shot-4.png',
+        },
+      },
+    }, revWithShots);
+    assert.equal(verified.passed, true);
+    assert.equal(verified.selfTestVerification.outcome, 'verified');
+    assert.equal(verified.selfTestVerification.shelfRevision, revWithShots);
+    assert.deepEqual(verified.gameplayScreenshots, [
+      'assets/playtest-shot-1.png',
+      'assets/playtest-shot-2.png',
+      'assets/playtest-shot-3.png',
+    ]);
+
+    const reloaded = await games.get(gameId);
+    assert.equal(reloaded.selfTestVerification?.outcome, 'verified');
+    assert.deepEqual(reloaded.gameplayScreenshots, [
+      'assets/playtest-shot-1.png',
+      'assets/playtest-shot-2.png',
+      'assets/playtest-shot-3.png',
+    ]);
+
+    // update_meta also normalizes, persists, and clears gameplayScreenshots via MCP.
+    await kernelCall('opendesign_project_write', {
+      action: 'update_meta',
+      params: { gameplayScreenshots: ['assets/playtest-shot-2.png', 'assets/playtest-shot-1.png', 'assets/playtest-shot-2.png'] },
+    }, revWithShots);
+    assert.deepEqual((await games.get(gameId)).gameplayScreenshots, ['assets/playtest-shot-2.png', 'assets/playtest-shot-1.png']);
+    await kernelCall('opendesign_project_write', { action: 'update_meta', params: { gameplayScreenshots: null } }, revWithShots);
+    assert.equal((await games.get(gameId)).gameplayScreenshots, undefined);
+
+    // Content-addressed Shelf delivery check: adding cover/playtest screenshots keeps selfTestVerification="verified",
+    // whereas editing playable source (main.js) without re-verifying transitions outcome to "unverified_missing".
+    const casFiles = new Map<string, Buffer>([
+      ['index.html', Buffer.from(playableHtml)],
+      ['main.js', Buffer.from(playableMain)],
+      ['assets/playtest-shot-1.png', shot1],
+    ]);
+    let casRev = 'cas-1';
+    const casShelf = {
+      async getRevision() { return { revision: casRev }; },
+      async list(input: { revision?: string }) {
+        const rev = input.revision ?? casRev;
+        const entries = [...casFiles.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([name, body]) => ({
+            kind: 'file' as const,
+            path: name,
+            size: body.length,
+            etag: createHash('sha256').update(body).digest('hex'),
+          }));
+        return { revision: rev, entries };
+      },
+      async read(input: { path: string; revision?: string }) {
+        const body = casFiles.get(input.path)!;
+        return {
+          status: 'ok' as const,
+          body: new Uint8Array(body),
+          revision: input.revision ?? casRev,
+          etag: createHash('sha256').update(body).digest('hex'),
+        };
+      },
+      async stat(input: { path: string }) {
+        const body = casFiles.get(input.path);
+        return body ? { path: input.path, size: body.length, etag: createHash('sha256').update(body).digest('hex') } : null;
+      },
+    } as unknown as ShelfClient;
+
+    const casTools = createCloudGameTools({ storeFor, shelf: casShelf, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir });
+    await casTools.callGameTool(claims(), {
+      ...call('openmotion_game_validate', {
+        id: gameId,
+        selfTestReport: {
+          outcome: 'verified',
+          checks: [{ name: 'boot', pass: true }],
+          screenshotPath: 'assets/playtest-shot-1.png',
+        },
+      }, 'cas-1'),
+      write: true,
+    });
+    assert.equal((await games.get(gameId)).selfTestVerification?.outcome, 'verified');
+
+    // Follow-up commit adding cover + another playtest screenshot does NOT invalidate selfTestVerification!
+    casFiles.set('assets/cover.png', pngHeader(1280, 720));
+    casFiles.set('assets/playtest-shot-2.png', shot2);
+    casRev = 'cas-2';
+    assert.equal(await checkPilotDelivery({ gameId, games, shelf: casShelf, revision: 'cas-2' }), 'delivered');
+    assert.equal((await games.get(gameId)).selfTestVerification?.outcome, 'verified');
+
+    // Screenshot-only turn afterwards reports 'unchanged' (no spurious delivery loop) and stays 'verified'.
+    casFiles.set('assets/playtest-shot-3.png', shot3);
+    casRev = 'cas-3';
+    assert.equal(await checkPilotDelivery({ gameId, games, shelf: casShelf, revision: 'cas-3' }), 'unchanged');
+    assert.equal((await games.get(gameId)).selfTestVerification?.outcome, 'verified');
+
+    // Editing playable JS without submitting a new selfTestReport marks selfTestVerification 'unverified_missing'.
+    casFiles.set('main.js', Buffer.from(playableMain + '\n// speed tweaked\n'));
+    casRev = 'cas-4';
+    assert.equal(await checkPilotDelivery({ gameId, games, shelf: casShelf, revision: 'cas-4' }), 'delivered');
+    assert.equal((await games.get(gameId)).selfTestVerification?.outcome, 'unverified_missing');
   });
 });

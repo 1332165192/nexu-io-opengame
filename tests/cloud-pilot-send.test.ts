@@ -5,8 +5,10 @@ import {
   buildPilotInput,
   conversationEntryMode,
   formatTurnContext,
+  pilotPublishInstructions,
   type PilotGame,
 } from '../gateway/cloud/pilot/input.ts';
+import { playableFilesDigest, shelfFilesDigest } from '../gateway/cloud/pilot/delivery.ts';
 import { TURN_CONTEXT_MAX_BYTES } from '../shared/agent-turn-context.ts';
 import {
   PILOT_MESSAGES,
@@ -215,10 +217,110 @@ test('pilot input: user text first, then the turn context; local-only instructio
   assert.match(text, /<mount writable="true">\/workspace\/projects\/g-1\/<\/mount>/);
   assert.match(text, /<status>draft<\/status>/);
   assert.match(text, /<controls>Arrow keys to steer<\/controls>/);
-  assert.doesNotMatch(text, /openmotion-task-instructions|openmotion-compacted-history|openmotion-game-context/);
+  assert.doesNotMatch(text, /openmotion-task-instructions|openmotion-compacted-history|opendesign_compacted_history|openmotion-game-context/);
   assert.equal(buildPilotInput({ text: 'Hi' }), 'Hi');
-  assert.match(buildPilotInput({ text: 'Hi', summary: 'Earlier work' }), /<openmotion-compacted-history>\n[^]*Earlier work\n<\/openmotion-compacted-history>$/);
+  assert.match(buildPilotInput({ text: 'Hi', summary: 'Earlier work' }), /<opendesign_compacted_history>\n[^]*Earlier work\n<\/opendesign_compacted_history>$/);
+  assert.match(
+    buildPilotInput({ text: 'Publish', publishInstructions: 'Use the publish Skill reference references/crazygames.md.' }),
+    /<opendesign_publish_context>\nUse the publish Skill reference references\/crazygames\.md\.\n<\/opendesign_publish_context>$/,
+  );
   assert.equal(buildPilotInput({ text: 'a\0b' }), 'ab');
+});
+
+test('pilot input: feeds selfTest, cover + gameplayScreenshots (capped at 3), real design categories, and reference ownership', async () => {
+  const verifiedGame: PilotGame = {
+    ...game,
+    status: 'ready',
+    playUrl: '/motion-api/games/ref-game/play/index.html',
+    cover: '/motion-api/games/ref-game/play/assets/cover.png',
+    gameplayScreenshots: [
+      'assets/cover.png',
+      'assets/playtest-shot-1.png',
+      'assets/playtest-shot-2.png',
+      'assets/playtest-shot-3.png',
+    ],
+    selfTestVerification: {
+      playableSourceDigest: 'digest-1',
+      shelfRevision: 'r2',
+      outcome: 'verified',
+      updatedAt: '2026-12-09T00:00:00.000Z',
+    },
+  };
+  const block = formatTurnContext(
+    'design',
+    {
+      record: { studio: 'design', projectId: 'deck-1', shelfProjectId: 'shelf-deck', access: 'rw', addedAt: 10 },
+      title: 'Neon Drift Pitch',
+      scenario: 'deck',
+      status: 'draft',
+    },
+    [
+      {
+        record: { studio: 'game', projectId: 'ref-game', shelfProjectId: 'shelf-ref-game', access: 'ro', addedAt: 9 },
+        game: verifiedGame,
+      },
+      {
+        record: { studio: 'design', projectId: 'poster-ref', shelfProjectId: 'shelf-poster', access: 'ro', addedAt: 8 },
+        title: 'Key Art Poster',
+        scenario: 'poster',
+        ownership: 'public_snapshot',
+      },
+      {
+        record: { studio: 'design', projectId: 'unknown-design', shelfProjectId: 'shelf-proto', access: 'ro', addedAt: 7 },
+        scenario: 'unrecognized-mode',
+      },
+    ],
+  );
+  assert.match(block, /<active_project studio="design" category="slides" id="deck-1">/);
+  assert.match(block, /<title>Neon Drift Pitch<\/title>/);
+  assert.match(block, /<project studio="game" category="game" id="ref-game">/);
+  assert.match(block, /<mount writable="false" access="owned">\/workspace\/refs\/ref-game\/<\/mount>/);
+  assert.match(block, /<self_test>verified<\/self_test>/);
+  assert.match(
+    block,
+    /<screenshots>\/workspace\/refs\/ref-game\/assets\/cover\.png, \/workspace\/refs\/ref-game\/assets\/playtest-shot-1\.png, \/workspace\/refs\/ref-game\/assets\/playtest-shot-2\.png<\/screenshots>/,
+  );
+  assert.doesNotMatch(block, /playtest-shot-3\.png/);
+  assert.match(block, /<project studio="design" category="poster" id="poster-ref">[^]*<mount writable="false" access="public_snapshot">\/workspace\/refs\/poster-ref\/<\/mount>/);
+  assert.match(block, /<project studio="design" category="prototype" id="unknown-design">/);
+
+  for (const [target, expectedRef] of [
+    ['crazygames', 'references/crazygames.md'],
+    ['xiaohongshu', 'references/xiaohongshu-minitool.md'],
+    ['openpaas', 'references/openpaas-runtime3.md'],
+    ['playgama', 'references/playgama.md'],
+  ] as const) {
+    const instructions = await pilotPublishInstructions(
+      { id: 'g-1', kind: 'game-project', title: 'Star Runner', publishTarget: target, publishAction: 'fix', versionId: 'r2' },
+      { gameId: 'g-1', shelfProjectId: 'shelf-1' },
+      'https://studio.example',
+      'portrait',
+      async () => 'r2',
+    );
+    assert.ok(instructions?.includes(`Use the publish Skill reference ${expectedRef}`), instructions);
+    assert.doesNotMatch(instructions ?? '', /openmotion-game|skills-v2\/publish/);
+  }
+
+  const baseFiles = [
+    { path: 'index.html', size: 120, etag: 'e-html' },
+    { path: 'main.js', size: 340, etag: 'e-js' },
+  ];
+  const withScreenshots = [
+    ...baseFiles,
+    { path: 'assets/cover.png', size: 2048, etag: 'e-cover-1' },
+    { path: 'assets/playtest-shot-1.png', size: 1024, etag: 'e-shot-1' },
+    { path: 'assets/custom-shot.png', size: 1024, etag: 'e-custom' },
+  ];
+  assert.equal(
+    shelfFilesDigest(baseFiles),
+    shelfFilesDigest(withScreenshots, { gameplayScreenshots: ['assets/custom-shot.png'] }),
+  );
+  assert.equal(
+    playableFilesDigest(baseFiles),
+    playableFilesDigest([...withScreenshots, { path: 'tuning.json', size: 50, etag: 'e-tune' }], {
+      gameplayScreenshots: ['assets/custom-shot.png'],
+    }),
+  );
 });
 
 test('pilot input: the turn context lists other projects read-only or writable and stays within its byte budget', () => {
@@ -353,7 +455,7 @@ test('pilot turn: a fresh session carries the summary; a chat without a game nam
   await runPilotTurn(turn, turnInput, deps);
   const [send] = pilot.sends;
   assert.match(send.text, /<opendesign_turn_context><entry_mode>super-agent<\/entry_mode><\/opendesign_turn_context>/);
-  assert.match(send.text, /<openmotion-compacted-history>[^]*space runner/);
+  assert.match(send.text, /<opendesign_compacted_history>[^]*space runner/);
 });
 
 test('pilot turn: a new game conversation without a game names its mode and the options sent with the turn', async () => {
@@ -382,6 +484,48 @@ test('pilot turn: the turn context lists the conversation\'s other projects, new
   assert.match(send.text, /<entry_mode>game<\/entry_mode>/);
   assert.match(send.text, /<active_project studio="game" category="game" id="g-1">[^]*\/workspace\/projects\/g-1\/<\/mount>/);
   assert.match(send.text, /<project studio="game" category="game" id="new">[^]*\/workspace\/projects\/new\/<\/mount>[^]*<project studio="game" category="game" id="old">[^]*\/workspace\/refs\/old\/<\/mount>/);
+});
+
+test('pilot turn: feeds game selfTest/screenshots and design artifact scenario + public_snapshot ownership into turnContext', async () => {
+  const projects = [
+    { studio: 'game' as const, projectId: 'g-ref', shelfProjectId: 'shelf-ref', access: 'ro' as const, addedAt: 1 },
+    { studio: 'design' as const, projectId: 'd-slides', shelfProjectId: 'shelf-slides', access: 'rw' as const, addedAt: 2 },
+  ];
+  const { pilot, turn, deps } = setup({ session: { game: undefined, projects } });
+  turn.chat.projectKind = 'design';
+  turn.chat.activeArtifactId = 'design:d-slides';
+  turn.chat.artifacts.push({
+    id: 'design:d-slides',
+    kind: 'design-project',
+    projectId: 'd-slides',
+    title: 'Launch Deck',
+    scenario: 'deck',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  deps.readGame = async gameId => {
+    assert.equal(gameId, 'g-ref');
+    return {
+      ...game,
+      title: 'Public Drift',
+      source: 'template',
+      cover: 'assets/cover.png',
+      gameplayScreenshots: ['assets/playtest-shot-1.png'],
+      selfTestVerification: {
+        playableSourceDigest: 'd-1',
+        shelfRevision: 'r1',
+        outcome: 'verified',
+        updatedAt: '2026-12-09T00:00:00.000Z',
+      },
+    };
+  };
+  await runPilotTurn(turn, { requestId: 'req-deck', text: 'Build a 5-slide pitch deck for this game' }, deps);
+  const [send] = pilot.sends;
+  assert.match(send.text, /<entry_mode>design<\/entry_mode>/);
+  assert.match(send.text, /<active_project studio="design" category="slides" id="d-slides">[^]*<title>Launch Deck<\/title>/);
+  assert.match(send.text, /<project studio="game" category="game" id="g-ref">[^]*<mount writable="false" access="public_snapshot">\/workspace\/refs\/g-ref\/<\/mount>/);
+  assert.match(send.text, /<self_test>verified<\/self_test>/);
+  assert.match(send.text, /<screenshots>\/workspace\/refs\/g-ref\/assets\/cover\.png, \/workspace\/refs\/g-ref\/assets\/playtest-shot-1\.png<\/screenshots>/);
 });
 
 test('pilot turn: a completed input reports the revisions Pilot committed for each project', async () => {
@@ -443,7 +587,7 @@ test('pilot turn: a missing session is rebuilt and the same ID is sent to it wit
   assert.deepEqual(calls, ['ensure', 'rebuild', 'summary']);
   assert.deepEqual(pilot.sends.map(send => [send.sessionId, send.requestId]), [['s-1', sendId], ['s-2', sendId]]);
   assert.equal((pilot.sends[1].persisted as any).activeInput.sessionId, 's-2');
-  assert.match(pilot.sends[1].text, /<openmotion-compacted-history>/);
+  assert.match(pilot.sends[1].text, /<opendesign_compacted_history>/);
   assert.ok(writes.length >= 2);
   assert.equal(record.remote?.activeInput, undefined);
 });
@@ -591,13 +735,13 @@ test('pilot turn: attachments are handed over to the session\'s project before t
   bound.deps.attachments = {
     async handOver(projectId) {
       projects.push(projectId);
-      return { text: '<openmotion-attachments>\n[]\n</openmotion-attachments>', attachments: [image] };
+      return { text: '<opendesign_turn_attachments>\n[]\n</opendesign_turn_attachments>', attachments: [image] };
     },
   };
   assert.equal((await runPilotTurn(bound.turn, turnInput, bound.deps)).state, 'idle');
   assert.deepEqual(projects, ['game-project-1']);
   assert.deepEqual(bound.pilot.sends[0].attachments, [image]);
-  assert.match(bound.pilot.sends[0].text, /<openmotion-attachments>/);
+  assert.match(bound.pilot.sends[0].text, /<opendesign_turn_attachments>/);
 
   // Without images to show, the input carries no attachment option.
   const plain = setup();

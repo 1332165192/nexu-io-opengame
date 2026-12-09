@@ -45,7 +45,9 @@ export type GameSelfTestOutcome = 'verified' | 'unverified_env' | 'unverified_mi
 export type GameSelfTestReport = {
   outcome: Extract<GameSelfTestOutcome, 'verified' | 'unverified_env'>;
   checks: { name: string; pass: boolean; detail?: string }[];
-  /** A screenshot inside the project mount, e.g. `assets/playtest-shot-1.png`. */
+  /** Up to 3 screenshots inside the project mount, e.g. `['assets/playtest-shot-1.png']`. */
+  screenshotPaths?: string[];
+  /** Single screenshot inside the project mount, kept for backward compatibility. */
   screenshotPath?: string;
   /** Required for `unverified_env`. */
   reason?: string;
@@ -62,6 +64,63 @@ export type GameSelfTestVerification = {
 
 /** At most this many playtest screenshots are kept per game, as project-relative paths under `assets/`. */
 export const GAMEPLAY_SCREENSHOTS_MAX = 3;
+
+const GAMEPLAY_SCREENSHOT_EXT_RE = /\.(?:png|jpe?g|webp|avif|gif)$/i;
+
+/**
+ * Validates and normalizes a single project-relative screenshot path under `assets/` (browser-safe, no `..`,
+ * hidden segments, URL schemes, or `assets/playtests/` internal scratch files). Returns `null` when invalid.
+ */
+export function parseGameplayScreenshotPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!cleaned || cleaned.length > 240 || cleaned.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(cleaned)) return null;
+  if (/[?#\\:\x00-\x1f\x7f<>"|?*]/.test(cleaned) || !GAMEPLAY_SCREENSHOT_EXT_RE.test(cleaned)) return null;
+  const parts = cleaned.split('/');
+  if (parts.length < 2 || parts[0] !== 'assets') return null;
+  if (parts[1].toLowerCase() === 'playtests') return null;
+  if (parts.some(part => !part || part === '.' || part === '..' || part.startsWith('.'))) return null;
+  return parts.join('/');
+}
+
+/**
+ * Normalizes, deduplicates, and caps gameplay screenshot paths to `GAMEPLAY_SCREENSHOTS_MAX` (3).
+ * Accepts an array (`screenshotPaths` / `gameplayScreenshots`) and/or a legacy singular `screenshotPath`.
+ * When `strict` is true, throws an Error if any supplied entry is not a safe `assets/...` image path.
+ */
+export function normalizeGameplayScreenshots(
+  rawPaths?: readonly unknown[] | null,
+  singlePath?: unknown,
+  options: { strict?: boolean } = {},
+): string[] {
+  const candidates: unknown[] = [];
+  if (rawPaths !== undefined && rawPaths !== null) {
+    if (!Array.isArray(rawPaths)) {
+      if (options.strict) throw new Error('gameplayScreenshots must be an array of project-relative assets/ image paths');
+    } else {
+      candidates.push(...rawPaths);
+    }
+  }
+  if (singlePath !== undefined && singlePath !== null && singlePath !== '') {
+    candidates.push(singlePath);
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    const parsed = parseGameplayScreenshotPath(candidate);
+    if (!parsed) {
+      if (options.strict) {
+        throw new Error('Gameplay screenshots must be safe project-relative image paths under assets/ (e.g. assets/playtest-shot-1.png)');
+      }
+      continue;
+    }
+    if (seen.has(parsed)) continue;
+    seen.add(parsed);
+    out.push(parsed);
+    if (out.length >= GAMEPLAY_SCREENSHOTS_MAX) break;
+  }
+  return out;
+}
 
 /** Whether a game workspace contains directly editable source files or a pre-compiled engine bundle (e.g. Cocos Creator). */
 export type GameEditableKind = 'source' | 'compiled-bundle';
@@ -125,6 +184,10 @@ export type GameCard = {
   shelfRevision?: string;
   /** Immutable Shelf revision of the last verified playable delivery of this owned game. */
   deliveredShelfRevision?: string;
+  /** Up to 3 verified playtest screenshot paths inside the project (`assets/...`), persisted across turns. */
+  gameplayScreenshots?: string[];
+  /** Stored self-test verification bound to the playable source digest and Shelf revision. */
+  selfTestVerification?: GameSelfTestVerification;
   controls: string;
   /** Optional per-locale title, description and controls shipped with the game (e.g. { 'zh-CN': { title, description } }). */
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
