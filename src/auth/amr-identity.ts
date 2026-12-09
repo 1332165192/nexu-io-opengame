@@ -27,7 +27,7 @@ export type OneTapPlanTier = DesktopHandoffPlanTier;
 
 export interface AmrOneTapChallengeRequest {
   readonly expectedOrigin: string;
-  readonly surface: 'motion_web';
+  readonly surface: AmrOneTapExchangeRequest['surface'];
   readonly attemptId: string;
   readonly browserBindingHash: string;
 }

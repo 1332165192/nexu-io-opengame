@@ -87,6 +87,7 @@ import {
 } from '../motion/game/gameSuperAgent';
 import { isExternalEmbedRemixBlocked } from '../motion/game/externalPlayableGames';
 import { reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import { openGameShareFromRemix } from './GameShareGuide';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
@@ -594,7 +595,7 @@ export function ConversationStream({
     const tryShare = () => {
       if (pendingShareRef.current !== pending) return;
       const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
-      if (trigger) { pendingShareRef.current = null; trigger.click(); }
+      if (trigger) { pendingShareRef.current = null; openGameShareFromRemix(trigger); }
       else if (Date.now() - pending.at < 5000) timer = window.setTimeout(tryShare, 100);
       else pendingShareRef.current = null;
     };
@@ -2927,7 +2928,7 @@ export function ConversationStream({
             wasQueued={prompt => queuedMessages.some(item => item.text === prompt)}
             onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
             onShare={onScreen
-              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
+              ? () => openGameShareFromRemix(document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger'))
               : noteArtifact ? () => {
                 // Open the game first; the share panel opens once the viewer shows that very game.
                 pendingShareRef.current = { chatId: displayChat.id, artifactId: noteArtifact.id, at: Date.now() };

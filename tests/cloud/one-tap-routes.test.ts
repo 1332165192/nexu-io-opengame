@@ -185,6 +185,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
         if (url === `${AMR_INTERNAL_ONE_TAP_URL}/api/internal/auth/one-tap/challenge` && method === 'POST') {
           assert.equal(headers.get('x-internal-token'), ONE_TAP_INTERNAL_TOKEN);
           const req = body as Record<string, unknown>;
+          assert.equal(req.surface, 'cloud_web');
           savedBindingHash = String(req.browserBindingHash);
           return Response.json({
             challengeId: 'otc_motion_123',
@@ -200,7 +201,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
           assert.equal(req.challengeId, 'otc_motion_123');
           assert.equal(req.idToken, 'google.id.token.jwt');
           assert.equal(req.expectedOrigin, PUBLIC_ORIGIN);
-          assert.equal(req.surface, 'motion_web');
+          assert.equal(req.surface, 'cloud_web');
           assert.equal(headers.get('x-od-surface'), 'cloud_web');
           assert.equal(req.browserBindingHash, savedBindingHash);
           assert.equal(req.referralCode, 'REF42');

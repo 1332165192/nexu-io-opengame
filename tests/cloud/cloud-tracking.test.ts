@@ -1539,6 +1539,57 @@ describe('OpenDesign Tracking v2 — HTTP Endpoints (/feedback, /internal/tracki
     assert.equal(insertedFeedbackRows[0]?.note, 'Super sharp export — my email is private@secret.test');
   });
 
+  it('validates WebMCP reports on both browser routes and emits one server event per call', async () => {
+    const capture = createPosthogCapture();
+    const origin = 'https://app.open-design.ai';
+    const { app, cloudTracking } = createApiApp({
+      config: parseConfig({
+        NODE_ENV: 'test', WORKER_ROLE: 'api', APP_PUBLIC_ORIGIN: origin, AUTH_MODE: 'dev',
+        SESSION_SECRET: '0'.repeat(32), MODEL_GATEWAY_MODE: 'mock',
+        DATABASE_URL: 'postgres://localhost:5432/test', REDIS_URL: 'redis://localhost:6379',
+      }),
+      db: {} as Database, storage: {} as StoragePort, queues: {} as ApiQueuesPort, eventBus: {} as ApiEventBusPort,
+      authStore: new InMemoryAuthStore(), authCache: new InMemoryAuthCache(), gateway: new MockModelGateway(),
+      disableWelcomeBootstrap: true, trackingEnv: baseTestEnv(), trackingOptions: { posthogFetch: capture.fetchFn },
+    });
+    const device = randomUUID();
+    const payload = {
+      call_id: randomUUID(), tool_name: 'openmotion_studio_seek', outcome: 'failure', duration_ms: 18,
+      failure_code: 'invalid_arguments', failure_category: 'user', work_id: 'motion_1', studio: 'motion',
+    };
+    const post = (prefix: string, body: unknown, extraHeaders?: Record<string, string>) =>
+      app.request(`${origin}/${prefix}/tracking/webmcp`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
+          'x-od-device-id': device, ...extraHeaders },
+        body: JSON.stringify(body),
+      });
+    assert.deepEqual(await (await post('motion-api', payload)).json(), { accepted: true });
+    assert.equal((await post('cloud-api', payload)).status, 202);
+    assert.deepEqual(await (await post('motion-api', { ...payload, call_id: randomUUID() }, { dnt: '1' })).json(), { accepted: false });
+    assert.deepEqual(await (await post('motion-api', { ...payload, call_id: randomUUID() }, { 'sec-gpc': '1' })).json(), { accepted: false });
+    assert.equal((await post('motion-api', payload, { origin: 'https://unrelated.test' })).status, 403);
+    for (const rejected of [
+      { tool_name: 'unknown_tool' }, { outcome: 'partial' }, { duration_ms: -1 }, { studio: 'other' },
+      { failure_category: undefined }, { failure_code: 'unknown' }, { work_id: 'https://example.test/private' }, { prompt: 'private' },
+    ]) {
+      assert.equal((await post('motion-api', { ...payload, ...rejected })).status, 400);
+    }
+    await cloudTracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, 1);
+    assert.equal(capture.events[0]?.event, 'tool_call_finished');
+    assert.deepEqual(
+      Object.fromEntries(['emitter', 'surface', 'caller', 'is_internal_probe', 'studio', 'work_id', 'tool_name',
+        'tool_call_id', 'distinct_id', 'outcome', 'failure_code', 'failure_category', 'duration_ms']
+        .map(key => [key, capture.events[0]?.properties[key]])),
+      {
+        emitter: 'server', surface: 'cloud_web', caller: 'user', is_internal_probe: false, studio: 'motion',
+        work_id: 'motion_1', tool_name: 'opendesign_studio_action', tool_call_id: payload.call_id, distinct_id: device,
+        outcome: 'failure', failure_code: 'invalid_arguments', failure_category: 'user', duration_ms: 18,
+      },
+    );
+  });
+
   it('publicPreviewRoutes injects deterministic v2 share script and server-stamps /share/.../__od_track', async () => {
     const capture = createPosthogCapture();
     const cloudTracking = createCloudTracking('2.2.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
@@ -2804,6 +2855,17 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
       config,
       {
         publishApprovals: approvals,
+        catalog: {
+          async getTemplate(_auth, args) {
+            if (args.templateId === 'missing_template') {
+              throw new CloudError('NOT_FOUND', 'Template not found', { status: 404 });
+            }
+            return { templateId: args.templateId };
+          },
+          async listTemplates() { return {}; },
+          async listSkills() { return {}; },
+          async getSkill() { return {}; },
+        },
         projects: {
           async getProject() {
             return { projectId: motionProjectId, status: 'ready' };
@@ -2923,6 +2985,40 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(blockedAssetsPublishRes.isError, true);
     assert.equal(blockedAssetsPublishRes.structuredContent?.code, 'PUBLISH_APPROVAL_REQUIRED');
 
+    const ctx = { auth: externalAuth, clientName: 'codex', supportsMcpAppsUi: false };
+    const templateRead = await dispatcher.dispatch('openmotion_get_template', { templateId: 'known_template' }, ctx);
+    assert.equal(templateRead.isError, undefined);
+    const missingTemplate = await dispatcher.dispatch('openmotion_get_template', { templateId: 'missing_template' }, ctx);
+    assert.equal(missingTemplate.isError, true);
+    const gameGetDef = {
+      name: 'openmotion_game_get',
+      title: 'Read one game',
+      description: 'Read one game',
+      inputSchema: { type: 'object' as const, properties: { id: { type: 'string' as const } }, required: ['id'] },
+    };
+    const gameRead = await dispatcher.dispatch(gameGetDef.name, { id: 'known_game' }, {
+      ...ctx,
+      externalGame: {
+        definition: gameGetDef as unknown as typeof externalGameTools[number],
+        call: async () => ({ id: 'known_game' }),
+      },
+    });
+    assert.equal(gameRead.isError, undefined);
+    const communityDef = {
+      name: 'openmotion_game_community',
+      title: 'Read community post',
+      description: 'Read community post',
+      inputSchema: { type: 'object' as const, properties: { id: { type: 'string' as const } }, required: ['id'] },
+    };
+    const communityRead = await dispatcher.dispatch(communityDef.name, { id: 'community_post_slug' }, {
+      ...ctx,
+      externalGame: {
+        definition: communityDef as unknown as typeof externalGameTools[number],
+        call: async () => ({ id: 'community_post_slug' }),
+      },
+    });
+    assert.equal(communityRead.isError, undefined);
+
     const metricFamilies = await metricsRegistry.getMetricsAsJSON();
     const mcpCallsFamily = metricFamilies.find((f) => f.name === 'opengame_mcp_tool_calls_total');
     assert.ok(mcpCallsFamily, 'Expected opengame_mcp_tool_calls_total metric family');
@@ -2935,8 +3031,8 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
 
     await tracking.shutdown({ timeoutMs: 2000 });
 
-    assert.equal(capture.events.length, 4);
-    const [ePilotMotion, eExtRead, eBlockedPresent, eBlockedAssets] = capture.events;
+    assert.equal(capture.events.length, 8);
+    const [ePilotMotion, eExtRead, eBlockedPresent, eBlockedAssets, eTemplate, eMissingTemplate, eCatalogue, eCommunity] = capture.events;
 
     assert.equal(ePilotMotion.event, 'tool_call_finished');
     assert.equal(ePilotMotion.properties.studio, 'motion');
@@ -2974,6 +3070,12 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(eBlockedAssets.properties.outcome, 'failure');
     assert.equal(eBlockedAssets.properties.failure_code, 'policy_blocked');
     assert.equal(eBlockedAssets.properties.failure_category, 'policy');
+    assert.equal(eTemplate.properties.work_id, 'known_template');
+    assert.equal(eMissingTemplate.properties.work_id, 'missing_template');
+    assert.equal(eMissingTemplate.properties.failure_code, 'not_found');
+    assert.equal(eMissingTemplate.properties.failure_category, 'user');
+    assert.equal(eCatalogue.properties.work_id, 'known_game');
+    assert.equal(eCommunity.properties.work_id, undefined);
 
     // Verify normalizeToolName covers #528 / #561 / domain tools cleanly.
     assert.equal(normalizeToolName('opendesign_file_read'), 'file_read');
@@ -3417,7 +3519,7 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(capture.events[0]!.properties.account_id, 'acct_fb_a');
   });
 
-  it('Fix 5: /auth/login and /auth/one-tap/exchange respect DNT and Sec-GPC and preserve motion_web protocol surface', async () => {
+  it('uses the cloud web surface for One Tap while login and exchange respect DNT and Sec-GPC', async () => {
     const PUBLIC_ORIGIN = 'https://app.open-design.ai';
     const AMR_ONE_TAP_URL = 'http://amr-api.internal:18080';
     const ONE_TAP_TOKEN = 'onetap-internal-secret-token';
@@ -3534,7 +3636,7 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
       assert.equal(location.searchParams.get('device_id'), null);
     }
 
-    // /auth/one-tap with Sec-GPC: 1 sends motion_web in protocol body, cloud_web in header, and omits od_device_id.
+    // With Sec-GPC, One Tap still uses the cloud web surface and omits the device identifier.
     const chRes = await authApp.request('/auth/one-tap/challenge', {
       method: 'POST',
       headers: { Origin: PUBLIC_ORIGIN },
@@ -3562,7 +3664,7 @@ describe('OpenDesign Tracking v2 — MCP Tool Attribution (#528 / #561 / #568)',
     assert.equal(exRes.status, 200);
     assert.equal(exchangeRequests.length, 1);
     const exReq = exchangeRequests[0]!;
-    assert.equal(exReq.body.surface, 'motion_web');
+    assert.equal(exReq.body.surface, 'cloud_web');
     assert.equal(exReq.headers.get('x-od-surface'), 'cloud_web');
     assert.equal(exReq.headers.get('x-od-device-id'), null);
     assert.equal((exReq.body.attribution as Record<string, unknown> | undefined)?.deviceId, undefined);

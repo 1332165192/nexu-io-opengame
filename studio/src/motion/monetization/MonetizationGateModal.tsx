@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import type { AccountSummary } from '../../../../shared/provider-directory';
@@ -8,7 +8,7 @@ import { useAccountSummary } from '../AccountSettings';
 import { formatBalance, planLabel, quotaShare } from '../BalanceEntry';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../campaignAttribution';
 import { routeUpgradeClick } from '../upgradeRouting';
-import { evaluateEntitlementRefresh, readAccountPlan, readActiveTemplateAttribution } from '../entitlementAttribution';
+import { evaluateEntitlementRefresh, readAccountPlan, readActiveTemplateAttribution, templateTrackingIds } from '../entitlementAttribution';
 import { gatewayRequest } from '../gatewayClient';
 import { reportEntitlementModalClick, reportEntitlementModalView, reportEntitlementRefresh } from '../pageTracking';
 import { trackV2ElementClicked, trackV2ElementViewed } from '../trackingV2';
@@ -70,7 +70,7 @@ export function MonetizationGateModal() {
   const gate = useMonetizationGate();
   const { account, refresh } = useAccountSummary({ eager: false });
   const campaign = useBlackFridayActive();
-  const [entryId, setEntryId] = useState<string>(newCampaignEntryId);
+  const entryId = useMemo(() => gate?.entryId ?? newCampaignEntryId(), [gate]);
   const [polling, setPolling] = useState(false);
   const [checking, setChecking] = useState(false);
   const [recovered, setRecovered] = useState(false);
@@ -84,6 +84,7 @@ export function MonetizationGateModal() {
   const recoveredNotifiedRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
   const activeGateRef = useRef<MonetizationGateRequest | null>(null);
+  const reportedGateRef = useRef<MonetizationGateRequest | null>(null);
   activeGateRef.current = gate;
 
   // Allow QA / PM preview via `?previewGate=balance` or `?previewGate=concurrency`.
@@ -93,13 +94,17 @@ export function MonetizationGateModal() {
     if (preview) openMonetizationGate(preview);
   }, []);
 
-  // Reset state & record impression whenever a gate opens.
-  useEffect(() => {
+  useEffect(() => () => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
+  }, [gate]);
+
+  // Reset state and record the impression once for each gate opening.
+  useEffect(() => {
     if (!gate) {
+      reportedGateRef.current = null;
       setPolling(false);
       setChecking(false);
       setRecovered(false);
@@ -108,8 +113,8 @@ export function MonetizationGateModal() {
       pollAttemptsRef.current = 0;
       return;
     }
-    const nextEntryId = gate.entryId ?? newCampaignEntryId();
-    setEntryId(nextEntryId);
+    if (reportedGateRef.current === gate) return;
+    reportedGateRef.current = gate;
     setPolling(false);
     setRecovered(false);
     setResumeError(null);
@@ -117,11 +122,11 @@ export function MonetizationGateModal() {
     recoveredNotifiedRef.current = false;
     pollAttemptsRef.current = 0;
 
-    const hookId = gate.hookId ?? gateHookId(gate.kind);
+    const hookId = gate.hookId ?? (gate.reason === 'plan_not_included' ? 'studio_free_gate' : gateHookId(gate.kind));
     reportEntitlementModalView(gate.pageName ?? 'creative_studio', hookId, {
       ...(gate.studioId ? { studio_id: gate.studioId } : {}),
       ...(gate.modality ? { modality: gate.modality } : {}),
-      entry_id: nextEntryId,
+      entry_id: entryId,
       ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
     });
     trackV2ElementViewed(
@@ -130,24 +135,20 @@ export function MonetizationGateModal() {
         area: 'entitlement_gate',
         element: 'gate',
         hook_id: normalizeHookId(hookId),
-        entry_id: nextEntryId,
+        entry_id: entryId,
+        ...templateTrackingIds(),
       },
       { studio: gate.studioId },
     );
 
     void refresh(true).then(summary => {
+      if (activeGateRef.current !== gate) return;
       baselineRef.current = {
         plan: readAccountPlan(summary),
         balance: parseBalanceNumber(summary?.balance),
       };
     });
-    return () => {
-      if (closeTimerRef.current !== null) {
-        window.clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
-      }
-    };
-  }, [gate, campaign, refresh]);
+  }, [gate, campaign, entryId, refresh]);
 
   const runOnRecovered = useCallback(async (target: MonetizationGateRequest) => {
     const scheduleClose = () => {
@@ -263,6 +264,7 @@ export function MonetizationGateModal() {
   const source = gateEntrySource(gate);
   const pageName = gate.pageName ?? 'creative_studio';
   const pricingHref = campaignPricingUrl(locale, source, entryId, {
+    hookId,
     studioId: gate.studioId ?? 'unknown',
     modality: gate.modality ?? 'all',
   });
@@ -311,6 +313,7 @@ export function MonetizationGateModal() {
         area: 'entitlement_gate',
         element: 'dismiss',
         option_value: method,
+        ...templateTrackingIds(),
         hook_id: normalizeHookId(hookId),
         entry_id: entryId,
       },
@@ -327,13 +330,21 @@ export function MonetizationGateModal() {
         page: mapCreativePageToV2Page(pageName),
         area: 'entitlement_gate',
         element: isBalance && !isPlanNotIncluded ? 'recharge' : 'upgrade',
+        ...templateTrackingIds(activeTpl),
         hook_id: normalizeHookId(hookId),
         entry_id: entryId,
       },
       { studio: gate?.studioId },
     );
+    event.currentTarget.href = campaignPricingUrl(locale, source, entryId, {
+      ...activeTpl,
+      hookId,
+      studioId: gate?.studioId,
+      modality: gate?.modality,
+    });
     routeUpgradeClick(event, source, entryId, {
       context: {
+        hookId,
         studioId: gate?.studioId ?? 'unknown',
         modality: gate?.modality ?? 'all',
         ...(activeTpl?.gameId ? { gameId: activeTpl.gameId } : {}),

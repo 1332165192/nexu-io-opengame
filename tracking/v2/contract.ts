@@ -455,6 +455,7 @@ export interface V2FieldSpec {
   nullable?: boolean;
   enumValues?: readonly string[];
   enumGroup?: string;
+  open_enum?: boolean;
   min?: number;
   max?: number;
   maxLength?: number;
@@ -569,6 +570,8 @@ const SHORT_TEXT_FIELD: V2FieldSpec = { type: 'string', maxLength: 128 };
 const NONNEG_INT: V2FieldSpec = { type: 'integer', min: 0 };
 const REQ_NONNEG_INT: V2FieldSpec = { type: 'integer', required: true, min: 0 };
 
+const V2_SNAKE_ENUM_RE = /^[a-z0-9]+(_[a-z0-9]+)*$/;
+
 export const V2_EVENT_SPECS: Readonly<Record<V2EventName, V2EventSpec>> = {
   page_viewed: {
     name: 'page_viewed',
@@ -603,8 +606,8 @@ export const V2_EVENT_SPECS: Readonly<Record<V2EventName, V2EventSpec>> = {
     requireTraceId: false,
     fields: {
       page: { type: 'enum', required: true, enumValues: V2_PAGES, enumGroup: 'page' },
-      area: { type: 'enum', required: true, enumValues: V2_AREAS, enumGroup: 'area' },
-      element: { type: 'enum', required: true, enumValues: V2_ELEMENTS, enumGroup: 'element' },
+      area: { type: 'enum', required: true, enumValues: V2_AREAS, enumGroup: 'area', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
+      element: { type: 'enum', required: true, enumValues: V2_ELEMENTS, enumGroup: 'element', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
       position: { type: 'integer', min: 1 },
       work_id: ID_FIELD,
       template_id: ID_FIELD,
@@ -621,11 +624,11 @@ export const V2_EVENT_SPECS: Readonly<Record<V2EventName, V2EventSpec>> = {
     requireTraceId: false,
     fields: {
       page: { type: 'enum', required: true, enumValues: V2_PAGES, enumGroup: 'page' },
-      area: { type: 'enum', required: true, enumValues: V2_AREAS, enumGroup: 'area' },
-      element: { type: 'enum', required: true, enumValues: V2_ELEMENTS, enumGroup: 'element' },
+      area: { type: 'enum', required: true, enumValues: V2_AREAS, enumGroup: 'area', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
+      element: { type: 'enum', required: true, enumValues: V2_ELEMENTS, enumGroup: 'element', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
       position: { type: 'integer', min: 1 },
-      nav_target: { type: 'enum', enumValues: V2_NAV_TARGETS, enumGroup: 'nav_target' },
-      option_value: { type: 'enum', enumValues: V2_OPTION_VALUES, enumGroup: 'option_value' },
+      nav_target: { type: 'enum', enumValues: V2_NAV_TARGETS, enumGroup: 'nav_target', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
+      option_value: { type: 'enum', enumValues: V2_OPTION_VALUES, enumGroup: 'option_value', open_enum: true, pattern: V2_SNAKE_ENUM_RE, maxLength: 128 },
       work_id: ID_FIELD,
       template_id: ID_FIELD,
       share_id: ID_FIELD,
@@ -1097,6 +1100,16 @@ export function sanitizeV2EntityId(raw: string | null | undefined): string | und
   return trimmed;
 }
 
+/** Converts bounded catalog keys to open-enum values without accepting free text. */
+export function sanitizeSnakeEnum(raw: string | null | undefined): string | undefined {
+  const id = sanitizeV2EntityId(raw);
+  if (!id || /^www\./i.test(id) || !/^[A-Za-z0-9_.-]+$/.test(id)) return undefined;
+  const normalized = id.toLowerCase().replace(/[_.-]+/g, '_').replace(/^_+|_+$/g, '');
+  return V2_SNAKE_ENUM_RE.test(normalized) && !containsSensitiveCredentialOrCard(normalized)
+    ? normalized
+    : undefined;
+}
+
 export function canonicalV2TurnId(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
@@ -1507,7 +1520,9 @@ function validateFieldValue(
       }
       return;
     case 'enum':
-      if (typeof value !== 'string' || !spec.enumValues?.includes(value)) {
+      if (typeof value !== 'string' || (spec.open_enum
+        ? sanitizeSnakeEnum(value) !== value
+        : !spec.enumValues?.includes(value))) {
         errors.push(`field ${key} has invalid enum value: ${String(value)}`);
       }
       return;
@@ -1802,6 +1817,8 @@ export interface V2SchemaSnapshotField {
   maxItems?: number;
   pattern?: string;
   allowFreeText?: boolean;
+  open_enum?: boolean;
+  max_length?: number;
 }
 
 export interface V2SchemaSnapshot {
@@ -1832,6 +1849,8 @@ export function exportV2SchemaSnapshot(): V2SchemaSnapshot {
     ...(spec.maxItems !== undefined ? { maxItems: spec.maxItems } : {}),
     ...(spec.pattern !== undefined ? { pattern: spec.pattern.source } : {}),
     ...(spec.allowFreeText !== undefined ? { allowFreeText: Boolean(spec.allowFreeText) } : {}),
+    ...(spec.open_enum ? { open_enum: true } : {}),
+    ...(spec.allowFreeText && spec.maxLength !== undefined ? { max_length: spec.maxLength } : {}),
   });
 
   const common: Record<string, V2SchemaSnapshotField> = {};

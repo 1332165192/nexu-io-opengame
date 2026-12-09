@@ -10,6 +10,7 @@ import {
   subscribeEntitlementModal,
   type EntitlementModalRequest,
 } from './entitlementModalBus';
+import { templateTrackingIds } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { cancelActiveAuthPopup } from './popupAuth';
 import { trackV2ElementViewed } from './trackingV2';
@@ -88,6 +89,7 @@ export function EntitlementModalHost() {
           element: 'gate',
           hook_id: normalizeHookId(active.request.hookId),
           entry_id: active.request.entryId,
+          ...templateTrackingIds(active.request.attribution),
         },
         {
           studio: active.request.attribution?.studioId,

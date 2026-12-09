@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { AccountSummary } from '../../../shared/provider-directory';
+import { sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
 import type { EntitlementHookId, ProviderSetupEntry } from '../../../tracking/events.ts';
 import { gatewayRequest } from './gatewayClient';
 import { newTrackingId, reportEntitlementRefresh, settingsEntryFrom, type AttributionModality } from './pageTracking';
@@ -30,7 +31,7 @@ type ActiveTemplateAttribution = { gameId?: string; templateId?: string; expires
 const PENDING_TTL_MS = 5 * 60 * 1000;
 const ACTIVE_TEMPLATE_TTL_MS = 30 * 60 * 1000;
 const RESOURCE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
-const validResourceId = (value?: string) => (value && RESOURCE_ID_PATTERN.test(value) ? value : undefined);
+const validResourceId = (value?: string) => value && RESOURCE_ID_PATTERN.test(value) ? sanitizeV2EntityId(value) : undefined;
 const pendingByKind = new Map<AttributionKind, PendingAttribution>();
 let activeTemplateAttribution: ActiveTemplateAttribution | null = null;
 
@@ -55,6 +56,18 @@ export function readActiveTemplateAttribution(): { gameId?: string; templateId?:
   }
   const { gameId, templateId } = activeTemplateAttribution;
   return { ...(gameId ? { gameId } : {}), ...(templateId ? { templateId } : {}) };
+}
+
+/** Resolves explicit template attribution before falling back to the most recent template engagement. */
+export function resolveTemplateAttribution(context?: Pick<AttributionContext, 'gameId' | 'templateId'> | null) {
+  const gameId = validResourceId(context?.gameId);
+  const templateId = validResourceId(context?.templateId);
+  return gameId || templateId ? { gameId, templateId } : readActiveTemplateAttribution();
+}
+
+export function templateTrackingIds(context?: Pick<AttributionContext, 'gameId' | 'templateId'> | null) {
+  const attribution = resolveTemplateAttribution(context);
+  return { work_id: attribution?.gameId, template_id: attribution?.templateId };
 }
 
 /** Clears remembered template attribution (useful in tests and explicit resets). */
@@ -109,9 +122,7 @@ export function resolveSettingsAttribution(attribution: EntryAttribution): Entry
         ? 'design'
         : undefined
   );
-  const active = readActiveTemplateAttribution();
-  const gameId = validResourceId(attribution.gameId) ?? (!attribution.templateId ? active?.gameId : undefined);
-  const templateId = validResourceId(attribution.templateId) ?? (!gameId ? active?.templateId : undefined);
+  const { gameId, templateId } = resolveTemplateAttribution(attribution) ?? {};
   return {
     hookId: attribution.hookId,
     entryId: attribution.entryId,

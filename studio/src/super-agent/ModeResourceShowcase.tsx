@@ -1824,8 +1824,8 @@ export function ModeResourceShowcase({
       onFocusComposer?.();
     }
   };
-  const playShowcaseGame = (game: GameCard, options?: { fromLeaderboard?: boolean; position?: number; leaderboardOrigin?: LeaderboardOrigin }) => {
-    if (!options?.fromLeaderboard) {
+  const playShowcaseGame = (game: GameCard, options?: { clickAlreadyReported?: boolean; position?: number; leaderboardOrigin?: LeaderboardOrigin }) => {
+    if (!options?.clickAlreadyReported) {
       reportGameClick('game_market', 'open_game', game, options?.position === undefined ? {} : { position: options.position });
     }
     if (!onPlayGame) selectGameForAgent(game);
@@ -1971,7 +1971,7 @@ export function ModeResourceShowcase({
                 onOpen={() => {
                   requestRemixPanelOpen(game.id, game.templatePublicationId);
                   reportGameRemixClick('skin_option', game, 'open');
-                  playShowcaseGame(game);
+                  playShowcaseGame(game, { clickAlreadyReported: true });
                 }}
               />
             )}
@@ -2137,7 +2137,7 @@ export function ModeResourceShowcase({
             externalGames={externalPlayableGames}
             onPreloadGameFeed={onPreloadGameFeed}
             getTitle={game => localizedGameTitle(game, locale)}
-            onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
+            onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { clickAlreadyReported: true, leaderboardOrigin })}
             onRemix={game => {
               if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
               // Attach the template as a reference, prefill an editable prompt, and focus the composer

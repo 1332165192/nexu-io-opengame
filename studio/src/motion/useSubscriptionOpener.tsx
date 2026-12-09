@@ -12,7 +12,7 @@ import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
 // and a one-time account intent. When no browser could be launched, Studio tries the returned link itself; the
 // request has used up the click by then, so a blocked popup leaves a link that opens it on the next click.
 export type SubscriptionAction = 'manage_subscription' | 'view_plans';
-export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attribution: EntryAttribution) => void, onError: (message: string) => void, onReturn: (attribution: EntryAttribution) => void) {
+export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attribution: EntryAttribution, cardAttributed: boolean) => void, onError: (message: string) => void, onReturn: (attribution: EntryAttribution) => void, options?: { trackCardClicks?: boolean }) {
   const { t } = useI18n(), [subscriptionUrl, setSubscriptionUrl] = useState<string>();
   const pendingCheckout = useRef<EntryAttribution | undefined>(undefined);
   const fallback = useRef<EntryAttribution | undefined>(undefined);
@@ -37,7 +37,7 @@ export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attr
 
   async function openSubscription(element: SubscriptionAction, cardAttribution?: EntryAttribution) {
     const attribution = resolveSettingsAttribution(cardAttribution ?? consumePendingAttribution('subscription', 'settings_subscription'));
-    if (!cardAttribution) onClick(element, attribution);
+    if (!cardAttribution || options?.trackCardClicks) onClick(element, attribution, Boolean(cardAttribution));
     fallback.current = attribution;
     setSubscriptionUrl(undefined);
     const cancelCheckoutReturn = markCheckoutReturn(attribution);

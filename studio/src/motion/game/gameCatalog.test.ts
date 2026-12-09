@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildBrowserTrackingRuntimeConfig } from '../../../../shared/tracking-runtime-config';
 import {
   clearGamePreviewOriginCache,
+  gameApi,
   getCachedGameFrameUrl,
   invalidateGamePreviewOriginCache,
   isIsolatedGameFrame,
@@ -10,6 +12,7 @@ import {
   sanitizeGamePreviewPageUrl,
 } from './gameCatalog';
 import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { configureTrackingV2, resetTrackingV2ForTests, setTrackingV2Enabled } from '../trackingV2';
 
 function setPreviewOriginMeta(origin: string | null) {
   document.head.querySelector('meta[name="openmotion-preview-origin"]')?.remove();
@@ -35,6 +38,34 @@ afterEach(() => {
 });
 
 describe('gameCatalog cloud isolated preview origin & revision cache', () => {
+  it('forwards share referrals on create and remix, including after navigation, while tracking is active', async () => {
+    const originalUrl = window.location.href;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', posthogEnabled: true, allowlistEnabled: true, env: 'test',
+    }));
+    try {
+      window.history.replaceState(null, '', '?od_ref_share=share_landing');
+      const brief = { prompt: 'New game', genre: null, style: null, setting: null, multiplayer: false };
+      await gameApi.create(brief);
+      window.history.replaceState(null, '', '/games');
+      document.cookie = `od_last_touch=${encodeURIComponent(JSON.stringify({ ref_share_id: 'share_cookie' }))}; Path=/`;
+      await gameApi.remix('template_1', { requestId: 'remix-request' });
+      setTrackingV2Enabled(false);
+      await gameApi.create(brief);
+      expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+        { ...brief, refShareId: 'share_landing' },
+        { requestId: 'remix-request', refShareId: 'share_cookie' },
+        brief,
+      ]);
+    } finally {
+      document.cookie = 'od_last_touch=; Path=/; Max-Age=0';
+      window.history.replaceState(null, '', originalUrl);
+      resetTrackingV2ForTests();
+    }
+  });
+
   it('recognizes both local isolated preview origins and cloud PREVIEW_PUBLIC_ORIGIN meta', () => {
     setPreviewOriginMeta('https://preview.opengame.test');
     expect(isIsolatedGameFrame('https://preview.opengame.test/motion-api/games/foo/play/index.html')).toBe(true);

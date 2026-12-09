@@ -14,6 +14,7 @@ import {
   type EntitlementHookId,
   type EntitlementModalMode,
 } from './entitlementModalBus';
+import { resolveTemplateAttribution, templateTrackingIds } from './entitlementAttribution';
 import { PromoClip, usePromoPlayback } from './EntitlementPromoMedia';
 import { createAuthPopupAttemptId, openAuthPopup } from './popupAuth';
 import { trackMotion } from './tracking';
@@ -181,6 +182,7 @@ export function EntitlementPromoModal({
         option_value: dismissMethod,
         hook_id: normalizeHookId(hookId),
         entry_id: entryId,
+        ...templateTrackingIds(attribution),
       },
       { studio: attribution?.studioId },
     );
@@ -214,6 +216,7 @@ export function EntitlementPromoModal({
         element: isGuest ? 'sign_in' : 'upgrade',
         hook_id: normalizeHookId(hookId),
         entry_id: entryId,
+        ...templateTrackingIds(attribution),
       },
       { studio: attribution?.studioId },
     );
@@ -333,6 +336,10 @@ export function EntitlementPromoModal({
     }
     markExternalCheckoutPending(hookId, entryId, attribution);
     const pricingUrl = campaignPricingUrl(locale, productCampaignSource('header_pricing'), entryId, {
+      ...resolveTemplateAttribution(attribution),
+      studioId: attribution?.studioId,
+      modality: attribution?.modality,
+      hookId,
       persistAuthContext: true,
     });
     const page = window.open(pricingUrl, '_blank');

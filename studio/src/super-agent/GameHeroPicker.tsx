@@ -217,7 +217,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
           setUploadFailed(false);
           const askedFor = gameId;
           void heroDataUrl(file).then(hero => {
-            reportGameRemixClick('swap_hero', game, 'picture');
+            reportGameRemixClick('swap_hero', game ?? gameId, 'picture');
             addHeroToLibrary(template.id, hero, 'upload');
             setHero(hero, askedFor);
           }).catch(() => setUploadFailed(true));
@@ -243,7 +243,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
               data-kind={option.kind}
               onClick={() => {
                 if (active) return;
-                reportGameRemixClick('hero_option', game, option.kind, index + 1);
+                reportGameRemixClick('hero_option', game ?? gameId, option.kind, index + 1);
                 setHero(option.hero);
               }}
             >
@@ -259,7 +259,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
           <Popover
             open={aiOpen}
             onOpenChange={next => {
-              if (next && !aiOpen) reportGameRemixClick('hero_ai_open', game);
+              if (next && !aiOpen) reportGameRemixClick('hero_ai_open', game ?? gameId);
               changeOpen(next);
             }}
             side="left"
@@ -309,7 +309,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                         ? 'The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.'
                         : 'The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.') }}
                   />
-                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); changeOpen(false); }}>
+                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game ?? gameId); setGate(null); changeOpen(false); }}>
                     <span>{t('Carry on with the pictures I have')}</span>
                   </Button>
                 </div>
@@ -349,7 +349,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                     data-testid="remix-hero-generate"
                     disabled={!prompt.trim() || drawing !== 'idle'}
                     onClick={() => {
-                      reportGameRemixClick('hero_ai_generate', game);
+                      reportGameRemixClick('hero_ai_generate', game ?? gameId);
                       void start(prompt.trim());
                     }}
                   >

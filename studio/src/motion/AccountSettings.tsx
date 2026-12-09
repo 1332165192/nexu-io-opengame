@@ -654,8 +654,8 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
       );
     }
   }, [account, refresh, inGenerator]);
-  const trackAction = (element: Parameters<typeof tracking.reportSettingsClick>[1], includeProvider = false, attribution?: EntryAttribution) => {
-    if (inGenerator) reportCreativeClick('creative_studio', 'asset_create', element, destinationTarget(area), attribution);
+  const trackAction = (element: Parameters<typeof tracking.reportSettingsClick>[1], includeProvider = false, attribution?: EntryAttribution, v2Only = false) => {
+    if (inGenerator) reportCreativeClick('creative_studio', 'asset_create', element, destinationTarget(area), attribution, { v2Only });
     else tracking.reportSettingsClick(area, element, {
       ...(includeProvider && provider ? { provider } : {}),
       ...(attribution ? {
@@ -666,9 +666,14 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
         ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
         ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
       } : {}),
-    });
+    }, { v2Only });
   };
-  const subscription = useSubscriptionOpener((element, attribution) => trackAction(element, false, attribution), message => showToast(message, 'error'), refreshBilling);
+  const subscription = useSubscriptionOpener(
+    (element, attribution, cardAttributed) => trackAction(element, false, attribution, cardAttributed),
+    message => showToast(message, 'error'),
+    refreshBilling,
+    { trackCardClicks: true },
+  );
   // Order matters: the event below triggers a plain refresh, so the billing refresh must be issued after it to win.
   useEffect(() => {
     if (previous.current === 'authorizing' && accountState === 'signed-in') {

@@ -2,7 +2,7 @@ import { pickGameTrials } from './gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from './shared/game-trial-request.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
 import { getCloudTrackingBridge } from './gateway/cloud-tracking-context.ts';
-import { didPlaytestClientsPass } from './tracking/v2/contract.ts';
+import { didPlaytestClientsPass, sanitizeV2EntityId } from './tracking/v2/contract.ts';
 export { didPlaytestClientsPass };
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
@@ -2734,7 +2734,7 @@ export class GameProjects {
     if (release || (this.prismEnvironment && runtimeEnv.deploymentMode() !== 'local')) catalog.templateSource = 'prism';
     return catalog;
   }
-  async create(raw: GameBrief, requestedTitle?: string): Promise<GameCreated> { return this.mutate(async () => {
+  async create(raw: GameBrief & { refShareId?: string }, requestedTitle?: string): Promise<GameCreated> { return this.mutate(async () => {
     const { requestId, ...brief } = briefInput(raw), now = new Date().toISOString();
     const title = requestedTitle?.trim();
     if (title && title.length > 200) throw new GameError('Invalid metadata title (1–200 characters)');
@@ -2782,11 +2782,13 @@ export class GameProjects {
     });
     const bridge = getCloudTrackingBridge(this.root);
     if (bridge) {
+      const refShareId = typeof raw.refShareId === 'string' ? sanitizeV2EntityId(raw.refShareId) : undefined;
       void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
         workId: id,
         workType: 'game',
         studio: 'game',
         createMode: 'brief',
+        ...(refShareId ? { refShareId } : {}),
         caller: bridge.actor.caller ?? 'user',
         ...(bridge.actor.clientApp ? { clientApp: bridge.actor.clientApp } : {}),
         createdAt: new Date(now),
@@ -3288,13 +3290,14 @@ export class GameProjects {
       return { files, game };
     }, true);
   }
-  async remix(id: string, rawOverrides?: GameRemixOptions): Promise<GameCreated> {
+  async remix(id: string, rawOverrides?: GameRemixOptions & { refShareId?: string }): Promise<GameCreated> {
     idPart(id);
     const shelf = this.shelfClient;
     const options = remixOverridesInput(rawOverrides, Boolean(shelf || this.shelfRemixWriter));
     const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, this.shelfOwnerKey));
     if (writer && options.templatePublicationId && !options.requestId) throw new GameError('A stable requestId is required for a Shelf remix');
-    return this.mutate(() => this.commitRemix(id, options, writer ?? undefined));
+    const refShareId = typeof rawOverrides?.refShareId === 'string' ? sanitizeV2EntityId(rawOverrides.refShareId) : undefined;
+    return this.mutate(() => this.commitRemix(id, options, writer ?? undefined, refShareId));
   }
   private async replayGame(key: string | undefined, fingerprint: string) {
     if (!key) return;
@@ -3304,7 +3307,7 @@ export class GameProjects {
     const completed = await this.completedGameReceipt(key, intent);
     if (completed) return this.finishRecordedGame(completed, key);
   }
-  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter) {
+  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter, refShareId?: string) {
     const { requestId, ...overrides } = options;
     const fingerprint = receiptKey(JSON.stringify([id, options]));
     const shelf = this.shelfClient;
@@ -3352,6 +3355,7 @@ export class GameProjects {
         studio: 'game',
         createMode: isUserRemix ? 'remix' : 'template',
         ...(isUserRemix ? { sourceWorkId: id } : { templateId: id }),
+        ...(refShareId ? { refShareId } : {}),
         caller: 'user',
         createdAt: committed.game.createdAt ? new Date(committed.game.createdAt) : new Date(),
       })).catch(() => {});
@@ -6573,7 +6577,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));
       if (action === 'update-meta') return json(200,await service.updateMeta(id,await input(req, LIMIT)));
       if (action === 'remix') {
-        const remixed = await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined);
+        const body = await optionalJsonInput(req, LIMIT) as Parameters<GameProjects['remix']>[1];
+        const remixed = await service.remix(id, body);
         await service.markStudioOrigin(remixed.game.id);
         return json(201, remixed);
       }

@@ -72,6 +72,7 @@ import {
   reportGameCreate,
   reportGameDetailShown,
   reportGameHandoffShown,
+  reportGameInstructionCopyAttempt,
   reportGameSearch,
 } from './gameTracking';
 import { newTrackingId } from '../reporting';
@@ -1926,7 +1927,7 @@ function GameHandoff({ game, notify, onContinueInSuperAgent }: { game: GameCard;
   }, [game.id]);
   const copy = async () => {
     if (!instruction) return;
-    reportGameClick('game_handoff', 'copy_instruction', game);
+    reportGameInstructionCopyAttempt(game);
     try { await navigator.clipboard.writeText(instruction); reportGameAction('copy_instruction', 'success', game); setCopied(true); notify(t('Instruction copied'), 'info'); }
     catch { reportGameAction('copy_instruction', 'failure', game); notify(t('Could not copy. Select the instruction and copy it.'), 'error'); }
   };

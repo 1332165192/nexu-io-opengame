@@ -12,7 +12,8 @@ import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { useMediaCatalog } from './useMediaCatalog';
 import { storyModels, type ModelStory } from './exploreModelStories';
-import { reportCreativeClick } from './exploreTracking';
+import { reportCreativeClick, reportExploreCollectionBannerView } from './exploreTracking';
+import { useCardImpressions } from './useTemplateImpressions';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 import { bundledGames, communityGames, coverUrl, gameApi, genreLabels, isMarketGame } from './game/gameCatalog';
 import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
@@ -132,8 +133,13 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
   onOpenCollection: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
+  const banner = useRef<HTMLElement>(null);
+  useCardImpressions(banner, FABLE_5_2_HUB_ID, true, FABLE_5_2_HUB_ID, id => {
+    reportExploreCollectionBannerView(id);
+    return true;
+  }, 'data-collection-banner');
   return <section className="om-explore-shelf" aria-labelledby="explore-claude">
-    <header className="om-discovery-heading">
+    <header ref={banner} data-collection-banner={FABLE_5_2_HUB_ID} className="om-discovery-heading">
       <h2 id="explore-claude" tabIndex={-1}>{t('Fable 5.2 Game Showcase')}</h2>
     </header>
     <ExploreGridPreview

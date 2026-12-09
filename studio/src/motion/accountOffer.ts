@@ -1,9 +1,9 @@
 import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
 import { isDesktopApp } from '../utils/platformHost';
+import { appendV2CheckoutParams } from './trackingV2';
 import type { EntryAttribution } from './entitlementAttribution';
 import { buildLoginUrl } from './accountLogin';
 import { isOdSilentSignInOptedOut } from './odSilentSignIn';
-import { appendV2CheckoutParams } from './trackingV2';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -128,7 +128,7 @@ export function buildCloudSubscriptionUrl(
     hookId: attribution.hookId,
     entryId: attribution.entryId,
     studio: attribution.studioId,
-    workType: attribution.modality === 'video' ? 'motion' : attribution.studioId === 'game' ? 'game' : undefined,
+    workType: attribution.gameId ? 'game' : attribution.templateId || attribution.modality === 'video' ? 'motion' : attribution.studioId === 'game' ? 'game' : undefined,
     persistAuthContext: options?.persistAuthContext ?? true,
   });
   const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';

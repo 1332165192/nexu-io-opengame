@@ -21,6 +21,18 @@ const MAX_REMEMBERED = 200;
 export const SHARE_GUIDE_ROTATE_MS = 4000;
 
 let memorySeen: string[] | null = null;
+const forwardedShareClicks = new WeakSet<HTMLButtonElement>();
+
+/** Opens the share control from a remix action that already reported its click. */
+export function openGameShareFromRemix(trigger: HTMLButtonElement | null | undefined) {
+  if (!trigger) return;
+  forwardedShareClicks.add(trigger);
+  try {
+    trigger.click();
+  } finally {
+    forwardedShareClicks.delete(trigger);
+  }
+}
 
 function readSeen(): string[] {
   if (memorySeen) return memorySeen;
@@ -141,7 +153,9 @@ export function GameShareGuide({ gameId, eligible, children }: {
   const handleShareClick = useCallback((event: ReactMouseEvent<HTMLSpanElement>) => {
     // The share panel renders through a portal, so its clicks also reach this handler; count only the button.
     if (!active || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    reportGameClick('game_share_guide', 'share_from_guide');
+    if (!(event.target instanceof HTMLButtonElement && forwardedShareClicks.has(event.target))) {
+      reportGameClick('game_share_guide', 'share_from_guide');
+    }
     setActiveId(null);
   }, [active]);
 
