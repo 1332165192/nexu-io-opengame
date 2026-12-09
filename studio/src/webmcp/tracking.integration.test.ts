@@ -116,3 +116,34 @@ it('reports completed v2 calls through the server endpoint and honors opt-out an
   expect(await tool.execute(input)).toBe(result);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('scopes WebMCP v2 args.id fallback to design catalog get_template', async () => {
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ accepted: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const tracking = await import('../motion/trackingV2');
+  tracking.configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+    protocol: 'v2', posthogEnabled: true, allowlistEnabled: true,
+    locked: false, reason: null, tracert: null, env: 'test', surface: 'cloud_web',
+  }));
+  const { withWebMcpTracking } = await import('./tracking');
+  const assetManage = withWebMcpTracking({
+    name: 'openmotion_asset_manage', description: 'Manage assets', execute: async () => ({ ok: true }),
+  });
+  const designCatalog = withWebMcpTracking({
+    name: 'openmotion_design_catalog', description: 'Design catalog', execute: async () => ({ ok: true }),
+  });
+
+  await assetManage.execute({ action: 'get', id: 'catalog_asset_1' });
+  await designCatalog.execute({ action: 'get_template', id: 'design_tpl_1' });
+
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const assetReport = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+  expect(assetReport).not.toHaveProperty('work_id');
+  const designReport = JSON.parse(String(fetcher.mock.calls[1][1]?.body));
+  expect(designReport).toMatchObject({
+    tool_name: 'openmotion_design_catalog',
+    studio: 'design',
+    work_id: 'design_tpl_1',
+    outcome: 'success',
+  });
+});

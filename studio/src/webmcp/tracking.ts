@@ -52,7 +52,11 @@ function v2Failure(error: unknown): { failure_code: V2ToolFailureCode; failure_c
 function reportV2Finish(tool: ToolName, callId: string, elapsed: number, observed: Outcome, input: unknown, error: unknown) {
   if (!isTrackingV2Active()) return;
   const args = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
-  const rawWorkId = args.gameId ?? args.projectId ?? args.templateId ?? args.id;
+  const rawWorkId =
+    args.gameId ??
+    args.projectId ??
+    args.templateId ??
+    (tool === 'openmotion_design_catalog' && args.action === 'get_template' ? args.id : undefined);
   const workId = typeof rawWorkId === 'string' ? sanitizeV2EntityId(rawWorkId) : undefined;
   const studio = normalizeStudio(typeof args.studio === 'string' ? args.studio : tool.startsWith('openmotion_design_') ? 'design' : 'motion');
   const outcome = observed === 'success' || observed === 'cancelled' ? observed : 'failure';
