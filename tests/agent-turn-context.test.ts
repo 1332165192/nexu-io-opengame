@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isMountableProjectId, projectMountPath } from '../shared/agent-projects.ts';
 import { renderTurnContext, TURN_CONTEXT_MAX_BYTES, type TurnContextProject } from '../shared/agent-turn-context.ts';
+import { GAMEPLAY_SCREENSHOTS_MAX, normalizeGameplayScreenshots, parseGameplayScreenshotPath } from '../shared/game-contract.ts';
 
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
@@ -95,4 +96,41 @@ test('descriptions are dropped before any controls are removed', () => {
   const block = renderTurnContext({ entryMode: 'super-agent', references });
   assert.ok(bytes(block) <= TURN_CONTEXT_MAX_BYTES);
   assert.equal(block.match(/<controls>/g)?.length, 5);
+});
+
+test('gameplay screenshot paths require safe project-relative assets/ images, deduplicate, cap to 3, and accept legacy screenshotPath', () => {
+  assert.equal(GAMEPLAY_SCREENSHOTS_MAX, 3);
+  assert.equal(parseGameplayScreenshotPath('assets/playtest-shot-1.png'), 'assets/playtest-shot-1.png');
+  assert.equal(parseGameplayScreenshotPath('./assets/sub/shot.webp'), 'assets/sub/shot.webp');
+  assert.equal(parseGameplayScreenshotPath('../assets/shot.png'), null);
+  assert.equal(parseGameplayScreenshotPath('/assets/shot.png'), null);
+  assert.equal(parseGameplayScreenshotPath('https://example.com/assets/shot.png'), null);
+  assert.equal(parseGameplayScreenshotPath('assets/playtests/internal.png'), null);
+  assert.equal(parseGameplayScreenshotPath('assets/.hidden/shot.png'), null);
+  assert.equal(parseGameplayScreenshotPath('index.html'), null);
+  assert.equal(parseGameplayScreenshotPath('assets/notes.txt'), null);
+
+  assert.deepEqual(
+    normalizeGameplayScreenshots(
+      ['./assets/shot-1.png', 'assets/shot-1.png', 'assets/shot-2.jpg', 'assets/shot-3.webp', 'assets/shot-4.png'],
+      'assets/legacy.png',
+    ),
+    ['assets/shot-1.png', 'assets/shot-2.jpg', 'assets/shot-3.webp'],
+  );
+  assert.deepEqual(normalizeGameplayScreenshots(undefined, 'assets/legacy-only.png', { strict: true }), ['assets/legacy-only.png']);
+  assert.throws(() => normalizeGameplayScreenshots(['../escape.png'], undefined, { strict: true }), /assets\//);
+});
+
+test('read-only public snapshot references render access="public_snapshot"', () => {
+  const block = renderTurnContext({
+    entryMode: 'design',
+    active: { studio: 'design', category: 'poster', id: 'poster_1', title: 'Launch Poster',
+      mount: { path: '/workspace/projects/poster_1/', writable: true } },
+    references: [game('tpl_drift', {
+      mount: { path: projectMountPath('tpl_drift', 'ro'), writable: false, ownership: 'public_snapshot' },
+      screenshots: ['assets/cover.png'],
+    })],
+  });
+  assert.match(block, /<active_project studio="design" category="poster" id="poster_1">/);
+  assert.match(block, /<mount writable="false" access="public_snapshot">\/workspace\/refs\/tpl_drift\/<\/mount>/);
 });

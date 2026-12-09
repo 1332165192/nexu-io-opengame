@@ -20,8 +20,21 @@ import {
   McpToolDispatcher,
   createMcpHttpRoutes,
 } from '../../src/mcp/index.ts';
-const KERNEL_NAMES = ['opendesign_project_read', 'opendesign_verify', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_publish'];
-const MOTION_NAMES = [
+import { pilotTurnTools } from '../../src/mcp/pilot-turn-tools.ts';
+import { evaluateKernelGates } from '../../shared/opendesign-kernel-tools.ts';
+import { KERNEL_GATE_LIMITS } from '../../shared/registries/types.ts';
+
+const KERNEL_NAMES = [
+  'opendesign_catalog',
+  'opendesign_project_read',
+  'opendesign_file_read',
+  'opendesign_verify',
+  'opendesign_project_write',
+  'opendesign_file_write',
+  'opendesign_studio_action',
+  'opendesign_publish',
+];
+const RETIRED_MOTION_NAMES = [
   'openmotion_get_skill', 'openmotion_get_template', 'openmotion_create_project', 'openmotion_edit_project',
   'openmotion_get_project', 'openmotion_open_preview', 'openmotion_export_request',
 ];
@@ -122,11 +135,61 @@ function setup(options: {
     return { ok: true, name };
   };
   const dispatcher = new McpToolDispatcher(config, {
+    projects: {
+      getProject: motion('getProject'),
+      createProject: motion('createProject'),
+      editProject: motion('editProject'),
+      openPreview: motion('openPreview'),
+      manageProject: motion('manageProject'),
+    },
+    versions: {
+      listVersions: motion('listVersions'),
+      restoreVersion: motion('restoreVersion'),
+    },
     catalog: {
-      listTemplates: motion('listTemplates'),
-      getTemplate: motion('getTemplate'),
-      listSkills: motion('listSkills'),
-      getSkill: motion('getSkill'),
+      listTemplates: async (a, args) => {
+        motionCalls.push({ name: 'listTemplates', auth: a, args });
+        return {
+          source: 'prism',
+          catalogVersion: 'v1',
+          total: 1,
+          templates: [{
+            id: 'product-launch',
+            title: 'Product Launch',
+            subtitle: 'Promo',
+            description: 'Clean product launch trailer',
+            collection: 'builtin',
+            kind: 'builtin',
+            tags: ['promo'],
+            hasHtmlProject: true,
+          }],
+        };
+      },
+      getTemplate: async (a, args) => {
+        motionCalls.push({ name: 'getTemplate', auth: a, args });
+        return {
+          id: args.templateId,
+          title: 'Product Launch',
+          instructions: 'Clone using openmotion_create_project with projectType=template and the templateId above.',
+        };
+      },
+      listSkills: async (a, args) => {
+        motionCalls.push({ name: 'listSkills', auth: a, args });
+        return {
+          source: 'library-skills',
+          skillVersion: 'sv1',
+          total: 1,
+          skills: [{ id: 'brand-promo', kind: 'skill', title: 'Brand Promo', description: 'Kinetic brand film', tags: ['brand'], files: ['SKILL.md'] }],
+        };
+      },
+      getSkill: async (a, args) => {
+        motionCalls.push({ name: 'getSkill', auth: a, args });
+        return {
+          id: args.skillId,
+          nextStep: 'When a new project is needed, use openmotion_create_project with projectType=natural_language.',
+          motionDocument: { path: 'SKILL.md', content: '# Brand Promo' },
+        };
+      },
     },
     exports: { exportRequest: motion('exportRequest'), exportCancel: motion('exportCancel') },
     pilotGames: {
@@ -290,10 +353,16 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(res.status, 401);
   });
 
-  it('keeps the Pilot turn contract separate from the hosted project and media tools available to a PAT', async () => {
+  it('keeps the Pilot turn contract pure Kernel v2 (opendesign_*) and within byte budgets, separate from PAT tools', async () => {
     const { app, token, store, tenant, bridgeCalls } = setup();
     const pilotNames = await listToolNames(app, token);
-    assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES, ...MOTION_NAMES].sort());
+    assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES].sort());
+    assert.equal(pilotNames.some(name => name.startsWith('openmotion_')), false);
+
+    const gates = evaluateKernelGates(pilotTurnTools());
+    assert.equal(gates.ok, true, JSON.stringify(gates.violations));
+    assert.ok(gates.maxSingleToolBytes <= KERNEL_GATE_LIMITS.maxSingleToolBytes);
+    assert.ok(gates.totalPayloadBytes <= KERNEL_GATE_LIMITS.maxTotalPayloadBytes);
 
     const pat = await createPat(
       store,
@@ -319,9 +388,27 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(bridgeCalls.length, 0);
   });
 
-  it('rejects media, asset-library and other non-game tools in a Pilot turn with 404', async () => {
+  it('rejects all 7 retired legacy Motion tools and Pilot-overlapping media/job/present tools with 404', async () => {
     const { app, token, bridgeCalls } = setup();
-    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_list_skills', 'openmotion_import_assets', 'openmotion_game_write_files', 'openmotion_game_get', 'opendesign_file_write', 'opendesign_capability_run']) {
+    for (const name of [
+      ...RETIRED_MOTION_NAMES,
+      'openmotion_media_use',
+      'openmotion_assets_use',
+      'openmotion_assets',
+      'openmotion_list_skills',
+      'openmotion_list_templates',
+      'openmotion_import_assets',
+      'openmotion_game_write_files',
+      'openmotion_game_get',
+      'opendesign_discover',
+      'opendesign_capability_run',
+      'opendesign_job_read',
+      'opendesign_job_write',
+      'opendesign_asset_read',
+      'opendesign_asset_write',
+      'opendesign_present',
+      'opendesign_automation',
+    ]) {
       const body = await callTool(app, token, name, {});
       assert.equal(body.result.isError, true, name);
       assert.equal(body.result.structuredContent.error?.status, 404, name);
@@ -329,13 +416,90 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(bridgeCalls.length, 0);
   });
 
-  it('gives every turn the Motion Skill, template, project and export tools (OPEND-6350)', async () => {
+  it('routes Motion catalog, project, file, work_round, verify and export calls through opendesign_* Kernel v2', async () => {
     const { app, token, bridgeCalls, motionCalls } = setup();
-    const skill = await callTool(app, token, 'openmotion_get_skill', { skillId: 'brand-promo' }, null);
-    assert.equal(skill.result.isError, undefined);
-    const exported = await callTool(app, token, 'openmotion_export_request', { projectId: '00000000-0000-4000-8000-000000000001', requestId: 'req-1' }, null);
+    const motionProjectId = '00000000-0000-4000-8000-000000000001';
+    const revision = 'a'.repeat(64);
+
+    const skill = await callTool(app, token, 'opendesign_catalog', {
+      studio: 'motion', kind: 'skills', action: 'get', id: 'brand-promo',
+    }, null);
+    assert.equal(skill.result.isError, undefined, JSON.stringify(skill.result.structuredContent));
+    assert.match(String(skill.result.structuredContent.nextStep), /opendesign_project_write/);
+    assert.doesNotMatch(String(skill.result.structuredContent.nextStep), /openmotion_create_project/);
+
+    const template = await callTool(app, token, 'opendesign_catalog', {
+      studio: 'motion', kind: 'templates', action: 'get', id: 'product-launch',
+    }, null);
+    assert.equal(template.result.isError, undefined, JSON.stringify(template.result.structuredContent));
+    assert.match(String(template.result.structuredContent.instructions), /opendesign_project_write/);
+
+    const created = await callTool(app, token, 'opendesign_project_write', {
+      studio: 'motion',
+      action: 'create',
+      requestId: 'req-create-1',
+      projectType: 'natural_language',
+      title: 'Launch Film',
+      requirements: '12s kinetic product reveal',
+    }, null);
+    assert.equal(created.result.isError, undefined, JSON.stringify(created.result.structuredContent));
+
+    const fileRead = await callTool(app, token, 'opendesign_file_read', {
+      studio: 'motion', projectId: motionProjectId, path: 'index.html', offset: 0, length: 4000,
+    }, null);
+    assert.equal(fileRead.result.isError, undefined, JSON.stringify(fileRead.result.structuredContent));
+
+    const fileWrite = await callTool(app, token, 'opendesign_file_write', {
+      studio: 'motion',
+      action: 'write',
+      projectId: motionProjectId,
+      requestId: 'req-write-1',
+      expectedRevision: revision,
+      expectedVersionId: 'v1',
+      files: [{ path: 'index.html', content: '<!doctype html><html><body>Hi</body></html>' }],
+      summary: 'Initial scene',
+    }, null);
+    assert.equal(fileWrite.result.isError, undefined, JSON.stringify(fileWrite.result.structuredContent));
+
+    const workRound = await callTool(app, token, 'opendesign_studio_action', {
+      studio: 'motion',
+      action: 'work_round',
+      projectId: motionProjectId,
+      requestId: 'req-round-1',
+      params: { subAction: 'begin', mode: 'create' },
+    }, null);
+    assert.equal(workRound.result.isError, undefined, JSON.stringify(workRound.result.structuredContent));
+
+    const exported = await callTool(app, token, 'opendesign_studio_action', {
+      studio: 'motion',
+      action: 'export',
+      projectId: motionProjectId,
+      requestId: 'req-export-1',
+      params: { subAction: 'request', expectedRevision: revision, versionId: 'v2' },
+    }, null);
     assert.equal(exported.result.isError, undefined, JSON.stringify(exported.result.structuredContent));
-    assert.deepEqual(motionCalls.map(call => [call.name, call.auth.authMethod]), [['getSkill', 'pilot_turn'], ['exportRequest', 'pilot_turn']]);
+
+    const polled = await callTool(app, token, 'opendesign_project_read', {
+      studio: 'motion',
+      action: 'get',
+      projectId: motionProjectId,
+      exportJobId: 'job-1',
+    }, null);
+    assert.equal(polled.result.isError, undefined, JSON.stringify(polled.result.structuredContent));
+
+    assert.deepEqual(
+      motionCalls.map(call => [call.name, call.auth.authMethod]),
+      [
+        ['getSkill', 'pilot_turn'],
+        ['getTemplate', 'pilot_turn'],
+        ['createProject', 'pilot_turn'],
+        ['getProject', 'pilot_turn'],
+        ['editProject', 'pilot_turn'],
+        ['openPreview', 'pilot_turn'],
+        ['exportRequest', 'pilot_turn'],
+        ['getProject', 'pilot_turn'],
+      ],
+    );
     assert.equal(bridgeCalls.length, 0);
   });
 
@@ -394,12 +558,29 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     }]);
   });
 
-  it('tells the Agent where file reading, playtests and simulations moved without calling the bridge', async () => {
+  it('tells the Agent where sandbox-mounted file operations, playtests and simulations moved without calling the bridge', async () => {
     const { app, token, bridgeCalls } = setup();
-    const fileRead = await callTool(app, token, 'opendesign_file_read', { ...project, path: 'index.html' });
-    assert.equal(fileRead.result.isError, true);
-    assert.equal(fileRead.result.structuredContent.error?.status, 404);
-    assert.match(JSON.stringify(fileRead.result.structuredContent), /mounted directory under \/workspace\/projects\//);
+    for (const studio of ['game', 'design'] as const) {
+      const fileRead = await callTool(app, token, 'opendesign_file_read', { studio, projectId: GAME_ID, path: 'index.html' });
+      assert.equal(fileRead.result.isError, true);
+      assert.equal(fileRead.result.structuredContent.error?.status, 400);
+      assert.equal((fileRead.result.structuredContent.error as Record<string, unknown>)?.invalid_field, 'studio');
+      assert.match(JSON.stringify(fileRead.result.structuredContent), /mounted directory under \/workspace\/projects\//);
+
+      const fileWrite = await callTool(app, token, 'opendesign_file_write', {
+        studio,
+        action: 'write',
+        projectId: GAME_ID,
+        requestId: 'req-1',
+        expectedRevision: 'a'.repeat(64),
+        expectedVersionId: 'v1',
+        files: [{ path: 'index.html', content: '' }],
+      });
+      assert.equal(fileWrite.result.isError, true);
+      assert.equal(fileWrite.result.structuredContent.error?.status, 400);
+      assert.equal((fileWrite.result.structuredContent.error as Record<string, unknown>)?.invalid_field, 'studio');
+      assert.match(JSON.stringify(fileWrite.result.structuredContent), /mounted directory under \/workspace\/projects\//);
+    }
     for (const [verifier, hint] of [['playtest', /sandbox browser/], ['simulate', /Node/]] as const) {
       const body = await callTool(app, token, 'opendesign_verify', { ...project, verifier });
       assert.equal(body.result.isError, true, verifier);
