@@ -1014,7 +1014,7 @@ test('a replica restores a publication pinned by a peer from the shared version 
     { name: 'assets/cover.png', data: Buffer.from('archived cover') },
   ]);
   const archives = new Map<string, Buffer>();
-  for (const v of [1, 2, 3]) for (const id of ['demo', 'other']) archives.set(`${id}:${v}`, archive(id, v));
+  for (const v of [1, 2, 3, 4]) for (const id of ['demo', 'other']) archives.set(`${id}:${v}`, archive(id, v));
   const cover = (v: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, v]);
   const coverUrl = (v: number) => 'https://r.open-design.ai/files/' + mediaDigest(cover(v));
   // Prism keeps serving each version file at its address; only the channel manifest moves.
@@ -1026,6 +1026,8 @@ test('a replica restores a publication pinned by a peer from the shared version 
   const mainPath = (version: string) => `${channel.pathname}versions/${version}/main.json`;
   let current = '0.1';
   const downloads: string[] = [];
+  // Publications whose card points at a cover outside the allowed origins, so card materialization fails.
+  const brokenCovers = new Set<number>();
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === new URL('manifest.json', channel).href) {
       const id = publicationId(versions.get(current)!.publication);
@@ -1039,7 +1041,8 @@ test('a replica restores a publication pinned by a peer from the shared version 
       return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: publicationId(publication), defaultLocale: 'en',
         content: { en: { pageId: 'templates.game', games: Object.entries(games).map(([id, visible]) => ({
           id, name: `${id} ${publication}`, controls: 'Click', summary: 'Drive', isVisible: visible,
-          source: origin + '/files/' + mediaDigest(archives.get(`${id}:${publication}`)!), coverImageUrl: coverUrl(publication),
+          source: origin + '/files/' + mediaDigest(archives.get(`${id}:${publication}`)!),
+          coverImageUrl: brokenCovers.has(publication) ? 'https://untrusted.example.test/files/' + mediaDigest(cover(publication)) : coverUrl(publication),
         })) } } });
     }
     const coverVersion = [1, 2, 3].find(v => url === coverUrl(v));
@@ -1105,6 +1108,20 @@ test('a replica restores a publication pinned by a peer from the shared version 
     records.set(`dev:${publicationId(8)}`, new URL(mainPath('gone'), channel).href);
     assert.equal(await withPinnedPrismGame('dev', d, 'demo', publicationId(8), html, false, true), undefined, 'a version file removed from Prism');
     assert.deepEqual(await releases(d), [publicationId(2)]);
+  });
+
+  await t.test('a recorded publication whose cards all fail to materialize is not downloaded on every request', async () => {
+    const g = replica('g');
+    await getPrismGameRelease('dev', g, true);
+    versions.set('0.4', { publication: 4, games: { demo: true } });
+    brokenCovers.add(4);
+    records.set(`dev:${publicationId(4)}`, new URL(mainPath('0.4'), channel).href);
+    downloads.length = 0;
+    assert.equal(await withPinnedPrismGame('dev', g, 'demo', publicationId(4), html, false, true), undefined);
+    assert.equal(await withPinnedPrismGame('dev', g, 'demo', publicationId(4), html, false, true), undefined);
+    assert.equal(await prismGameCover('dev', g, 'demo', publicationId(4)), undefined);
+    assert.deepEqual(downloads, [new URL(mainPath('0.4'), channel).href], 'the version file is fetched once per recheck window');
+    await assert.rejects(stat(path.join(g, 'dev', publicationId(4), 'listed-games.json')), { code: 'ENOENT' });
   });
 
   await t.test('index failures are temporary errors', async t => {

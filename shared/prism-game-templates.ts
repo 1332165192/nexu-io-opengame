@@ -357,6 +357,8 @@ async function restorePublication(environment: string, root: string, publication
       await withProcessLock(path.join(root, '.sync.lock'), async () => {
         if (!await committed()) await materializePublication(root, publication, { cardsOnly: true, pinned: true });
       }, 10 * 60_000);
+      // A version file whose cards all fail to materialize commits no index; pause it like any other unavailable pin.
+      if (!await committed()) markUnavailable(listed);
     })().finally(() => restoring.delete(listed));
     restoring.set(listed, pending);
   }
