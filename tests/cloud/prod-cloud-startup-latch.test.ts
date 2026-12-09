@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createDbPool, DEFAULT_PG_STATEMENT_TIMEOUT_MS } from '../../src/db/client.ts';
 import { createMigrationPool } from '../../src/db/migrate.ts';
 import { parseConfig } from '../../src/infra/config.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 function baseProdCloudEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
@@ -232,5 +236,408 @@ describe('Production cloud startup latch and PG statement_timeout', () => {
         customMigrationPool.end(),
       ]);
     }
+  });
+
+  it('enforces the full (APP_TRACKING_ENV x NODE_ENV) matrix in APP_DEPLOYMENT_MODE=cloud', () => {
+    const cleanCloudEnv = (overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv => {
+      const env: NodeJS.ProcessEnv = {
+        APP_PRODUCT: 'opengame',
+        APP_DEPLOYMENT_MODE: 'cloud',
+        WORKER_ROLE: 'api',
+        APP_PUBLIC_ORIGIN: 'https://opengame.example.test',
+        AUTH_MODE: 'oidc',
+        OIDC_ISSUER: 'https://idp.example.test',
+        OIDC_CLIENT_ID: 'opengame-cloud',
+        SESSION_SECRET: 's'.repeat(32),
+        MODEL_GATEWAY_MODE: 'opendesign',
+        OPENDESIGN_INTERNAL_API_TOKEN: 't'.repeat(32),
+        DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/opengame',
+        REDIS_URL: 'redis://127.0.0.1:6379',
+        APP_TELEMETRY: '0',
+      };
+      for (const [key, value] of Object.entries(overrides)) {
+        if (value === undefined) {
+          delete env[key];
+        } else {
+          env[key] = value;
+        }
+      }
+      return env;
+    };
+
+    const forbiddenCases: Array<{ overrides: Record<string, string>; pattern: RegExp; label: string }> = [
+      {
+        overrides: { ALLOW_INSECURE_DEV_AUTH: 'true' },
+        pattern: /INVALID_CONFIG: ALLOW_INSECURE_DEV_AUTH cannot be enabled in production cloud mode\./,
+        label: 'ALLOW_INSECURE_DEV_AUTH=true',
+      },
+      {
+        overrides: { PAT_AUTH_ENABLED: 'true' },
+        pattern: /INVALID_CONFIG: PAT_AUTH_ENABLED cannot be enabled in production cloud mode\./,
+        label: 'PAT_AUTH_ENABLED=true',
+      },
+      {
+        overrides: { AUTH_MODE: 'dev' },
+        pattern: /INVALID_CONFIG: AUTH_MODE must be oidc in production cloud mode\./,
+        label: 'AUTH_MODE=dev',
+      },
+      {
+        overrides: { MODEL_GATEWAY_MODE: 'mock' },
+        pattern: /INVALID_CONFIG: MODEL_GATEWAY_MODE=mock cannot be used in production cloud mode\./,
+        label: 'MODEL_GATEWAY_MODE=mock',
+      },
+      {
+        overrides: { APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE: 'true' },
+        pattern: /INVALID_CONFIG: APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE cannot be enabled in production cloud mode\./,
+        label: 'APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE=true',
+      },
+      {
+        overrides: { APP_GAME_ARCHIVE_IMPORT_ENABLED: 'true' },
+        pattern: /INVALID_CONFIG: APP_GAME_ARCHIVE_IMPORT_ENABLED cannot be enabled in production cloud mode\./,
+        label: 'APP_GAME_ARCHIVE_IMPORT_ENABLED=true',
+      },
+      {
+        overrides: { PILOT_URLS: 'https://pilot.internal' },
+        pattern: /INVALID_CONFIG: PILOT_GRANT_ENCRYPTION_KEY is required in production cloud mode when PILOT_URLS is configured\./,
+        label: 'PILOT_URLS without PILOT_GRANT_ENCRYPTION_KEY',
+      },
+      {
+        overrides: {
+          PILOT_URLS: 'https://pilot.internal',
+          PILOT_GRANT_ENCRYPTION_KEY: 'k'.repeat(32),
+        },
+        pattern: /INVALID_CONFIG: PILOT_OAUTH_CLIENT_SECRET is required in production cloud mode when PILOT_URLS is configured\./,
+        label: 'PILOT_URLS without PILOT_OAUTH_CLIENT_SECRET',
+      },
+    ];
+
+    const assertLatchFires = (baseOverrides: Record<string, string | undefined>, context: string) => {
+      for (const testCase of forbiddenCases) {
+        assert.throws(
+          () => parseConfig(cleanCloudEnv({ ...baseOverrides, ...testCase.overrides })),
+          testCase.pattern,
+          `${context}: expected latch on ${testCase.label}`,
+        );
+      }
+    };
+
+    const assertNonProdExempt = (baseOverrides: Record<string, string | undefined>, context: string) => {
+      const parsed = parseConfig(
+        cleanCloudEnv({
+          ...baseOverrides,
+          AUTH_MODE: 'dev',
+          ALLOW_INSECURE_DEV_AUTH: 'true',
+          PAT_AUTH_ENABLED: 'true',
+          MODEL_GATEWAY_MODE: 'mock',
+          APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE: 'true',
+          APP_GAME_ARCHIVE_IMPORT_ENABLED: 'true',
+          PILOT_URLS: 'http://127.0.0.1:9001',
+        }),
+      );
+      assert.equal(parsed.APP_DEPLOYMENT_MODE, 'cloud', context);
+      assert.equal(parsed.AUTH_MODE, 'dev', context);
+      assert.equal(parsed.ALLOW_INSECURE_DEV_AUTH, true, context);
+      assert.equal(parsed.PAT_AUTH_ENABLED, true, context);
+      assert.equal(parsed.MODEL_GATEWAY_MODE, 'mock', context);
+      assert.equal(parsed.APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE, true, context);
+      assert.equal(parsed.APP_GAME_ARCHIVE_IMPORT_ENABLED, true, context);
+    };
+
+    // Valid hardened config succeeds when both APP_TRACKING_ENV and NODE_ENV are omitted.
+    const hardenedOmitted = parseConfig(cleanCloudEnv());
+    assert.equal(hardenedOmitted.APP_DEPLOYMENT_MODE, 'cloud');
+    assert.equal(hardenedOmitted.NODE_ENV, 'development');
+
+    // 1) APP_TRACKING_ENV unset/blank + NODE_ENV unset/blank -> fail-closed latch fires.
+    for (const trackingEnv of [undefined, ''] as const) {
+      for (const nodeEnv of [undefined, ''] as const) {
+        assertLatchFires(
+          { APP_TRACKING_ENV: trackingEnv, NODE_ENV: nodeEnv },
+          `trackingEnv=${String(trackingEnv)} nodeEnv=${String(nodeEnv)}`,
+        );
+      }
+    }
+
+    // 2) APP_TRACKING_ENV unset/blank + NODE_ENV=production -> fail-closed latch fires.
+    for (const trackingEnv of [undefined, ''] as const) {
+      assertLatchFires(
+        { APP_TRACKING_ENV: trackingEnv, NODE_ENV: 'production' },
+        `trackingEnv=${String(trackingEnv)} nodeEnv=production`,
+      );
+    }
+
+    // 3) APP_TRACKING_ENV unset/blank + explicit NODE_ENV in development|test -> non-prod exempt.
+    for (const trackingEnv of [undefined, ''] as const) {
+      for (const nodeEnv of ['development', 'test'] as const) {
+        assertNonProdExempt(
+          { APP_TRACKING_ENV: trackingEnv, NODE_ENV: nodeEnv },
+          `trackingEnv=${String(trackingEnv)} nodeEnv=${nodeEnv}`,
+        );
+      }
+    }
+
+    // 4) APP_TRACKING_ENV in production|prod + any NODE_ENV -> fail-closed latch fires.
+    for (const trackingEnv of ['production', 'prod'] as const) {
+      for (const nodeEnv of [undefined, 'development', 'test', 'production'] as const) {
+        assertLatchFires(
+          { APP_TRACKING_ENV: trackingEnv, NODE_ENV: nodeEnv },
+          `trackingEnv=${trackingEnv} nodeEnv=${String(nodeEnv)}`,
+        );
+      }
+    }
+
+    // 5) APP_TRACKING_ENV in test|development + NODE_ENV unset|production -> non-prod exempt.
+    for (const trackingEnv of ['test', 'development'] as const) {
+      for (const nodeEnv of [undefined, 'production'] as const) {
+        assertNonProdExempt(
+          { APP_TRACKING_ENV: trackingEnv, NODE_ENV: nodeEnv },
+          `trackingEnv=${trackingEnv} nodeEnv=${String(nodeEnv)}`,
+        );
+      }
+    }
+  });
+
+  it('verifies checked-in k8s and docker-compose cloud manifests wire production signals and fail closed', () => {
+    const parseConfigMapData = (yamlText: string): Record<string, string> => {
+      const data: Record<string, string> = {};
+      let inData = false;
+      for (const line of yamlText.split(/\r?\n/)) {
+        if (/^data:\s*$/.test(line)) {
+          inData = true;
+          continue;
+        }
+        if (inData && /^\S/.test(line)) {
+          break;
+        }
+        if (!inData) continue;
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const match = /^([A-Z0-9_]+):\s*"([^"]*)"\s*$/.exec(trimmed);
+        assert.ok(match, `unexpected ConfigMap data line: ${line}`);
+        data[match[1]] = match[2];
+      }
+      return data;
+    };
+
+    type K8sEnvBinding =
+      | { kind: 'literal'; value: string }
+      | { kind: 'configMapKeyRef'; configMapName: string; key: string }
+      | { kind: 'secretKeyRef'; secretName: string; key: string };
+
+    const parseK8sDeploymentEnv = (yamlText: string): Map<string, K8sEnvBinding> => {
+      const bindings = new Map<string, K8sEnvBinding>();
+      const lines = yamlText.split(/\r?\n/);
+      let inEnv = false;
+      let envIndent = -1;
+      let currentName: string | null = null;
+      let refType: 'configMapKeyRef' | 'secretKeyRef' | null = null;
+      let refName = '';
+      let refKey = '';
+
+      const flushRef = () => {
+        if (currentName && refType && refName && refKey) {
+          bindings.set(
+            currentName,
+            refType === 'configMapKeyRef'
+              ? { kind: 'configMapKeyRef', configMapName: refName, key: refKey }
+              : { kind: 'secretKeyRef', secretName: refName, key: refKey },
+          );
+        }
+        refType = null;
+        refName = '';
+        refKey = '';
+      };
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const indent = line.search(/\S/);
+        if (!inEnv) {
+          if (trimmed === 'env:') {
+            inEnv = true;
+            envIndent = indent;
+          }
+          continue;
+        }
+        if (indent <= envIndent) {
+          flushRef();
+          break;
+        }
+        const nameMatch = /^-\s+name:\s+([A-Z0-9_]+)\s*$/.exec(trimmed);
+        if (nameMatch) {
+          flushRef();
+          currentName = nameMatch[1];
+          continue;
+        }
+        if (!currentName) continue;
+        const valueMatch = /^value:\s*"([^"]*)"\s*$/.exec(trimmed);
+        if (valueMatch) {
+          bindings.set(currentName, { kind: 'literal', value: valueMatch[1] });
+          currentName = null;
+          continue;
+        }
+        if (trimmed === 'configMapKeyRef:') {
+          refType = 'configMapKeyRef';
+          continue;
+        }
+        if (trimmed === 'secretKeyRef:') {
+          refType = 'secretKeyRef';
+          continue;
+        }
+        if (refType) {
+          const refNameMatch = /^name:\s*(\S+)\s*$/.exec(trimmed);
+          if (refNameMatch) refName = refNameMatch[1];
+          const refKeyMatch = /^key:\s*(\S+)\s*$/.exec(trimmed);
+          if (refKeyMatch) refKey = refKeyMatch[1];
+        }
+      }
+      flushRef();
+      return bindings;
+    };
+
+    const configMapText = fs.readFileSync(path.join(REPO_ROOT, 'deploy/k8s/configmap.yaml'), 'utf8');
+    const configMapData = parseConfigMapData(configMapText);
+    assert.equal(configMapData.APP_DEPLOYMENT_MODE, 'cloud');
+    assert.equal(configMapData.NODE_ENV, 'production');
+
+    const k8sRoles: Array<{
+      role: 'api' | 'media' | 'render';
+      file: string;
+      secrets: Record<string, string>;
+      requiredConfigKeys: string[];
+    }> = [
+      {
+        role: 'api',
+        file: 'deploy/k8s/api-deployment.yaml',
+        secrets: {
+          DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/opengame',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          SESSION_SECRET: 's'.repeat(32),
+          OPENDESIGN_INTERNAL_API_TOKEN: 't'.repeat(32),
+        },
+        requiredConfigKeys: [
+          'APP_DEPLOYMENT_MODE',
+          'NODE_ENV',
+          'PAT_AUTH_ENABLED',
+          'APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE',
+          'APP_GAME_ARCHIVE_IMPORT_ENABLED',
+        ],
+      },
+      {
+        role: 'media',
+        file: 'deploy/k8s/worker-media-deployment.yaml',
+        secrets: {
+          DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/opengame',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          OPENDESIGN_INTERNAL_API_TOKEN: 't'.repeat(32),
+        },
+        requiredConfigKeys: ['APP_DEPLOYMENT_MODE', 'NODE_ENV'],
+      },
+      {
+        role: 'render',
+        file: 'deploy/k8s/worker-render-deployment.yaml',
+        secrets: {
+          DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/opengame',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+        },
+        requiredConfigKeys: ['APP_DEPLOYMENT_MODE', 'NODE_ENV'],
+      },
+    ];
+
+    for (const spec of k8sRoles) {
+      const manifestText = fs.readFileSync(path.join(REPO_ROOT, spec.file), 'utf8');
+      const envBindings = parseK8sDeploymentEnv(manifestText);
+      for (const requiredKey of spec.requiredConfigKeys) {
+        const binding = envBindings.get(requiredKey);
+        assert.deepEqual(
+          binding,
+          { kind: 'configMapKeyRef', configMapName: 'openmotion-config', key: requiredKey },
+          `${spec.file} must project ${requiredKey} from openmotion-config`,
+        );
+      }
+
+      const projectedEnv: NodeJS.ProcessEnv = {};
+      for (const [varName, binding] of envBindings.entries()) {
+        if (binding.kind === 'literal') {
+          projectedEnv[varName] = binding.value;
+        } else if (binding.kind === 'configMapKeyRef') {
+          assert.equal(binding.configMapName, 'openmotion-config', `${spec.file}: ${varName}`);
+          assert.ok(binding.key in configMapData, `${spec.file}: missing ConfigMap key ${binding.key}`);
+          projectedEnv[varName] = configMapData[binding.key];
+        } else if (binding.kind === 'secretKeyRef' && binding.key in spec.secrets) {
+          projectedEnv[varName] = spec.secrets[binding.key];
+        }
+      }
+
+      const parsed = parseConfig(projectedEnv);
+      assert.equal(parsed.APP_DEPLOYMENT_MODE, 'cloud', spec.file);
+      assert.equal(parsed.NODE_ENV, 'production', spec.file);
+      assert.equal(parsed.WORKER_ROLE, spec.role, spec.file);
+
+      assert.throws(
+        () => parseConfig({ ...projectedEnv, MODEL_GATEWAY_MODE: 'mock' }),
+        /INVALID_CONFIG: MODEL_GATEWAY_MODE=mock cannot be used in production cloud mode\./,
+        `${spec.file} must reject MODEL_GATEWAY_MODE=mock`,
+      );
+      assert.throws(
+        () => parseConfig({ ...projectedEnv, PAT_AUTH_ENABLED: 'true' }),
+        /INVALID_CONFIG: PAT_AUTH_ENABLED cannot be enabled in production cloud mode\./,
+        `${spec.file} must reject PAT_AUTH_ENABLED=true`,
+      );
+    }
+
+    const composeText = fs.readFileSync(path.join(REPO_ROOT, 'deploy/docker-compose.cloud.yml'), 'utf8');
+    const composeEnvDefaults: Record<string, string> = {};
+    let inComposeEnv = false;
+    for (const line of composeText.split(/\r?\n/)) {
+      if (/^\s{4}environment:\s*$/.test(line)) {
+        inComposeEnv = true;
+        continue;
+      }
+      if (inComposeEnv && /^\s{0,4}\S/.test(line)) {
+        break;
+      }
+      if (!inComposeEnv) continue;
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const envMatch = /^([A-Z0-9_]+):\s*(.+?)\s*$/.exec(trimmed);
+      assert.ok(envMatch, `unexpected compose environment line: ${line}`);
+      const defaultMatch = /^\$\{[A-Z0-9_]+:-([^}]*)\}$/.exec(envMatch[2]);
+      if (defaultMatch) {
+        composeEnvDefaults[envMatch[1]] = defaultMatch[1];
+      }
+    }
+
+    assert.match(composeText, /NODE_ENV:\s*\$\{NODE_ENV:-production\}/);
+    assert.match(composeText, /APP_DEPLOYMENT_MODE:\s*\$\{APP_DEPLOYMENT_MODE:-cloud\}/);
+    assert.equal(composeEnvDefaults.NODE_ENV, 'production');
+    assert.equal(composeEnvDefaults.APP_DEPLOYMENT_MODE, 'cloud');
+
+    const composeProjectedEnv: NodeJS.ProcessEnv = {
+      APP_PRODUCT: 'opengame',
+      NODE_ENV: composeEnvDefaults.NODE_ENV,
+      APP_DEPLOYMENT_MODE: composeEnvDefaults.APP_DEPLOYMENT_MODE,
+      APP_PUBLIC_ORIGIN: 'https://opengame.example.test',
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: 'https://idp.example.test',
+      OIDC_CLIENT_ID: 'opengame-cloud',
+      SESSION_SECRET: 's'.repeat(32),
+      MODEL_GATEWAY_MODE: 'opendesign',
+      OPENDESIGN_INTERNAL_API_TOKEN: 't'.repeat(32),
+      DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/opengame',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+    };
+    const composeParsed = parseConfig(composeProjectedEnv);
+    assert.equal(composeParsed.NODE_ENV, 'production');
+    assert.equal(composeParsed.APP_DEPLOYMENT_MODE, 'cloud');
+
+    assert.throws(
+      () => parseConfig({ ...composeProjectedEnv, ALLOW_INSECURE_DEV_AUTH: 'true' }),
+      /INVALID_CONFIG: ALLOW_INSECURE_DEV_AUTH cannot be enabled in production cloud mode\./,
+    );
+    assert.throws(
+      () => parseConfig({ ...composeProjectedEnv, AUTH_MODE: 'dev' }),
+      /INVALID_CONFIG: AUTH_MODE must be oidc in production cloud mode\./,
+    );
   });
 });

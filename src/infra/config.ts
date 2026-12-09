@@ -78,7 +78,10 @@ const rawConfigSchema = z.object({
   BIND_HOST: z.string().min(1).default('0.0.0.0'),
   WORKER_METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(9090),
   METRICS_AUTH_TOKEN: optionalNonEmptyString,
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['development', 'test', 'production']).default('development'),
+  ),
   WORKER_ROLE: z.enum(['api', 'media', 'render']).default('api'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
@@ -263,13 +266,17 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   // Fail-closed production cloud startup latch: forbid dev/eval/mock overrides and unencrypted/unauthenticated Pilot grants.
+  // In cloud mode, default to fail-closed production enforcement unless explicitly opted into a non-production
+  // environment via APP_TRACKING_ENV (test/staging/development/preview) or an explicit non-prod NODE_ENV (development/test).
   const normalizedTrackingEnv = (config.APP_TRACKING_ENV ?? '').trim().toLowerCase();
+  const rawNodeEnv = (env.NODE_ENV ?? '').trim().toLowerCase();
+  const isExplicitNonProdNodeEnv = rawNodeEnv === 'development' || rawNodeEnv === 'test';
   const isProductionCloud =
     config.APP_DEPLOYMENT_MODE === 'cloud' &&
     (
       normalizedTrackingEnv === 'production' ||
       normalizedTrackingEnv === 'prod' ||
-      (config.NODE_ENV === 'production' && !NON_PROD_CLOUD_TRACKING_ENVS.has(normalizedTrackingEnv))
+      (!NON_PROD_CLOUD_TRACKING_ENVS.has(normalizedTrackingEnv) && !isExplicitNonProdNodeEnv)
     );
   if (isProductionCloud) {
     if (config.ALLOW_INSECURE_DEV_AUTH === true) {
