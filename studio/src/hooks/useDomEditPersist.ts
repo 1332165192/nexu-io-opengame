@@ -58,7 +58,7 @@ export interface UseDomEditPersistParams {
     targetPath: string,
     options?: { label?: string; coalesceKey?: string; skipRefresh?: boolean },
   ) => Promise<CutoverResult>;
-  onFileConflict?: (error: StudioFileConflictError) => boolean;
+  onFileConflict?: (error: StudioFileConflictError, conflictProjectId?: string) => boolean;
 }
 
 /** Studio's one DOM-edit writer: patches the source file, records history, then reloads or reseeks the preview. */
@@ -320,7 +320,10 @@ export function useDomEditPersist({
             if (
               error instanceof StudioFileConflictError &&
               error.attemptedContent.length > 0 &&
-              onFileConflict?.(error)
+              // A 409 can settle after the editor moved to another project; that project
+              // must never inherit this draft's conflict choice.
+              projectIdRef.current === expectedProjectId &&
+              onFileConflict?.(error, expectedProjectId)
             ) {
               markStudioConflictReported(error);
             }

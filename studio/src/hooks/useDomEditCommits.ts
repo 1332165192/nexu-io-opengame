@@ -85,7 +85,7 @@ export interface UseDomEditCommitsParams {
   /** Resolver-shadow tripwire for z-index reorder targets (telemetry-only, decoupled from cutover). */
   onReorderShadow?: (targets: string[]) => void;
   readOnlyPreview: boolean;
-  onFileConflict?: (error: StudioFileConflictError) => boolean;
+  onFileConflict?: (error: StudioFileConflictError, conflictProjectId?: string) => boolean;
 }
 
 export function useDomEditCommits({
@@ -263,7 +263,9 @@ export function useDomEditCommits({
           singleFile &&
           error instanceof StudioFileConflictError &&
           error.attemptedContent.length > 0 &&
-          onFileConflict?.(error)
+          // A late 409 for the project the user already left must not arm a banner here.
+          projectIdRef.current === expectedProjectId &&
+          onFileConflict?.(error, expectedProjectId)
         ) {
           markStudioConflictReported(error);
           trackStudioSaveFailure({

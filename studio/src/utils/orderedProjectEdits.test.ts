@@ -391,4 +391,47 @@ describe('editable media dependencies', () => {
     expect(conflict.attemptedContent).toContain('Local A');
     expect(post).not.toHaveBeenCalled();
   });
+
+  it('keeps an authored timeline draft as the conflict attempt while a read-only guard stays empty', async () => {
+    const { saveOrderedTimeline } = await import('./orderedTimelineEdits');
+    const post = vi.fn();
+    vi.stubGlobal('fetch', post);
+
+    const project = 'conflict-timeline-draft', path = 'index.html';
+    const baseHtml = '<main data-hf-id="hf-scene">Original</main>';
+    const cloudHtml = '<main data-hf-id="hf-scene">Cloud B</main>';
+    observe(project, path, baseHtml, 'v1');
+    observe(project, path, cloudHtml, 'v2');
+    const stale = await saveOrderedTimeline(
+      project,
+      [{ path, shownVersion: 'v1', apply: html => html.replace('</main>', '<p>Local A</p></main>') }],
+      'Move clip',
+      { recordEdit: vi.fn() },
+    ).catch(error => error);
+    expect(stale).toBeInstanceOf(StudioFileConflictError);
+    expect(stale).toMatchObject({ filePath: path, currentVersion: 'v2' });
+    expect(stale.currentContent).toContain('Cloud B');
+    // The projection still knew the revision this gesture was authored against.
+    expect(stale.attemptedContent).toContain('Local A');
+    expect(stale.attemptedContent).not.toBe(stale.currentContent);
+    expect(post).not.toHaveBeenCalled();
+
+    const guarded = 'conflict-timeline-guard', dependency = 'theme.css', target = 'scene.html';
+    observe(guarded, target, baseHtml, 'h1');
+    observe(guarded, dependency, 'body{}', 'd1');
+    const projected = Promise.withResolvers<void>();
+    const save = saveOrderedTimeline(
+      guarded,
+      [{ path: target, apply: html => { projected.resolve(); return html.replace('</main>', '<p id="used">x</p></main>'); } }],
+      'Use theme',
+      { readPaths: [dependency], recordEdit: vi.fn() },
+    );
+    // The transform runs after the dependency read, so this advances only the guard's base.
+    await projected.promise;
+    observe(guarded, dependency, 'body{color:red}', 'd2');
+    const refusal = await save.catch(error => error);
+    expect(refusal).toBeInstanceOf(StudioFileConflictError);
+    expect(refusal).toMatchObject({ filePath: dependency, currentVersion: 'd2', attemptedContent: '' });
+    expect(post).not.toHaveBeenCalled();
+  });
 });

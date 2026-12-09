@@ -114,7 +114,7 @@ export interface ExternalFileChangeCoordinatorHandle {
   retry: () => Promise<void>;
   useExternalFile: () => Promise<void>;
   keepStudioFile: () => Promise<void>;
-  reportConflict?: (error: StudioFileConflictError) => boolean;
+  reportConflict?: (error: StudioFileConflictError, conflictProjectId?: string) => boolean;
 }
 
 interface HotTestAdapter {
@@ -359,6 +359,18 @@ export function useExternalFileChangeCoordinator({
   const mountedRef = useRef(true);
   const lastEventIdentityRef = useRef<string | null>(null);
   const blockedRef = useRef<ExternalFileChangeBlockedState | null>(null);
+  // A save started under the previous project keeps calling this instance until it settles.
+  // Every accept/report path compares against this ref, not the render that created it.
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const belongsToCurrentProject = useCallback(
+    (payload: unknown) => {
+      if (!projectId || projectIdRef.current !== projectId) return false;
+      const delivered = readFileChangeField(payload, "projectId");
+      return !delivered || delivered === projectId;
+    },
+    [projectId],
+  );
   const snapshotWriteTailRef = useRef<Promise<void>>(Promise.resolve());
   const drainingRef = useRef(false);
   const pendingPayloadRef = useRef<{ payload: unknown } | null>(null);
@@ -777,10 +789,12 @@ export function useExternalFileChangeCoordinator({
   }, [projectId, useHotChannel]);
 
   const reportConflict = useCallback(
-    (error: StudioFileConflictError): boolean => {
+    (error: StudioFileConflictError, conflictProjectId?: string): boolean => {
       if (
         !mountedRef.current ||
         !projectId ||
+        projectIdRef.current !== projectId ||
+        (conflictProjectId !== undefined && conflictProjectId !== projectIdRef.current) ||
         !error.attemptedContent ||
         (error.currentContent != null && error.attemptedContent === error.currentContent)
       ) {
@@ -833,6 +847,9 @@ export function useExternalFileChangeCoordinator({
     async () => {
       const current = blockedRef.current;
       if (!current || !projectId || current.generation !== generationRef.current) return;
+      // A retained conflict belongs to the project that raised it. Never write its
+      // draft, or deliver its scope, into the project the user switched to.
+      if (!belongsToCurrentProject(current.payload)) return;
       const path = current.status === "conflict" ? current.error.filePath : current.path;
       const external =
         current.status === "conflict" && current.error.currentContent != null
@@ -859,6 +876,7 @@ export function useExternalFileChangeCoordinator({
       }
     },
     [
+      belongsToCurrentProject,
       deleteConflictSnapshot,
       setBlocked,
       discardPendingChanges,
@@ -877,6 +895,8 @@ export function useExternalFileChangeCoordinator({
       const current = blockedRef.current;
       if (!current || !projectId) return;
       if (current.generation !== generationRef.current) return;
+      // Keep my changes must never overwrite a file in a project it was not authored in.
+      if (!belongsToCurrentProject(current.payload)) return;
       let conflict: StudioFileConflictError;
       if (current.status === "conflict") {
         conflict = current.error;
@@ -960,6 +980,7 @@ export function useExternalFileChangeCoordinator({
       }
     },
     [
+      belongsToCurrentProject,
       deleteConflictSnapshot,
       setBlocked,
       discardPendingChanges,

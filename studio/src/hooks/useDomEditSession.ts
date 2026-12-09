@@ -68,7 +68,7 @@ export interface UseDomEditSessionParams extends DomEditTimelineParams {
    *  timeline row hands off here instead of the REST remove-elements path. */
   handleTimelineElementsDelete: (elements: TimelineElement[]) => Promise<void>;
   readOnlyPreview: boolean;
-  onFileConflict?: (error: StudioFileConflictError) => boolean;
+  onFileConflict?: (error: StudioFileConflictError, conflictProjectId?: string) => boolean;
 }
 
 export function useDomEditSession({

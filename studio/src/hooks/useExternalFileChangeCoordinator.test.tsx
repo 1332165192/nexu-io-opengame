@@ -1848,5 +1848,38 @@ describe("external file change coordinator", () => {
       expect(captured.handle?.blocked).toBeNull();
       expect(options.reloadPreview).toHaveBeenCalledExactlyOnceWith("index.html");
     });
+
+    it("rejects a conflict reported by a save that outlived the project it started in", async () => {
+      const conflict = new StudioFileConflictError({
+        filePath: "index.html",
+        currentVersion: "v2",
+        currentContent: "<html>Project A</html>",
+        attemptedContent: "<html>Project A draft</html>",
+        syncLatest: true,
+      });
+      const persistConflictSnapshot = vi.fn(async () => undefined);
+      const { captured, rerender } = await mountCoordinator({
+        projectId: "project-a",
+        persistConflictSnapshot,
+      });
+      // The save keeps this closure, so a 409 can arrive after the editor moved on.
+      const staleReport = captured.handle!.reportConflict!;
+      await rerender({ projectId: "project-b", persistConflictSnapshot });
+
+      let accepted = true;
+      await act(async () => {
+        accepted = staleReport(conflict);
+      });
+      expect(accepted).toBe(false);
+      expect(captured.handle?.blocked).toBeNull();
+      expect(persistConflictSnapshot).not.toHaveBeenCalled();
+
+      // The project now on screen still surfaces a conflict that belongs to it.
+      await act(async () => {
+        expect(captured.handle?.reportConflict?.(conflict)).toBe(true);
+      });
+      expect(captured.handle?.blocked).toMatchObject({ status: "conflict", retained: true });
+      expect(persistConflictSnapshot).toHaveBeenCalledExactlyOnceWith("project-b", conflict);
+    });
   });
 });
