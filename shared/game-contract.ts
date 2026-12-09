@@ -34,6 +34,35 @@ export const gameGenreLabels: Record<GameGenre, string> = {
 
 /** Lifecycle of a game project. Only `published` games appear in Explore. */
 export type GameStatus = 'draft' | 'building' | 'ready' | 'published' | 'failed';
+/**
+ * Whether the playable source of a game was actually played by the Agent (OPEND-6489).
+ * `verified`: played in the sandbox; `unverified_env`: the sandbox could not run it; `unverified_missing`: no report
+ * for the current source; `exempt`: built by an external client that cannot playtest.
+ */
+export type GameSelfTestOutcome = 'verified' | 'unverified_env' | 'unverified_missing' | 'exempt';
+
+/** What the Agent reports after playing the game in its sandbox. */
+export type GameSelfTestReport = {
+  outcome: Extract<GameSelfTestOutcome, 'verified' | 'unverified_env'>;
+  checks: { name: string; pass: boolean; detail?: string }[];
+  /** A screenshot inside the project mount, e.g. `assets/playtest-shot-1.png`. */
+  screenshotPath?: string;
+  /** Required for `unverified_env`. */
+  reason?: string;
+};
+
+/** The stored self-test result, bound to the playable source it was taken on. */
+export type GameSelfTestVerification = {
+  playableSourceDigest: string;
+  shelfRevision: string;
+  outcome: GameSelfTestOutcome;
+  reason?: string;
+  updatedAt: string;
+};
+
+/** At most this many playtest screenshots are kept per game, as project-relative paths under `assets/`. */
+export const GAMEPLAY_SCREENSHOTS_MAX = 3;
+
 /** Whether a game workspace contains directly editable source files or a pre-compiled engine bundle (e.g. Cocos Creator). */
 export type GameEditableKind = 'source' | 'compiled-bundle';
 

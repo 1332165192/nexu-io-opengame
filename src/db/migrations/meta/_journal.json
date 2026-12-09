@@ -129,6 +129,13 @@
       "breakpoints": true
     },
     {
+      "idx": 18,
+      "version": "7",
+      "when": 1797148800000,
+      "tag": "0018_agent_chat_projects",
+      "breakpoints": true
+    },
+    {
       "idx": 19,
       "version": "7",
       "when": 1797235200000,

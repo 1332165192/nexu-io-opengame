@@ -2679,7 +2679,7 @@ it('returns to the originating Super Agent conversation from Assets back action 
   expect(location.pathname + location.search).toBe('/agent?mode=game');
 });
 
-it('opens the News tab from the Explore News shelf', async () => {
+it('opens the Community news tab from the Explore News shelf', async () => {
   history.replaceState(null, '', '/explore');
   await mount();
   const news = () => container.querySelector('.om-home-news');
@@ -2689,8 +2689,9 @@ it('opens the News tab from the Explore News shelf', async () => {
   await act(async () => post.click());
   expect(location.pathname + location.search).toBe('/studios/game?view=news');
   const selected = () => container.querySelector('.om-sa-game-showcase-tabs [aria-selected="true"]')?.textContent;
-  await waitForMount(() => selected() === 'News', 'selected News tab');
-  expect(selected()).toBe('News');
+  // The news tab is labelled Community since the Community filter merged into it (#631).
+  await waitForMount(() => selected() === 'Community', 'selected Community tab');
+  expect(selected()).toBe('Community');
   expect(container.querySelector('[data-community-detail] .om-game-community-post-title')?.textContent).toBe(postTitle);
 });
 

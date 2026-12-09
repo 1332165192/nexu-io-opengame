@@ -1,8 +1,8 @@
 /**
  * Builds the text of one Pilot turn input (OPEND-5966).
  *
- * The input is the user's message followed by the turn's attachment list, facts about the conversation's game
- * and, for a new Pilot session, the summary of the earlier conversation. Instructions written for the local Agent (hidden
+ * The input is the user's message followed by the turn's attachment list, the turn context block naming the
+ * conversation's projects (OPEND-6489) and, for a new Pilot session, the summary of the earlier conversation. Instructions written for the local Agent (hidden
  * instructions, the resource manifest, browser annotations) are not forwarded: they name local tools and
  * paths that do not exist in the Pilot sandbox.
  */
@@ -10,17 +10,17 @@ import type { PilotSessionGame, PilotTurn } from './sessions.ts';
 import { CloudTurnError } from './models.ts';
 import { gamePublishPath, taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
 import { isHostedPackageTarget, type HostedPackageTarget, type SuperAgentResourceAttachment } from '../../../shared/super-agent.ts';
+import { type SuperAgentChat } from '../../../shared/super-agent.ts';
 import type { GameCard } from '../../../shared/game-contract.ts';
+import { projectMountPath, type EntryMode } from '../../../shared/agent-projects.ts';
+import { renderTurnContext, TURN_CONTEXT_MAX_REFERENCES, type TurnContextProject } from '../../../shared/agent-turn-context.ts';
+import type { ChatProjectRecord } from '../../../src/contracts/agent-chat-projects.ts';
 
-/** Upper bound for the game context block, in UTF-8 bytes. */
-export const PILOT_GAME_CONTEXT_MAX_BYTES = 2048;
-
-const GAME_CONTEXT_TAG = 'openmotion-game-context';
 const HISTORY_TAG = 'openmotion-compacted-history';
 
 export type PilotGame = Pick<
   GameCard,
-  'title' | 'description' | 'remixOf' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd' | 'status' | 'updatedAt'
+  'title' | 'description' | 'controls' | 'remixOf' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd' | 'status' | 'updatedAt'
 >;
 
 /** Pilot rejects text that contains NUL characters. */
@@ -28,60 +28,57 @@ export function stripNul(text: string): string {
   return text.includes('\0') ? text.replaceAll('\0', '') : text;
 }
 
-function byteLength(text: string): number {
-  return Buffer.byteLength(text, 'utf8');
-}
-
-/** Cuts `text` to at most `maxBytes` UTF-8 bytes without splitting a character. */
-function clipBytes(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return '';
-  if (byteLength(text) <= maxBytes) return text;
-  let out = '';
-  let used = 0;
-  for (const char of text) {
-    const size = byteLength(char);
-    if (used + size > maxBytes) break;
-    out += char;
-    used += size;
-  }
-  return out;
-}
-
 function wrap(tag: string, body: string): string {
   return `<${tag}>\n${body}\n</${tag}>`;
 }
 
-/** Game facts the Agent needs to continue work on the game, within PILOT_GAME_CONTEXT_MAX_BYTES. */
-export function formatGameContext(game: PilotGame): string {
-  const facts: Record<string, unknown> = {
-    title: game.title,
-    description: '',
-    ...(game.remixOf ? { remixOf: game.remixOf } : {}),
-    genre: game.genre,
-    style: game.style,
-    setting: game.setting,
-    ...(game.orientation ? { orientation: game.orientation } : {}),
-    ...(game.playableAd ? { playableAd: true } : {}),
-    status: game.status,
-    updatedAt: game.updatedAt,
-  };
-  const render = () => wrap(GAME_CONTEXT_TAG, JSON.stringify(stripJsonNul(facts), null, 2));
-  const room = PILOT_GAME_CONTEXT_MAX_BYTES - byteLength(render());
-  // JSON escaping can only grow the description, so shrink until the whole block fits.
-  let description = clipBytes(stripNul(game.description ?? ''), room);
-  facts.description = description;
-  while (description && byteLength(render()) > PILOT_GAME_CONTEXT_MAX_BYTES) {
-    description = clipBytes(description, byteLength(description) - 64);
-    facts.description = description;
-  }
-  if (!description) delete facts.description;
-  return render();
+/** How the user started the conversation: the studio of its project, else the mode it was created in. */
+export function conversationEntryMode(chat: Pick<SuperAgentChat, 'projectKind' | 'intent'>): EntryMode {
+  const kind = chat.projectKind;
+  if (kind === 'game' || kind === 'motion' || kind === 'design') return kind;
+  return chat.intent === 'game' ? 'game' : chat.intent === 'video' ? 'motion' : chat.intent === 'design' ? 'design' : 'super-agent';
 }
 
-function stripJsonNul(value: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, typeof item === 'string' ? stripNul(item) : item]),
-  );
+/** The composer options the user sent with this turn's message (genre, style, layout and the like). */
+export function turnOptions(turn: PilotTurn): string[] {
+  const message = turn.chat.messages.find(item => item.role === 'user' && item.id === turn.turnUserMessageId);
+  return (message?.contextTags ?? []).filter(tag => tag.kind === 'param').map(tag => tag.label);
+}
+
+/** One conversation project as the turn context lists it; `game` is its card, when it could be read. */
+export type PilotContextProject = { record: ChatProjectRecord; game?: PilotGame };
+
+function contextProject({ record, game }: PilotContextProject): TurnContextProject {
+  return {
+    studio: record.studio,
+    category: record.studio === 'design' ? 'prototype' : record.studio,
+    id: record.projectId,
+    title: game?.title || record.projectId,
+    ...(record.shelfProjectId
+      ? { mount: { path: projectMountPath(record.projectId, record.access), writable: record.access === 'rw', ...(record.access === 'ro' ? { ownership: 'owned' as const } : {}) } }
+      : {}),
+    ...(game?.status ? { status: game.status } : {}),
+    ...(game?.controls ? { controls: game.controls } : {}),
+    ...(game?.description ? { description: game.description } : {}),
+  };
+}
+
+/**
+ * The `<opendesign_turn_context>` block of one turn: the active project, then the other projects of the
+ * conversation, which the block lists by ID.
+ */
+export function formatTurnContext(
+  entryMode: EntryMode,
+  active: PilotContextProject | undefined,
+  others: readonly PilotContextProject[],
+  options: readonly string[] = [],
+): string {
+  return renderTurnContext({
+    entryMode,
+    ...(options.length ? { options } : {}),
+    ...(active ? { active: contextProject(active) } : {}),
+    references: others.slice(0, TURN_CONTEXT_MAX_REFERENCES).map(contextProject),
+  });
 }
 
 /** Read the selection from this user message only. A publish turn has one selected game. */
@@ -148,7 +145,7 @@ export async function pilotPublishInstructions(
       : 'Inspect the mounted source and fix reproducible package blockers while preserving gameplay and original assets.',
     ...(action === 'fix' && checks.length ? [`Studio flagged these checks: ${checks.join(', ')}. Verify them against the game files.`] : []),
     guide.guidance,
-    ...(action !== 'guide' ? ['Edit only the bound game in /workspace. Verify the edits with the available game validation and playtest tools. Studio packages the resulting revision.'] : []),
+    ...(action !== 'guide' ? ['Edit only the selected game in its mounted directory. Verify the edits with the available game validation and playtest tools. Studio packages the resulting revision.'] : []),
     'Use the mounted Skill and the tools listed for this turn. If a package or platform check is unavailable, name it and give the user the corresponding Studio download and manual console step. Leave account access, external uploads and submission to the user.',
   ].join('\n');
 }
@@ -160,17 +157,17 @@ export type PilotInputParts = {
   attachments?: string;
   /** Server-generated instructions for this publish turn. */
   publishInstructions?: string;
-  /** The conversation's game; omitted when the conversation has none. */
-  game?: PilotGame | null;
+  /** The turn's `<opendesign_turn_context>` block. */
+  turnContext?: string;
   /** Summary of the earlier conversation; only for a new Pilot session. */
   summary?: string;
 };
 
 /** The text sent as one Pilot input. */
-export function buildPilotInput({ text, attachments, game, publishInstructions, summary }: PilotInputParts): string {
+export function buildPilotInput({ text, attachments, turnContext, publishInstructions, summary }: PilotInputParts): string {
   const blocks = [stripNul(text)];
   if (attachments) blocks.push(stripNul(attachments));
-  if (game) blocks.push(formatGameContext(game));
+  if (turnContext) blocks.push(stripNul(turnContext));
   if (publishInstructions) blocks.push(stripNul(publishInstructions));
   const history = stripNul(summary ?? '').trim();
   if (history) {
