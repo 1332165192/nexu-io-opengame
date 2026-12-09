@@ -2712,7 +2712,7 @@ export function ArtifactBrowserPane({
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
   onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
-  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string, overrides?: GameRemixOverrides) => void | Promise<GameCard | null | void>;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string, overrides?: GameRemixOverrides, firstPrompt?: string) => void | Promise<GameCard | null | void>;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -3071,8 +3071,8 @@ export function ArtifactBrowserPane({
     ?? (gameFeed?.currentGame?.id === activeGameProjectId ? gameFeed?.currentGame?.templatePublicationId : undefined)
     ?? gameMeta?.game?.templatePublicationId;
   const toolbarGameAction = isGameTrial && !isMultiplayerGame && !isPlayOnlyExternalGame && onUseGameInAgent
-    ? (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides) => overrides
-      ? onUseGameInAgent(artifact, trialPin, overrides)
+    ? (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides, firstPrompt?: string) => overrides
+      ? onUseGameInAgent(artifact, trialPin, overrides, firstPrompt)
       : trialPin ? onUseGameInAgent(artifact, trialPin) : onUseGameInAgent(artifact)
     : undefined;
 
@@ -5349,7 +5349,7 @@ export function ArtifactBrowserPane({
             reloadKey={reloadKey}
             feedRail={hasTrialActionRail}
             audio={{ muted: gameAudioMuted, volume: gameAudioVolume }}
-            onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
+            onMakeMine={toolbarGameAction ? (overrides, firstPrompt) => toolbarGameAction(activeArtifact, overrides, firstPrompt) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
             onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
             onSignIn={onOpenAccountSettings}
