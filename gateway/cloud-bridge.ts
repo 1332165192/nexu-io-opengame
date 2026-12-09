@@ -21,6 +21,7 @@ import type { ConversationStoresByOwner } from '../src/contracts/agent-conversat
 import type { SuperAgentCluster } from '../src/contracts/super-agent-cluster.ts';
 import type { GameStoresByOwner } from '../src/contracts/game-store.ts';
 import type { GameTrailerStoresByOwner } from '../src/contracts/game-media.ts';
+import type { DesignRecordsByOwner } from '../src/contracts/design-store.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { CloudError } from '../src/contracts/errors.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
@@ -86,6 +87,14 @@ export type CloudBridgeOptions = {
    * it to PostgreSQL. It applies only with Shelf, where the trailer video and playtest screenshots are kept.
    */
   trailers?: GameTrailerStoresByOwner;
+  /**
+   * Where Design Studio records, versions and receipts are kept (OPEND-6489); the api binds it to PostgreSQL. It
+   * applies only with Shelf, where the design files are, together with `designPreviewBase`; without both, design
+   * projects stay in each person's data directory and the api does not serve them.
+   */
+  designs?: DesignRecordsByOwner;
+  /** The isolated preview origin path base of a person's design project, with a signed token (OPEND-6489). */
+  designPreviewBase?: (owner: CloudDataOwner, projectId: string) => string;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -151,6 +160,11 @@ export type CloudBridge = {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): ReturnType<import('../game-projects.ts').GameProjects['importBuiltInProp']>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  /**
+   * A file of a person's design project as the isolated preview origin serves it (OPEND-6489): the current file, or
+   * the one of version `?version=`, with the preview headers. Throws an Error with numeric `status` on failure.
+   */
+  previewDesignFile(owner: CloudDataOwner, projectId: string, filePath: string, params: URLSearchParams): Promise<{ body: Buffer; headers: Record<string, string> }>;
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession, trackingUserId?: string): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
@@ -230,6 +244,11 @@ export async function createCloudBridge(
     import('./cloud/game-tools.ts'),
     import('./cloud/pilot/run.ts'),
   ]);
+  const designStores = shelf && options.designs && options.designPreviewBase
+    ? { records: options.designs, previewBase: options.designPreviewBase, ...await Promise.all([
+        import('../design-projects.ts'), import('./cloud/shelf/design-files.ts'),
+      ]).then(([projects, files]) => ({ projects, files })) }
+    : undefined;
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
   if (runtimes.isLocalDirectEnabled(env)) {
@@ -273,6 +292,13 @@ export async function createCloudBridge(
         projects.setMediaStore(shelfGameMediaStore({ client: shelf, ownerKey: key }));
         if (options.games) projects.setGameStore(options.games.forOwner(owner));
         if (options.trailers) projects.setTrailerStore(options.trailers.forOwner(owner));
+        if (designStores) {
+          designStores.projects.designProjectsFor(store.directory).setStores({
+            records: designStores.records.forOwner(owner),
+            files: designStores.files.shelfDesignFiles({ client: shelf, ownerKey: key }),
+            previewBase: projectId => designStores.previewBase(owner, projectId),
+          });
+        }
       } else if (runtimeEnv.with(env).get('prismEnv')) {
         games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
           throw new games.GameError('Shelf storage for template remixes is not configured', 503);
@@ -405,6 +431,14 @@ export async function createCloudBridge(
       if (!isCloudDataOwner(owner)) return undefined;
       const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).getShelfBinding(gameId);
+    },
+    async previewDesignFile(owner, projectId, filePath, params) {
+      if (!designStores) throw new CloudError('NOT_FOUND', 'Design Studio is not available on this server.');
+      if (!isCloudDataOwner(owner)) throw new CloudError('INVALID_ARGUMENT', 'Invalid workspace');
+      const store = await storeFor(owner);
+      const { projects } = designStores;
+      const { body, mime } = await projects.designProjectsFor(store.directory).readRawFile(projectId, filePath, params.get('version'));
+      return { body: projects.designPreviewBody(body, mime, params), headers: projects.designPreviewHeaders(mime, 'no-store') };
     },
     async handleRequest(req, res, owner, session, trackingUserId) {
       if (closing) {

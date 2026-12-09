@@ -1284,7 +1284,7 @@ export function designFile(filePath: string, size: number, sha: string): DesignF
 }
 
 /** The desktop's design records: `projects.json`, a version file per project and a receipt file per request. */
-function diskDesignRecords(root: string): DesignRecordStore {
+export function diskDesignRecords(root: string): DesignRecordStore {
   const catalogPath = path.join(root, 'projects.json');
   const versionPath = (id: string) => path.join(root, 'versions', `${validateId(id)}.json`);
   const receiptPath = (key: string) => path.join(root, 'requests', `${key}.json`);
@@ -3632,6 +3632,26 @@ async function importResolvedAsset(
   }, origin);
 }
 
+/** Response headers of a project file served for preview: HTML runs sandboxed, with an opaque origin. */
+export function designPreviewHeaders(mime: string, cacheControl: string): Record<string, string> {
+  return {
+    // Sandboxed preview frames run without allow-same-origin (origin 'null'), so relative fetches need ACAO.
+    'Access-Control-Allow-Origin': '*',
+    'Content-Type': mime,
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+    ...(mime.startsWith('text/html') ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads' } : {}),
+  };
+}
+
+/** A project file as previewed: thumbnails get the performance guard and editor frames the preview bridge, both HTML only. */
+export function designPreviewBody(body: Buffer, mime: string, params: URLSearchParams): Buffer {
+  if (!mime.startsWith('text/html')) return body;
+  if (params.get('thumb') === '1') return injectThumbPerfGuard(body);
+  const bridgeToken = params.get('omBridge');
+  return isValidPreviewBridgeToken(bridgeToken) ? injectPreviewBridgeHtml(body, bridgeToken, true) : body;
+}
+
 export async function designHttp(
   req: IncomingMessage,
   res: ServerResponse,
@@ -3664,17 +3684,7 @@ export async function designHttp(
     return true;
   };
   const sendPreviewResponse = (body: Buffer, mime: string, cacheControl: string) => {
-    const headers: Record<string, string> = {
-      // Sandboxed preview frames run without allow-same-origin (origin 'null'), so relative fetches need ACAO.
-      'Access-Control-Allow-Origin': '*',
-      'Content-Type': mime,
-      'Cache-Control': cacheControl,
-      'X-Content-Type-Options': 'nosniff',
-    };
-    if (mime.startsWith('text/html')) {
-      headers['Content-Security-Policy'] = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads';
-    }
-    res.writeHead(200, headers);
+    res.writeHead(200, designPreviewHeaders(mime, cacheControl));
     res.end(req.method === 'HEAD' ? undefined : body);
     return true;
   };
@@ -3747,13 +3757,7 @@ export async function designHttp(
       if (req.method === 'OPTIONS') return sendPreviewPreflight();
       if (req.method === 'GET' || req.method === 'HEAD') {
         const { body, mime } = await service.readRawFile(rawMatch[1], decodeURIComponent(rawMatch[2]), url.searchParams.get('version'));
-        const bridgeToken = url.searchParams.get('omBridge');
-        const out = url.searchParams.get('thumb') === '1' && mime.startsWith('text/html')
-          ? injectThumbPerfGuard(body)
-          : mime.startsWith('text/html') && isValidPreviewBridgeToken(bridgeToken)
-            ? injectPreviewBridgeHtml(body, bridgeToken, true)
-            : body;
-        return sendPreviewResponse(out, mime, 'no-store');
+        return sendPreviewResponse(designPreviewBody(body, mime, url.searchParams), mime, 'no-store');
       }
     }
 
