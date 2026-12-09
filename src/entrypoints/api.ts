@@ -5617,6 +5617,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const dbHandle: DbHandle = createDbHandle({
     connectionString: config.DATABASE_URL,
     max: config.PG_POOL_MAX,
+    statementTimeoutMs: config.PG_STATEMENT_TIMEOUT_MS,
   });
   shutdown.register('postgres', () => dbHandle.close());
 

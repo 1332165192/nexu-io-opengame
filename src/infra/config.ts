@@ -48,12 +48,20 @@ const renderCaptureWorkersEnv = z.preprocess((value) => {
   return value;
 }, z.union([z.literal('auto'), z.number().int().min(1).max(8)]));
 
+const pgStatementTimeoutEnv = z.preprocess((value) => {
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  return value;
+}, z.coerce.number().int().refine((value) => value === 0 || value >= 1000, {
+  message: 'PG_STATEMENT_TIMEOUT_MS must be 0 or an integer >= 1000',
+}).default(30_000));
+
 /** Default hard limit of one Pilot turn in minutes (OPEND-6261). */
 export const DEFAULT_PILOT_TURN_TIMEOUT_MINUTES = 60;
 
 const rawConfigSchema = z.object({
   // Core service
   APP_PRODUCT: z.enum(['openmotion', 'opengame']),
+  APP_DEPLOYMENT_MODE: z.enum(['local', 'hybrid', 'cloud']).default('local'),
   APP_PUBLIC_ORIGIN: z.string().url().default('http://127.0.0.1:4173'),
   PREVIEW_PUBLIC_ORIGIN: optionalUrl,
   WEB_PUBLISH_PUBLIC_ORIGIN: optionalUrl,
@@ -81,6 +89,7 @@ const rawConfigSchema = z.object({
   // Postgres
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   PG_POOL_MAX: z.coerce.number().int().min(1).max(200).default(20),
+  PG_STATEMENT_TIMEOUT_MS: pgStatementTimeoutEnv,
 
   // Redis
   REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
@@ -130,6 +139,7 @@ const rawConfigSchema = z.object({
 
   // Unified OpenDesign Model Gateway & AMR Identity
   MODEL_GATEWAY_MODE: z.enum(['opendesign', 'mock']).default('opendesign'),
+  PILOT_URLS: optionalNonEmptyString,
   AMR_API_INTERNAL_URL: optionalUrl,
   OPENGAME_INTERNAL_API_TOKEN: optionalNonEmptyString.pipe(z.string().min(32).optional()),
   // Pilot's confidential OAuth client: it refreshes each turn's OpenGame MCP tokens at `POST /oauth/token` (OPEND-6188).
@@ -214,6 +224,7 @@ function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...env,
     APP_PRODUCT: product,
+    APP_DEPLOYMENT_MODE: runtime.raw('deploymentMode')?.trim().toLowerCase() || undefined,
     PRISM_CONTENT_ENV: env.PRISM_CONTENT_ENV || inheritedEnv,
     PRISM_PUBLIC_ORIGIN: env.PRISM_PUBLIC_ORIGIN?.trim() || (inheritedEnv && prismPublicOrigin(inheritedEnv)),
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
@@ -334,6 +345,31 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!parsedEndpoint || parsedEndpoint.startsWith('/')) {
       throw new Error(
         'INVALID_CONFIG: GAME_RUNTIME_TRACERT_ENDPOINT must be an absolute HTTPS URL (or loopback HTTP URL for local testing) without query/hash.',
+      );
+    }
+  }
+
+  // Fail-closed production cloud startup latch: forbid dev/eval/mock overrides and unencrypted Pilot grants.
+  if (
+    config.APP_DEPLOYMENT_MODE === 'cloud' &&
+    (config.APP_TRACKING_ENV ?? '').trim().toLowerCase() === 'production'
+  ) {
+    if (config.ALLOW_INSECURE_DEV_AUTH === true) {
+      throw new Error('INVALID_CONFIG: ALLOW_INSECURE_DEV_AUTH cannot be enabled in production cloud mode.');
+    }
+    if (config.PAT_AUTH_ENABLED === true) {
+      throw new Error('INVALID_CONFIG: PAT_AUTH_ENABLED cannot be enabled in production cloud mode.');
+    }
+    if (config.MODEL_GATEWAY_MODE === 'mock') {
+      throw new Error('INVALID_CONFIG: MODEL_GATEWAY_MODE=mock cannot be used in production cloud mode.');
+    }
+    if (config.APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE === true) {
+      throw new Error('INVALID_CONFIG: APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE cannot be enabled in production cloud mode.');
+    }
+    const hasPilotUrls = Boolean(config.PILOT_URLS?.split(',').some((entry) => entry.trim().length > 0));
+    if (hasPilotUrls && !config.PILOT_GRANT_ENCRYPTION_KEY) {
+      throw new Error(
+        'INVALID_CONFIG: PILOT_GRANT_ENCRYPTION_KEY is required in production cloud mode when PILOT_URLS is configured.',
       );
     }
   }
