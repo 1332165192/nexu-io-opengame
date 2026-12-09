@@ -38,6 +38,8 @@ export interface DesignRecordStore {
 /** Where design project files are kept: one folder per project on the desktop, one Shelf project in the cloud. */
 export interface DesignFileStore {
   snapshot(project: StoredDesignProject): Promise<DesignSnapshot>;
+  /** The revision of the current files, which may be cheaper to learn than the files themselves. */
+  revision(project: StoredDesignProject): Promise<string>;
   /** A file of the current files, or of `version`; null when there is no such file. */
   read(project: StoredDesignProject, filePath: string, version?: DesignVersion): Promise<Buffer | null>;
   /** Stores the first files of a new project and returns the record fields that locate them. */

@@ -62,6 +62,13 @@ test('PostgreSQL design records: projects and versions per person, receipts and 
       await Promise.all([first, second]);
       assert.deepEqual(order, ['a-start', 'theirs', 'a-end', 'b']);
 
+      // A record write lands even when a later step of the same change fails, as a desktop file write does, so a
+      // Shelf commit that already succeeded is never left without its record.
+      const landed = { ...record, id: randomUUID() };
+      await assert.rejects(a.withLock(async () => { await a.save(landed as never); throw new Error('a later step failed'); }), /later step/);
+      assert.equal((await b.read(landed.id))?.id, landed.id);
+      await a.remove(landed.id);
+
       await a.remove(id);
       assert.equal(await b.read(id), null);
       assert.deepEqual((await b.versions(id)).versions, [], 'versions go with the project');

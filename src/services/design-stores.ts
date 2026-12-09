@@ -21,7 +21,9 @@ const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
  */
 export function createPgDesignRecords(pool: Database): DesignRecordsByOwner {
   const locks = heldAdvisoryLocks(pool, { waitMs: DESIGN_LOCK_WAIT_MS, retryMs: DESIGN_LOCK_RETRY_MS });
-  const db = locks.executor;
+  // Each record write lands on its own, outside the lock's transaction, as each file write does on the desktop: a
+  // change whose Shelf commit succeeded keeps its records when a later step fails, instead of rolling them back.
+  const db = () => pool;
   return {
     forOwner(owner: DesignOwner): DesignRecordStore {
       const mine = and(eq(designProjects.workspaceId, owner.workspaceId), eq(designProjects.userId, owner.userId))!;

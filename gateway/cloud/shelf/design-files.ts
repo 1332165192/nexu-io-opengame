@@ -9,7 +9,7 @@ import { DesignError, designFile, isDesignProjectPath } from '../../../design-pr
 import { listShelfFilesAt, loadShelfSdk, type ShelfClient } from './client.ts';
 
 /** The Shelf create request ID of a design project: one Shelf project per design project, however often it is retried. */
-export function designShelfRequestId(ownerKey: string, projectId: string): string {
+function designShelfRequestId(ownerKey: string, projectId: string): string {
   return `og-design:${ownerKey}:${projectId}`;
 }
 
@@ -42,6 +42,10 @@ export function shelfDesignFiles(options: { client: ShelfClient; ownerKey: strin
     async snapshot(project) {
       const { revision, files } = await shelf(() => listShelfFilesAt(client, shelfProject(project)));
       return snapshotOf(revision, files);
+    },
+
+    async revision(project) {
+      return (await shelf(() => client.getRevision({ projectId: shelfProject(project) }))).revision;
     },
 
     async read(project, filePath, version) {

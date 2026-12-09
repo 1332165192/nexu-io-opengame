@@ -28,6 +28,7 @@ import { designCatalog } from './shared/design-catalog.ts';
 import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
 import { requireLocalPublishApproval, requireLocalPublishIdentity } from './gateway/publish-approval.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
+import { uuidForRequest } from './gateway/request-uuid.ts';
 import {
   designEditorHref, designExportFormats, designRoutes, designScenarios, findDesignScenario, isDesignScenario,
   type DesignComment, type DesignCommentAnchor, type DesignDeployMode, type DesignEditorApp, type DesignExportFormat,
@@ -38,6 +39,8 @@ const execFileAsync = promisify(execFile);
 const UUID_RE = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const MAX_FILES = 5000;
 const MAX_WRITE_FILES = 100;
+/** Files read at once when a whole project or version is read. */
+const READ_CONCURRENCY = 8;
 const MAX_WRITE_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 const MAX_IMPORT_FILE_BYTES = 25 * 1024 * 1024;
@@ -621,7 +624,7 @@ function mimeFor(filePath: string) {
   return MIME_BY_EXT[path.extname(filePath).slice(1).toLowerCase()] ?? 'application/octet-stream';
 }
 
-export function fileKind(filePath: string): DesignFile['kind'] {
+function fileKind(filePath: string): DesignFile['kind'] {
   const ext = path.extname(filePath).slice(1).toLowerCase();
   if (ext === 'html' || ext === 'htm') return 'html';
   if (ext === 'css') return 'css';
@@ -825,7 +828,7 @@ export function buildBlockedResourceWarning(blocked: string[], total = blocked.l
     : `Isolated export blocked ${subject}. ${hint}`;
 }
 
-export function computeRevision(files: { path: string; size: number; sha256: string }[]) {
+function computeRevision(files: { path: string; size: number; sha256: string }[]) {
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path)).map(f => ({ path: f.path, size: f.size, sha256: f.sha256 }));
   return sha256(JSON.stringify(sorted));
 }
@@ -1365,6 +1368,7 @@ function diskDesignFiles(root: string): DesignFileStore {
   };
   return {
     snapshot,
+    revision: async project => (await snapshot(project)).revision,
     async read(project, filePath, version) {
       if (version) {
         const entry = version.files.find(f => f.path === filePath);
@@ -1479,13 +1483,18 @@ export class DesignProjects {
 
   /** Every file of a project's current files, read in full. */
   private async readAll(stored: StoredProject, files: DesignFile[], version?: DesignVersion): Promise<Map<string, Buffer>> {
-    const out = new Map<string, Buffer>();
-    for (const file of files) {
-      const bytes = await this.files.read(stored, file.path, version);
-      if (!bytes) throw new DesignError(version ? 'UNSUPPORTED' : 'NOT_FOUND', `File ${file.path} is missing${version ? ` in ${version.label}` : ''}`);
-      out.set(file.path, bytes);
-    }
-    return out;
+    const read = new Array<Buffer>(files.length);
+    let next = 0;
+    // A few reads at a time: cloud files are separate Shelf reads.
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, async () => {
+      while (next < files.length) {
+        const index = next++;
+        const bytes = await this.files.read(stored, files[index].path, version);
+        if (!bytes) throw new DesignError(version ? 'UNSUPPORTED' : 'NOT_FOUND', `File ${files[index].path} is missing${version ? ` in ${version.label}` : ''}`);
+        read[index] = bytes;
+      }
+    }));
+    return new Map(files.map((file, index) => [file.path, read[index]]));
   }
 
   private resolveEntryPath(preferred: string | undefined | null, paths: Iterable<string>): string | null {
@@ -1518,15 +1527,22 @@ export class DesignProjects {
   }
 
   /** Records a new project with its first files and first version. */
+  /**
+   * Adds a project whose ID derives from its request, so a retry after a failure part-way resumes it: the files are
+   * stored once (Shelf creates one project per request ID) and the record and first version are written once.
+   */
   private async addProject(stored: StoredProject, files: ReadonlyMap<string, Buffer>, version: { source: DesignVersion['source']; summary: string }): Promise<StoredProject> {
-    const located: StoredProject = { ...stored, ...(await this.files.create(stored, files)) };
-    await this.records.save(located);
-    await this.appendVersion(located, await this.files.snapshot(located), { ...version, entry: located.entry });
+    const existing = await this.records.read(stored.id);
+    const located: StoredProject = existing ?? { ...stored, ...(await this.files.create(stored, files)) };
+    if (!existing) await this.records.save(located);
+    if (!(await this.records.versions(located.id)).versions.length) {
+      await this.appendVersion(located, await this.files.snapshot(located), { ...version, entry: located.entry });
+    }
     return located;
   }
 
-  private async hydrate(stored: StoredProject, origin = ''): Promise<DesignProjectDetail> {
-    const { revision, files } = await this.files.snapshot(stored);
+  private async hydrate(stored: StoredProject, origin = '', snapshot?: DesignSnapshot): Promise<DesignProjectDetail> {
+    const { revision, files } = snapshot ?? await this.files.snapshot(stored);
     const log = await this.records.versions(stored.id);
     const current = log.versions.find(v => v.id === log.currentVersionId) ?? log.versions.at(-1) ?? null;
     const cf = await this.readCommentFile(stored.id);
@@ -1550,7 +1566,14 @@ export class DesignProjects {
   }
 
   private async toSummary(stored: StoredProject): Promise<DesignProject> {
-    const detail = await this.hydrate(stored);
+    // A summary needs the files' revision only. A project whose files cannot be reached right now still lists, with
+    // the revision of its current version, so one unavailable project does not hide the others.
+    const revision = await this.files.revision(stored).catch(async () => {
+      const log = await this.records.versions(stored.id);
+      const current = log.versions.find(v => v.id === log.currentVersionId) ?? log.versions.at(-1);
+      return current ? versionRevision(current) : '';
+    });
+    const detail = await this.hydrate(stored, '', { revision, files: [] });
     const { files: _f, path: _p, previewUrl: _pu, editorUrl: _eu, openComments: _oc, ...summary } = detail;
     return summary;
   }
@@ -1568,8 +1591,10 @@ export class DesignProjects {
   }
 
   async state(id: string): Promise<{ revision: string; versionId: string | null; openComments: number; updatedAt: number }> {
-    const detail = await this.get(id);
-    return { revision: detail.revision, versionId: detail.versionId, openComments: detail.openComments, updatedAt: detail.updatedAt };
+    const stored = await this.stored(id);
+    const [revision, log, cf] = await Promise.all([this.files.revision(stored), this.records.versions(stored.id), this.readCommentFile(stored.id)]);
+    const current = log.versions.find(v => v.id === log.currentVersionId) ?? log.versions.at(-1) ?? null;
+    return { revision, versionId: current?.id ?? null, openComments: cf.comments.filter(c => c.status === 'open').length, updatedAt: stored.updatedAt };
   }
 
   async create(input: { requestId: string; scenario?: string; title?: string; templateId?: string | null; designSystemId?: string | null }, origin = ''): Promise<DesignProjectDetail> {
@@ -1599,7 +1624,7 @@ export class DesignProjects {
       const now = Date.now();
       const entry = template ? template.entry : findDesignScenario(scenario)!.entry;
       const stored = await this.addProject({
-        id: randomUUID(), title, scenario, entry,
+        id: uuidForRequest('og-design:create', input.requestId), title, scenario, entry,
         designSystemId: system?.id ?? null,
         templateId: template?.id ?? null,
         source: template ? 'template' : 'blank',
@@ -1633,7 +1658,7 @@ export class DesignProjects {
       const { shelfProjectId: _shelfProjectId, ...record } = source;
       const stored = await this.addProject({
         ...record,
-        id: randomUUID(),
+        id: uuidForRequest(`og-design:duplicate:${pid}`, input.requestId),
         title: input.title ? validateTitle(input.title) : `${source.title} (Copy)`.slice(0, 120),
         source: 'duplicate',
         createdAt: now, updatedAt: now, trashedAt: null,
@@ -1776,7 +1801,7 @@ export class DesignProjects {
         prompt: input.prompt ?? null,
         entry: stored.entry,
       });
-      return { project: await this.hydrate(stored, origin), version };
+      return { project: await this.hydrate(stored, origin, next), version };
     }));
   }
 
@@ -1862,7 +1887,7 @@ export class DesignProjects {
           summary: input.summary ?? `Imported ${safePath}`,
           entry: stored.entry,
         });
-        return { project: await this.hydrate(stored, origin), version, path: safePath };
+        return { project: await this.hydrate(stored, origin, next), version, path: safePath };
       },
     ));
   }
@@ -1894,17 +1919,21 @@ export class DesignProjects {
       const changed = filesChanged || restoredEntry !== stored.entry || log.currentVersionId !== target.id;
       if (!changed) return { project: await this.hydrate(stored, origin), version: target, changed };
 
+      let restored: DesignSnapshot | undefined;
       if (filesChanged) {
-        // Read every historical file before replacing the current ones.
-        const puts = await this.readAll(stored, target.files.map(f => designFile(f.path, f.size, f.sha256)), target);
-        const deletes = current.files.map(f => f.path).filter(rel => !puts.has(rel));
-        await this.files.commit(stored, { basis: current.revision, puts, deletes, requestKey: `restore-ver:${pid}:${versionId}:${input.requestId}` });
+        // Read every historical file that differs before replacing the current ones.
+        const currentSha = new Map(current.files.map(f => [f.path, f.sha256]));
+        const differing = target.files.filter(f => currentSha.get(f.path) !== f.sha256);
+        const puts = await this.readAll(stored, differing.map(f => designFile(f.path, f.size, f.sha256)), target);
+        const kept = new Set(target.files.map(f => f.path));
+        const deletes = current.files.map(f => f.path).filter(rel => !kept.has(rel));
+        restored = await this.files.commit(stored, { basis: current.revision, puts, deletes, requestKey: `restore-ver:${pid}:${versionId}:${input.requestId}` });
       }
       stored.entry = restoredEntry;
       stored.updatedAt = Date.now();
       await this.records.save(stored);
       await this.records.setCurrentVersion(pid, target.id);
-      return { project: await this.hydrate(stored, origin), version: target, changed };
+      return { project: await this.hydrate(stored, origin, restored), version: target, changed };
     }));
     // Older receipts without a change flag record a completed restore.
     return { ...result, changed: result.changed ?? true };

@@ -5,17 +5,21 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DesignError, DesignProjects, diskDesignRecords } from '../../design-projects.ts';
-import { loadShelfSdk, type ShelfClient } from '../../gateway/cloud/shelf/client.ts';
-import { shelfDesignFiles } from '../../gateway/cloud/shelf/design-files.ts';
+import { DesignError, DesignProjects, diskDesignRecords } from '../design-projects.ts';
+import { loadShelfSdk, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
+import { shelfDesignFiles } from '../gateway/cloud/shelf/design-files.ts';
 
 /** A Shelf stand-in with revisions, request deduplication and base-revision checks, as Shelf has. */
 function fakeShelf() {
   const { ShelfError } = loadShelfSdk();
   const projects = new Map<string, Map<string, Buffer>[]>();
   const requests = new Map<string, unknown>();
+  const commits: { puts: string[]; deletes: string[] }[] = [];
+  /** Shelf projects that are unavailable for now. */
+  const down = new Set<string>();
   const etag = (body: Buffer) => `e-${body.length}-${body.toString('base64').slice(0, 12)}`;
   const at = (projectId: string, revision?: string) => {
+    if (down.has(projectId)) throw new ShelfError('unavailable', 'Shelf is unavailable');
     const revisions = projects.get(projectId);
     if (!revisions) throw new ShelfError('not_found', 'project not found');
     const index = revision === undefined ? revisions.length - 1 : Number(revision) - 1;
@@ -41,6 +45,7 @@ function fakeShelf() {
       for (const file of input.puts) next.set(file.path, Buffer.from(file.body));
       for (const file of input.deletes) next.delete(file);
       projects.get(input.projectId)!.push(next);
+      commits.push({ puts: input.puts.map(file => file.path), deletes: input.deletes });
       const result = { revision: String(projects.get(input.projectId)!.length), files: [] };
       requests.set(input.requestId, result);
       return result;
@@ -51,24 +56,30 @@ function fakeShelf() {
       if (!body) throw new ShelfError('not_found', 'file not found');
       return { status: 'ok', body: new Uint8Array(body), revision, etag: etag(body), contentType: 'application/octet-stream' };
     },
+    async getRevision(input: { projectId: string }) {
+      return { revision: at(input.projectId).revision };
+    },
     async list(input: { projectId: string; revision?: string }) {
       const { files, revision } = at(input.projectId, input.revision);
       return { revision, entries: [...files].map(([filePath, body]) => ({ kind: 'file', path: filePath, size: body.length, etag: etag(body) })) };
     },
   } as unknown as ShelfClient;
-  return { client, projects };
+  return { client, projects, commits, down };
 }
 
 async function cloudDesigns() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'og-design-shelf-'));
   const shelf = fakeShelf();
   const service = new DesignProjects(dir);
+  const records = diskDesignRecords(path.join(dir, 'design'));
+  /** Record saves that fail, as a database write can after the Shelf step succeeded. */
+  const failSaves = { count: 0 };
   service.setStores({
-    records: diskDesignRecords(path.join(dir, 'design')),
+    records: { ...records, save: async project => { if (failSaves.count > 0) { failSaves.count--; throw new Error('database unavailable'); } return records.save(project); } },
     files: shelfDesignFiles({ client: shelf.client, ownerKey: 'ws/w1/u/u1' }),
     previewBase: projectId => `https://preview.example/motion-api/design/raw/${projectId}/~t/token/`,
   });
-  return { dir, shelf, service };
+  return { dir, shelf, service, failSaves };
 }
 
 test('cloud design projects keep files in Shelf and versions by Shelf revision', async () => {
@@ -101,6 +112,7 @@ test('cloud design projects keep files in Shelf and versions by Shelf revision',
     assert.equal((await service.readRawFile(created.id, created.entry)).body.toString(), '<h1>Second</h1>');
     const restored = await service.restoreVersion(created.id, first.id, { requestId: 'restore-1', expectedRevision: '2' });
     assert.equal(restored.changed, true);
+    assert.deepEqual(shelf.commits.at(-1), { puts: [created.entry], deletes: [] }, 'a restore writes back only the files that differ');
     assert.equal(restored.project.revision, '3');
     assert.equal((await service.readRawFile(created.id, created.entry)).body.toString(), firstHtml);
 
@@ -117,6 +129,36 @@ test('cloud design projects keep files in Shelf and versions by Shelf revision',
     await service.remove(copy.id, 'remove-1');
     assert.deepEqual((await service.list()).map(project => project.id), [created.id]);
     await assert.rejects(service.readRawFile(copy.id, copy.entry), (error: unknown) => error instanceof DesignError && error.code === 'NOT_FOUND');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a create retried after a failure part-way keeps one Shelf project', async () => {
+  const { dir, shelf, service, failSaves } = await cloudDesigns();
+  try {
+    failSaves.count = 1;
+    await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' }), /database unavailable/);
+    assert.equal(shelf.projects.size, 1, 'the files were stored before the record failed');
+    const created = await service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' });
+    assert.equal(shelf.projects.size, 1, 'the retry reuses the Shelf project');
+    assert.equal((await service.listVersions(created.id)).versions.length, 1);
+    assert.equal((await service.readRawFile(created.id, created.entry)).body.length > 0, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the project list still shows a project whose Shelf files are unavailable for now', async () => {
+  const { dir, shelf, service } = await cloudDesigns();
+  try {
+    const reachable = await service.create({ requestId: 'list-1', scenario: 'web', title: 'Reachable' });
+    const unreachable = await service.create({ requestId: 'list-2', scenario: 'web', title: 'Unreachable' });
+    shelf.down.add('shelf-2');
+    const listed = await service.list();
+    assert.deepEqual(listed.map(project => project.id).sort(), [reachable.id, unreachable.id].sort());
+    assert.equal(listed.find(project => project.id === unreachable.id)?.revision, '1', 'it shows its current version');
+    await assert.rejects(service.get(unreachable.id), (error: unknown) => error instanceof DesignError && error.status === 503);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
