@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DesignError, DesignProjects, diskDesignRecords } from '../design-projects.ts';
+import { DesignError, designProjectsFor, diskDesignRecords, dispatchDesignTool } from '../design-projects.ts';
 import { loadShelfSdk, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { shelfDesignFiles } from '../gateway/cloud/shelf/design-files.ts';
+import { shelfDesignExports } from '../gateway/cloud/shelf/design-exports.ts';
+import type { DesignExportIndex, StoredDesignExport } from '../src/contracts/design-store.ts';
 
 /** A Shelf stand-in with revisions, request deduplication and base-revision checks, as Shelf has. */
 function fakeShelf() {
@@ -27,25 +29,25 @@ function fakeShelf() {
     return { files: revisions[index], revision: String(index + 1) };
   };
   const client = {
-    async createProject(input: { requestId: string; files: { path: string; body: Uint8Array | string }[] }) {
+    async createProject(input: { requestId: string; files?: { path: string; body: Uint8Array | string }[] }) {
       const seen = requests.get(input.requestId);
       if (seen) return seen;
       const projectId = `shelf-${projects.size + 1}`;
-      projects.set(projectId, [new Map(input.files.map(file => [file.path, Buffer.from(file.body)]))]);
+      projects.set(projectId, [new Map((input.files ?? []).map(file => [file.path, Buffer.from(file.body)]))]);
       const result = { projectId, revision: '1' };
       requests.set(input.requestId, result);
       return result;
     },
-    async commit(input: { projectId: string; requestId: string; baseRevision: string; puts: { path: string; body: Uint8Array | string }[]; deletes: string[] }) {
+    async commit(input: { projectId: string; requestId: string; baseRevision?: string; puts: { path: string; body: Uint8Array | string }[]; deletes?: string[] }) {
       const seen = requests.get(input.requestId);
       if (seen) return seen;
       const current = at(input.projectId);
-      if (current.revision !== input.baseRevision) throw new ShelfError('conflict', 'base revision moved');
+      if (input.baseRevision !== undefined && current.revision !== input.baseRevision) throw new ShelfError('conflict', 'base revision moved');
       const next = new Map(current.files);
       for (const file of input.puts) next.set(file.path, Buffer.from(file.body));
-      for (const file of input.deletes) next.delete(file);
+      for (const file of input.deletes ?? []) next.delete(file);
       projects.get(input.projectId)!.push(next);
-      commits.push({ puts: input.puts.map(file => file.path), deletes: input.deletes });
+      commits.push({ puts: input.puts.map(file => file.path), deletes: input.deletes ?? [] });
       const result = { revision: String(projects.get(input.projectId)!.length), files: [] };
       requests.set(input.requestId, result);
       return result;
@@ -67,21 +69,46 @@ function fakeShelf() {
   return { client, projects, commits, down };
 }
 
+/** The PostgreSQL export index, in memory. */
+function memoryExportIndex() {
+  const rows: StoredDesignExport[] = [];
+  const index: DesignExportIndex = {
+    async add(entry) { rows.push(entry); },
+    async read(exportId) { return rows.find(row => row.record.exportId === exportId) ?? null; },
+    async latest(projectId, format) {
+      return rows.filter(row => row.record.projectId === projectId && row.record.format === format)
+        .sort((a, b) => b.record.createdAt - a.record.createdAt)[0] ?? null;
+    },
+    async removeProject(projectId) {
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.record.projectId === projectId) rows.splice(i, 1);
+    },
+  };
+  return { rows, index };
+}
+
 async function cloudDesigns() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'og-design-shelf-'));
   const shelf = fakeShelf();
-  const service = new DesignProjects(dir);
+  const service = designProjectsFor(dir);
   const records = diskDesignRecords(path.join(dir, 'design'));
   /** Record saves that fail, as a database write can after the Shelf step succeeded. */
   const failSaves = { count: 0 };
   const failVersions = { count: 0 };
+  const exportIndex = memoryExportIndex();
+  /** The person's asset library: one image version. */
+  const assetBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
   service.setStores({
     records: { ...records, save: async project => { if (failSaves.count > 0) { failSaves.count--; throw new Error('database unavailable'); } return records.save(project); },
       addVersion: async (id, version) => { if (failVersions.count > 0) { failVersions.count--; throw new Error('database unavailable'); } return records.addVersion(id, version); } },
     files: shelfDesignFiles({ client: shelf.client, ownerKey: 'ws/w1/u/u1' }),
+    exports: shelfDesignExports({ client: shelf.client, ownerKey: 'ws/w1/u/u1', index: exportIndex.index }),
     previewBase: projectId => `https://preview.example/motion-api/design/raw/${projectId}/~t/token/`,
+    readAsset: async ({ assetId, versionId }) => assetId === 'asset-1' && versionId === 'ver-12345678'
+      ? { name: 'Hero shot', versionId, filename: 'hero.png', body: assetBytes }
+      : null,
+    local: false,
   });
-  return { dir, shelf, service, failSaves, failVersions };
+  return { dir, shelf, service, failSaves, failVersions, exportIndex, assetBytes };
 }
 
 test('cloud design projects keep files in Shelf and versions by Shelf revision', async () => {
@@ -163,6 +190,80 @@ test('the project list still shows a project whose Shelf files are unavailable f
     assert.deepEqual(listed.map(project => project.id).sort(), [reachable.id, unreachable.id].sort());
     assert.equal(listed.find(project => project.id === unreachable.id)?.revision, '1', 'it shows its current version');
     await assert.rejects(service.get(unreachable.id), (error: unknown) => error instanceof DesignError && error.status === 503);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cloud comments are kept in the record store and count as open comments', async () => {
+  const { dir, service } = await cloudDesigns();
+  try {
+    const created = await service.create({ requestId: 'c-1', scenario: 'web', title: 'Commented' });
+    const anchor = { filePath: created.entry, viewport: { id: 'desktop' as const, width: 1280, height: 800 }, region: { x: 10, y: 20, width: 100, height: 50 } };
+    const { comment } = await service.createComment(created.id, { text: 'Bigger title', anchor, expectedRevision: created.revision, requestId: 'cm-1' });
+    assert.equal((await service.get(created.id)).openComments, 1);
+    assert.deepEqual((await service.listComments(created.id)).comments.map(item => item.id), [comment.id]);
+    await service.updateComment(created.id, comment.id, { status: 'resolved', expectedCommentRevision: comment.commentRevision });
+    assert.equal((await service.state(created.id)).openComments, 0);
+    await assert.rejects(service.renderCommentPreview(created.id, comment.id),
+      (error: unknown) => error instanceof DesignError && error.status === 501, 'the cloud renders no comment snapshots');
+    await service.deleteComment(created.id, comment.id);
+    assert.deepEqual((await service.listComments(created.id)).comments, []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cloud exports are kept in their own Shelf project and read back from any replica', async () => {
+  const { dir, shelf, service, exportIndex } = await cloudDesigns();
+  try {
+    const created = await service.create({ requestId: 'e-1', scenario: 'web', title: 'Exported' });
+    const exported = await service.exportProject(created.id, { format: 'html' });
+    const saved = await service.saveExportRecord(created.id, exported, { format: 'html', projectRevision: exported.projectRevision });
+    assert.equal(shelf.projects.size, 2, 'exports go to a Shelf project of their own, not the design files');
+    const again = await service.saveExportRecord(created.id, exported, { format: 'html', projectRevision: exported.projectRevision });
+    assert.equal(shelf.projects.size, 2, 'later exports reuse it');
+    assert.equal((await service.listVersions(created.id)).versions.length, 1, 'an export is not a design version');
+
+    const read = await service.readExportRecord(saved.exportId, created.id);
+    assert.deepEqual(read.data, exported.data);
+    assert.equal(read.record.filename, exported.filename);
+    assert.equal((await service.findLatestExport(created.id, 'html'))?.record.exportId, again.exportId);
+    await assert.rejects(service.readExportRecord(saved.exportId, 'c2c86ddd-8b4d-4e14-ac5d-b5bcdb50e435'),
+      (error: unknown) => error instanceof DesignError && error.code === 'NOT_FOUND');
+
+    for (const format of ['pdf', 'png', 'pptx'] as const) {
+      await assert.rejects(service.exportProject(created.id, { format }),
+        (error: unknown) => error instanceof DesignError && error.status === 501, `${format} needs a headless browser`);
+    }
+    await assert.rejects(service.saveExportRecord(created.id, exported, { format: 'html', outputPath: path.join(dir, 'out.html') }),
+      (error: unknown) => error instanceof DesignError && error.status === 501, 'the cloud writes no export to a file path');
+
+    await service.trash(created.id, 'e-trash');
+    await service.remove(created.id, 'e-remove');
+    assert.equal(exportIndex.rows.length, 0, 'a deleted project forgets its exports');
+    await assert.rejects(service.readExportRecord(saved.exportId), (error: unknown) => error instanceof DesignError && error.code === 'NOT_FOUND');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cloud asset imports read the asset bytes from the library, never a local file', async () => {
+  const { dir, service, assetBytes } = await cloudDesigns();
+  try {
+    const created = await service.create({ requestId: 'a-1', scenario: 'web', title: 'With image' });
+    await assert.rejects(service.importBinaryFile(created.id, { requestId: 'a-local', expectedRevision: created.revision, sourcePath: path.join(dir, 'x.png') }),
+      (error: unknown) => error instanceof DesignError && error.status === 501);
+    const importAsset = (args: Record<string, unknown>) => dispatchDesignTool('motion_design_edit', {
+      action: 'import_asset', projectId: created.id, ...args,
+    }, dir, '', () => { throw new Error('the desktop resolver is not used in the cloud'); });
+    const imported = await importAsset({ requestId: 'a-2', expectedRevision: created.revision, assetId: 'asset-1', versionId: 'ver-12345678' }) as {
+      path: string; project: { revision: string };
+    };
+    assert.equal(imported.path, 'assets/hero-shot-ver-1234.png');
+    assert.deepEqual((await service.readRawFile(created.id, imported.path)).body, assetBytes);
+    await assert.rejects(importAsset({ requestId: 'a-3', expectedRevision: imported.project.revision, assetId: 'asset-2', versionId: 'ver-12345678' }),
+      (error: unknown) => error instanceof DesignError && error.code === 'NOT_FOUND');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

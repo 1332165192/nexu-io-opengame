@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import type { Browser, Page } from 'puppeteer-core';
 import { atomicJson, jsonFile } from './phase1-versions.ts';
 import { withProcessLock } from './shared/process-lock.ts';
-import type { DesignFileStore, DesignReceipt, DesignRecordStore, DesignSnapshot, StoredDesignProject } from './src/contracts/design-store.ts';
+import type { DesignExportRecord, DesignExportStore, DesignFileStore, DesignReceipt, DesignRecordStore, DesignSnapshot, StoredDesignProject } from './src/contracts/design-store.ts';
 import { readProjectZip } from './shared/project-zip.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { zip } from './scripts/zip.mjs';
@@ -110,19 +110,9 @@ export function safeDesignExportBasename(rawTitle: string, fallback = 'design-pr
   return trimmed;
 }
 
-export type DesignExportRecord = {
-  exportId: string;
-  projectId: string;
-  format: DesignExportFormat;
-  filename: string;
-  mime: string;
-  sizeBytes: number;
-  createdAt: number;
-  versionId: string | null;
-  projectRevision?: string | null;
-  filePath: string | null;
-  blobFile: string;
-};
+export type { DesignExportRecord } from './src/contracts/design-store.ts';
+/** A desktop export's record, which names the file its bytes are kept in. */
+type DiskExportRecord = DesignExportRecord & { blobFile: string };
 
 export type DesignVerifyViewport = {
   width: number;
@@ -1291,6 +1281,7 @@ export function diskDesignRecords(root: string): DesignRecordStore {
   const catalogPath = path.join(root, 'projects.json');
   const versionPath = (id: string) => path.join(root, 'versions', `${validateId(id)}.json`);
   const receiptPath = (key: string) => path.join(root, 'requests', `${key}.json`);
+  const commentPath = (id: string) => path.join(root, 'comments', `${validateId(id)}.json`);
   const readCatalog = () => jsonFile<ProjectCatalogFile>(catalogPath, { schemaVersion: 1, projects: [] });
   const versions = (id: string) => jsonFile<VersionFile>(versionPath(id), { schemaVersion: 1, currentVersionId: null, versions: [] });
   return {
@@ -1307,7 +1298,7 @@ export function diskDesignRecords(root: string): DesignRecordStore {
       const catalog = await readCatalog();
       catalog.projects = catalog.projects.filter(p => p.id !== id);
       await atomicJson(catalogPath, catalog);
-      await rm(versionPath(id), { force: true });
+      await Promise.all([rm(versionPath(id), { force: true }), rm(commentPath(id), { force: true })]);
     },
     async versions(id) {
       const { currentVersionId, versions: list } = await versions(id);
@@ -1324,10 +1315,12 @@ export function diskDesignRecords(root: string): DesignRecordStore {
       file.currentVersionId = versionId;
       await atomicJson(versionPath(id), file);
     },
+    comments: async id => (await jsonFile<CommentFile>(commentPath(id), { schemaVersion: 1, comments: [] })).comments,
+    setComments: (id, comments) => atomicJson(commentPath(id), { schemaVersion: 1, comments } satisfies CommentFile),
     readReceipt: key => jsonFile<DesignReceipt | null>(receiptPath(key), null),
     writeReceipt: (key, receipt) => atomicJson(receiptPath(key), receipt),
     async withLock(work) {
-      await Promise.all(['projects', 'versions', 'blobs', 'requests'].map(dir => mkdir(path.join(root, dir), { recursive: true })));
+      await Promise.all(['projects', 'versions', 'blobs', 'requests', 'comments'].map(dir => mkdir(path.join(root, dir), { recursive: true })));
       return withProcessLock(path.join(root, 'design.lock'), work);
     },
   };
@@ -1408,16 +1401,96 @@ function diskDesignFiles(root: string): DesignFileStore {
   };
 }
 
+/** The desktop's saved exports: a record and a file of bytes per export in `exports/`. */
+function diskDesignExports(root: string): DesignExportStore {
+  const dir = path.join(root, 'exports');
+  const metaPath = (exportId: string) => {
+    if (typeof exportId !== 'string' || !UUID_RE.test(exportId)) throw new DesignError('INVALID_ARGUMENT', 'Invalid design export id');
+    return path.join(dir, `${exportId}.json`);
+  };
+  const blobPath = (blobFile: string) => {
+    if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\.bin$/.test(blobFile)) {
+      throw new DesignError('INVALID_ARGUMENT', 'Invalid design export blob name');
+    }
+    const resolved = path.resolve(dir, blobFile);
+    if (!resolved.startsWith(path.resolve(dir) + path.sep)) throw new DesignError('INVALID_ARGUMENT', 'Unsafe design export path');
+    return resolved;
+  };
+  const records = async () => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const found: DiskExportRecord[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.json') || !UUID_RE.test(entry.name.slice(0, -'.json'.length))) continue;
+      const record = await jsonFile<DiskExportRecord | null>(path.join(dir, entry.name), null);
+      if (record) found.push(record);
+    }
+    return found;
+  };
+  const read = async (exportId: string) => {
+    const record = await jsonFile<DiskExportRecord | null>(metaPath(exportId), null);
+    if (!record || record.exportId !== exportId) return null;
+    const file = blobPath(record.blobFile);
+    if (!existsSync(file)) return null;
+    const { blobFile: _blobFile, ...rest } = record;
+    return { record: rest, data: await readFile(file) };
+  };
+  return {
+    async save(_project, record, data) {
+      await mkdir(dir, { recursive: true });
+      const blobFile = `${record.exportId}.bin`;
+      const target = blobPath(blobFile);
+      const tmp = `${target}.${randomUUID()}.tmp`;
+      await writeFile(tmp, data);
+      await rename(tmp, target);
+      await atomicJson(metaPath(record.exportId), { ...record, blobFile } satisfies DiskExportRecord);
+      return {};
+    },
+    read,
+    async latest(projectId, format) {
+      const newest = (await records())
+        .filter(record => record.projectId === projectId && record.format === format)
+        .reduce<DiskExportRecord | null>((best, record) => (!best || record.createdAt > best.createdAt ? record : best), null);
+      return newest ? read(newest.exportId).catch(() => null) : null;
+    },
+    async removeProject(project) {
+      for (const record of await records()) {
+        if (record.projectId !== project.id) continue;
+        await rm(metaPath(record.exportId), { force: true }).catch(() => {});
+        if (/^[a-f0-9-]+\.bin$/.test(record.blobFile)) await rm(path.join(dir, record.blobFile), { force: true }).catch(() => {});
+      }
+    },
+  };
+}
+
+/** A version of a workspace asset to place in a design project, with its bytes. */
+export type DesignAssetReader = (ref: { assetId: string; versionId: string }) => Promise<{
+  name: string;
+  versionId: string;
+  filename: string;
+  body: Buffer;
+} | null>;
+
 export class DesignProjects {
   readonly root: string;
   private readonly projectsDir: string;
-  private readonly commentsDir: string;
-  private readonly exportsDir: string;
   private readonly diagnosticsDir: string;
   private records: DesignRecordStore;
   private files: DesignFileStore;
+  private exports: DesignExportStore;
   /** Where the cloud previews a project's files; unset on the desktop, which uses `designRoutes.raw`. */
   private previewBase?: (projectId: string) => string;
+  /** Reads workspace assets to place in projects, in the cloud; the desktop resolves them to local files instead. */
+  private readAsset?: DesignAssetReader;
+  /**
+   * Whether this runs on the person's own computer, with a headless browser for visual exports and comment previews
+   * and their file system for export output paths. The cloud API has neither (OPEND-6489).
+   */
+  private local = true;
   private readonly commentPreviews = new Map<string, CommentPreview>();
   private readonly pendingCommentPreviews = new Map<string, Promise<CommentPreview>>();
   private commentPreviewQueue = Promise.resolve();
@@ -1427,25 +1500,45 @@ export class DesignProjects {
   constructor(dataDirectory: string) {
     this.root = path.join(path.resolve(dataDirectory), 'design');
     this.projectsDir = path.join(this.root, 'projects');
-    this.commentsDir = path.join(this.root, 'comments');
-    this.exportsDir = path.join(this.root, 'exports');
     this.diagnosticsDir = path.join(this.root, 'diagnostics');
     this.records = diskDesignRecords(this.root);
     this.files = diskDesignFiles(this.root);
+    this.exports = diskDesignExports(this.root);
   }
 
   /**
-   * Keeps records in `records` and files in `files` instead of the design folder: the cloud passes PostgreSQL and
-   * Shelf, and a preview base on the isolated preview origin (OPEND-6489).
+   * Keeps records in `records`, files in `files` and exports in `exports` instead of the design folder: the cloud
+   * passes PostgreSQL and Shelf, a preview base on the isolated preview origin and its asset reader, and is not
+   * `local` (OPEND-6489).
    */
-  setStores(stores: { records: DesignRecordStore; files: DesignFileStore; previewBase?: (projectId: string) => string }) {
+  setStores(stores: {
+    records: DesignRecordStore;
+    files: DesignFileStore;
+    exports: DesignExportStore;
+    previewBase?: (projectId: string) => string;
+    readAsset?: DesignAssetReader;
+    local: boolean;
+  }) {
     this.records = stores.records;
     this.files = stores.files;
+    this.exports = stores.exports;
     this.previewBase = stores.previewBase;
+    this.readAsset = stores.readAsset;
+    this.local = stores.local;
+  }
+
+  /** Reads a workspace asset with its bytes, where the cloud provides a reader; undefined on the desktop. */
+  get assetReader(): DesignAssetReader | undefined {
+    return this.readAsset;
+  }
+
+  /** Refuses work that needs the person's own computer, which the cloud API cannot do. */
+  private requireLocal(what: string): void {
+    if (!this.local) throw new DesignError('UNSUPPORTED', `${what} is not available in the cloud yet`, 501);
   }
 
   private async ensureDirs() {
-    await Promise.all([this.commentsDir, this.exportsDir, this.diagnosticsDir].map(dir => mkdir(dir, { recursive: true })));
+    if (this.local) await mkdir(this.diagnosticsDir, { recursive: true });
   }
 
   private async lock<T>(fn: () => Promise<T>): Promise<T> {
@@ -1454,7 +1547,6 @@ export class DesignProjects {
   }
 
   projectDir(id: string) { return path.join(this.projectsDir, validateId(id)); }
-  private commentPath(id: string) { return path.join(this.commentsDir, `${validateId(id)}.json`); }
 
   /** The project's record, or NOT_FOUND; trashed projects only when `trashed` allows them. */
   private async stored(id: string, opts: { trashed?: boolean } = { trashed: true }): Promise<StoredProject> {
@@ -1462,10 +1554,6 @@ export class DesignProjects {
     const found = await this.records.read(pid);
     if (!found || (!opts.trashed && found.trashedAt)) throw new DesignError('NOT_FOUND', `Design project ${pid} not found`);
     return found;
-  }
-
-  private async readCommentFile(id: string): Promise<CommentFile> {
-    return jsonFile<CommentFile>(this.commentPath(id), { schemaVersion: 1, comments: [] });
   }
 
   private async idempotent<T>(scope: string, requestId: string, input: unknown, work: () => Promise<T>): Promise<T> {
@@ -1551,12 +1639,11 @@ export class DesignProjects {
     const { revision, files } = snapshot ?? await this.files.snapshot(stored);
     const log = await this.records.versions(stored.id);
     const current = log.versions.find(v => v.id === log.currentVersionId) ?? log.versions.at(-1) ?? null;
-    const cf = await this.readCommentFile(stored.id);
-    const openComments = cf.comments.filter(c => c.status === 'open').length;
+    const openComments = (await this.records.comments(stored.id)).filter(c => c.status === 'open').length;
     const previewBase = this.previewBase?.(stored.id);
     const previewPath = previewBase ? `${previewBase}${stored.entry}` : designRoutes.raw(stored.id, stored.entry);
     const editorPath = designEditorHref(stored.id);
-    const { shelfProjectId: _shelfProjectId, ...record } = stored;
+    const { shelfProjectId: _shelfProjectId, exportsShelfProjectId: _exportsShelfProjectId, ...record } = stored;
     return {
       ...record,
       revision,
@@ -1598,9 +1685,9 @@ export class DesignProjects {
 
   async state(id: string): Promise<{ revision: string; versionId: string | null; openComments: number; updatedAt: number }> {
     const stored = await this.stored(id);
-    const [revision, log, cf] = await Promise.all([this.files.revision(stored), this.records.versions(stored.id), this.readCommentFile(stored.id)]);
+    const [revision, log, comments] = await Promise.all([this.files.revision(stored), this.records.versions(stored.id), this.records.comments(stored.id)]);
     const current = log.versions.find(v => v.id === log.currentVersionId) ?? log.versions.at(-1) ?? null;
-    return { revision, versionId: current?.id ?? null, openComments: cf.comments.filter(c => c.status === 'open').length, updatedAt: stored.updatedAt };
+    return { revision, versionId: current?.id ?? null, openComments: comments.filter(c => c.status === 'open').length, updatedAt: stored.updatedAt };
   }
 
   async create(input: { requestId: string; scenario?: string; title?: string; templateId?: string | null; designSystemId?: string | null }, origin = ''): Promise<DesignProjectDetail> {
@@ -1703,11 +1790,10 @@ export class DesignProjects {
       await this.records.remove(pid);
       await Promise.all([
         this.files.remove(stored),
-        rm(this.commentPath(pid), { force: true }),
         rm(path.join(this.diagnosticsDir, pid), { recursive: true, force: true }),
       ]);
       // Best-effort cleanup of managed export artifacts belonging to this deleted project.
-      await this.pruneProjectExports(pid).catch(() => {});
+      await this.exports.removeProject(stored).catch(() => {});
       return { deletedId: pid };
     }));
   }
@@ -1814,7 +1900,9 @@ export class DesignProjects {
   async importBinaryFile(id: string, input: {
     requestId: string;
     expectedRevision: string;
+    /** A local file to import; or its bytes in `bytes`, named by `sourcePath`. */
     sourcePath: string;
+    bytes?: Buffer;
     expectedSha256?: string;
     path?: string;
     name?: string;
@@ -1838,34 +1926,12 @@ export class DesignProjects {
       throw new DesignError('INVALID_ARGUMENT', `Unsupported destination asset extension: .${targetExt || 'none'}`);
     }
 
-    let bytes: Buffer;
-    let handle;
-    try {
-      handle = await open(input.sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') throw new DesignError('NOT_FOUND', 'Source asset file not found');
-      throw new DesignError('INVALID_ARGUMENT', 'Unable to open source asset file');
-    }
-    try {
-      const info = await handle.stat();
-      if (!info.isFile()) throw new DesignError('INVALID_ARGUMENT', 'Source asset must be a regular file');
-      if (!info.size) throw new DesignError('INVALID_ARGUMENT', 'Source asset file is empty');
-      if (info.size > MAX_IMPORT_FILE_BYTES) {
-        throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
-      }
-      const chunks: Buffer[] = [];
-      let total = 0;
-      for await (const chunk of handle.createReadStream({ autoClose: false })) {
-        total += chunk.length;
-        if (total > MAX_IMPORT_FILE_BYTES) {
-          throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
-        }
-        chunks.push(chunk);
-      }
-      bytes = Buffer.concat(chunks);
-    } finally {
-      await handle.close();
+    // A local path is a file on this computer; the cloud API only imports bytes it read itself.
+    if (!input.bytes) this.requireLocal('Importing a local file');
+    const bytes = input.bytes ?? await readSourceAsset(input.sourcePath);
+    if (!bytes.length) throw new DesignError('INVALID_ARGUMENT', 'Source asset file is empty');
+    if (bytes.length > MAX_IMPORT_FILE_BYTES) {
+      throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
     }
 
     const actualSha = sha256(bytes);
@@ -1947,8 +2013,7 @@ export class DesignProjects {
 
   async listComments(id: string): Promise<{ comments: DesignComment[]; sourceRevision: string }> {
     const detail = await this.get(id);
-    const cf = await this.readCommentFile(id);
-    return { comments: cf.comments, sourceRevision: detail.revision };
+    return { comments: await this.records.comments(detail.id), sourceRevision: detail.revision };
   }
 
   async createComment(id: string, input: { requestId: string; text: string; anchor: DesignCommentAnchor; expectedRevision: string; author?: 'user' | 'agent' }): Promise<{ comment: DesignComment; comments: DesignComment[] }> {
@@ -1987,8 +2052,8 @@ export class DesignProjects {
           throw new DesignError('INVALID_ARGUMENT', (error as Error).message);
         }
       }
-      const cf = await this.readCommentFile(pid);
-      if (cf.comments.length >= MAX_COMMENTS) throw new DesignError('INVALID_ARGUMENT', 'Comment limit reached');
+      const comments = await this.records.comments(pid);
+      if (comments.length >= MAX_COMMENTS) throw new DesignError('INVALID_ARGUMENT', 'Comment limit reached');
       const now = Date.now();
       const comment: DesignComment = {
         id: randomUUID(),
@@ -2000,17 +2065,17 @@ export class DesignProjects {
         author: input.author === 'agent' ? 'agent' : 'user',
         createdAt: now, updatedAt: now, commentRevision: 1,
       };
-      cf.comments.push(comment);
-      await atomicJson(this.commentPath(pid), cf);
-      return { comment, comments: cf.comments };
+      comments.push(comment);
+      await this.records.setComments(pid, comments);
+      return { comment, comments };
     }));
   }
 
   async updateComment(id: string, commentId: string, input: { status?: 'open' | 'resolved'; text?: string; expectedCommentRevision?: number }): Promise<{ comment: DesignComment }> {
     const pid = validateId(id);
     return this.lock(async () => {
-      const cf = await this.readCommentFile(pid);
-      const comment = cf.comments.find(c => c.id === commentId);
+      const comments = await this.records.comments(pid);
+      const comment = comments.find(c => c.id === commentId);
       if (!comment) throw new DesignError('NOT_FOUND', `Comment ${commentId} not found`);
       if (input.expectedCommentRevision !== undefined && comment.commentRevision !== input.expectedCommentRevision) {
         throw new DesignError('COMMENT_CONFLICT', `Expected commentRevision ${input.expectedCommentRevision}, current is ${comment.commentRevision}`);
@@ -2026,7 +2091,7 @@ export class DesignProjects {
       }
       comment.commentRevision += 1;
       comment.updatedAt = Date.now();
-      await atomicJson(this.commentPath(pid), cf);
+      await this.records.setComments(pid, comments);
       return { comment };
     });
   }
@@ -2034,11 +2099,11 @@ export class DesignProjects {
   async deleteComment(id: string, commentId: string): Promise<{ deletedId: string }> {
     const pid = validateId(id);
     return this.lock(async () => {
-      const cf = await this.readCommentFile(pid);
-      const idx = cf.comments.findIndex(c => c.id === commentId);
+      const comments = await this.records.comments(pid);
+      const idx = comments.findIndex(c => c.id === commentId);
       if (idx === -1) throw new DesignError('NOT_FOUND', `Comment ${commentId} not found`);
-      cf.comments.splice(idx, 1);
-      await atomicJson(this.commentPath(pid), cf);
+      comments.splice(idx, 1);
+      await this.records.setComments(pid, comments);
       return { deletedId: commentId };
     });
   }
@@ -2049,7 +2114,8 @@ export class DesignProjects {
 
   async renderCommentPreviewDetails(id: string, commentId: string): Promise<CommentPreview> {
     const pid = validateId(id);
-    const { comments } = await this.readCommentFile(pid);
+    this.requireLocal('Comment preview images');
+    const comments = await this.records.comments(pid);
     const comment = comments.find(item => item.id === commentId);
     const viewport = comment && commentPreviewViewport(comment.anchor);
     if (!comment || !viewport || fileKind(comment.anchor.filePath) !== 'html') {
@@ -2400,6 +2466,8 @@ export class DesignProjects {
       return { filename: `${slug}.html`, mime: 'text/html; charset=utf-8', data: Buffer.from(this.inlineHtml(entry, files), 'utf8'), projectRevision };
     }
 
+    // PDF, PNG and PPTX render in a headless browser, which only the desktop has; in the cloud the Agent makes them.
+    this.requireLocal(`${input.format.toUpperCase()} export`);
     if (!files.has(entry)) throw new DesignError('NOT_FOUND', `Entry file ${entry} not found`);
     if (fileKind(entry) !== 'html') {
       throw new DesignError('INVALID_ARGUMENT', `Visual export requires an HTML entry file: ${entry}`);
@@ -2554,44 +2622,15 @@ export class DesignProjects {
     }, { isolated: true, allowLocalFrames: true });
   }
 
-  private exportMetaPath(exportId: string): string {
-    if (typeof exportId !== 'string' || !UUID_RE.test(exportId)) {
-      throw new DesignError('INVALID_ARGUMENT', 'Invalid design export id');
-    }
-    return path.join(this.exportsDir, `${exportId}.json`);
-  }
-
-  private exportBlobPath(blobFile: string): string {
-    if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\.bin$/.test(blobFile)) {
-      throw new DesignError('INVALID_ARGUMENT', 'Invalid design export blob name');
-    }
-    const resolved = path.resolve(this.exportsDir, blobFile);
-    const rootPrefix = path.resolve(this.exportsDir) + path.sep;
-    if (!resolved.startsWith(rootPrefix)) {
-      throw new DesignError('INVALID_ARGUMENT', 'Unsafe design export path');
-    }
-    return resolved;
-  }
-
   async saveExportRecord(
     projectId: string,
     exported: { filename: string; mime: string; data: Buffer; projectRevision?: string | null },
     meta: { format: DesignExportFormat; versionId?: string | null; projectRevision?: string | null; filePath?: string | null; outputPath?: string },
   ): Promise<{ exportId: string; record: DesignExportRecord; downloadUrl: string }> {
     const pid = validateId(projectId);
-    await this.ensureDirs();
-    const exportId = randomUUID();
-    const blobFile = `${exportId}.bin`;
-    const blobPath = this.exportBlobPath(blobFile);
-    const tmpBlob = `${blobPath}.${randomUUID()}.tmp`;
-    await writeFile(tmpBlob, exported.data);
-    await rename(tmpBlob, blobPath);
-
-    if (typeof meta.outputPath === 'string' && meta.outputPath.trim()) {
-      const explicitOut = path.resolve(meta.outputPath);
-      await mkdir(path.dirname(explicitOut), { recursive: true });
-      await writeFile(explicitOut, exported.data);
-    }
+    const outputPath = typeof meta.outputPath === 'string' && meta.outputPath.trim() ? path.resolve(meta.outputPath) : undefined;
+    if (outputPath) this.requireLocal('Writing an export to a file path');
+    const stored = await this.stored(pid);
 
     let projectRevision = meta.projectRevision !== undefined
       ? meta.projectRevision
@@ -2608,7 +2647,7 @@ export class DesignProjects {
     }
 
     const record: DesignExportRecord = {
-      exportId,
+      exportId: randomUUID(),
       projectId: pid,
       format: meta.format,
       filename: exported.filename,
@@ -2618,75 +2657,42 @@ export class DesignProjects {
       versionId: meta.versionId ?? null,
       projectRevision,
       filePath: meta.filePath ?? null,
-      blobFile,
     };
-    await atomicJson(this.exportMetaPath(exportId), record);
+    const located = await this.exports.save(stored, record, exported.data);
+    if (Object.entries(located).some(([key, value]) => stored[key as keyof StoredProject] !== value)) {
+      // The first export of a project creates where its exports are kept; the record keeps that under the lock.
+      await this.lock(async () => {
+        const fresh = await this.stored(pid);
+        await this.records.save({ ...fresh, ...located });
+      });
+    }
+
+    if (outputPath) {
+      await mkdir(path.dirname(outputPath), { recursive: true });
+      await writeFile(outputPath, exported.data);
+    }
     return {
-      exportId,
+      exportId: record.exportId,
       record,
-      downloadUrl: designRoutes.exportDownload(pid, exportId),
+      downloadUrl: designRoutes.exportDownload(pid, record.exportId),
     };
   }
 
   async readExportRecord(exportId: string, expectedProjectId?: string): Promise<{ record: DesignExportRecord; data: Buffer }> {
-    const metaPath = this.exportMetaPath(exportId);
-    const expectedPid = expectedProjectId !== undefined ? validateId(expectedProjectId) : undefined;
-    const record = await jsonFile<DesignExportRecord | null>(metaPath, null);
-    if (!record || record.exportId !== exportId) {
-      throw new DesignError('NOT_FOUND', `Design export ${exportId} not found`);
+    if (typeof exportId !== 'string' || !UUID_RE.test(exportId)) {
+      throw new DesignError('INVALID_ARGUMENT', 'Invalid design export id');
     }
-    if (expectedPid && record.projectId !== expectedPid) {
+    const expectedPid = expectedProjectId !== undefined ? validateId(expectedProjectId) : undefined;
+    const found = await this.exports.read(exportId);
+    if (!found) throw new DesignError('NOT_FOUND', `Design export ${exportId} not found`);
+    if (expectedPid && found.record.projectId !== expectedPid) {
       throw new DesignError('NOT_FOUND', `Design export ${exportId} not found for project ${expectedPid}`);
     }
-    const blobPath = this.exportBlobPath(record.blobFile);
-    if (!existsSync(blobPath)) {
-      throw new DesignError('NOT_FOUND', `Design export payload missing for ${exportId}`);
-    }
-    return { record, data: await readFile(blobPath) };
+    return found;
   }
 
   async findLatestExport(projectId: string, format: DesignExportFormat): Promise<{ record: DesignExportRecord; data: Buffer } | null> {
-    const pid = validateId(projectId);
-    let entries;
-    try {
-      entries = await readdir(this.exportsDir, { withFileTypes: true });
-    } catch {
-      return null;
-    }
-    let latest: DesignExportRecord | null = null;
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      const candidateId = entry.name.slice(0, -'.json'.length);
-      if (!UUID_RE.test(candidateId)) continue;
-      const rec = await jsonFile<DesignExportRecord | null>(path.join(this.exportsDir, entry.name), null);
-      if (!rec || rec.projectId !== pid || rec.format !== format) continue;
-      if (!latest || rec.createdAt > latest.createdAt) latest = rec;
-    }
-    if (!latest) return null;
-    try {
-      return await this.readExportRecord(latest.exportId, pid);
-    } catch {
-      return null;
-    }
-  }
-
-  private async pruneProjectExports(projectId: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(this.exportsDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      const metaPath = path.join(this.exportsDir, entry.name);
-      const rec = await jsonFile<DesignExportRecord | null>(metaPath, null);
-      if (!rec || rec.projectId !== projectId) continue;
-      await rm(metaPath, { force: true }).catch(() => {});
-      if (/^[a-f0-9-]+\.bin$/.test(rec.blobFile)) {
-        await rm(path.join(this.exportsDir, rec.blobFile), { force: true }).catch(() => {});
-      }
-    }
+    return this.exports.latest(validateId(projectId), format).catch(() => null);
   }
 
   private async pruneProjectDiagnostics(projectId: string): Promise<void> {
@@ -3622,6 +3628,38 @@ function injectThumbPerfGuard(buf: Buffer, notifyReady = false): Buffer {
   return Buffer.from(injected, 'utf8');
 }
 
+/** Reads a local asset file for import, refusing links, non-files and files over the import limit. */
+async function readSourceAsset(sourcePath: string): Promise<Buffer> {
+  let handle;
+  try {
+    handle = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') throw new DesignError('NOT_FOUND', 'Source asset file not found');
+    throw new DesignError('INVALID_ARGUMENT', 'Unable to open source asset file');
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new DesignError('INVALID_ARGUMENT', 'Source asset must be a regular file');
+    if (!info.size) throw new DesignError('INVALID_ARGUMENT', 'Source asset file is empty');
+    if (info.size > MAX_IMPORT_FILE_BYTES) {
+      throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      total += chunk.length;
+      if (total > MAX_IMPORT_FILE_BYTES) {
+        throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  } finally {
+    await handle.close();
+  }
+}
+
 async function importResolvedAsset(
   service: DesignProjects,
   projectId: string,
@@ -3637,10 +3675,28 @@ async function importResolvedAsset(
   origin: string,
   resolveAsset?: DesignAssetResolver,
 ) {
-  if (!resolveAsset) throw new DesignError('UNSUPPORTED', 'Workspace asset import is not available in this context');
   if (!input.expectedRevision || !input.assetId || !input.versionId) {
     throw new DesignError('INVALID_ARGUMENT', 'expectedRevision, assetId and versionId are required');
   }
+  const readAsset = service.assetReader;
+  if (readAsset) {
+    // The cloud reads the asset's bytes from the person's library in Shelf (OPEND-6489).
+    const asset = await readAsset({ assetId: input.assetId, versionId: input.versionId });
+    if (!asset) throw new DesignError('NOT_FOUND', 'Workspace asset not found');
+    const ext = path.extname(asset.filename).toLowerCase();
+    return service.importBinaryFile(projectId, {
+      requestId: input.requestId,
+      expectedRevision: input.expectedRevision,
+      sourcePath: asset.filename,
+      bytes: asset.body,
+      path: input.path ?? `assets/${slugifyAssetName(asset.name || 'asset')}-${asset.versionId.slice(0, 8)}${ext}`,
+      name: asset.name,
+      versionId: asset.versionId,
+      summary: input.summary ?? `Imported asset ${asset.name}`,
+      source: input.source,
+    }, origin);
+  }
+  if (!resolveAsset) throw new DesignError('UNSUPPORTED', 'Workspace asset import is not available in this context');
   let resolved;
   try {
     resolved = await resolveAsset({ assetId: input.assetId, versionId: input.versionId });

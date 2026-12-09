@@ -1,9 +1,12 @@
-import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
-import type { DesignRecordsByOwner, DesignRecordStore, DesignReceipt, StoredDesignProject, DesignOwner } from '../contracts/design-store.ts';
-import type { DesignVersion } from '../../shared/design-project.ts';
+import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import type {
+  DesignExportIndex, DesignExportRecord, DesignRecordsByOwner, DesignRecordStore, DesignReceipt, StoredDesignExport,
+  StoredDesignProject, DesignOwner,
+} from '../contracts/design-store.ts';
+import type { DesignComment, DesignVersion } from '../../shared/design-project.ts';
 import type { Database } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
-import { designProjects, designProjectVersions } from '../db/schema/design-projects.ts';
+import { designExports, designProjects, designProjectVersions } from '../db/schema/design-projects.ts';
 import { idempotencyReceipts } from '../db/schema/jobs.ts';
 import { jsonbText } from './agent-conversations.ts';
 import { sessionAdvisoryLocks } from './pg-held-lock.ts';
@@ -15,9 +18,10 @@ const DESIGN_LOCK_RETRY_MS = 100;
 const jsonb = (value: unknown): SQL => sql`${jsonbText(value)}::jsonb`;
 
 /**
- * Keeps every person's Design Studio records in `design_projects`, their versions in `design_project_versions` and
- * their request receipts in `idempotency_receipts` (OPEND-6489), so any API replica serves the same projects. Project
- * files are in Shelf. A person's changes run one at a time under an advisory lock, as on the desktop.
+ * Keeps every person's Design Studio records and review comments in `design_projects`, their versions in
+ * `design_project_versions`, their saved exports in `design_exports` and their request receipts in
+ * `idempotency_receipts` (OPEND-6489), so any API replica serves the same projects. Project files and export bytes are
+ * in Shelf. A person's changes run one at a time under an advisory lock, as on the desktop.
  */
 export function createPgDesignRecords(pool: Database): DesignRecordsByOwner {
   // Each record write lands on its own, as each file write does on the desktop: a change whose Shelf commit
@@ -92,6 +96,17 @@ export function createPgDesignRecords(pool: Database): DesignRecordsByOwner {
             .where(projectRow(id));
         },
 
+        async comments(id) {
+          const [row] = await db().select({ comments: designProjects.comments }).from(designProjects).where(projectRow(id));
+          return (row?.comments ?? []) as DesignComment[];
+        },
+
+        async setComments(id, comments) {
+          await db().update(designProjects)
+            .set(asUpdate(designProjects, { comments: jsonb(comments), updatedAt: sql`now()` }))
+            .where(projectRow(id));
+        },
+
         async readReceipt(key) {
           const [row] = await db().select({ inputHash: idempotencyReceipts.inputHash, payload: idempotencyReceipts.responsePayload })
             .from(idempotencyReceipts).where(receiptRow(key));
@@ -112,6 +127,51 @@ export function createPgDesignRecords(pool: Database): DesignRecordsByOwner {
         withLock(work) {
           return locks.withLock(`og-design:${owner.workspaceId}:${owner.userId}`, work,
             'Timed out waiting for another change to your design projects');
+        },
+      };
+    },
+
+    exportsForOwner(owner: DesignOwner): DesignExportIndex {
+      const mine = and(eq(designExports.workspaceId, owner.workspaceId), eq(designExports.userId, owner.userId))!;
+      const columns = {
+        data: designExports.data,
+        shelfProjectId: designExports.shelfProjectId,
+        shelfPath: designExports.shelfPath,
+        shelfRevision: designExports.shelfRevision,
+      };
+      const entry = (row: { data: Record<string, unknown>; shelfProjectId: string; shelfPath: string; shelfRevision: string }): StoredDesignExport => ({
+        record: row.data as unknown as DesignExportRecord,
+        shelf: { projectId: row.shelfProjectId, path: row.shelfPath, revision: row.shelfRevision },
+      });
+      return {
+        async add({ record, shelf }) {
+          await db().insert(designExports).values(asInsert(designExports, {
+            ...owner,
+            exportId: record.exportId,
+            projectId: record.projectId,
+            format: record.format,
+            shelfProjectId: shelf.projectId,
+            shelfPath: shelf.path,
+            shelfRevision: shelf.revision,
+            sizeBytes: record.sizeBytes,
+            data: jsonb(record),
+          }));
+        },
+
+        async read(exportId) {
+          const [row] = await db().select(columns).from(designExports).where(and(mine, eq(designExports.exportId, exportId)));
+          return row ? entry(row) : null;
+        },
+
+        async latest(projectId, format) {
+          const [row] = await db().select(columns).from(designExports)
+            .where(and(mine, eq(designExports.projectId, projectId), eq(designExports.format, format)))
+            .orderBy(desc(designExports.createdAt)).limit(1);
+          return row ? entry(row) : null;
+        },
+
+        async removeProject(projectId) {
+          await db().delete(designExports).where(and(mine, eq(designExports.projectId, projectId)));
         },
       };
     },

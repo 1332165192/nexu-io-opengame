@@ -267,8 +267,8 @@ export async function createCloudBridge(
   ]);
   const designStores = shelf && options.designs && options.designPreviewBase
     ? { records: options.designs, previewBase: options.designPreviewBase, ...await Promise.all([
-        import('../design-projects.ts'), import('./cloud/shelf/design-files.ts'),
-      ]).then(([projects, files]) => ({ projects, files })) }
+        import('../design-projects.ts'), import('./cloud/shelf/design-files.ts'), import('./cloud/shelf/design-exports.ts'),
+      ]).then(([projects, files, exports]) => ({ projects, files, exports })) }
     : undefined;
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
@@ -317,10 +317,27 @@ export async function createCloudBridge(
         if (options.games) projects.setGameStore(options.games.forOwner(owner));
         if (options.trailers) projects.setTrailerStore(options.trailers.forOwner(owner));
         if (designStores) {
+          const library = options.library;
           designStores.projects.designProjectsFor(store.directory).setStores({
             records: designStores.records.forOwner(owner),
             files: designStores.files.shelfDesignFiles({ client: shelf, ownerKey: key }),
+            exports: designStores.exports.shelfDesignExports({
+              client: shelf, ownerKey: key, index: designStores.records.exportsForOwner(owner),
+            }),
             previewBase: projectId => designStores.previewBase(owner, projectId),
+            // A library asset placed in a design is read from the person's library in Shelf.
+            readAsset: library ? async ({ assetId, versionId }) => {
+              const file = await library.versionFile(owner.workspaceId, assetId, versionId);
+              if (!file) return null;
+              const read = await shelf.read({ projectId: file.shelf.projectId, path: file.shelf.path, revision: file.shelf.revision })
+                .catch((error: unknown) => {
+                  if ((error as { code?: unknown }).code === 'not_found') return null;
+                  throw error;
+                });
+              if (read?.status !== 'ok') return null;
+              return { name: path.parse(file.filename).name, versionId, filename: file.filename, body: Buffer.from(read.body) };
+            } : undefined,
+            local: false,
           });
         }
       } else if (runtimeEnv.with(env).get('prismEnv')) {
