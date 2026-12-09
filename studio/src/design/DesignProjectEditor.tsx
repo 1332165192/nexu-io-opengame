@@ -6,8 +6,8 @@ import type { BrowserConsoleEntry } from '../../../shared/browser';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { RemixIcon } from '../../../packages/design-system/react/RemixIcons';
 import {
-  designCommentsPrompt, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
-  type DesignComment, type DesignCommentAnchor, type DesignExportFormat, type DesignViewportId,
+  designCommentsPrompt, designPreviewHref, designPreviewRenewAfterMs, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
+  type DesignComment, type DesignCommentAnchor, type DesignExportFormat, type DesignProjectDetail, type DesignViewportId,
 } from '../../../shared/design-project';
 import type { ReviewAnnotation, ReviewPoint } from '../../../shared/review-comments';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -344,6 +344,8 @@ export function DesignProjectEditor({
   const [rotated, setRotated] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // Counts renewals of the open frame's signed cloud preview address (see framePreview below).
+  const [frameRenewals, setFrameRenewals] = useState(0);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const previewVersion = previewVersionId === currentVersionId ? undefined : versions.find(version => version.id === previewVersionId);
 
@@ -866,11 +868,22 @@ export function DesignProjectEditor({
     }
   };
 
-  const openPresenterPopup = () => {
+  const openPresenterPopup = async () => {
     if (!project) return;
     const popup = window.open('', 'om-design-presenter', 'width=1200,height=760');
     if (!popup) { showToast(t('Pop-up blocked by browser'), 'error', 'feedback'); return; }
-    const rawUrl = new URL(designRoutes.raw(project.id, activeFile || project.entry), window.location.origin);
+    // The presenter window has no renewal of its own, so a cloud presentation starts from a newly signed address and
+    // keeps working for that token's full lifetime rather than what is left of the editor's current one.
+    let source: DesignProjectDetail = project;
+    if (project.previewBase) {
+      try {
+        source = (await designClient.getProject(project.id)).project;
+      } catch {
+        // Present from the address already held; it still works until its own token ends.
+      }
+    }
+    if (popup.closed) return;
+    const rawUrl = new URL(designPreviewHref(source, activeFile || source.entry), window.location.origin);
     rawUrl.searchParams.set('omBridge', bridgeToken);
     const total = Math.max(1, slideCount || deckSlides.length);
     popup.document.write(buildPresenterPopupHtml(project.title, rawUrl.href, speakerNotes, total, bridgeToken));
@@ -885,9 +898,50 @@ export function DesignProjectEditor({
     ? previewVersion.entry ?? previewVersion.files.find(file => file.path === project?.entry)?.path
       ?? previewVersion.files.find(file => /\.html?$/i.test(file.path))?.path
     : activeFile;
-  const baseRawPreviewUrl = project
-    ? `${designRoutes.raw(project.id, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
+  // A cloud preview address carries a token that rotates when the project reloads; a frame keeps the address it
+  // opened with until it reloads for its own reasons (another file, the version viewed or a new revision of the
+  // current one, or Reload), so a token refresh alone never restarts the page being viewed, and a frame that does
+  // reload takes the newest token. Shortly before the frame's own token ends, it renews: the project reloads and the
+  // frame takes the newest address, so the page's later asset and fetch requests keep working.
+  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? project.revision}:${activeFile}:${reloadNonce}:${frameRenewals}` : '';
+  const framePreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
+  if (framePreview.current.identity !== frameIdentity) framePreview.current = { identity: frameIdentity, project };
+  // When this editor received each project, and so its preview address, on the viewer's own clock.
+  const projectReceivedAt = useRef(new WeakMap<DesignProjectDetail, number>());
+  if (project && !projectReceivedAt.current.has(project)) projectReceivedAt.current.set(project, Date.now());
+  const previewProject = framePreview.current.project ?? project;
+  const baseRawPreviewUrl = project && previewProject
+    ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
     : '';
+  // What conversation attachments record: the plain raw path, since a cloud preview address carries a signed token
+  // that must not be stored in chat or sent to the Agent.
+  const chatPreviewUrl = project
+    ? `${designRoutes.raw(project.id, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}` : ''}`
+    : '';
+  const frameProject = framePreview.current.project;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const renewedFrom = useRef<DesignProjectDetail | null>(null);
+  useEffect(() => {
+    const renewAfter = designPreviewRenewAfterMs(frameProject?.previewBase);
+    if (!frameProject || renewAfter === null) return undefined;
+    const due = (projectReceivedAt.current.get(frameProject) ?? Date.now()) + renewAfter - Date.now();
+    // A renewal that brought no newer address (the reload failed) tries again a minute later rather than at once.
+    const delay = renewedFrom.current === frameProject ? Math.max(due, 60_000) : Math.max(due, 0);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      renewedFrom.current = frameProject;
+      void refreshRef.current().finally(() => {
+        if (!cancelled) setFrameRenewals(count => count + 1);
+      });
+    }, delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // Each project reload (`project`) checks the time again: a timer can fall behind the wall clock while the computer
+    // sleeps, and a page that wakes with an ended token renews at once.
+  }, [frameProject, frameRenewals, project]);
   const rawPreviewUrl = (embedded || previewVersion) && baseRawPreviewUrl
     ? `${baseRawPreviewUrl}&omBridge=${encodeURIComponent(bridgeToken)}`
     : baseRawPreviewUrl;
@@ -952,7 +1006,7 @@ export function DesignProjectEditor({
         project,
         artifactId,
         chatId,
-        pageUrl: baseRawPreviewUrl,
+        pageUrl: chatPreviewUrl,
         filePath: activeFile || project.entry,
         ...(isDeck ? { slideIndex: activeSlide, slideCount: Math.max(1, slideCount || deckSlides.length) } : {}),
         viewport: { width: vw, height: vh },
@@ -1011,7 +1065,7 @@ export function DesignProjectEditor({
     const attachment = buildDesignCodeSelectionAttachment({
       project,
       artifactId,
-      pageUrl: baseRawPreviewUrl,
+      pageUrl: chatPreviewUrl,
       filePath: effectiveFile,
       selection: selectedCode,
     });
@@ -1235,8 +1289,8 @@ export function DesignProjectEditor({
   const baseHref = useMemo(() => {
     if (!project) return '';
     const relDir = activeFile.includes('/') ? activeFile.slice(0, activeFile.lastIndexOf('/') + 1) : '';
-    return new URL(designRoutes.raw(project.id, relDir), window.location.origin).href;
-  }, [project, activeFile]);
+    return new URL(designPreviewHref(previewProject ?? project, relDir), window.location.origin).href;
+  }, [project, previewProject, activeFile]);
   const srcDocValue = useMemo(() => (useSrcDoc ? buildBridgeSrcDoc(fileContent, baseHref, bridgeToken, false) : undefined), [useSrcDoc, fileContent, baseHref, bridgeToken]);
 
   if (loading && !project) {
@@ -1509,7 +1563,7 @@ export function DesignProjectEditor({
               <Tooltip label={t('Present')}>
                 <IconButton aria-label={t('Present')} icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()} />
               </Tooltip>
-              <Button type="button" size="sm" variant="ghost" onClick={openPresenterPopup}>{t('Presenter view')}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
             </div>
           )}
 
@@ -1668,7 +1722,7 @@ export function DesignProjectEditor({
               <IconButton aria-label={t('Next slide')} icon={<RemixIcon name="arrow-right-s-line" size={16} />} onClick={() => sendDeckCommand('next')} />
               <Button type="button" size="sm" variant={notesOpen ? 'secondary' : 'ghost'} onClick={() => setNotesOpen(v => !v)}>{t('Notes')}</Button>
               <Button type="button" size="sm" variant="ghost" icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()}>{t('Present')}</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={openPresenterPopup}>{t('Presenter view')}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
             </div>
           ) : <div />}
 
@@ -2006,7 +2060,7 @@ export function DesignProjectEditor({
                     key={`${project.id}:${previewFile}:${previewVersion?.id ?? project.revision}:${reloadNonce}`}
                     title={project.title}
                     className="om-design-iframe"
-                    sandbox={embedded
+                    sandbox={embedded && !project.previewBase
                       ? 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads'
                       : 'allow-scripts allow-forms allow-modals allow-popups allow-downloads'}
                     src={useSrcDoc || awaitingSrcDoc ? undefined : rawPreviewUrl}

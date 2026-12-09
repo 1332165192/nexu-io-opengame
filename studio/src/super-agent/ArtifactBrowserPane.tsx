@@ -20,6 +20,7 @@ import type {
   WebPageState,
 } from '../../../shared/browser';
 import {
+  designEditorHref,
   designRoutes,
   designViewports,
   type DesignViewportId,
@@ -3638,7 +3639,9 @@ export function ArtifactBrowserPane({
     : undefined;
   const externalHref = activeArtifact
     ? activeArtifact.kind === 'design-project' && activeArtifact.projectId
-      ? designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
+      // The cloud serves project pages only on the isolated preview origin, under a short-lived token, so the
+      // project opens in its editor there instead.
+      ? cloud ? designEditorHref(activeArtifact.projectId) : designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
       : activeArtifact.kind === 'game-project'
         ? activeArtifact.projectId
           ? gameTrialPath(activeArtifact.projectId, isGameTrial ? trialPin : undefined)

@@ -278,6 +278,7 @@ export async function designCommentToAttachment(params: {
     project: params.project,
     artifactId: params.artifactId,
     chatId: params.chatId,
+    // The plain raw path: a cloud preview address carries a signed token that must not reach chat or the Agent.
     pageUrl: designRoutes.raw(params.project.id, filePath),
     filePath,
     slideIndex: snapshot?.slideIndex ?? anchor.slideIndex,
