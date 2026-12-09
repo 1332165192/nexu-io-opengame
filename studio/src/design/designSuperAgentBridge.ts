@@ -1,5 +1,5 @@
 import type { BrowserPickedElement, BrowserRect } from '../../../shared/browser';
-import { designPreviewHref, designRoutes, type DesignComment, type DesignProjectDetail } from '../../../shared/design-project';
+import { designRoutes, type DesignComment, type DesignProjectDetail } from '../../../shared/design-project';
 import type { ReviewAnnotation } from '../../../shared/review-comments';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import type { PickedElement } from './previewBridge';
@@ -278,7 +278,8 @@ export async function designCommentToAttachment(params: {
     project: params.project,
     artifactId: params.artifactId,
     chatId: params.chatId,
-    pageUrl: designPreviewHref(params.project, filePath),
+    // The plain raw path: a cloud preview address carries a signed token that must not reach chat or the Agent.
+    pageUrl: designRoutes.raw(params.project.id, filePath),
     filePath,
     slideIndex: snapshot?.slideIndex ?? anchor.slideIndex,
     slideCount: params.slideCount,

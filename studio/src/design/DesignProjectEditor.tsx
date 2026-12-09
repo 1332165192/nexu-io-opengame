@@ -896,6 +896,11 @@ export function DesignProjectEditor({
   const baseRawPreviewUrl = project && previewProject
     ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
     : '';
+  // What conversation attachments record: the plain raw path, since a cloud preview address carries a signed token
+  // that must not be stored in chat or sent to the Agent.
+  const chatPreviewUrl = project
+    ? `${designRoutes.raw(project.id, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}` : ''}`
+    : '';
   const rawPreviewUrl = (embedded || previewVersion) && baseRawPreviewUrl
     ? `${baseRawPreviewUrl}&omBridge=${encodeURIComponent(bridgeToken)}`
     : baseRawPreviewUrl;
@@ -960,7 +965,7 @@ export function DesignProjectEditor({
         project,
         artifactId,
         chatId,
-        pageUrl: baseRawPreviewUrl,
+        pageUrl: chatPreviewUrl,
         filePath: activeFile || project.entry,
         ...(isDeck ? { slideIndex: activeSlide, slideCount: Math.max(1, slideCount || deckSlides.length) } : {}),
         viewport: { width: vw, height: vh },
@@ -1019,7 +1024,7 @@ export function DesignProjectEditor({
     const attachment = buildDesignCodeSelectionAttachment({
       project,
       artifactId,
-      pageUrl: baseRawPreviewUrl,
+      pageUrl: chatPreviewUrl,
       filePath: effectiveFile,
       selection: selectedCode,
     });

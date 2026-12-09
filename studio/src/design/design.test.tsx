@@ -14,6 +14,7 @@ import { DesignProjectList } from './DesignProjectList';
 import { DesignTemplateDetailModal } from './DesignTemplateDetailModal';
 import { ScaledPreviewThumb, MAX_ACTIVE_THUMBS } from './ScaledPreviewThumb';
 import { buildBridgeSrcDoc, looksLikeDeck, parseDeckSlides, parseSpeakerNotes } from './previewBridge';
+import { designCommentToAttachment } from './designSuperAgentBridge';
 import { SCROLL_SETTLE_MS } from '../utils/scrollActivity';
 
 const projectId = '22222222-2222-4222-8222-222222222222';
@@ -625,6 +626,42 @@ describe('DesignProjectEditor', () => {
     project = { ...project, previewBase: base('t3'), revision: 'c'.repeat(64) };
     await poll();
     expect(frame()?.getAttribute('src')).toContain(base('t3'));
+  });
+
+  it('keeps a cloud preview token out of design attachments sent to the conversation', async () => {
+    const previewBase = `https://preview.example.test/motion-api/design/raw/${projectId}/~t/om_dpt_payload.sig/`;
+    const project = { ...mockProject, previewBase };
+    const plainPath = designRoutes.raw(projectId, 'index.html');
+
+    // A saved comment sent to the Agent.
+    const fromComment = await designCommentToAttachment({ project, comment: mockComment, chatId: null });
+    expect(fromComment.kind === 'browser-annotation' && fromComment.annotation?.pageUrl).toBe(plainPath);
+    expect(JSON.stringify(fromComment)).not.toContain('om_dpt_');
+
+    // A code selection attached from the editor.
+    const onAttachToChat = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    vi.spyOn(designClient, 'getProject').mockImplementation(async () => ({ project }));
+    vi.spyOn(designClient, 'getState').mockImplementation(async () => ({
+      revision: project.revision, versionId: project.versionId, openComments: project.openComments, updatedAt: project.updatedAt,
+    }));
+    vi.spyOn(designClient, 'readFile').mockImplementation(async (_id, file) => ({
+      path: file, content: '<h1>Hello</h1>\n<p>World</p>', revision: project.revision, size: 27, nextOffset: null,
+    }));
+    await act(async () => {
+      root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} embedded controlledViewMode="code" onAttachToChat={onAttachToChat} /></I18nProvider>);
+    });
+    await act(async () => { Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Edit source'))!.click(); });
+    const editor = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Source editor"]')!;
+    await act(async () => {
+      editor.setSelectionRange(0, 14);
+      editor.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    });
+    await act(async () => { Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Attach selection'))!.click(); });
+    expect(onAttachToChat).toHaveBeenCalledTimes(1);
+    const [attachment] = onAttachToChat.mock.calls[0]!;
+    expect(attachment.annotation.pageUrl).toBe(`${plainPath}`);
+    expect(JSON.stringify(attachment)).not.toContain('om_dpt_');
   });
 
   it('renders line numbers and syntax token classes in CodeViewer', async () => {
