@@ -24,6 +24,7 @@ import {
   capabilityRun,
   compute3dSpendWeight,
   get3dSpendUsage,
+  is3dSpendSlotCommitted,
   registerCapabilityScriptExecutor,
   reset3dSpendLedger,
   resolve3dBudgetCapUnits,
@@ -109,18 +110,9 @@ test('selectCompatible3dModel filters by GLB capability first, then honors serve
     modelId: 'hy-3d-3.6',
     label: 'Hunyuan 3D 3.6',
     operations: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'motion', 'retopology'],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'motion', 'retopology'] },
-        parameters: {
-          type: 'object',
-          properties: {
-            result_format: { type: 'string', enum: ['GLB', 'FBX', 'OBJ'] },
-          },
-        },
-      },
-    },
+    parameters: [
+      { key: 'result_format', type: 'string', enum: ['GLB', 'FBX', 'OBJ'] },
+    ],
   };
   const tripo: Cloud3dModelEntry = {
     modelId: 'tripo-3.0',
@@ -131,49 +123,25 @@ test('selectCompatible3dModel filters by GLB capability first, then honors serve
     modelId: 'nextgen-rig-3d',
     label: 'NextGen Rig 3D',
     operations: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        parameters: {
-          type: 'object',
-          properties: {
-            out_format: { type: 'string', enum: ['glb', 'fbx'] },
-          },
-        },
-      },
-    },
+    parameters: [
+      { key: 'out_format', type: 'string', enum: ['glb', 'fbx'] },
+    ],
   };
   const separateRigRetargetNonTripo: Cloud3dModelEntry = {
     modelId: 'split-rig-3d',
     label: 'Split Rig 3D',
     operations: ['text_to_model', 'image_to_model', 'rig', 'retarget'],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        parameters: {
-          type: 'object',
-          properties: {
-            out_format: { type: 'string', enum: ['glb', 'fbx'] },
-          },
-        },
-      },
-    },
+    parameters: [
+      { key: 'out_format', type: 'string', enum: ['glb', 'fbx'] },
+    ],
   };
   const nonGlbOnly: Cloud3dModelEntry = {
     modelId: 'fbx-only-3d',
     label: 'FBX Only 3D',
     operations: ['text_to_model'],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        parameters: {
-          type: 'object',
-          properties: {
-            result_format: { type: 'string', enum: ['FBX', 'OBJ'] },
-          },
-        },
-      },
-    },
+    parameters: [
+      { key: 'result_format', type: 'string', enum: ['FBX', 'OBJ'] },
+    ],
   };
 
   // 1) Static ops pick index-0 enabled GLB model in server order (no hardcoded tripo-3.0 bias)
@@ -458,39 +426,18 @@ test('multi-model preflightOpenDesign3dRequest stays 100% aligned with selectCom
     display_name: 'Hunyuan 3D 3.6',
     kind: '3d_generations',
     capabilities: { operations: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'retopology'] },
-    input_schema: {
-      type: 'object',
-      properties: {
-        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'multiview_to_model', 'rig', 'retopology'] },
-        parameters: { type: 'object', properties: { result_format: { type: 'string', enum: ['GLB', 'FBX'] } } },
-      },
-    },
   };
   const splitRigRow = {
     model: 'split-rig-3d',
     display_name: 'Split Rig 3D',
     kind: '3d_generations',
-    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget'] },
-    input_schema: {
-      type: 'object',
-      properties: {
-        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'rig', 'retarget'] },
-        parameters: { type: 'object', properties: { out_format: { type: 'string', enum: ['glb', 'fbx'] } } },
-      },
-    },
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget'], glb_rig: true },
   };
   const nativeRigRetargetRow = {
     model: 'nextgen-rig-3d',
     display_name: 'NextGen Rig 3D',
     kind: '3d_generations',
-    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'] },
-    input_schema: {
-      type: 'object',
-      properties: {
-        operation: { type: 'string', enum: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'] },
-        parameters: { type: 'object', properties: { out_format: { type: 'string', enum: ['glb', 'fbx'] } } },
-      },
-    },
+    capabilities: { operations: ['text_to_model', 'image_to_model', 'rig', 'retarget', 'rig_retarget'], rig_out_format: 'glb' },
   };
   const tripoRow = {
     model: 'tripo-3.0',
@@ -1294,4 +1241,81 @@ test('Studio agent capability discovery exposes live mcp-callable capabilities (
   for (const id of expectedAgentOnlyLiveIds) {
     assert.ok(!standaloneGuiIds.has(id), `Standalone GUI capability list must keep gui:false ${id} hidden`);
   }
+});
+
+test('3D budget slot rolls back to 0 when reference upload fails after uploading/reconnecting stages and commits only once submission starts', async t => {
+  const { dir, store } = await createFixture(t);
+  const scopeId = 'conv:upload-failure-rollback';
+  let mode: 'upload_fail' | 'upload_retry_fail' | 'post_submit_fail' = 'upload_fail';
+
+  registerCapabilityScriptExecutor('opendesign-3d', async ctx => {
+    ctx.reportStage?.('uploading', { provider: 'account', modelId: 'hy-3d-3.6' });
+    if (mode === 'upload_fail') {
+      throw new Error('Reference upload failed: ECONNRESET');
+    }
+    if (mode === 'upload_retry_fail') {
+      ctx.reportStage?.('reconnecting', { provider: 'account', modelId: 'hy-3d-3.6' });
+      throw new Error('Reference upload failed: HTTP 401 unauthorized');
+    }
+    ctx.reportStage?.('submitting', { provider: 'account', modelId: 'hy-3d-3.6', pipelineStep: 'mesh' });
+    throw new Error('Remote task submission interrupted after dispatch');
+  });
+  t.after(() => {
+    unregisterCapabilityScriptExecutor('opendesign-3d');
+    reset3dSpendLedger(dir, scopeId);
+  });
+
+  // 1) Static 3D failure during `uploading` stage must roll back the 1-unit slot to 0
+  mode = 'upload_fail';
+  await assert.rejects(
+    capabilityRun(
+      store,
+      { action: 'run', capabilityId: '3d-asset', requestId: 'req-upload-fail-1', prompt: 'Sci-fi crate' },
+      undefined,
+      'mcp',
+      undefined,
+      { budgetScopeId: scopeId, budget3dCapUnits: 3, enforce3dBudget: true },
+    ),
+    /ECONNRESET/,
+  );
+  assert.equal(get3dSpendUsage(dir, scopeId).usedUnits, 0, 'uploading-stage failure must not consume 3D budget units');
+  assert.equal(is3dSpendSlotCommitted(dir, scopeId, 'req-upload-fail-1'), false);
+
+  // 2) Weighted rig_retarget (3 units) failing after `uploading` + upload-retry `reconnecting` must also stay at 0
+  mode = 'upload_retry_fail';
+  await assert.rejects(
+    capabilityRun(
+      store,
+      {
+        action: 'run',
+        capabilityId: '3d-asset',
+        requestId: 'req-upload-retry-fail-3',
+        prompt: 'Hero mech',
+        options: { operation: 'rig_retarget' },
+      },
+      undefined,
+      'mcp',
+      undefined,
+      { budgetScopeId: scopeId, budget3dCapUnits: 3, enforce3dBudget: true },
+    ),
+    /HTTP 401/,
+  );
+  assert.equal(get3dSpendUsage(dir, scopeId).usedUnits, 0, 'uploading+reconnecting failure must roll back all 3 rig_retarget units');
+  assert.equal(is3dSpendSlotCommitted(dir, scopeId, 'req-upload-retry-fail-3'), false);
+
+  // 3) Failure AFTER `submitting` stage starts keeps the slot committed so already-dispatched remote jobs stay accounted for
+  mode = 'post_submit_fail';
+  await assert.rejects(
+    capabilityRun(
+      store,
+      { action: 'run', capabilityId: '3d-asset', requestId: 'req-post-submit-fail-1', prompt: 'Sci-fi turret' },
+      undefined,
+      'mcp',
+      undefined,
+      { budgetScopeId: scopeId, budget3dCapUnits: 3, enforce3dBudget: true },
+    ),
+    /Remote task submission interrupted/,
+  );
+  assert.equal(get3dSpendUsage(dir, scopeId).usedUnits, 1, 'post-submitting failure must keep the 3D spend slot committed');
+  assert.equal(is3dSpendSlotCommitted(dir, scopeId, 'req-post-submit-fail-1'), true);
 });
