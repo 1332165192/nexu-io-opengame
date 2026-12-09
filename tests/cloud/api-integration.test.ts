@@ -7750,12 +7750,12 @@ describe('Cloud API Entrypoint — Design Studio (OPEND-6489)', () => {
       const expired = signDesignPreviewToken({ projectId: PROJECT_ID, workspaceId: PROJECT_ID, userId: PROJECT_ID, nowMs: Date.now() - 2 * 3600_000 }, secret).token;
       assert.equal((await app.request(raw(PROJECT_ID, expired))).status, 401, 'an expired token is refused');
 
-      // The app origin never serves project pages, and the routes the cloud does not serve yet stay deferred.
+      // The app origin never serves project pages, and the routes that need a headless browser or the person's own
+      // computer stay deferred.
       for (const [method, url] of [
         ['GET', `/motion-api/design/raw/${PROJECT_ID}/index.html`],
-        ['POST', `/motion-api/design/projects/${PROJECT_ID}/write`],
-        ['POST', `/motion-api/design/projects/${PROJECT_ID}/export`],
-        ['GET', `/motion-api/design/projects/${PROJECT_ID}/comments`],
+        ['GET', `/motion-api/design/projects/${PROJECT_ID}/comments/${OTHER_PROJECT_ID}/preview`],
+        ['POST', `/motion-api/design/projects/${PROJECT_ID}/verify`],
         ['POST', '/motion-api/design/import'],
       ] as const) {
         const res = await app.request(`${MAIN_ORIGIN}${url}`, { method });
@@ -7763,9 +7763,19 @@ describe('Cloud API Entrypoint — Design Studio (OPEND-6489)', () => {
         assert.equal(((await res.json()) as { code: string }).code, 'FEATURE_DEFERRED_P2');
       }
       // Project routes the cloud serves go to the per-person service (the bridge needs the native request here).
-      const projects = await app.request(`${MAIN_ORIGIN}/motion-api/design/projects`);
-      assert.equal(projects.status, 503);
-      assert.equal(((await projects.json()) as { code: string }).code, 'CLOUD_BRIDGE_UNAVAILABLE');
+      for (const [method, url] of [
+        ['GET', '/motion-api/design/projects'],
+        ['POST', `/motion-api/design/projects/${PROJECT_ID}/write`],
+        ['POST', `/motion-api/design/projects/${PROJECT_ID}/import-asset`],
+        ['GET', `/motion-api/design/projects/${PROJECT_ID}/comments`],
+        ['PATCH', `/motion-api/design/projects/${PROJECT_ID}/comments/${OTHER_PROJECT_ID}`],
+        ['POST', `/motion-api/design/projects/${PROJECT_ID}/export`],
+        ['GET', `/motion-api/design/projects/${PROJECT_ID}/exports/${OTHER_PROJECT_ID}`],
+      ] as const) {
+        const res = await app.request(`${MAIN_ORIGIN}${url}`, { method });
+        assert.equal(res.status, 503, `expected the bridge for ${method} ${url}`);
+        assert.equal(((await res.json()) as { code: string }).code, 'CLOUD_BRIDGE_UNAVAILABLE');
+      }
     } finally {
       setGameShelfForTesting(undefined);
     }

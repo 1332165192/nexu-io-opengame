@@ -790,6 +790,62 @@ describe('DesignProjectEditor', () => {
     expect(JSON.stringify(draftAttachment)).not.toContain('om_dpt_');
   });
 
+  it('shows a cloud comment on the live page, and offers only the exports the cloud makes', async () => {
+    const base = `https://preview.example.test/motion-api/design/raw/${projectId}/~t/t1/`;
+    const project = { ...mockProject, previewBase: base };
+    const scrolled = {
+      ...mockComment,
+      id: '55555555-5555-4555-8555-555555555555',
+      text: 'Tighten the pricing row',
+      anchor: { filePath: 'pricing.html', viewport: { id: 'desktop' as const, width: 1440, height: 900 }, scroll: { x: 0, y: 1200 }, region: { x: 100, y: 200, width: 400, height: 100 } },
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/comments')) return Response.json({ comments: [scrolled, mockComment], sourceRevision: revision });
+      if (url.includes('/editors')) return Response.json({ editors: [] });
+      return Response.json({});
+    });
+    vi.spyOn(designClient, 'getProject').mockImplementation(async () => ({ project }));
+    vi.spyOn(designClient, 'getState').mockImplementation(async () => ({
+      revision: project.revision, versionId: project.versionId, openComments: project.openComments, updatedAt: project.updatedAt,
+    }));
+    vi.spyOn(designClient, 'readFile').mockImplementation(async (_id, file) => ({
+      path: file, content: '<h1>Deck</h1>', revision: project.revision, size: 13, nextOffset: null,
+    }));
+    vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+    try {
+      await act(async () => {
+        root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} /></I18nProvider>);
+      });
+      const commentsTab = Array.from(container.querySelectorAll('[role="tablist"] button')).find(b => b.textContent?.includes('Comments'));
+      await act(async () => { commentsTab!.click(); await Promise.resolve(); });
+      const card = (text: string) => Array.from(container.querySelectorAll('.om-design-comment-card')).find(item => item.textContent?.includes(text))!;
+
+      // The page loads at the comment's viewport as a still thumbnail and scrolls itself, so `100vh` keeps its size.
+      const page = card(scrolled.text).querySelector<HTMLIFrameElement>('.om-design-annotation-live iframe')!;
+      expect(page.getAttribute('src')).toBe(`${base}pricing.html?thumb=1&scrollY=1200`);
+      expect(page.getAttribute('sandbox')).toBe('allow-scripts');
+      expect(page.style.height).toBe('900px');
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-image')).toBeNull();
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-overlay')).toBeNull();
+      await act(async () => { page.dispatchEvent(new Event('load')); });
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-overlay rect')?.getAttribute('y')).toBe('200');
+      // A comment on a later slide cannot be shown live, so it shows its outline.
+      expect(card(mockComment.text).querySelector('.om-design-annotation-live')).toBeNull();
+      expect(card(mockComment.text).querySelector('.om-design-annotation-map')).toBeTruthy();
+      expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/preview'))).toBe(false);
+
+      const exportButton = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Export');
+      await act(async () => { exportButton!.click(); });
+      const labels = Array.from(document.querySelectorAll('button')).map(b => b.textContent?.trim());
+      expect(labels).toContain('Standalone HTML (.html)');
+      expect(labels).not.toContain('PDF document (.pdf)');
+      expect(labels).not.toContain('PNG screenshot (.png)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders line numbers and syntax token classes in CodeViewer', async () => {
     await act(async () => {
       root.render(<CodeViewer content={'<!-- hero -->\n<h1 class="title">Hello</h1>\nconst count = 42;'} />);

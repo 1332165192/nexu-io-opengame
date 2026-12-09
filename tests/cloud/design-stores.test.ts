@@ -69,9 +69,33 @@ test('PostgreSQL design records: projects and versions per person, receipts and 
       assert.equal((await b.read(landed.id))?.id, landed.id);
       await a.remove(landed.id);
 
+      // Comments live on the project row; another replica reads what one wrote.
+      assert.deepEqual(await a.comments(id), []);
+      const comment = { id: 'c1', projectId: id, text: 'Bigger', status: 'open', anchor: { filePath: 'index.html', viewport: { id: 'desktop', width: 1280, height: 800 } }, sourceRevision: '1', author: 'user', createdAt: 1, updatedAt: 1, commentRevision: 1 };
+      await a.setComments(id, [comment as never]);
+      assert.deepEqual(await b.comments(id), [comment]);
+      assert.deepEqual(await theirs.comments(id), [], 'comments are per person');
+      await b.save({ ...record, title: 'Saved again' } as never);
+      assert.deepEqual(await a.comments(id), [comment], 'saving the record keeps its comments');
+
+      // Exports are indexed per person and project; the newest of a format comes first.
+      const exportsA = createPgDesignRecords(handle.db).exportsForOwner(owner);
+      const exportsB = createPgDesignRecords(handle.db).exportsForOwner(owner);
+      const exportRecord = (exportId: string, createdAt: number) => ({ exportId, projectId: id, format: 'html', filename: 'deck.html', mime: 'text/html', sizeBytes: 3, createdAt, versionId: null, projectRevision: '1', filePath: null });
+      const older = { record: exportRecord(randomUUID(), 1) as never, shelf: { projectId: 'shelf-x', path: 'a.html', revision: '1' } };
+      await exportsA.add(older);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      const newer = { record: exportRecord(randomUUID(), 2) as never, shelf: { projectId: 'shelf-x', path: 'b.html', revision: '2' } };
+      await exportsA.add(newer);
+      assert.deepEqual(await exportsB.read((older.record as { exportId: string }).exportId), older);
+      assert.deepEqual(await exportsB.latest(id, 'html'), newer);
+      assert.equal(await exportsB.latest(id, 'pdf'), null);
+      assert.equal(await createPgDesignRecords(handle.db).exportsForOwner(other).read((older.record as { exportId: string }).exportId), null, 'exports are per person');
+
       await a.remove(id);
       assert.equal(await b.read(id), null);
       assert.deepEqual((await b.versions(id)).versions, [], 'versions go with the project');
+      assert.equal(await exportsB.read((newer.record as { exportId: string }).exportId), null, 'exports go with the project');
     } finally {
       await pool.query('DELETE FROM workspaces WHERE id=$1', [owner.workspaceId]);
       await pool.query('DELETE FROM users WHERE id = ANY($1)', [[owner.userId, other.userId]]);

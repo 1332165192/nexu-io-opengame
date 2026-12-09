@@ -267,8 +267,8 @@ export async function createCloudBridge(
   ]);
   const designStores = shelf && options.designs && options.designPreviewBase
     ? { records: options.designs, previewBase: options.designPreviewBase, ...await Promise.all([
-        import('../design-projects.ts'), import('./cloud/shelf/design-files.ts'),
-      ]).then(([projects, files]) => ({ projects, files })) }
+        import('../design-projects.ts'), import('./cloud/shelf/design-files.ts'), import('./cloud/shelf/design-exports.ts'),
+      ]).then(([projects, files, exports]) => ({ projects, files, exports })) }
     : undefined;
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
@@ -317,10 +317,19 @@ export async function createCloudBridge(
         if (options.games) projects.setGameStore(options.games.forOwner(owner));
         if (options.trailers) projects.setTrailerStore(options.trailers.forOwner(owner));
         if (designStores) {
+          const library = options.library;
           designStores.projects.designProjectsFor(store.directory).setStores({
             records: designStores.records.forOwner(owner),
             files: designStores.files.shelfDesignFiles({ client: shelf, ownerKey: key }),
+            exports: designStores.exports.shelfDesignExports({
+              client: shelf, ownerKey: key, index: designStores.records.exportsForOwner(owner),
+            }),
             previewBase: projectId => designStores.previewBase(owner, projectId),
+            // A library asset placed in a design is read from the person's library in Shelf.
+            readAsset: library ? designStores.files.shelfDesignAssets({
+              client: shelf, versionFile: (assetId, versionId) => library.versionFile(owner.workspaceId, assetId, versionId),
+            }) : undefined,
+            local: false,
           });
         }
       } else if (runtimeEnv.with(env).get('prismEnv')) {

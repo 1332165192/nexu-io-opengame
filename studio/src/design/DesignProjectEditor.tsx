@@ -32,6 +32,7 @@ import {
   type DesignCodeSelection,
 } from './designSuperAgentBridge';
 import { buildBridgeSrcDoc, looksLikeDeck, parseDeckSlides, parseSpeakerNotes, type PickedElement } from './previewBridge';
+import { ScaledPreviewThumb } from './ScaledPreviewThumb';
 import { useDesignProject } from './useDesignProject';
 import './design.css';
 
@@ -172,22 +173,42 @@ export function overlayLocalPoint(el: Pick<HTMLElement, 'getBoundingClientRect' 
   };
 }
 
+/**
+ * Where the cloud shows a comment's page live, since it renders no snapshot images (OPEND-6489). Only the page as it
+ * first loads can be shown: a comment on a later slide or inside a scrolled container shows its outline instead.
+ */
+function commentPreviewPage(
+  project: Pick<DesignProjectDetail, 'id' | 'previewBase'>,
+  anchor: DesignCommentAnchor,
+): string | undefined {
+  if (!project.previewBase) return undefined;
+  if ((anchor.slideIndex ?? 0) > 0 || anchor.scroll?.containers?.length || (anchor.scroll?.x ?? 0) > 0) return undefined;
+  const scrollY = Math.max(0, Math.round(anchor.scroll?.y ?? 0));
+  return `${designPreviewHref(project, anchor.filePath)}?thumb=1${scrollY ? `&scrollY=${scrollY}` : ''}`;
+}
+
 function AnnotationVisualPreview({
   region,
   annotation,
   viewport,
   imageUrl,
+  page,
   onImageLoaded,
 }: {
   region?: DesignCommentAnchor['region'];
   annotation?: ReviewAnnotation;
   viewport?: { width: number; height: number };
   imageUrl?: string;
+  /**
+   * The annotated page itself, where no snapshot image can be rendered (the cloud, OPEND-6489): it loads at the
+   * comment's viewport as a still thumbnail, scrolled to where the comment was made.
+   */
+  page?: string;
   onImageLoaded?: () => void;
 }) {
   const { t } = useI18n();
   const [imageStatus, setImageStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
-  if (annotation && !imageUrl) {
+  if (annotation && !imageUrl && !page) {
     const b = annotationBounds(annotation);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -222,7 +243,7 @@ function AnnotationVisualPreview({
   const overlay = annotation
     ? <ReviewAnnotationGraphic annotation={{ ...annotation, width: viewportWidth, height: viewportHeight }} />
     : <rect className="om-design-annotation-selection" x={x} y={y} width={width} height={height} vectorEffect="non-scaling-stroke" />;
-  if (!imageUrl || imageStatus === 'unavailable') {
+  if ((!imageUrl && !page) || imageStatus === 'unavailable') {
     return (
       <div className="om-design-annotation-fallback">
         <svg className="om-design-annotation-map" aria-hidden="true" viewBox={`0 0 ${viewportWidth} ${viewportHeight}`}>
@@ -241,6 +262,24 @@ function AnnotationVisualPreview({
     - Math.max(0, previewWidth - viewportWidth) / 2;
   const top = Math.min(Math.max(0, y + (height - previewHeight) / 2), Math.max(0, viewportHeight - previewHeight))
     - Math.max(0, previewHeight - viewportHeight) / 2;
+  const selection = (
+    <svg className="om-design-annotation-snapshot-overlay" aria-hidden="true" viewBox={`${left} ${top} ${previewWidth} ${previewHeight}`} preserveAspectRatio="none">
+      {overlay}
+    </svg>
+  );
+  if (page) {
+    return (
+      <ScaledPreviewThumb
+        src={page}
+        title=""
+        className="om-design-card-thumb om-design-annotation-live"
+        playOnHover={false}
+        viewport={{ width: viewportWidth, height: viewportHeight }}
+        crop={{ x: left, y: top, width: previewWidth }}
+        overlay={selection}
+      />
+    );
+  }
   return (
     <div className="om-design-annotation-thumb om-design-annotation-snapshot">
       {imageStatus === 'loading' && <Skeleton className="om-design-thumb-skeleton" />}
@@ -263,11 +302,7 @@ function AnnotationVisualPreview({
         }}
         onError={() => setImageStatus('unavailable')}
       />
-      {imageStatus === 'loaded' && (
-        <svg className="om-design-annotation-snapshot-overlay" aria-hidden="true" viewBox={`${left} ${top} ${previewWidth} ${previewHeight}`} preserveAspectRatio="none">
-          {overlay}
-        </svg>
-      )}
+      {imageStatus === 'loaded' && selection}
     </div>
   );
 }
@@ -1355,9 +1390,14 @@ export function DesignProjectEditor({
       <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('open-design')}>{t('Open Design project (.zip)')}</Button>
       <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('zip')}>{t('Source archive (.zip)')}</Button>
       <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('html')}>{t('Standalone HTML (.html)')}</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('pdf')}>{t('PDF document (.pdf)')}</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('png')}>{t('PNG screenshot (.png)')}</Button>
-      {isDeck && <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('pptx')}>{t('PowerPoint deck (.pptx)')}</Button>}
+      {/* PDF, PNG and PPTX render in a headless browser, which the cloud API does not have (OPEND-6489). */}
+      {!project?.previewBase && (
+        <>
+          <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('pdf')}>{t('PDF document (.pdf)')}</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('png')}>{t('PNG screenshot (.png)')}</Button>
+          {isDeck && <Button type="button" size="sm" variant="ghost" onClick={() => void handleExport('pptx')}>{t('PowerPoint deck (.pptx)')}</Button>}
+        </>
+      )}
     </>
   );
 
@@ -1952,7 +1992,8 @@ export function DesignProjectEditor({
                           region={targetBox}
                           annotation={annotation}
                           viewport={viewport}
-                          imageUrl={targetBox || annotation ? designRoutes.commentPreview(project.id, comment.id) : undefined}
+                          imageUrl={(targetBox || annotation) && !project.previewBase ? designRoutes.commentPreview(project.id, comment.id) : undefined}
+                          page={(targetBox || annotation) ? commentPreviewPage(project, comment.anchor) : undefined}
                           onImageLoaded={legacyDeckComment ? () => void resolveCommentSlide(comment.id) : undefined}
                         />
                         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>{comment.text}</p>
