@@ -135,7 +135,6 @@ import {
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
-import type { CloudGameCreateCall, CloudGameToolCall } from '../../gateway/cloud/game-tools.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
@@ -246,6 +245,11 @@ import {
   type McpSessionStore,
 } from '../mcp/index.ts';
 import { createAccountRoutes } from '../routes/account.ts';
+/** The cloud game calls of a Pilot turn, as the MCP dispatcher makes them; kept here so the strict cloud type check
+ * does not follow the bridge into `gateway/`. */
+type PilotGamesPort = NonNullable<McpDomainPorts['pilotGames']>;
+type CloudGameToolCall = Parameters<PilotGamesPort['callGameTool']>[1];
+type CloudGameCreateCall = Parameters<PilotGamesPort['createGame']>[1];
 import { createArchivesRouter } from '../routes/archives.ts';
 import { createAssetRoutes } from '../routes/assets.ts';
 import { createCatalogRoutes } from '../routes/catalog.ts';
