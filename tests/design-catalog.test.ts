@@ -185,6 +185,9 @@ test('design catalog bilingual & Chinese style search resolves PM/designer aesth
     { query: '黑金商务路演', expectedTopIds: ['ppt-keynote', 'digits-fintech-swiss-template', 'after-hours-editorial-template', 'editorial-burgundy-principles-template'], scenario: 'deck' },
     { query: '玻璃擬態', expectedTopIds: ['frame-macos-notification', 'soft-skill', 'taste-skill'] },
     { query: '新粗野主義', expectedTopIds: ['brutalist-skill'] },
+    { query: '酸性', expectedTopIds: ['frame-liquid-bg-hero', 'vfx-text-cursor', 'frame-glitch-title'] },
+    { query: '粗野', expectedTopIds: ['brutalist-skill', 'swiss-creative-mode-template'] },
+    { query: '赛博', expectedTopIds: ['frame-glitch-title', 'brutalist-skill', 'vfx-text-cursor'] },
   ];
 
   for (const { query, expectedTopIds, scenario } of skillCases) {
@@ -210,6 +213,28 @@ test('design catalog bilingual & Chinese style search resolves PM/designer aesth
   assert(catalog.templates({ q: '孟菲斯', limit: 3 }).items.some(item => item.id === 'hps-memphis-pop'));
   assert(catalog.templates({ q: '酸性设计', limit: 3 }).items.some(item => item.id === 'hps-y2k-chrome' || item.id === 'webgl-holographic-foil'));
   assert(catalog.templates({ q: '黑金商务路演', limit: 3 }).items.some(item => item.id === 'huashu-keynote-black' || item.id === 'huashu-golden-circle'));
+
+  // Short aesthetic stems must resolve their movement cleanly across templates and systems
+  assert.equal(catalog.systems({ q: '粗野' })[0]?.id, 'brutalism');
+  assert(catalog.templates({ q: '酸性', limit: 3 }).items.some(item => item.id === 'hps-y2k-chrome' || item.id === 'webgl-holographic-foil'));
+  assert(catalog.systems({ q: '赛博' }).slice(0, 3).some(item => item.id === 'neon' || item.id === 'hud'));
+
+  // Generic deliverable or category nouns must never hijack into a single narrow aesthetic movement
+  const designTemplates = catalog.templates({ q: '设计', limit: 50 }).items;
+  assert(designTemplates.length >= 6, 'generic query "设计" must match general design templates');
+  assert(designTemplates.some(item => item.id === 'critique' || item.id === 'ppt-keynote'),
+    'generic query "设计" must not collapse to acid-y2k templates');
+  assert.equal(catalog.systems({ q: '设计' }).length, catalog.systems().length,
+    'generic query "设计" must match all design systems rather than collapsing to acid-y2k');
+  assert(catalog.skills({ q: '设计' }).length >= 15, 'generic query "设计" must recall general design skills');
+  assert(catalog.templates({ q: '风格', limit: 50 }).items.some(item => item.id === 'web-prototype-taste-soft' && item.id !== 'deck-swiss-international'),
+    'generic query "风格" must not hijack into swiss-grid alone');
+  assert.equal(catalog.systems({ q: '系统' }).length, catalog.systems().length,
+    'generic query "系统" must match all design systems rather than collapsing to swiss-grid');
+  assert(catalog.templates({ q: '汇报', limit: 50 }).items.length >= 20, 'generic query "汇报" must not collapse to black-gold-exec');
+  assert(catalog.templates({ q: '卡片', limit: 50 }).items.length >= 20, 'generic query "卡片" must not collapse to xiaohongshu-social');
+  assert(catalog.skills({ q: '排版' }).length >= 15, 'generic query "排版" must recall general typography/layout entries');
+  assert(catalog.skills({ q: '视觉' }).length >= 15, 'generic query "视觉" must not collapse to acid-y2k');
 });
 
 test('library/design enforces 200 KB per-file limit and keeps attribution notices', () => {

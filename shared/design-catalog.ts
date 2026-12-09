@@ -97,7 +97,7 @@ const RAW_STYLE_CONCEPTS: readonly { id: string; terms: readonly string[] }[] = 
   {
     id: 'swiss-grid',
     terms: [
-      '瑞士国际主义', '瑞士风格', '瑞士风', '瑞士网格', '国际主义排版', '网格排版', '栅格排版', '栅格系统', '网格系统', '模块化网格',
+      '瑞士', '瑞士国际主义', '瑞士风格', '瑞士风', '瑞士网格', '国际主义排版', '网格排版', '栅格排版', '栅格系统', '网格系统', '模块化网格',
       'swiss international', 'swiss style', 'swiss grid', 'international typographic', '16-column grid', 'modular grid',
     ],
   },
@@ -108,35 +108,35 @@ const RAW_STYLE_CONCEPTS: readonly { id: string; terms: readonly string[] }[] = 
   {
     id: 'brutalist',
     terms: [
-      '新粗野主义', '粗野主义', '野兽派', '工业粗野', '原始网格', '粗线网格',
+      '粗野', '新粗野主义', '粗野主义', '野兽派', '工业粗野', '原始网格', '粗线网格',
       'brutalism', 'brutalist', 'neobrutalism', 'neo-brutalism', 'neobrutalist', 'raw grid', 'tactical telemetry',
     ],
   },
   {
     id: 'acid-y2k',
     terms: [
-      '酸性设计', '酸性视觉', '酸性美学', '酸性流体', '千禧风', 'y2k', '液态金属', '铬金属', '全息箔片', '全息镭射', '虹彩流体', '棱镜色散',
+      '酸性', '酸性设计', '酸性视觉', '酸性美学', '酸性流体', '镭射', '千禧风', 'y2k', '液态金属', '铬金属', '全息箔片', '全息镭射', '虹彩流体', '棱镜色散',
       'acid design', 'acid graphics', 'y2k chrome', 'liquid metal', 'holographic foil', 'liquid iridescence', 'chromatic rays',
     ],
   },
   {
     id: 'cyberpunk-glitch',
     terms: [
-      '赛博朋克', '赛博风', '赛博终端', '黑客终端', '故障艺术', '故障风', '霓虹网格', '扫描线',
+      '赛博', '赛博朋克', '赛博风', '赛博终端', '黑客终端', '故障艺术', '故障风', '霓虹网格', '扫描线',
       'cyberpunk', 'cyber terminal', 'glitch title', 'glitch art', 'crt terminal', 'neon grid', 'scanlines',
     ],
   },
   {
     id: 'minimal-apple',
     terms: [
-      '极简留白', '极简风', '极简主义', '苹果风', '果味', '性冷淡风', '高奢留白', '呼吸感留白',
+      '极简', '极简留白', '极简风', '极简主义', '苹果', '苹果风', '果味', '性冷淡风', '高奢留白', '呼吸感留白',
       'apple style', 'apple keynote', 'apple hig', 'luxe whitespace', 'minimalist whitespace', 'minimalist ui', 'quiet luxury',
     ],
   },
   {
     id: 'retro-editorial',
     terms: [
-      '复古报纸', '报纸排版', '报纸风', '大字报', '杂志编辑风', '杂志风', '编辑风', '期刊排版', '复古小志', '复古报刊', '羊皮纸', '纽约时报',
+      '复古报纸', '报纸排版', '报纸风', '老报纸', '大字报', '杂志编辑风', '杂志风', '编辑风', '期刊排版', '复古小志', '复古报刊', '羊皮纸', '纽约时报',
       'newspaper', 'broadside', 'magazine', 'editorial', 'retro zine', 'parchment', 'vellum', 'nyt newsroom', 'data journalism',
     ],
   },
@@ -153,7 +153,7 @@ const RAW_STYLE_CONCEPTS: readonly { id: string; terms: readonly string[] }[] = 
   },
   {
     id: 'memphis-pop',
-    terms: ['孟菲斯', '波普艺术', '波普风', '孟菲斯波普', '多巴胺撞色', '几何撞色', 'memphis', 'memphis pop', 'pop art'],
+    terms: ['孟菲斯', '波普', '波普艺术', '波普风', '孟菲斯波普', '多巴胺', '多巴胺撞色', '几何撞色', 'memphis', 'memphis pop', 'pop art'],
   },
   {
     id: 'oriental-ink',
@@ -165,13 +165,13 @@ const RAW_STYLE_CONCEPTS: readonly { id: string; terms: readonly string[] }[] = 
   {
     id: 'black-gold-exec',
     terms: [
-      '黑金商务路演', '黑金商务', '黑金风', '黑金', '暗黑路演', '高端商务路演', '高奢黑金', '投行路演', '董事会汇报',
+      '黑金商务路演', '黑金商务', '黑金风', '黑金', '暗黑路演', '高端商务路演', '高奢黑金', '投行路演',
       'black gold', 'keynote black', 'golden circle', 'ib pitch', 'luxury dark', 'executive pitch',
     ],
   },
   {
     id: 'pixel-8bit',
-    terms: ['像素风', '8位像素', '复古像素', '街机像素', '点阵抖动', '8-bit', '8bit', 'pixel art', 'retro arcade', 'dithered'],
+    terms: ['像素', '像素风', '8位像素', '复古像素', '街机像素', '点阵抖动', '8-bit', '8bit', 'pixel art', 'retro arcade', 'dithered'],
   },
   {
     id: 'bento-grid',
@@ -239,10 +239,7 @@ function detectTriggeredConcepts(clause: string): NormalizedStyleConcept[] {
   const compact = norm.replace(/\s+/g, '');
   if (!norm) return [];
   return STYLE_CONCEPTS.filter(concept =>
-    concept.terms.some(term =>
-      containsNormalizedTerm(norm, compact, term)
-      || (!term.isAscii && compact.length >= 2 && term.compact.length >= 4 && term.compact.includes(compact)),
-    ),
+    concept.terms.some(term => containsNormalizedTerm(norm, compact, term)),
   );
 }
 
@@ -252,7 +249,7 @@ type DesignCatalogSearchDoc = SearchDocumentInput & {
 
 /**
  * Rank Design Catalog items across bilingual titles, style aliases, tags, and multi-clause
- * designer queries (such as "瑞士国际主义 / 网格排版" or "国潮 / 东方水墨").
+ * designer queries (such as "Swiss International / modular grid" or "Oriental ink / Guochao").
  */
 function rankDesignCatalogItems<T>(
   items: readonly T[],
@@ -352,7 +349,7 @@ function rankDesignCatalogItems<T>(
     }
 
     if (matchedClauses > 0) {
-      // Reward items that satisfy multiple clauses of a compound style query (e.g. "极简留白 / 苹果风").
+      // Reward items that satisfy multiple clauses of a compound style query (e.g. "minimalist whitespace / Apple style").
       const multiClauseBonus = matchedClauses > 1 ? 1 + (matchedClauses - 1) * 0.25 : 1;
       scored.push({ item: entry.item, score: totalScore * multiClauseBonus, index: i });
     }
