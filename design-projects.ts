@@ -24,6 +24,12 @@ import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/pre
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
 import {
+  analyzeChangePreservation,
+  PRESERVATION_SOURCE_FILE_RE,
+  type PreservationFileSnapshot,
+  type PreservationWarning,
+} from './shared/change-preservation.ts';
+import {
   auditDesignSystem,
   extractCssCustomProperties,
   injectTokensStylesheetLink,
@@ -43,6 +49,15 @@ import {
   type DesignComment, type DesignCommentAnchor, type DesignDeployMode, type DesignEditorApp, type DesignExportFormat,
   type DesignFile, type DesignProject, type DesignProjectDetail, type DesignScenarioId, type DesignVersion,
 } from './shared/design-project.ts';
+import {
+  buildDegradedVisualReview,
+  DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
+  isChromiumDegradedError,
+  renderContactSheetWithBrowser,
+  VISUAL_CONTACT_SHEET_MAX_BYTES,
+  VISUAL_CONTACT_SHEET_MAX_WIDTH,
+  type VisualReviewGuidance,
+} from './shared/visual-verification.ts';
 
 const execFileAsync = promisify(execFile);
 const UUID_RE = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -222,6 +237,27 @@ export type DesignDeckHtmlAudit = {
   slideOverflows: Array<{ slideNumber: number; overflowX: boolean; overflowDeltaPx: number }>;
 };
 
+export type DesignVisualVerificationRecord = {
+  revision: string;
+  verifiedAt: number;
+  status: 'verified' | 'degraded';
+  ok: boolean;
+  contactSheetPath?: string;
+  reason?: string;
+};
+
+export type DesignVisualVerificationHint = {
+  status: 'verified' | 'failed' | 'unverified' | 'degraded';
+  ok?: boolean;
+  verifiedForCurrentRevision: boolean;
+  currentRevision: string;
+  lastVerifiedRevision?: string;
+  verifiedAt?: number;
+  contactSheetPath?: string;
+  reason?: string;
+  hint?: string;
+};
+
 export type DesignCheckResult = {
   projectId: string;
   ok: boolean;
@@ -238,6 +274,7 @@ export type DesignCheckResult = {
 export type DesignVerifyResult = {
   ok: boolean;
   passed: boolean;
+  visualVerification: 'verified' | 'degraded';
   projectId: string;
   scenario: DesignScenarioId;
   entry: string;
@@ -251,6 +288,7 @@ export type DesignVerifyResult = {
   maxOverflowDeltaPx: number;
   screenshots: Array<{ label: string; path: string }>;
   contactSheetPath: string;
+  contactSheetPreviewPath?: string;
   contactSheetLegend: string;
   deckHtmlAudit?: DesignDeckHtmlAudit;
   pptxAudit?: DesignPptxAudit;
@@ -594,6 +632,9 @@ export type DesignErrorCode =
 export class DesignError extends Error {
   readonly code: DesignErrorCode;
   readonly status: number;
+  visualVerification?: 'degraded';
+  visualVerificationReason?: string;
+  visualReview?: VisualReviewGuidance;
   constructor(code: DesignErrorCode, message: string, status?: number) {
     super(`${code}: ${message}`);
     this.code = code;
@@ -1696,9 +1737,19 @@ export class DesignProjects {
   async write(id: string, input: {
     requestId: string; expectedRevision: string; files?: { path: string; content: string }[]; deletes?: string[];
     summary?: string; prompt?: string; source?: 'agent' | 'manual'; entry?: string;
-  }, origin = ''): Promise<{ project: DesignProjectDetail; version: DesignVersion }> {
+  }, origin = ''): Promise<{ project: DesignProjectDetail; version: DesignVersion; preservationWarnings?: PreservationWarning[] }> {
     const pid = validateId(id);
-    return this.lock(() => this.idempotent(`write:${pid}`, input.requestId, { expectedRevision: input.expectedRevision, files: input.files, deletes: input.deletes, summary: input.summary, entry: input.entry }, async () => {
+    return this.lock(() => this.idempotent(
+      `write:${pid}`,
+      input.requestId,
+      {
+        expectedRevision: input.expectedRevision,
+        files: input.files,
+        deletes: input.deletes,
+        summary: input.summary,
+        entry: input.entry,
+      },
+      async () => {
       const catalog = await this.readCatalog();
       const stored = catalog.projects.find(p => p.id === pid && !p.trashedAt);
       if (!stored) throw new DesignError('NOT_FOUND', `Design project ${pid} not found`);
@@ -1742,6 +1793,45 @@ export class DesignProjects {
         throw new DesignError('INVALID_ARGUMENT', 'Write would remove project entry without leaving a valid HTML entry file');
       }
 
+      // Non-blocking write-time semantic preservation check on follow-up edits BEFORE writing.
+      let preservationWarnings: PreservationWarning[] = [];
+      if (currentFiles.length > 0) {
+        const vf = await this.readVersionFile(pid);
+        const isInitialBlankStarter =
+          stored.source === 'blank'
+          && vf.versions.length <= 1
+          && vf.versions.every(v => v.source === 'create');
+        if (!isInitialBlankStarter) {
+          const isPreservationCandidate = (relPath: string): boolean => {
+            const lower = relPath.toLowerCase();
+            return PRESERVATION_SOURCE_FILE_RE.test(lower) && !lower.startsWith('vendor/');
+          };
+          const beforeMap = new Map<string, string>();
+          for (const file of currentFiles) {
+            if (!isPreservationCandidate(file.path) || file.size > 512 * 1024) continue;
+            const raw = await readFile(path.join(dir, file.path), 'utf8').catch(() => null);
+            if (raw !== null) beforeMap.set(file.path, raw);
+          }
+          if (beforeMap.size > 0) {
+            const afterMap = new Map(beforeMap);
+            for (const rel of cleanDeletes) {
+              afterMap.delete(rel);
+            }
+            for (const item of prepared) {
+              if (!isPreservationCandidate(item.path)) continue;
+              afterMap.set(item.path, item.bytes.toString('utf8'));
+            }
+            const toSnapshots = (map: Map<string, string>): PreservationFileSnapshot[] =>
+              [...map.entries()].map(([p, content]) => ({ path: p, content }));
+            preservationWarnings = analyzeChangePreservation({
+              studio: 'design',
+              beforeFiles: toSnapshots(beforeMap),
+              afterFiles: toSnapshots(afterMap),
+            }).warnings;
+          }
+        }
+      }
+
       for (const item of prepared) {
         const full = path.join(dir, item.path);
         await mkdir(path.dirname(full), { recursive: true });
@@ -1766,7 +1856,11 @@ export class DesignProjects {
         prompt: input.prompt ?? null,
         entry: stored.entry,
       });
-      return { project: await this.hydrate(stored, origin), version };
+      return {
+        project: await this.hydrate(stored, origin),
+        version,
+        ...(preservationWarnings.length > 0 ? { preservationWarnings } : {}),
+      };
     }));
   }
 
@@ -2686,6 +2780,62 @@ export class DesignProjects {
     }
   }
 
+  private lastVerifyPath(projectId: string): string {
+    return path.join(this.diagnosticsDir, validateId(projectId), 'last-verify.json');
+  }
+
+  private async recordVisualVerification(projectId: string, record: DesignVisualVerificationRecord): Promise<void> {
+    const file = this.lastVerifyPath(projectId);
+    await mkdir(path.dirname(file), { recursive: true });
+    await atomicJson(file, record);
+  }
+
+  /** Non-blocking visual verification status for the current revision of a Design project. */
+  async getVisualVerificationStatus(projectId: string, currentRevision?: string): Promise<DesignVisualVerificationHint> {
+    const pid = validateId(projectId);
+    const revision = currentRevision ?? (await this.get(pid)).revision;
+    const record = await jsonFile<DesignVisualVerificationRecord | null>(this.lastVerifyPath(pid), null);
+    if (!record || record.revision !== revision) {
+      return {
+        status: 'unverified',
+        verifiedForCurrentRevision: false,
+        currentRevision: revision,
+        ...(record?.revision ? { lastVerifiedRevision: record.revision } : {}),
+        hint: `Current revision has not run visual verification yet. Run opendesign_verify(studio="design", projectId="${pid}", verifier="verify") to capture and inspect rendered screenshots before finalizing.`,
+      };
+    }
+    if (record.status === 'degraded') {
+      return {
+        status: 'degraded',
+        ok: false,
+        verifiedForCurrentRevision: false,
+        currentRevision: revision,
+        verifiedAt: record.verifiedAt,
+        ...(record.reason ? { reason: record.reason } : {}),
+        hint: DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
+      };
+    }
+    if (record.ok === false) {
+      return {
+        status: 'failed',
+        ok: false,
+        verifiedForCurrentRevision: false,
+        currentRevision: revision,
+        verifiedAt: record.verifiedAt,
+        ...(record.contactSheetPath ? { contactSheetPath: record.contactSheetPath } : {}),
+        hint: `Visual verification for the current revision reported issues (ok=false). Fix the issues and re-run opendesign_verify(studio="design", projectId="${pid}", verifier="verify").`,
+      };
+    }
+    return {
+      status: 'verified',
+      ok: true,
+      verifiedForCurrentRevision: true,
+      currentRevision: revision,
+      verifiedAt: record.verifiedAt,
+      ...(record.contactSheetPath ? { contactSheetPath: record.contactSheetPath } : {}),
+    };
+  }
+
   private async pruneProjectDiagnostics(projectId: string): Promise<void> {
     const root = path.join(this.diagnosticsDir, projectId);
     let entries;
@@ -2768,8 +2918,10 @@ export class DesignProjects {
       steps?: DesignVerifyStep[];
       checkExportedPptx?: boolean;
       exportId?: string;
+      persistVerification?: boolean;
     } = {},
   ): Promise<DesignVerifyResult> {
+    const persistVerification = input.persistVerification !== false;
     const pid = validateId(id);
     const { stored, files, entry: snapshotEntry } = await this.snapshotMap(pid);
     const fileManifest = [...files.entries()].map(([p, b]) => ({ path: p, size: b.length, sha256: sha256(b) }));
@@ -2895,6 +3047,7 @@ export class DesignProjects {
     const stepResults: DesignVerifyStepResult[] = [];
     const screenshots: Array<{ label: string; path: string }> = [];
     const contactTiles: Array<{ label: string; png: Buffer; badge: string; failed: boolean }> = [];
+    let contactSheetPreviewPath: string | undefined;
     let deckHtmlAudit: DesignDeckHtmlAudit | undefined;
 
     await this.withSnapshotServer(files, async baseUrl => {
@@ -2910,7 +3063,35 @@ export class DesignProjects {
         if (blockedExternalSamples.length < MAX_BLOCKED_EXTERNAL_RESOURCES) blockedExternalSamples.push(formatted);
       };
 
-      const browser = await this.launchHeadless('export', { allowedOrigin: baseUrl });
+      let browser: Browser;
+      try {
+        browser = await this.launchHeadless('export', { allowedOrigin: baseUrl });
+      } catch (error) {
+        if (isChromiumDegradedError(error) || (error instanceof DesignError && error.code === 'UNSUPPORTED')) {
+          const rawMessage = error instanceof Error ? error.message : String(error);
+          const cleanMessage = rawMessage.replace(/^UNSUPPORTED:\s*/, '');
+          const reason = cleanMessage.slice(0, 400);
+          if (persistVerification) {
+            await this.recordVisualVerification(pid, {
+              revision,
+              verifiedAt: Date.now(),
+              status: 'degraded',
+              ok: false,
+              reason,
+            }).catch(() => {});
+          }
+          const degraded = new DesignError(
+            'UNSUPPORTED',
+            `${cleanMessage} [visualVerification=degraded] ${DEGRADED_VISUAL_VERIFICATION_INSTRUCTION}`,
+            error instanceof DesignError ? error.status : 503,
+          );
+          degraded.visualVerification = 'degraded';
+          degraded.visualVerificationReason = reason;
+          degraded.visualReview = buildDegradedVisualReview(reason);
+          throw degraded;
+        }
+        throw error;
+      }
       try {
         const snapshotHost = new URL(baseUrl).host;
         const context = await browser.createBrowserContext({
@@ -3288,35 +3469,60 @@ export class DesignProjects {
             });
           }
 
-          // Build a downscaled labeled contact sheet PNG inside the isolated browser (no external binaries).
+          // Build a downscaled labeled contact sheet PNG (<= 1024px wide) plus bounded JPEG preview inside the isolated browser (no external binaries).
           const contactSheetPath = path.join(diagDir, 'contact-sheet.png');
+          const jpegPreviewCandidate = path.join(diagDir, 'contact-sheet.jpg');
           const cols = contactTiles.length <= 1 ? 1 : contactTiles.length <= 4 ? 2 : 3;
-          const tileWidth = cols === 1 ? 960 : cols === 2 ? 560 : 400;
-          const tileHeight = cols === 1 ? 600 : cols === 2 ? 360 : 260;
-          const sheet = buildContactSheetHtml(
+          const tileWidth = cols === 1 ? 960 : cols === 2 ? 488 : 320;
+          const tileHeight = cols === 1 ? 600 : cols === 2 ? 312 : 210;
+          const renderedSheet = await renderContactSheetWithBrowser(
+            browser,
             contactTiles.map(tile => ({
               label: tile.label,
               dataUri: `data:image/png;base64,${tile.png.toString('base64')}`,
               badge: tile.badge,
               failed: tile.failed,
             })),
-            cols,
-            tileWidth,
-            tileHeight,
+            contactSheetPath,
+            {
+              cols,
+              tileWidth,
+              tileHeight,
+              maxWidth: VISUAL_CONTACT_SHEET_MAX_WIDTH,
+              maxBytes: VISUAL_CONTACT_SHEET_MAX_BYTES,
+              alsoWriteJpegPath: jpegPreviewCandidate,
+            },
           );
-          const sheetPage = await context.newPage();
-          try {
-            await sheetPage.setViewport({ width: sheet.width, height: sheet.height, deviceScaleFactor: 1 });
-            await sheetPage.setRequestInterception(true);
-            sheetPage.on('request', req => {
-              const u = req.url();
-              const okUrl = u === 'about:blank' || u.startsWith('data:image/png;');
-              void (okUrl ? req.continue() : req.abort('blockedbyclient')).catch(() => {});
-            });
-            await sheetPage.setContent(sheet.html, { waitUntil: 'load' });
-            await sheetPage.screenshot({ path: contactSheetPath, type: 'png' });
-          } finally {
-            await sheetPage.close().catch(() => {});
+          if (renderedSheet) {
+            if (renderedSheet.jpegPath) {
+              contactSheetPreviewPath = renderedSheet.jpegPath;
+            }
+          } else {
+            const sheet = buildContactSheetHtml(
+              contactTiles.map(tile => ({
+                label: tile.label,
+                dataUri: `data:image/png;base64,${tile.png.toString('base64')}`,
+                badge: tile.badge,
+                failed: tile.failed,
+              })),
+              cols,
+              tileWidth,
+              tileHeight,
+            );
+            const sheetPage = await context.newPage();
+            try {
+              await sheetPage.setViewport({ width: sheet.width, height: sheet.height, deviceScaleFactor: 1 });
+              await sheetPage.setRequestInterception(true);
+              sheetPage.on('request', req => {
+                const u = req.url();
+                const okUrl = u === 'about:blank' || u.startsWith('data:image/png;');
+                void (okUrl ? req.continue() : req.abort('blockedbyclient')).catch(() => {});
+              });
+              await sheetPage.setContent(sheet.html, { waitUntil: 'load' });
+              await sheetPage.screenshot({ path: contactSheetPath, type: 'png' });
+            } finally {
+              await sheetPage.close().catch(() => {});
+            }
           }
         } finally {
           await context.close().catch(() => {});
@@ -3466,9 +3672,19 @@ export class DesignProjects {
     }).join(', ');
 
     const ok = issues.length === 0;
+    if (persistVerification) {
+      await this.recordVisualVerification(pid, {
+        revision,
+        verifiedAt: Date.now(),
+        status: 'verified',
+        ok,
+        contactSheetPath,
+      }).catch(() => {});
+    }
     return {
       ok,
       passed: ok,
+      visualVerification: 'verified',
       projectId: pid,
       scenario: stored.scenario,
       entry,
@@ -3482,6 +3698,7 @@ export class DesignProjects {
       maxOverflowDeltaPx,
       screenshots,
       contactSheetPath,
+      ...(contactSheetPreviewPath ? { contactSheetPreviewPath } : {}),
       contactSheetLegend,
       ...(deckHtmlAudit ? { deckHtmlAudit } : {}),
       ...(pptxAudit ? { pptxAudit } : {}),
@@ -4120,6 +4337,7 @@ export async function dispatchDesignTool(
   origin: string,
   resolveAsset?: DesignAssetResolver,
   deployServiceOverride?: DesignDeployService,
+  options?: { persistVerification?: boolean },
 ): Promise<unknown> {
   const service = designProjectsFor(dataDirectory);
   const catalog = designCatalog();
@@ -4201,10 +4419,12 @@ export async function dispatchDesignTool(
       case 'open': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const project = await service.get(args.projectId, origin);
+        const visualVerification = await service.getVisualVerificationStatus(project.id, project.revision);
         return {
           projectId: project.id, title: project.title, scenario: project.scenario,
           revision: project.revision, versionId: project.versionId, versionLabel: project.versionLabel,
           previewUrl: project.previewUrl, editorUrl: project.editorUrl, openComments: project.openComments,
+          visualVerification,
         };
       }
       case 'open_in': {
@@ -4416,6 +4636,7 @@ export async function dispatchDesignTool(
       steps: args.steps,
       checkExportedPptx: args.checkExportedPptx,
       exportId: args.exportId,
+      ...(options?.persistVerification !== undefined ? { persistVerification: options.persistVerification } : {}),
     });
   }
 

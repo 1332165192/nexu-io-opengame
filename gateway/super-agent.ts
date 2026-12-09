@@ -18,6 +18,12 @@ import { designProjectsFor } from '../design-projects.ts';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import type { Phase1Service } from '../phase1.ts';
 import { assetMediaUrl, assetReadToolResult, assetVersion, type AssetReadResult, type AssetVersion, type LibraryAsset } from '../shared/asset-library.ts';
+import {
+  buildVisualVerifyToolResult,
+  DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
+  extractDegradedVisualErrorFields,
+  isVisualVerifyTool,
+} from '../shared/visual-verification.ts';
 import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
@@ -5722,7 +5728,12 @@ export class SuperAgentConversations {
         value = await this.executeToolCall(active, toolName, toolArgs, callId, runtime);
       } catch (error) {
         success = false;
-        value = { error: error instanceof Error ? error.message : 'Tool execution failed' };
+        const degradedVisual = extractDegradedVisualErrorFields(error);
+        value = {
+          error: error instanceof Error ? error.message : 'Tool execution failed',
+          ...((error as { code?: unknown })?.code ? { code: (error as { code: unknown }).code } : {}),
+          ...(degradedVisual ?? {}),
+        };
       }
       if (active.stopped || active.deleted) {
         return { success: false, storedValue: value, contentItems: [] as { type: string; text?: string; imageUrl?: string }[] };
@@ -5731,7 +5742,15 @@ export class SuperAgentConversations {
       const media = success && isAssetReadTool(toolName, toolArgs)
         ? assetReadToolResult(value as AssetReadResult)
         : undefined;
-      const storedValue = media?.structuredContent ?? value;
+      const isLocalDirectRuntime = !active.runtimeId || active.runtimeId === LOCAL_DIRECT_RUNTIME_ID;
+      const isLocalDirectCodex = active.chat.engine === 'codex' && isLocalDirectRuntime;
+      const visual = success && !media && isVisualVerifyTool(toolName, toolArgs)
+        ? await buildVisualVerifyToolResult(value, {
+            mode: isLocalDirectCodex ? 'codex_hint' : 'inline_image',
+            allowedRoots: [this.store.directory],
+          })
+        : undefined;
+      const storedValue = media?.structuredContent ?? visual?.structuredContent ?? value;
       const artifact = success
         ? await this.extractArtifactFromTool(active, toolName, toolArgs, storedValue, runtime.origin).catch(() => undefined)
         : undefined;
@@ -5773,11 +5792,9 @@ export class SuperAgentConversations {
       }, true);
 
       const readMetadata = media?.structuredContent as Omit<AssetReadResult, 'content'> | undefined;
-      const isLocalDirectRuntime = !active.runtimeId || active.runtimeId === LOCAL_DIRECT_RUNTIME_ID;
       const useCompactCodexAssetRead = Boolean(
         media
-        && active.chat.engine === 'codex'
-        && isLocalDirectRuntime
+        && isLocalDirectCodex
         && (readMetadata?.previewPath || readMetadata?.previews?.some(preview => preview.previewPath)),
       );
       const contentItems = useCompactCodexAssetRead
@@ -5790,7 +5807,9 @@ export class SuperAgentConversations {
                   ? { type: 'inputImage', imageUrl: `data:${item.mimeType};base64,${item.data}` }
                   : { type: 'inputAudio', audioUrl: `data:${item.mimeType};base64,${item.data}` },
             )
-          : [{ type: 'inputText', text: JSON.stringify(value) }];
+          : visual
+            ? visual.codexContentItems
+            : [{ type: 'inputText', text: JSON.stringify(storedValue) }];
 
       return { success, storedValue, contentItems };
     })();
@@ -6042,17 +6061,31 @@ export class SuperAgentConversations {
             const media = isAssetReadTool(toolName, toolArgs)
               ? assetReadToolResult(value as AssetReadResult)
               : undefined;
-            const storedValue = media?.structuredContent ?? value;
+            const visual = !media && isVisualVerifyTool(toolName, toolArgs)
+              ? await buildVisualVerifyToolResult(value, {
+                  mode: 'inline_image',
+                  allowedRoots: [this.store.directory],
+                })
+              : undefined;
+            const storedValue = media?.structuredContent ?? visual?.structuredContent ?? value;
             await this.extractArtifactFromTool(active, toolName, toolArgs, storedValue, runtime.origin).catch(() => undefined);
             const text = JSON.stringify(storedValue);
             return {
               isError: false,
-              content: media ? media.content : [{ type: 'text', text }],
+              content: media ? media.content : visual ? visual.mcpContent : [{ type: 'text', text }],
+              ...(visual ? { structuredContent: storedValue } : {}),
             };
           } catch (error) {
+            const degradedVisual = extractDegradedVisualErrorFields(error);
+            const errPayload = {
+              error: error instanceof Error ? error.message : 'Tool execution failed',
+              ...((error as { code?: unknown })?.code ? { code: (error as { code: unknown }).code } : {}),
+              ...(degradedVisual ?? {}),
+            };
             return {
               isError: true,
-              content: [{ type: 'text', text: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool execution failed' }) }],
+              content: [{ type: 'text', text: JSON.stringify(errPayload) }],
+              ...(degradedVisual ? { structuredContent: errPayload } : {}),
             };
           } finally {
             res.off('close', onResponseClose);
@@ -6964,9 +6997,13 @@ export class SuperAgentConversations {
         artifact.buildPhase = 'building';
       }
       const stored = await this.presentChatArtifact(active, artifact);
+      const designVisualVerification = artifact.kind === 'design-project' && typeof rawArgs.projectId === 'string' && rawArgs.projectId.trim()
+        ? await designProjectsFor(this.store.directory).getVisualVerificationStatus(rawArgs.projectId.trim(), stored.revision).catch(() => undefined)
+        : undefined;
       return {
         presented: true,
         artifact: stored,
+        ...(designVisualVerification ? { visualVerification: designVisualVerification } : {}),
         ...(gameValidationFailed ? { validationPassed: false, diagnostics: gameValidationFailed.diagnostics } : {}),
       };
     }
@@ -7025,6 +7062,7 @@ export class SuperAgentConversations {
           }
           const stored = await this.presentChatArtifact(active, artifact);
           const game = await games.detail(projectId).catch(() => current);
+          const visualState = await games.getVisualVerification(projectId).catch(() => null);
           return {
             presented: true,
             studio: 'game',
@@ -7032,6 +7070,13 @@ export class SuperAgentConversations {
             ...(game ? { game } : {}),
             previewUrl: `${runtime.origin}/studios/game?game=${encodeURIComponent(projectId)}`,
             artifact: stored,
+            ...(visualState?.status === 'degraded'
+              ? {
+                  visualVerification: 'degraded' as const,
+                  ...(visualState.reason ? { visualVerificationReason: visualState.reason } : {}),
+                  visualVerificationHint: DEGRADED_VISUAL_VERIFICATION_INSTRUCTION,
+                }
+              : {}),
             ...(gameValidationFailed ? { validationPassed: false, diagnostics: gameValidationFailed.diagnostics } : {}),
           };
         }
@@ -7039,12 +7084,16 @@ export class SuperAgentConversations {
           const projectId = normalizedPresentArgs.projectId.trim();
           const artifact = await this.resolvePresentedArtifact({ kind: 'design-project', projectId });
           const stored = await this.presentChatArtifact(active, artifact);
+          const visualVerification = await designProjectsFor(this.store.directory)
+            .getVisualVerificationStatus(projectId, stored.revision)
+            .catch(() => undefined);
           return {
             presented: true,
             studio: 'design',
             projectId,
             previewUrl: stored.url,
             artifact: stored,
+            ...(visualVerification ? { visualVerification } : {}),
           };
         }
         if ((normalizedPresentArgs.studio === 'motion' || !normalizedPresentArgs.studio) && (normalizedPresentArgs.projectId || normalizedPresentArgs.sessionId)) {
