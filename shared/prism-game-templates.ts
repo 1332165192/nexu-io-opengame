@@ -310,13 +310,28 @@ export async function activePrismGameIds(release: PrismGameRelease, root: string
 }
 
 const restoring = new Map<string, Promise<void>>();
+// Pins that cannot be restored are rechecked after a short pause, not on every gallery request.
+const unavailablePins = new Map<string, number>();
+const unavailablePinMs = 60_000;
+const unavailablePinLimit = 1000;
+
+function markUnavailable(key: string) {
+  const now = Date.now();
+  if (unavailablePins.size >= unavailablePinLimit) {
+    for (const [pin, until] of unavailablePins) if (until <= now) unavailablePins.delete(pin);
+    if (unavailablePins.size >= unavailablePinLimit) unavailablePins.clear();
+  }
+  unavailablePins.set(key, now + unavailablePinMs);
+}
 
 /**
  * Restore a pinned publication that this replica never listed, such as a pin served by a
- * peer before the channel moved on. A pin unknown to the index or replaced at its version
- * address stays unavailable; index and Prism failures propagate as temporary errors.
+ * peer before the channel moved on. Only card rows are written; withPinnedPrismGame prepares
+ * the requested game on demand, as it does for the current release. A pin unknown to the
+ * index, removed from Prism or replaced at its version address stays unavailable; index and
+ * Prism failures propagate as temporary errors.
  */
-async function restorePublication(environment: string, root: string, publicationId: string, cardsOnly: boolean) {
+async function restorePublication(environment: string, root: string, publicationId: string) {
   const index = publicationIndex;
   if (!index) return;
   const listed = path.join(root, environment, publicationId, 'listed-games.json');
@@ -324,21 +339,25 @@ async function restorePublication(environment: string, root: string, publication
     if (error.code !== 'ENOENT') throw error;
     return false;
   });
-  if (await committed()) return;
-  const key = listed + (cardsOnly ? ':cards' : ':files');
-  let pending = restoring.get(key);
+  if (await committed() || (unavailablePins.get(listed) ?? 0) > Date.now()) return;
+  let pending = restoring.get(listed);
   if (!pending) {
     pending = (async () => {
       const mainUrl = await index.lookup(environment, publicationId);
-      if (!mainUrl) return;
+      if (!mainUrl) return markUnavailable(listed);
       const channel = new URL('.', prismCatalogUrl(environment, resourceId));
-      const publication = parsePublication(await download(versionMainUrl(channel, mainUrl).href, 16 * 1024 * 1024, catalogTimeoutMs), environment);
-      if (publication.pub.publicationId !== publicationId) return;
+      const response = await fetch(versionMainUrl(channel, mainUrl).href, { redirect: 'error', signal: AbortSignal.timeout(catalogTimeoutMs) });
+      if (response.status === 404 || response.status === 410) {
+        await response.body?.cancel();
+        return markUnavailable(listed);
+      }
+      const publication = parsePublication(await boundedMediaBody(response, 16 * 1024 * 1024), environment);
+      if (publication.pub.publicationId !== publicationId) return markUnavailable(listed);
       await withProcessLock(path.join(root, '.sync.lock'), async () => {
-        if (!await committed()) await materializePublication(root, publication, { cardsOnly, pinned: true });
+        if (!await committed()) await materializePublication(root, publication, { cardsOnly: true, pinned: true });
       }, 10 * 60_000);
-    })().finally(() => restoring.delete(key));
-    restoring.set(key, pending);
+    })().finally(() => restoring.delete(listed));
+    restoring.set(listed, pending);
   }
   await pending;
 }
@@ -355,7 +374,7 @@ async function withListedGame<T>(environment: string, root: string, id: string, 
   if (committed) void getPrismGameRelease(environment, root, cardsOnly).catch(() => {});
   else {
     await readRelease(environment, root, publicationId, cardsOnly);
-    await restorePublication(environment, root, publicationId, Boolean(cardsOnly));
+    await restorePublication(environment, root, publicationId);
   }
   if ((await lstat(root)).isSymbolicLink()) return;
   const releases = path.join(await realpath(root), environment);
@@ -461,7 +480,8 @@ async function syncPublication(environment: string, root: string, previous?: Syn
     assert(matchesPrismPublication(manifest, environment, resourceId) && publicationIdPattern.test(manifest.publicationId), 'Invalid game manifest');
     const versionUrl = versionMainUrl(channel, manifest.mainUrl);
     // Peers may receive pins for this publication after the channel moves on.
-    void publicationIndex?.remember(environment, manifest.publicationId, versionUrl.href).catch(() => {});
+    void publicationIndex?.remember(environment, manifest.publicationId, versionUrl.href)
+      .catch(error => console.warn('Prism publication index:', (error as Error).message));
     if (previous && previous.publicationId === manifest.publicationId && Boolean(previous.cards) === cardsOnly && !needsCatalogRetry(previous)) return previous;
     const saved = await readFile(snapshot).catch(error => {
       if (error.code !== 'ENOENT') throw error;

@@ -9,7 +9,7 @@ import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
 import { prismCatalogUrl, prismPublicOrigin } from '../shared/prism-publication.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
-import { getPrismGameRelease, setPrismPublicationIndex, syncPrismGameTemplates, withPinnedPrismGame } from '../shared/prism-game-templates.ts';
+import { getPrismGameRelease, prismGameCover, setPrismPublicationIndex, syncPrismGameTemplates, withPinnedPrismGame } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { Phase1Service } from '../phase1.ts';
@@ -1008,32 +1008,45 @@ test('a replica restores a publication pinned by a peer from the shared version 
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
   const channel = new URL('.', prismCatalogUrl('dev', resourceId));
   const publicationId = (version: number) => `00000000-0000-4000-8000-00000000010${version}`;
-  const archives = new Map([1, 2, 3].map(v => [v, zip([
-    { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', genre: 'racing', status: 'published' })) },
-    { name: 'index.html', data: Buffer.from(`<title>${v}</title>`) },
-  ])]));
-  // Prism keeps serving every version file; only the channel manifest moves.
-  const versions = new Map<string, { publication: number; visible: boolean }>([
-    ['v1', { publication: 1, visible: true }], ['v2', { publication: 2, visible: true }], ['v3', { publication: 3, visible: false }],
+  const archive = (id: string, v: number) => zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify({ id, genre: 'racing', cover: 'assets/cover.png', status: 'published' })) },
+    { name: 'index.html', data: Buffer.from(`<title>${id} ${v}</title>`) },
+    { name: 'assets/cover.png', data: Buffer.from('archived cover') },
   ]);
-  let current = 'v1';
+  const archives = new Map<string, Buffer>();
+  for (const v of [1, 2, 3]) for (const id of ['demo', 'other']) archives.set(`${id}:${v}`, archive(id, v));
+  const cover = (v: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, v]);
+  const coverUrl = (v: number) => 'https://r.open-design.ai/files/' + mediaDigest(cover(v));
+  // Prism keeps serving each version file at its address; only the channel manifest moves.
+  const versions = new Map<string, { publication: number; games: Record<string, boolean> }>([
+    ['0.1', { publication: 1, games: { demo: true, other: true } }],
+    ['0.2', { publication: 2, games: { demo: true } }],
+    ['0.3', { publication: 3, games: { demo: false } }],
+  ]);
+  const mainPath = (version: string) => `${channel.pathname}versions/${version}/main.json`;
+  let current = '0.1';
   const downloads: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === new URL('manifest.json', channel).href) {
       const id = publicationId(versions.get(current)!.publication);
-      return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: id, mainUrl: `versions/${current}/main.json` });
+      return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: id, mainUrl: mainPath(current) });
     }
-    const version = /\/versions\/(v\d)\/main\.json$/.exec(url)?.[1];
+    downloads.push(url);
+    const version = [...versions.keys()].find(v => url === new URL(mainPath(v), channel).href);
+    if (version === 'gone') return new Response('missing', { status: 404 });
     if (version) {
-      downloads.push(version);
-      const { publication, visible } = versions.get(version)!;
-      const source = origin + '/files/' + mediaDigest(archives.get(publication)!);
+      const { publication, games } = versions.get(version)!;
       return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: publicationId(publication), defaultLocale: 'en',
-        content: { en: { pageId: 'templates.game', games: [{ id: 'demo', name: `Game ${publication}`, controls: 'Click', summary: 'Drive', source, isVisible: visible }] } } });
+        content: { en: { pageId: 'templates.game', games: Object.entries(games).map(([id, visible]) => ({
+          id, name: `${id} ${publication}`, controls: 'Click', summary: 'Drive', isVisible: visible,
+          source: origin + '/files/' + mediaDigest(archives.get(`${id}:${publication}`)!), coverImageUrl: coverUrl(publication),
+        })) } } });
     }
-    const archive = [...archives.values()].find(bytes => url === origin + '/files/' + mediaDigest(bytes));
-    assert.ok(archive, `unexpected fetch ${url}`);
-    return new Response(new Uint8Array(archive));
+    const coverVersion = [1, 2, 3].find(v => url === coverUrl(v));
+    if (coverVersion) return new Response(new Uint8Array(cover(coverVersion)));
+    const bytes = [...archives.values()].find(candidate => url === origin + '/files/' + mediaDigest(candidate));
+    if (bytes) return new Response(new Uint8Array(bytes));
+    return new Response('missing', { status: 404 });
   });
   const records = new Map<string, string>();
   let lookupError: Error | undefined;
@@ -1046,33 +1059,64 @@ test('a replica restores a publication pinned by a peer from the shared version 
   });
   t.after(() => setPrismPublicationIndex(undefined));
   const replica = (name: string) => path.join(root, name);
-  const play = (cache: string, pin: string) => withPinnedPrismGame('dev', cache, 'demo', pin, dir => readFile(path.join(dir, 'index.html'), 'utf8'), false, true);
+  const html = (dir: string) => readFile(path.join(dir, 'index.html'), 'utf8');
+  const releases = async (cache: string) => (await readdir(path.join(cache, 'dev'), { withFileTypes: true }).catch(() => []))
+    .filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name).sort();
 
   assert.equal((await getPrismGameRelease('dev', replica('a'), true)).publicationId, publicationId(1));
-  assert.equal(records.get(`dev:${publicationId(1)}`), new URL('versions/v1/main.json', channel).href);
-  current = 'v2';
+  assert.equal(records.get(`dev:${publicationId(1)}`), new URL(mainPath('0.1'), channel).href);
+  current = '0.2';
   const b = replica('b');
   assert.equal((await getPrismGameRelease('dev', b, true)).publicationId, publicationId(2));
-  downloads.length = 0;
+  const active = await readFile(path.join(b, 'dev', 'active-games.json'), 'utf8');
+  assert.deepEqual(JSON.parse(active), ['demo']);
 
-  assert.equal(await play(b, publicationId(1)), '<title>1</title>');
-  assert.deepEqual(downloads, ['v1']);
-  assert.equal(await play(b, publicationId(1)), '<title>1</title>');
-  assert.deepEqual(downloads, ['v1'], 'a restored publication is reused');
-  // The restore must not replace the replica's current catalog.
-  assert.equal(JSON.parse(await readFile(path.join(b, 'dev', 'publication.json'), 'utf8')).publicationId, publicationId(2));
-  assert.equal(await play(b, publicationId(2)), '<title>2</title>');
+  await t.test('play restores only the card rows and the requested game', async () => {
+    downloads.length = 0;
+    assert.equal(await withPinnedPrismGame('dev', b, 'demo', publicationId(1), html, false, true), '<title>demo 1</title>');
+    assert.deepEqual(downloads, [new URL(mainPath('0.1'), channel).href, origin + '/files/' + mediaDigest(archives.get('demo:1')!), coverUrl(1)]);
+    assert.equal(await withPinnedPrismGame('dev', b, 'demo', publicationId(1), html, false, true), '<title>demo 1</title>');
+    assert.equal(downloads.length, 3, 'a restored publication is reused');
+    assert.equal(await readFile(path.join(b, 'dev', 'active-games.json'), 'utf8'), active, 'the current catalog is unchanged');
+    assert.equal(await withPinnedPrismGame('dev', b, 'other', publicationId(1), html, false, true), undefined, 'a game missing from the current catalog stays withdrawn');
+    assert.equal(await withPinnedPrismGame('dev', b, 'demo', publicationId(2), html, false, true), '<title>demo 2</title>');
+  });
 
-  assert.equal(await play(replica('c'), '00000000-0000-4000-8000-000000000199'), undefined, 'an unrecorded pin stays unavailable');
-  records.set(`dev:${publicationId(9)}`, new URL('versions/v1/main.json', channel).href);
-  assert.equal(await play(replica('c'), publicationId(9)), undefined, 'a republished version address does not satisfy another pin');
+  await t.test('an Agent remix restores without card mode and keeps the cover available', async () => {
+    const c = replica('c');
+    await getPrismGameRelease('dev', c, true);
+    downloads.length = 0;
+    // GameProjects.readRemixSource omits cardsOnly and holds the copy lock.
+    assert.equal(await withPinnedPrismGame('dev', c, 'demo', publicationId(1), html, true), '<title>demo 1</title>');
+    assert.equal(downloads.filter(url => url.startsWith(origin)).length, 1, 'only the requested game archive is downloaded');
+    assert.deepEqual((await prismGameCover('dev', c, 'demo', publicationId(1)))?.data, cover(1));
+  });
 
-  lookupError = new Error('index unavailable');
-  await assert.rejects(play(replica('d'), publicationId(1)), /index unavailable/);
-  lookupError = undefined;
+  await t.test('pins that cannot be restored stay unavailable without writing a release', async () => {
+    const d = replica('d');
+    await getPrismGameRelease('dev', d, true);
+    assert.equal(await withPinnedPrismGame('dev', d, 'demo', '00000000-0000-4000-8000-000000000199', html, false, true), undefined, 'an unrecorded pin');
+    records.set(`dev:${publicationId(9)}`, new URL(mainPath('0.1'), channel).href);
+    downloads.length = 0;
+    assert.equal(await withPinnedPrismGame('dev', d, 'demo', publicationId(9), html, false, true), undefined, 'a version address now carrying another publication');
+    assert.equal(await withPinnedPrismGame('dev', d, 'demo', publicationId(9), html, false, true), undefined);
+    assert.equal(downloads.length, 1, 'an unavailable pin is not downloaded again on every request');
+    versions.set('gone', { publication: 8, games: {} });
+    records.set(`dev:${publicationId(8)}`, new URL(mainPath('gone'), channel).href);
+    assert.equal(await withPinnedPrismGame('dev', d, 'demo', publicationId(8), html, false, true), undefined, 'a version file removed from Prism');
+    assert.deepEqual(await releases(d), [publicationId(2)]);
+  });
 
-  current = 'v3';
-  assert.equal(await play(replica('e'), publicationId(1)), undefined, 'a game withdrawn from the current catalog stays withdrawn');
+  await t.test('index failures are temporary errors', async t => {
+    lookupError = new Error('index unavailable');
+    t.after(() => { lookupError = undefined; });
+    await assert.rejects(withPinnedPrismGame('dev', replica('e'), 'demo', publicationId(1), html, false, true), /index unavailable/);
+  });
+
+  await t.test('a game withdrawn from the current catalog stays withdrawn through an old pin', async () => {
+    current = '0.3';
+    assert.equal(await withPinnedPrismGame('dev', replica('f'), 'demo', publicationId(1), html, false, true), undefined);
+  });
 });
 
 test('the Redis publication index expires records and separates Prism environments', async () => {
