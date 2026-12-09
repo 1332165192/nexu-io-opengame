@@ -1,5 +1,5 @@
 import { DesignDeployPopover } from './DesignDeployPopover';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Button } from 'open-design-ui/button';
 import type { BrowserConsoleEntry } from '../../../shared/browser';
@@ -32,6 +32,7 @@ import {
   type DesignCodeSelection,
 } from './designSuperAgentBridge';
 import { buildBridgeSrcDoc, looksLikeDeck, parseDeckSlides, parseSpeakerNotes, type PickedElement } from './previewBridge';
+import { ScaledPreviewThumb } from './ScaledPreviewThumb';
 import { useDesignProject } from './useDesignProject';
 import './design.css';
 
@@ -179,26 +180,11 @@ export function overlayLocalPoint(el: Pick<HTMLElement, 'getBoundingClientRect' 
 function commentPreviewPage(
   project: Pick<DesignProjectDetail, 'id' | 'previewBase'>,
   anchor: DesignCommentAnchor,
-): { url: string; scrollY: number } | undefined {
+): string | undefined {
   if (!project.previewBase) return undefined;
   if ((anchor.slideIndex ?? 0) > 0 || anchor.scroll?.containers?.length || (anchor.scroll?.x ?? 0) > 0) return undefined;
-  return { url: designPreviewHref(project, anchor.filePath), scrollY: Math.max(0, anchor.scroll?.y ?? 0) };
-}
-
-/** The rendered width of an element, kept current as it resizes; 0 until it is measured. */
-function useMeasuredWidth(enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!enabled || !el) return;
-    const measure = () => setWidth(el.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [enabled]);
-  return { ref, width };
+  const scrollY = Math.max(0, Math.round(anchor.scroll?.y ?? 0));
+  return `${designPreviewHref(project, anchor.filePath)}?thumb=1${scrollY ? `&scrollY=${scrollY}` : ''}`;
 }
 
 function AnnotationVisualPreview({
@@ -215,14 +201,13 @@ function AnnotationVisualPreview({
   imageUrl?: string;
   /**
    * The annotated page itself, where no snapshot image can be rendered (the cloud, OPEND-6489): it loads at the
-   * comment's viewport, scrolled by `scrollY` by being that much taller and shifted up.
+   * comment's viewport as a still thumbnail, scrolled to where the comment was made.
    */
-  page?: { url: string; scrollY: number };
+  page?: string;
   onImageLoaded?: () => void;
 }) {
   const { t } = useI18n();
   const [imageStatus, setImageStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
-  const { ref: pageFrameRef, width: cardWidth } = useMeasuredWidth(Boolean(page));
   if (annotation && !imageUrl && !page) {
     const b = annotationBounds(annotation);
     return (
@@ -277,37 +262,22 @@ function AnnotationVisualPreview({
     - Math.max(0, previewWidth - viewportWidth) / 2;
   const top = Math.min(Math.max(0, y + (height - previewHeight) / 2), Math.max(0, viewportHeight - previewHeight))
     - Math.max(0, previewHeight - viewportHeight) / 2;
-  const selection = imageStatus === 'loaded' && (
+  const selection = (
     <svg className="om-design-annotation-snapshot-overlay" aria-hidden="true" viewBox={`${left} ${top} ${previewWidth} ${previewHeight}`} preserveAspectRatio="none">
       {overlay}
     </svg>
   );
   if (page) {
-    // The card shows `previewWidth` page pixels; the page is moved so the crop's corner is the card's corner.
-    const scale = cardWidth / previewWidth;
     return (
-      <div ref={pageFrameRef} className="om-design-annotation-thumb om-design-annotation-snapshot">
-        {imageStatus === 'loading' && <Skeleton className="om-design-thumb-skeleton" />}
-        {cardWidth > 0 && (
-          <iframe
-            className="om-design-annotation-snapshot-page"
-            src={page.url}
-            title=""
-            aria-hidden="true"
-            tabIndex={-1}
-            loading="lazy"
-            sandbox="allow-scripts"
-            data-loaded={imageStatus === 'loaded'}
-            style={{
-              width: viewportWidth,
-              height: viewportHeight + page.scrollY,
-              transform: `scale(${scale}) translate(${-left}px, ${-(top + page.scrollY)}px)`,
-            }}
-            onLoad={() => setImageStatus('loaded')}
-          />
-        )}
-        {selection}
-      </div>
+      <ScaledPreviewThumb
+        src={page}
+        title=""
+        className="om-design-card-thumb om-design-annotation-live"
+        playOnHover={false}
+        viewport={{ width: viewportWidth, height: viewportHeight }}
+        crop={{ x: left, y: top, width: previewWidth }}
+        overlay={selection}
+      />
     );
   }
   return (
@@ -332,7 +302,7 @@ function AnnotationVisualPreview({
         }}
         onError={() => setImageStatus('unavailable')}
       />
-      {selection}
+      {imageStatus === 'loaded' && selection}
     </div>
   );
 }
@@ -975,6 +945,10 @@ export function DesignProjectEditor({
   const projectReceivedAt = useRef(new WeakMap<DesignProjectDetail, number>());
   if (project && !projectReceivedAt.current.has(project)) projectReceivedAt.current.set(project, Date.now());
   const previewProject = framePreview.current.project ?? project;
+  // Comment cards keep their page address until the files change, so a token refresh does not reload every card.
+  const commentPreviewIdentity = project ? `${project.id}:${project.revision}` : '';
+  const commentPreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
+  if (commentPreview.current.identity !== commentPreviewIdentity) commentPreview.current = { identity: commentPreviewIdentity, project };
   const baseRawPreviewUrl = project && previewProject
     ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
     : '';
@@ -2023,7 +1997,7 @@ export function DesignProjectEditor({
                           annotation={annotation}
                           viewport={viewport}
                           imageUrl={(targetBox || annotation) && !project.previewBase ? designRoutes.commentPreview(project.id, comment.id) : undefined}
-                          page={(targetBox || annotation) ? commentPreviewPage(project, comment.anchor) : undefined}
+                          page={(targetBox || annotation) ? commentPreviewPage(commentPreview.current.project ?? project, comment.anchor) : undefined}
                           onImageLoaded={legacyDeckComment ? () => void resolveCommentSlide(comment.id) : undefined}
                         />
                         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>{comment.text}</p>

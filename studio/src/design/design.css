@@ -372,20 +372,15 @@
   max-width: none;
 }
 
-.om-design-annotation-snapshot-image[data-loaded="false"],
-.om-design-annotation-snapshot-page[data-loaded="false"] {
+.om-design-annotation-snapshot-image[data-loaded="false"] {
   opacity: 0;
 }
 
-/* A live page shown in place of a snapshot; inline styles size and move it to the crop. */
-.om-design-annotation-snapshot-page {
-  position: absolute;
-  left: 0;
-  top: 0;
-  max-width: none;
+/* A comment's page shown live as a still thumbnail, in place of a snapshot, in the cloud. */
+.om-design-card-thumb.om-design-annotation-live {
+  aspect-ratio: 16 / 9;
   border: 0;
-  transform-origin: 0 0;
-  pointer-events: none;
+  border-radius: var(--motion-radius-sm);
 }
 
 .om-design-annotation-snapshot-overlay {

@@ -812,34 +812,38 @@ describe('DesignProjectEditor', () => {
     vi.spyOn(designClient, 'readFile').mockImplementation(async (_id, file) => ({
       path: file, content: '<h1>Deck</h1>', revision: project.revision, size: 13, nextOffset: null,
     }));
-    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(320);
+    vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+    try {
+      await act(async () => {
+        root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} /></I18nProvider>);
+      });
+      const commentsTab = Array.from(container.querySelectorAll('[role="tablist"] button')).find(b => b.textContent?.includes('Comments'));
+      await act(async () => { commentsTab!.click(); await Promise.resolve(); });
+      const card = (text: string) => Array.from(container.querySelectorAll('.om-design-comment-card')).find(item => item.textContent?.includes(text))!;
 
-    await act(async () => {
-      root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} /></I18nProvider>);
-    });
-    const commentsTab = Array.from(container.querySelectorAll('[role="tablist"] button')).find(b => b.textContent?.includes('Comments'));
-    await act(async () => { commentsTab!.click(); });
-    const card = (text: string) => Array.from(container.querySelectorAll('.om-design-comment-card')).find(item => item.textContent?.includes(text))!;
+      // The page loads at the comment's viewport as a still thumbnail and scrolls itself, so `100vh` keeps its size.
+      const page = card(scrolled.text).querySelector<HTMLIFrameElement>('.om-design-annotation-live iframe')!;
+      expect(page.getAttribute('src')).toBe(`${base}pricing.html?thumb=1&scrollY=1200`);
+      expect(page.getAttribute('sandbox')).toBe('allow-scripts');
+      expect(page.style.height).toBe('900px');
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-image')).toBeNull();
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-overlay')).toBeNull();
+      await act(async () => { page.dispatchEvent(new Event('load')); });
+      expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-overlay rect')?.getAttribute('y')).toBe('200');
+      // A comment on a later slide cannot be shown live, so it shows its outline.
+      expect(card(mockComment.text).querySelector('.om-design-annotation-live')).toBeNull();
+      expect(card(mockComment.text).querySelector('.om-design-annotation-map')).toBeTruthy();
+      expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/preview'))).toBe(false);
 
-    const page = card(scrolled.text).querySelector<HTMLIFrameElement>('.om-design-annotation-snapshot-page')!;
-    expect(page.getAttribute('src')).toBe(`${base}pricing.html`);
-    expect(page.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(page.style.height).toBe(`${900 + 1200}px`);
-    expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-image')).toBeNull();
-    await act(async () => { page.dispatchEvent(new Event('load')); });
-    expect(card(scrolled.text).querySelector('.om-design-annotation-snapshot-overlay rect')?.getAttribute('y')).toBe('200');
-    // A comment on a later slide cannot be shown live, so it shows its outline.
-    expect(card(mockComment.text).querySelector('.om-design-annotation-snapshot-page')).toBeNull();
-    expect(card(mockComment.text).querySelector('.om-design-annotation-map')).toBeTruthy();
-    expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/preview'))).toBe(false);
-
-    const exportButton = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Export');
-    await act(async () => { exportButton!.click(); });
-    const labels = Array.from(document.querySelectorAll('button')).map(b => b.textContent?.trim());
-    expect(labels).toContain('Standalone HTML (.html)');
-    expect(labels).not.toContain('PDF document (.pdf)');
-    expect(labels).not.toContain('PNG screenshot (.png)');
-    width.mockRestore();
+      const exportButton = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Export');
+      await act(async () => { exportButton!.click(); });
+      const labels = Array.from(document.querySelectorAll('button')).map(b => b.textContent?.trim());
+      expect(labels).toContain('Standalone HTML (.html)');
+      expect(labels).not.toContain('PDF document (.pdf)');
+      expect(labels).not.toContain('PNG screenshot (.png)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('renders line numbers and syntax token classes in CodeViewer', async () => {
