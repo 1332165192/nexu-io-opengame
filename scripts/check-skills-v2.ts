@@ -1,9 +1,21 @@
-// Deterministic CI validator and Prism-package preflight for skills-v2/.
+// Deterministic CI validator and Prism-package preflight for skills-v2/ and Pilot generalized System Prompt (L1+L2).
 // Run from repo root: node --experimental-strip-types scripts/check-skills-v2.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  buildBusinessInstructions,
+  buildCloudHostEnvironment,
+  buildPilotInstructions,
+  PILOT_INSTRUCTIONS_MAX_BYTES,
+} from '../gateway/cloud/pilot/instructions.ts';
+import {
+  buildSkillPackage,
+  CLOUD_SKILLS,
+  frontMatterValue,
+  SKILL_PACKAGE_SCHEMA,
+} from './upload-cloud-skills.ts';
 
 export const EXPECTED_SKILLS_V2 = [
   'brand',
@@ -20,7 +32,7 @@ const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const PRISM_PATH_RE = /^[a-z0-9][a-z0-9-]*\/[^\\]+$/;
 const MAX_L3_DESCRIPTION_CHARS = 450;
 
-const FORBIDDEN_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
+export const FORBIDDEN_SKILL_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: 'legacy openmotion_* tool', regex: /\bopenmotion_[a-z0-9_]+\b/gi },
   { label: 'hardcoded opendesign_* tool', regex: /\bopendesign_[a-z0-9_]+\b/gi },
   { label: 'legacy openmotion:// URI', regex: /openmotion:\/\//gi },
@@ -36,22 +48,103 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: 'raw replaced tool call artifact', regex: /\b(?:project file writing|project inspection|project file reading)\(action=/g },
 ];
 
-function frontMatterValue(content: string, key: string): string {
-  const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1];
-  assert(header !== undefined, 'SKILL.md is missing YAML front matter');
-  const lines = header.split(/\r?\n/);
-  const index = lines.findIndex(line => line.startsWith(key + ':'));
-  if (index < 0) return '';
-  const value = lines[index].slice(key.length + 1).trim();
-  if (/^[>|][-+]?$/.test(value)) {
-    const block: string[] = [];
-    for (const line of lines.slice(index + 1)) {
-      if (line.trim() && !/^\s/.test(line)) break;
-      block.push(line.trim());
+type JsonSchemaNode = {
+  type?: 'object' | 'array' | 'string' | 'integer';
+  additionalProperties?: boolean;
+  required?: readonly string[];
+  properties?: Readonly<Record<string, JsonSchemaNode>>;
+  items?: JsonSchemaNode;
+  minItems?: number;
+  minLength?: number;
+  minimum?: number;
+  pattern?: string;
+};
+
+/** Validates a value against a strict JSON Schema subset matching Prism's `SKILL_PACKAGE_SCHEMA`. */
+export function validatePrismSchema(
+  value: unknown,
+  schema: JsonSchemaNode,
+  jsonPath = '$',
+): string[] {
+  const errors: string[] = [];
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return [`${jsonPath}: expected object`];
     }
-    return block.join(value.startsWith('|') ? '\n' : ' ').trim();
+    const obj = value as Record<string, unknown>;
+    const props = schema.properties ?? {};
+    for (const req of schema.required ?? []) {
+      if (!Object.hasOwn(obj, req) || obj[req] === undefined) {
+        errors.push(`${jsonPath}: missing required property "${req}"`);
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(obj)) {
+        if (!Object.hasOwn(props, key)) {
+          errors.push(`${jsonPath}: unexpected property "${key}"`);
+        }
+      }
+    }
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (Object.hasOwn(obj, key) && obj[key] !== undefined) {
+        errors.push(...validatePrismSchema(obj[key], propSchema, `${jsonPath}.${key}`));
+      }
+    }
+    return errors;
   }
-  return value.replace(/^(['"])(.*)\1$/, '$2');
+  if (schema.type === 'array') {
+    if (!Array.isArray(value)) return [`${jsonPath}: expected array`];
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      errors.push(`${jsonPath}: array length ${value.length} < minItems ${schema.minItems}`);
+    }
+    if (schema.items) {
+      for (let i = 0; i < value.length; i += 1) {
+        errors.push(...validatePrismSchema(value[i], schema.items, `${jsonPath}[${i}]`));
+      }
+    }
+    return errors;
+  }
+  if (schema.type === 'string') {
+    if (typeof value !== 'string') return [`${jsonPath}: expected string`];
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      errors.push(`${jsonPath}: string length ${value.length} < minLength ${schema.minLength}`);
+    }
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) {
+      errors.push(`${jsonPath}: string does not match pattern ${schema.pattern}`);
+    }
+    return errors;
+  }
+  if (schema.type === 'integer') {
+    if (typeof value !== 'number' || !Number.isInteger(value)) {
+      return [`${jsonPath}: expected integer`];
+    }
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      errors.push(`${jsonPath}: integer ${value} < minimum ${schema.minimum}`);
+    }
+    return errors;
+  }
+  return errors;
+}
+
+function validateSkillFrontmatterYaml(content: string, skill: string, errors: string[]): void {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)?.[1];
+  if (!frontmatter) {
+    errors.push(`${skill}/SKILL.md: missing YAML front matter`);
+    return;
+  }
+  for (const rawLine of frontmatter.split(/\r?\n/)) {
+    if (!rawLine.trim() || /^\s/.test(rawLine)) continue;
+    const field = rawLine.match(/^([A-Za-z_][\w-]*):(?: (.*))?$/);
+    if (!field) {
+      errors.push(`${skill}/SKILL.md: front matter line is not a YAML key: ${rawLine}`);
+      continue;
+    }
+    const value = (field[2] ?? '').trim();
+    if (!value || /^[>|][+-]?$/.test(value) || /^'[^']*'$|^"(?:[^"\\]|\\.)*"$/.test(value)) continue;
+    if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) || /: | #|:$/.test(value)) {
+      errors.push(`${skill}/SKILL.md: front matter "${field[1]}" is not a valid plain YAML value; use quotes or >-`);
+    }
+  }
 }
 
 async function walkMarkdown(dir: string, relBase = ''): Promise<string[]> {
@@ -73,9 +166,26 @@ async function walkMarkdown(dir: string, relBase = ''): Promise<string[]> {
 
 const LINK_RE = /\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)/g;
 
-async function main() {
+export async function checkSkillsV2(options: { quiet?: boolean } = {}): Promise<void> {
   const root = path.resolve(import.meta.dirname, '..');
   const skillsRoot = path.join(root, 'skills-v2');
+
+  assert.deepEqual(
+    [...CLOUD_SKILLS],
+    [...EXPECTED_SKILLS_V2],
+    `CLOUD_SKILLS in upload-cloud-skills.ts must match EXPECTED_SKILLS_V2 (${EXPECTED_SKILLS_V2.join(', ')})`,
+  );
+
+  // Ensure the retired Pilot-only game-skill.md override does not reappear.
+  let legacyOverrideExists = false;
+  try {
+    await access(path.join(root, 'gateway/cloud/pilot/game-skill.md'));
+    legacyOverrideExists = true;
+  } catch {
+    legacyOverrideExists = false;
+  }
+  assert.equal(legacyOverrideExists, false, 'Retired gateway/cloud/pilot/game-skill.md must not exist; package skills-v2/game/SKILL.md directly');
+
   const dirs = (await readdir(skillsRoot, { withFileTypes: true }))
     .filter(e => e.isDirectory() && !e.name.startsWith('.'))
     .map(e => e.name)
@@ -88,12 +198,6 @@ async function main() {
   );
 
   const errors: string[] = [];
-  const prismSkills: Array<{
-    name: string;
-    description: string;
-    files: Array<{ path: string; content: string; sha256: string; size: number }>;
-  }> = [];
-
   let totalFiles = 0;
   let l3CatalogBytes = 0;
 
@@ -107,6 +211,7 @@ async function main() {
     }
 
     const skillMd = await readFile(path.join(skillDir, 'SKILL.md'), 'utf8');
+    validateSkillFrontmatterYaml(skillMd, skillName, errors);
     const fmName = frontMatterValue(skillMd, 'name');
     const fmDesc = frontMatterValue(skillMd, 'description');
     if (fmName !== skillName) {
@@ -117,11 +222,10 @@ async function main() {
     } else if (fmDesc.length > MAX_L3_DESCRIPTION_CHARS) {
       errors.push(`${skillName}/SKILL.md: description ${fmDesc.length} chars > ${MAX_L3_DESCRIPTION_CHARS}`);
     }
-    l3CatalogBytes += Buffer.byteLength(`- ${skillName}: ${fmDesc}\n`, 'utf8');
+    l3CatalogBytes += Buffer.byteLength(`  <skill name="${skillName}" path="${skillName}/SKILL.md">${fmDesc}</skill>\n`, 'utf8');
 
     const skillFileSet = new Set(relFiles);
     const referencedFromEntry = new Set<string>();
-    const filesPayload: Array<{ path: string; content: string; sha256: string; size: number }> = [];
 
     for (const rel of relFiles) {
       totalFiles++;
@@ -132,8 +236,7 @@ async function main() {
         errors.push(`${prismPath}: fails Prism path regex`);
       }
 
-      // Check forbidden patterns
-      for (const { label, regex } of FORBIDDEN_PATTERNS) {
+      for (const { label, regex } of FORBIDDEN_SKILL_PATTERNS) {
         regex.lastIndex = 0;
         const matches = content.match(regex);
         if (matches && matches.length > 0) {
@@ -142,7 +245,6 @@ async function main() {
         }
       }
 
-      // Check relative markdown links
       LINK_RE.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = LINK_RE.exec(content)) !== null) {
@@ -158,7 +260,6 @@ async function main() {
             errors.push(`${prismPath}: broken link -> ${href} (resolved ${relToSkill})`);
           }
         } else {
-          // Cross-skill link inside skills-v2
           try {
             await readFile(path.join(skillsRoot, relToSkillsRoot), 'utf8');
           } catch {
@@ -166,45 +267,99 @@ async function main() {
           }
         }
       }
-
-      const buf = Buffer.from(content, 'utf8');
-      filesPayload.push({
-        path: prismPath,
-        content,
-        sha256: createHash('sha256').update(buf).digest('hex'),
-        size: buf.length,
-      });
     }
 
-    // Enforce zero orphan reference files
     for (const rel of relFiles) {
       if (rel === 'SKILL.md' || rel === 'PROVENANCE.md') continue;
       if (!referencedFromEntry.has(rel)) {
         errors.push(`${skillName}/${rel}: orphan reference file not linked from ${skillName}/SKILL.md`);
       }
     }
-
-    prismSkills.push({ name: skillName, description: fmDesc, files: filesPayload });
   }
 
-  const prismJson = JSON.stringify({ skills: prismSkills });
-  console.log(`Checked ${dirs.length} skills, ${totalFiles} markdown files.`);
-  console.log(`L3 thin catalog total size: ${l3CatalogBytes} bytes (~${Math.ceil(l3CatalogBytes / 4)} tokens).`);
-  console.log(`Full Prism SKILL_PACKAGE_SCHEMA JSON size: ${(Buffer.byteLength(prismJson, 'utf8') / 1024).toFixed(1)} KB.`);
-  for (const s of prismSkills) {
-    const kb = (s.files.reduce((acc, f) => acc + f.size, 0) / 1024).toFixed(1);
-    console.log(`  - ${s.name.padEnd(10)} | ${String(s.files.length).padStart(2)} files | ${kb.padStart(6)} KB | L3 desc ${s.description.length} chars`);
+  // Validate L1 (<business_instructions>) and Cloud L2 (<host_environment>) contracts.
+  const l1 = buildBusinessInstructions();
+  const l2 = buildCloudHostEnvironment();
+  const fullInstructions = buildPilotInstructions();
+  if (!l1.startsWith('<business_instructions>\n') || !l1.endsWith('\n</business_instructions>')) {
+    errors.push('gateway/cloud/pilot/instructions.ts: L1 must be wrapped in <business_instructions>...</business_instructions>');
+  }
+  if (!l2.startsWith('<host_environment>\n') || !l2.endsWith('\n</host_environment>')) {
+    errors.push('gateway/cloud/pilot/instructions.ts: L2 must be wrapped in <host_environment>...</host_environment>');
+  }
+  if (fullInstructions !== `${l1}\n\n${l2}`) {
+    errors.push('gateway/cloud/pilot/instructions.ts: buildPilotInstructions() must join L1 and L2 with a blank line');
+  }
+  const instructionsBytes = Buffer.byteLength(fullInstructions, 'utf8');
+  if (instructionsBytes > PILOT_INSTRUCTIONS_MAX_BYTES) {
+    errors.push(`gateway/cloud/pilot/instructions.ts: instructions size ${instructionsBytes} > ${PILOT_INSTRUCTIONS_MAX_BYTES}`);
+  }
+  const legacyToolMatches = fullInstructions.match(/\bopenmotion_[a-z0-9_]+\b/gi);
+  if (legacyToolMatches?.length) {
+    errors.push(`gateway/cloud/pilot/instructions.ts: contains legacy openmotion_* tool names: ${[...new Set(legacyToolMatches)].join(', ')}`);
+  }
+  const legacySkillMatches = fullInstructions.match(/\bopenmotion-(?:game|design|video|media)\b/gi);
+  if (legacySkillMatches?.length) {
+    errors.push(`gateway/cloud/pilot/instructions.ts: contains retired legacy skill names: ${[...new Set(legacySkillMatches)].join(', ')}`);
+  }
+  if (/Do not make 3D models or video/i.test(fullInstructions)) {
+    errors.push('gateway/cloud/pilot/instructions.ts: still contains outdated 3D/video ban');
+  }
+
+  // Validate real `buildSkillPackage` output (and Prism empty-version initialization) against `SKILL_PACKAGE_SCHEMA`.
+  const skillPackage = await buildSkillPackage(skillsRoot, CLOUD_SKILLS);
+  for (const schemaErr of validatePrismSchema(skillPackage, SKILL_PACKAGE_SCHEMA)) {
+    errors.push(`SKILL_PACKAGE_SCHEMA(full package): ${schemaErr}`);
+  }
+  for (const emptyErr of validatePrismSchema({ skills: [] }, SKILL_PACKAGE_SCHEMA)) {
+    errors.push(`SKILL_PACKAGE_SCHEMA(empty version init): ${emptyErr}`);
+  }
+  const skillOnlyPackage = await buildSkillPackage(skillsRoot, CLOUD_SKILLS, { instructions: null });
+  for (const skillOnlyErr of validatePrismSchema(skillOnlyPackage, SKILL_PACKAGE_SCHEMA)) {
+    errors.push(`SKILL_PACKAGE_SCHEMA(skill-only package): ${skillOnlyErr}`);
+  }
+
+  if (!skillPackage.instructions) {
+    errors.push('buildSkillPackage: missing bundled instructions payload');
+  } else {
+    const expectedSha = createHash('sha256').update(Buffer.from(fullInstructions, 'utf8')).digest('hex');
+    if (skillPackage.instructions.content !== fullInstructions) {
+      errors.push('buildSkillPackage: instructions.content does not match buildPilotInstructions()');
+    }
+    if (skillPackage.instructions.size !== instructionsBytes) {
+      errors.push(`buildSkillPackage: instructions.size ${skillPackage.instructions.size} !== ${instructionsBytes}`);
+    }
+    if (skillPackage.instructions.sha256 !== expectedSha) {
+      errors.push('buildSkillPackage: instructions.sha256 mismatch');
+    }
+  }
+
+  if (!options.quiet) {
+    const prismJson = JSON.stringify(skillPackage);
+    console.log(`Checked ${dirs.length} skills, ${totalFiles} markdown files, and L1+L2 instructions (${instructionsBytes} bytes).`);
+    console.log(`L3 <available_skills> XML catalog size: ${l3CatalogBytes} bytes (~${Math.ceil(l3CatalogBytes / 4)} tokens).`);
+    console.log(`Full Prism SKILL_PACKAGE_SCHEMA JSON size: ${(Buffer.byteLength(prismJson, 'utf8') / 1024).toFixed(1)} KB.`);
+    for (const s of skillPackage.skills) {
+      const kb = (s.files.reduce((acc, f) => acc + f.size, 0) / 1024).toFixed(1);
+      console.log(`  - ${s.name.padEnd(10)} | ${String(s.files.length).padStart(2)} files | ${kb.padStart(6)} KB | L3 desc ${s.description.length} chars`);
+    }
   }
 
   if (errors.length > 0) {
-    console.error(`\nFAILED with ${errors.length} error(s):`);
-    for (const err of errors) console.error('  ✗ ' + err);
-    process.exit(1);
+    if (!options.quiet) {
+      console.error(`\nFAILED with ${errors.length} error(s):`);
+      for (const err of errors) console.error('  ✗ ' + err);
+    }
+    throw new Error(`skills-v2 check failed with ${errors.length} error(s):\n${errors.join('\n')}`);
   }
-  console.log('\nPASS: All 8 skills-v2 entries and Tier-3 references passed zero-tool-name, link, orphan, and Prism schema checks.');
+  if (!options.quiet) {
+    console.log('\nPASS: L1+L2 instructions, all 8 skills-v2 entries, Tier-3 references, and Prism SKILL_PACKAGE_SCHEMA passed.');
+  }
 }
 
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  checkSkillsV2().catch(err => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}
