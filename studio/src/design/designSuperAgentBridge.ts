@@ -273,7 +273,8 @@ export async function designCommentToAttachment(params: {
 }): Promise<SuperAgentResourceAttachment> {
   const { anchor } = params.comment;
   const filePath = anchor.filePath || params.project.entry;
-  const snapshot = params.chatId ? await readDesignCommentSnapshot(params.project.id, params.comment.id) : null;
+  // The cloud renders no comment snapshots (OPEND-6489); the attachment carries the page link and the anchor.
+  const snapshot = params.chatId && !params.project.previewBase ? await readDesignCommentSnapshot(params.project.id, params.comment.id) : null;
   return buildDesignSelectionAttachment({
     project: params.project,
     artifactId: params.artifactId,
