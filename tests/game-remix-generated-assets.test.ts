@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyRemixSelection } from '../gateway/game-remix-selection.ts';
+import { applyRemixSelection, obsoleteRemixAssetPaths } from '../gateway/game-remix-selection.ts';
+import { remixStateCustomization } from '../shared/game-remix-inject.ts';
 import type { GameRemixSpec } from '../shared/game-contract.ts';
 
 const png = (seed: number) => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from([seed, seed, seed, seed])]);
@@ -47,9 +48,36 @@ test('a drawn theme can use pictures the Agent generated into the copy', async (
   const hero = state?.assets?.hero?.src;
   assert.match(scene ?? '', /^remix-assets\/[a-f0-9]{64}\.png$/);
   assert.match(hero ?? '', /^remix-assets\/[a-f0-9]{64}\.webp$/);
-  // The game plays the generated pictures in place of the template's own, and the Agent's files stay.
+  // The game plays the generated pictures in place of the template's own; the drafts moved into the settings.
   assert.deepEqual(files.get('assets/scene.png'), png(3));
-  assert.ok(files.has('assets/remix/ai-night/scene.png'));
+  assert.deepEqual(files.get(scene!), png(3));
+  assert.equal(files.has('assets/remix/ai-night/scene.png'), false);
+  assert.equal(files.has('assets/remix/ai-night/hero.webp'), false);
+});
+
+test('drawing again leaves no earlier drafts or pictures behind', async () => {
+  const { files, io } = copyFiles({ 'assets/remix/ai-a/scene.png': png(7) });
+  const first = await applyRemixSelection(spec, { themeId: 'ai-a', images: { scene: 'assets/remix/ai-a/scene.png' } }, io);
+  files.set('assets/remix/ai-b/scene.png', png(8));
+  const second = await applyRemixSelection(spec, { themeId: 'ai-b', images: { scene: 'assets/remix/ai-b/scene.png' } }, io, first);
+  assert.deepEqual([...files.keys()].filter(path => path.startsWith('assets/remix/')), []);
+  assert.deepEqual(obsoleteRemixAssetPaths(first, second), [first!.assets!.scene.src]);
+});
+
+test('a hero drawn on top of a drawn theme keeps the theme when saved from the current settings', async () => {
+  const { files, io } = copyFiles({ 'assets/remix/ai-night/scene.png': png(3), 'assets/remix/hero-cat.png': png(4) });
+  const themed = await applyRemixSelection(spec, { themeId: 'ai-night', images: { scene: 'assets/remix/ai-night/scene.png' } }, io);
+  const current = remixStateCustomization(themed, spec);
+  assert.deepEqual(current, { skinId: 'original', themeId: 'ai-night', params: {}, images: { scene: themed!.assets!.scene.src } });
+  const next = await applyRemixSelection(spec, { ...current, hero: 'assets/remix/hero-cat.png' }, io, themed);
+  assert.equal(next?.skinId, 'ai-night');
+  assert.equal(next?.assets?.scene.src, themed!.assets!.scene.src);
+  assert.match(next?.hero ?? '', /^remix-assets\/[a-f0-9]{64}\.png$/);
+  assert.deepEqual(obsoleteRemixAssetPaths(themed, next), []);
+  assert.deepEqual(files.get('assets/scene.png'), png(3));
+  assert.deepEqual(files.get('assets/hero.png'), png(4));
+  // Saving the settings unchanged changes nothing.
+  assert.deepEqual(await applyRemixSelection(spec, remixStateCustomization(next, spec), io, next), next);
 });
 
 test('a generated hero picture replaces the hero', async () => {
@@ -67,6 +95,11 @@ test('generated pictures must exist, be images and stay within the size limit', 
   const large = Buffer.concat([png(5), Buffer.alloc(4 * 1024 * 1024)]);
   await assert.rejects(applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: 'assets/big.png' } }, copyFiles({ 'assets/big.png': large }).io),
     (error: Error & { status?: number }) => error.status === 400 && /4 MiB/.test(error.message));
+});
+
+test('a sandbox path says the picture must be named inside the game', async () => {
+  await assert.rejects(applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: '/workspace/assets/remix/a.png' } }, copyFiles().io),
+    (error: Error & { status?: number }) => error.status === 400 && /paths inside the game, such as assets\/remix\/scene\.png/.test(error.message));
 });
 
 test('files outside assets/ are still refused', async () => {

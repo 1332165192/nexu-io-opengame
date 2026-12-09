@@ -25,6 +25,7 @@ import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
 import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import { remixStateCustomization } from '../../shared/game-remix-inject.ts';
 import type { WorkspaceStore } from '../../workspace.ts';
 import { superAgentConversations } from '../super-agent.ts';
 import { loadShelfSdk, type ShelfClient } from './shelf/client.ts';
@@ -236,7 +237,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         if (call.args.subAction === 'get') {
           const card = await games.getRemixState(gameId);
           if (card.shelfRevision !== revision) throw fail('The game has changed since this turn committed.', 409, 'revision_conflict');
-          return card;
+          return { ...card, customization: remixStateCustomization(card.remixState, card.remix) };
         }
         if (call.args.subAction !== 'save' || call.args.shelfRevision !== revision) {
           throw fail('Save requires the current Shelf revision.', 409, 'revision_conflict');
