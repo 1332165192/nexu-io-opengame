@@ -26,6 +26,8 @@ import {
 } from './gateway/publish-asset-refs.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import type { GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
+import { getGameMechanic, verifyGameMechanic } from './gateway/game-mechanics.ts';
+import type { MechanicVerifyInput } from './shared/game-mechanic-contract.ts';
 import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
@@ -1398,7 +1400,7 @@ export function remixCopyEditSteps(gameId: string, editableKind: GameEditableKin
   if (editableKind === 'compiled-bundle') {
     return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read opendesign://workflow/game/start, call opendesign_project_write(action="set_status", studio="game", projectId="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...], params={replaceAll:true}) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with opendesign_verify(studio="game", projectId="${gameId}", verifier="validate") and opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Then recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}"), and update metadata with opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}").`;
   }
-  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
+  return `The copy is already playable and open for the user, so keep it playable while you work. The preview shows no progress banner, so open your reply with one short sentence in the user's language telling them they can keep playing the copy on the right while you make the changes; when you finish, tell them the new version is ready and that, if they were already playing, they can click Refresh above the preview to load it. Do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
 }
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
@@ -2886,6 +2888,16 @@ export class GameProjects {
     const remixState = normalizePersistedRemixState(stored.remixState) ?? undefined;
     return { ...stored, ...(mcpOrigin ? { mcpOrigin } : {}), ...(remixState ? { remixState } : { remixState: undefined }), editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
+  async mechanicTemplateId(id: string): Promise<string | null> {
+    const card = await this.locateCard(id).catch(error => {
+      if (error instanceof GameError && error.code === 'GAME_NOT_FOUND') return null;
+      throw error;
+    });
+    if (!card) return null;
+    if (card.source === 'template') return card.resolvedId;
+    const { remixOf } = await jsonFile<StoredGame>(path.join(card.dir, 'game.json'));
+    return remixOf ?? null;
+  }
   async get(id: string): Promise<GameCard> {
     return this.buildCard(id);
   }
@@ -4004,6 +4016,15 @@ server.listen(port, '127.0.0.1', () => {
         ...(format === 'playgama'
           ? {
             gameId: id,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
+        ...(format === 'douyin_minigame'
+          ? {
+            gameId: id,
+            rewardedUnitId,
+            interstitialUnitId,
+            bannerUnitId,
             placements: readGameAdsManifest(game)?.placements ?? [],
           }
           : {}),
@@ -5833,10 +5854,29 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       }
     }
     case 'wechat': return (await import('./gateway/wechat-minigame.ts')).wechatMinigameFor(workspace).action(args);
-    case 'tune': return gameTuningStoreFor(service).toolAction(args);
+    case 'tune': {
+      if (args.action === 'mechanic') return getGameMechanic(await service.mechanicTemplateId(args.id));
+      if (args.action === 'mechanic_verify') return verifyMechanicForGame(service, args.id, { params: args.params, simulateBroken: args.simulateBroken });
+      return gameTuningStoreFor(service).toolAction(args);
+    }
     default: throw new GameError('Unknown game tool');
   }
 }
+async function verifyMechanicForGame(service: GameProjects, id: string, body: unknown) {
+  if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body))) {
+    throw new GameError('Expected a mechanic verification object');
+  }
+  const { params, simulateBroken } = (body ?? {}) as MechanicVerifyInput;
+  if (params !== undefined && (
+    !params || typeof params !== 'object' || Array.isArray(params)
+    || !Object.values(params).every(value => Number.isFinite(value))
+  )) throw new GameError('Mechanic parameters must be finite numbers');
+  if (simulateBroken !== undefined && typeof simulateBroken !== 'boolean') {
+    throw new GameError('simulateBroken must be a boolean');
+  }
+  return verifyGameMechanic(await service.mechanicTemplateId(id), { params, simulateBroken });
+}
+
 async function optionalJsonInput(req: IncomingMessage, maxBytes: number): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json') || req.headers['content-length'] === '0') {
     return undefined;
@@ -5911,6 +5951,12 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       return true;
     }
     const [id, action, ...rest] = parts;
+    if (!rest.length && action === 'mechanic' && req.method === 'GET') {
+      return json(200, await getGameMechanic(await service.mechanicTemplateId(id)));
+    }
+    if (!rest.length && action === 'mechanic-verify' && req.method === 'POST') {
+      return json(200, await verifyMechanicForGame(service, id, await optionalJsonInput(req, 8 * 1024)));
+    }
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;
       const card = await service.get(id);
