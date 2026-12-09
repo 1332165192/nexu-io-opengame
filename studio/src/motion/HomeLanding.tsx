@@ -7,9 +7,11 @@ import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { send, slugField } from './reporting';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import { modelHubs } from './modelHubs';
+import { useAccountSummary } from './AccountSettings';
 import { useRotatingIndex } from './HomePromptBox';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import { HomeModelGrid } from './HomeModelGrid';
+import { HorizontalRail } from './HorizontalRail';
 import type { StudioDestination } from './creativeStudios';
 import './homeLanding.css';
 
@@ -57,8 +59,36 @@ function AgentCard({ onSubmit }: { onSubmit: (handoff: SuperAgentHandoffPayload)
   );
 }
 
+const NANO_BANANA_CARD_COPY = {
+  promo: 'Sign up to get 100 free Nano Banana 3 generations',
+  subtitle: 'Native 8K game characters with real layer split & clean Alpha',
+} as const;
+
 function ModelHubCard({ hub, onOpen }: { hub: typeof modelHubs[number]; onOpen: () => void }) {
   const { t } = useI18n();
+  const { account } = useAccountSummary();
+  if (hub.kind === 'nano-banana-3') {
+    const showSignUpPromo = account?.state === 'signed-out';
+    return (
+      <Button variant="plain" type="button" className="om-home-card om-home-studio om-home-model om-home-model-featured" data-hub={hub.id} onClick={onOpen}>
+        <img className="om-home-model-featured-art" src={hub.poster} alt="" loading="lazy" />
+        <span className="om-home-model-featured-body">
+          {showSignUpPromo && (
+            <span className="om-home-model-featured-promo">
+              <svg className="om-home-model-featured-promo-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5" />
+                <path d="M17 14h.01" />
+              </svg>
+              <span className="om-home-model-featured-promo-text">{t(NANO_BANANA_CARD_COPY.promo)}</span>
+              <RemixIcon name="arrow-right-line" size={11} />
+            </span>
+          )}
+          <strong className="om-home-model-featured-title" lang="en">{hub.title}</strong>
+          <span className="om-home-model-featured-subtitle">{t(NANO_BANANA_CARD_COPY.subtitle)}</span>
+        </span>
+      </Button>
+    );
+  }
   return (
     <Button variant="plain" type="button" className="om-home-card om-home-studio om-home-model" data-hub={hub.id} onClick={onOpen}>
       <img src={hub.poster} alt="" loading="lazy" />
@@ -100,22 +130,14 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
           onOpenAgent();
         }} />
       </div>
-      <section className="om-home-row om-home-row-studios" aria-label={t('Models')} data-count={modelHubs.filter(hub => !hub.hiddenFromHomeRow).length} hidden>
-        {modelHubs.filter(hub => !hub.hiddenFromHomeRow).map(hub => (
-          <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
-        ))}
+      <section className="om-home-row-studios-section" aria-label={t('Models')}>
+        <HorizontalRail label="Models" className="om-home-row-studios-rail" viewportClassName="om-home-row om-home-row-studios">
+          {modelHubs.map(hub => (
+            <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
+          ))}
+        </HorizontalRail>
       </section>
-      <HomeModelGrid
-        active={active}
-        showCampaign={showCampaignHero}
-        onExpireCampaign={onExpireCampaign}
-        onMarkCheckoutReturn={onMarkGridCheckoutReturn}
-        onNavigate={onOpenModel}
-        onOpenFeatured={() => {
-          track({ ...slugField('hub_id', 'nano-banana-3'), nav_target: 'model-hub' } as Record<string, string>);
-          onOpenModelHub('nano-banana-3');
-        }}
-      />
+      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel} />
     </div>
   );
 }

@@ -42,8 +42,6 @@ export interface ModelHub {
   id: string;
   /** Optional hub surface kind; `'game'` renders the playable game collection & remix showcase. */
   kind?: 'game' | 'nano-banana-3';
-  /** Omit from the 4-card Explore model hub row when showcased elsewhere (e.g. HomeModelGrid). */
-  hiddenFromHomeRow?: true;
   title: string;
   /** Full name of the model people can use today, shown wherever access is explained. */
   modelName: string;
@@ -84,6 +82,24 @@ const cinemaTextToVideo = studioDestination(cinema, 'text-to-video');
 const designTextToImage = studioDestination(design, 'text-to-image');
 
 export const modelHubs: ModelHub[] = [
+  {
+    id: 'nano-banana-3',
+    kind: 'nano-banana-3',
+    title: 'Nano Banana 3',
+    modelName: 'Nano Banana 3',
+    latestModel: 'Nano Banana 3',
+    vendor: 'Google DeepMind',
+    eyebrow: 'Shared Open Design Wallet',
+    summary: 'Generate and edit images in one sentence with your shared Open Design wallet.',
+    poster: nanoBanana3HeroPoster,
+    provider: 'opendesign',
+    modelPattern: /nano[\s._/-]*banana[\s._/-]*[23]/i,
+    companionPattern: /gpt[\s._/-]*image|seedream|imagen|flux/i,
+    primaryDestination: designTextToImage,
+    primaryCta: 'Create Image',
+    promoBadge: 'Shared Open Design Wallet',
+    videos: [],
+  },
   {
     id: 'seedance-2-5',
     title: 'Seedance 2.5',
@@ -161,25 +177,6 @@ export const modelHubs: ModelHub[] = [
     modelPattern: /gemini-4/i,
     companionPattern: /google\/|nano-banana|veo|imagen/i,
     videos: gemini4Videos.map(withPoster),
-  },
-  {
-    id: 'nano-banana-3',
-    kind: 'nano-banana-3',
-    hiddenFromHomeRow: true,
-    title: 'Nano Banana 3',
-    modelName: 'Nano Banana 3',
-    latestModel: 'Nano Banana 3',
-    vendor: 'Google',
-    eyebrow: 'Shared Open Design Wallet',
-    summary: 'Generate and edit images in one sentence with your shared Open Design wallet.',
-    poster: nanoBanana3HeroPoster,
-    provider: 'opendesign',
-    modelPattern: /nano[\s._/-]*banana[\s._/-]*[23]/i,
-    companionPattern: /gpt[\s._/-]*image|seedream|imagen|flux/i,
-    primaryDestination: designTextToImage,
-    primaryCta: 'Create Image',
-    promoBadge: 'Shared Open Design Wallet',
-    videos: [],
   },
 ];
 
