@@ -86,7 +86,8 @@ import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { communityGames } from '../../shared/community-games.ts';
 import { gameGalleryPage } from '../../shared/game-gallery.ts';
-import { cloudPrismGameCacheDir, isGamePublicationId, prismGameCover } from '../../shared/prism-game-templates.ts';
+import { cloudPrismGameCacheDir, isGamePublicationId, prismGameCover, setPrismPublicationIndex } from '../../shared/prism-game-templates.ts';
+import { RedisPrismPublicationIndex } from '../services/prism-publication-index.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -5659,6 +5660,8 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   const hotTextCache = new HotTextCache(redisCache, config.REDIS_CACHE_TTL_SEC);
   const catalogFilmstripBakeState = new RedisCatalogFilmstripBakeState(redisCmd);
+  // Replicas keep separate Prism caches; share how to restore a publication pinned by a peer.
+  setPrismPublicationIndex(new RedisPrismPublicationIndex(redisCmd));
   const rateLimiter = new RateLimiter(redisCmd);
   const authStore = createPgAuthStore(dbHandle.db);
   const authCache = createRedisAuthCache(redisCmd);

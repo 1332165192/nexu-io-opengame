@@ -9,10 +9,11 @@ import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
 import { prismCatalogUrl, prismPublicOrigin } from '../shared/prism-publication.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
-import { getPrismGameRelease, syncPrismGameTemplates, withPinnedPrismGame } from '../shared/prism-game-templates.ts';
+import { getPrismGameRelease, setPrismPublicationIndex, syncPrismGameTemplates, withPinnedPrismGame } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { Phase1Service } from '../phase1.ts';
+import { PRISM_PUBLICATION_INDEX_TTL_SEC, RedisPrismPublicationIndex } from '../src/services/prism-publication-index.ts';
 import { WorkspaceStore } from '../workspace.ts';
 
 test('a Prism refresh pins internal source bytes and atomically replaces visible cards by publication', async t => {
@@ -997,4 +998,94 @@ test('single-file game packages require a published, matching public raster cove
   assert.match(metadata.cover, /^cover-[a-f0-9]{64}\.png$/);
   assert.deepEqual(await readFile(path.join(dir, metadata.cover)), png);
   assert.deepEqual(await readFile(path.join(dir, 'index.html')), html);
+});
+
+test('a replica restores a publication pinned by a peer from the shared version index', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pinned-peer-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = 'https://files.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_DEPLOYMENT_MODE: 'cloud', APP_PRISM_ENV: 'dev', APP_PRISM_INTERNAL_ORIGIN: origin });
+  const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
+  const channel = new URL('.', prismCatalogUrl('dev', resourceId));
+  const publicationId = (version: number) => `00000000-0000-4000-8000-00000000010${version}`;
+  const archives = new Map([1, 2, 3].map(v => [v, zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', genre: 'racing', status: 'published' })) },
+    { name: 'index.html', data: Buffer.from(`<title>${v}</title>`) },
+  ])]));
+  // Prism keeps serving every version file; only the channel manifest moves.
+  const versions = new Map<string, { publication: number; visible: boolean }>([
+    ['v1', { publication: 1, visible: true }], ['v2', { publication: 2, visible: true }], ['v3', { publication: 3, visible: false }],
+  ]);
+  let current = 'v1';
+  const downloads: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === new URL('manifest.json', channel).href) {
+      const id = publicationId(versions.get(current)!.publication);
+      return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: id, mainUrl: `versions/${current}/main.json` });
+    }
+    const version = /\/versions\/(v\d)\/main\.json$/.exec(url)?.[1];
+    if (version) {
+      downloads.push(version);
+      const { publication, visible } = versions.get(version)!;
+      const source = origin + '/files/' + mediaDigest(archives.get(publication)!);
+      return Response.json({ resourceId, environment: 'dev', channel: 'default', publicationId: publicationId(publication), defaultLocale: 'en',
+        content: { en: { pageId: 'templates.game', games: [{ id: 'demo', name: `Game ${publication}`, controls: 'Click', summary: 'Drive', source, isVisible: visible }] } } });
+    }
+    const archive = [...archives.values()].find(bytes => url === origin + '/files/' + mediaDigest(bytes));
+    assert.ok(archive, `unexpected fetch ${url}`);
+    return new Response(new Uint8Array(archive));
+  });
+  const records = new Map<string, string>();
+  let lookupError: Error | undefined;
+  setPrismPublicationIndex({
+    remember: async (environment, id, mainUrl) => { records.set(`${environment}:${id}`, mainUrl); },
+    lookup: async (environment, id) => {
+      if (lookupError) throw lookupError;
+      return records.get(`${environment}:${id}`);
+    },
+  });
+  t.after(() => setPrismPublicationIndex(undefined));
+  const replica = (name: string) => path.join(root, name);
+  const play = (cache: string, pin: string) => withPinnedPrismGame('dev', cache, 'demo', pin, dir => readFile(path.join(dir, 'index.html'), 'utf8'), false, true);
+
+  assert.equal((await getPrismGameRelease('dev', replica('a'), true)).publicationId, publicationId(1));
+  assert.equal(records.get(`dev:${publicationId(1)}`), new URL('versions/v1/main.json', channel).href);
+  current = 'v2';
+  const b = replica('b');
+  assert.equal((await getPrismGameRelease('dev', b, true)).publicationId, publicationId(2));
+  downloads.length = 0;
+
+  assert.equal(await play(b, publicationId(1)), '<title>1</title>');
+  assert.deepEqual(downloads, ['v1']);
+  assert.equal(await play(b, publicationId(1)), '<title>1</title>');
+  assert.deepEqual(downloads, ['v1'], 'a restored publication is reused');
+  // The restore must not replace the replica's current catalog.
+  assert.equal(JSON.parse(await readFile(path.join(b, 'dev', 'publication.json'), 'utf8')).publicationId, publicationId(2));
+  assert.equal(await play(b, publicationId(2)), '<title>2</title>');
+
+  assert.equal(await play(replica('c'), '00000000-0000-4000-8000-000000000199'), undefined, 'an unrecorded pin stays unavailable');
+  records.set(`dev:${publicationId(9)}`, new URL('versions/v1/main.json', channel).href);
+  assert.equal(await play(replica('c'), publicationId(9)), undefined, 'a republished version address does not satisfy another pin');
+
+  lookupError = new Error('index unavailable');
+  await assert.rejects(play(replica('d'), publicationId(1)), /index unavailable/);
+  lookupError = undefined;
+
+  current = 'v3';
+  assert.equal(await play(replica('e'), publicationId(1)), undefined, 'a game withdrawn from the current catalog stays withdrawn');
+});
+
+test('the Redis publication index expires records and separates Prism environments', async () => {
+  const values = new Map<string, string>();
+  const calls: unknown[][] = [];
+  const redis = {
+    set: async (...args: unknown[]) => { calls.push(args); values.set(args[0] as string, args[1] as string); return 'OK'; },
+    get: async (key: string) => values.get(key) ?? null,
+  };
+  const index = new RedisPrismPublicationIndex(redis as never);
+  const id = '00000000-0000-4000-8000-000000000201';
+  await index.remember('dev', id, 'https://r.example.test/versions/v1/main.json');
+  assert.deepEqual(calls, [[`om:prism-game:publication:dev:${id}`, 'https://r.example.test/versions/v1/main.json', 'EX', PRISM_PUBLICATION_INDEX_TTL_SEC]]);
+  assert.equal(await index.lookup('dev', id), 'https://r.example.test/versions/v1/main.json');
+  assert.equal(await index.lookup('prod', id), undefined);
 });
