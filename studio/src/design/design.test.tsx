@@ -826,6 +826,32 @@ describe('DesignProjectEditor', () => {
     expect(opened).toEqual([projectId]);
   });
 
+  it('starts a cloud presenter window from a newly signed preview address', async () => {
+    const base = (tok: string) => `https://preview.example.test/motion-api/design/raw/${projectId}/~t/${tok}/`;
+    let project = { ...mockProject, scenario: 'deck' as const, previewBase: base('om_dpt_first.sig') };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    vi.spyOn(designClient, 'getProject').mockImplementation(async () => ({ project }));
+    vi.spyOn(designClient, 'getState').mockImplementation(async () => ({
+      revision: project.revision, versionId: project.versionId, openComments: project.openComments, updatedAt: project.updatedAt,
+    }));
+    vi.spyOn(designClient, 'readFile').mockImplementation(async (_id, file) => ({
+      path: file, content: '<section class="slide">One</section><section class="slide">Two</section>', revision: project.revision, size: 70, nextOffset: null,
+    }));
+    const written: string[] = [];
+    const popup = { closed: false, document: { write: (html: string) => written.push(html), close: () => {} } };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+
+    await act(async () => {
+      root.render(<I18nProvider><DesignProjectEditor projectId={projectId} onBack={() => {}} embedded /></I18nProvider>);
+    });
+    project = { ...project, previewBase: base('om_dpt_fresh.sig') };
+    const presenter = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent?.trim() === 'Presenter view')!;
+    await act(async () => { presenter.click(); });
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    expect(written[0]).toContain(base('om_dpt_fresh.sig'));
+    expect(written[0]).not.toContain('om_dpt_first');
+  });
+
   it('sandboxes Presenter popup iframe and escapes title and speaker notes', () => {
     const html = buildPresenterPopupHtml(
       'Deck </title><script>alert(1)</script>',

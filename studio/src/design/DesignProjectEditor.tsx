@@ -868,11 +868,22 @@ export function DesignProjectEditor({
     }
   };
 
-  const openPresenterPopup = () => {
+  const openPresenterPopup = async () => {
     if (!project) return;
     const popup = window.open('', 'om-design-presenter', 'width=1200,height=760');
     if (!popup) { showToast(t('Pop-up blocked by browser'), 'error', 'feedback'); return; }
-    const rawUrl = new URL(designPreviewHref(project, activeFile || project.entry), window.location.origin);
+    // The presenter window has no renewal of its own, so a cloud presentation starts from a newly signed address and
+    // keeps working for that token's full lifetime rather than what is left of the editor's current one.
+    let source: DesignProjectDetail = project;
+    if (project.previewBase) {
+      try {
+        source = (await designClient.getProject(project.id)).project;
+      } catch {
+        // Present from the address already held; it still works until its own token ends.
+      }
+    }
+    if (popup.closed) return;
+    const rawUrl = new URL(designPreviewHref(source, activeFile || source.entry), window.location.origin);
     rawUrl.searchParams.set('omBridge', bridgeToken);
     const total = Math.max(1, slideCount || deckSlides.length);
     popup.document.write(buildPresenterPopupHtml(project.title, rawUrl.href, speakerNotes, total, bridgeToken));
@@ -1552,7 +1563,7 @@ export function DesignProjectEditor({
               <Tooltip label={t('Present')}>
                 <IconButton aria-label={t('Present')} icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()} />
               </Tooltip>
-              <Button type="button" size="sm" variant="ghost" onClick={openPresenterPopup}>{t('Presenter view')}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
             </div>
           )}
 
@@ -1711,7 +1722,7 @@ export function DesignProjectEditor({
               <IconButton aria-label={t('Next slide')} icon={<RemixIcon name="arrow-right-s-line" size={16} />} onClick={() => sendDeckCommand('next')} />
               <Button type="button" size="sm" variant={notesOpen ? 'secondary' : 'ghost'} onClick={() => setNotesOpen(v => !v)}>{t('Notes')}</Button>
               <Button type="button" size="sm" variant="ghost" icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()}>{t('Present')}</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={openPresenterPopup}>{t('Presenter view')}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
             </div>
           ) : <div />}
 
