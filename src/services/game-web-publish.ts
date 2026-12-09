@@ -65,13 +65,13 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     return project;
   }
 
-  async status(auth: AuthContext, id: string): Promise<WebPublishStatusResponse> {
+  async status(auth: AuthContext, id: string, revision?: string): Promise<WebPublishStatusResponse> {
     const game = await this.project(auth, id);
     const row = await this.store.byGame(id);
     if (row && (row.ownerId !== auth.userId || row.workspaceId !== auth.workspaceId)) throw forbidden();
     const active = row ? publicationRecord(row, 'game', this.origin) : null;
     const list = active ? [active] : [];
-    const latest = row ? await this.files.inspect(game, false) : null;
+    const latest = row ? await this.files.inspect(game, false, 'web', undefined, revision) : null;
     const current = row && latest && row.frozenRevision === latest.revision
       && (row.webSdkFallback == null || row.webSdkFallback === !game.playableAd)
       && row.shelfProjectId === (game.shelfProjectId ?? null);
@@ -83,10 +83,11 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     };
   }
 
-  private async freeze(game: GameProjectRecord) {
+  private async freeze(game: GameProjectRecord, pinnedRevision?: string) {
     const projectId = game.shelfProjectId;
     const shelf = this.files.shelf;
     if (!projectId || !shelf) return this.files.inspect(game, true);
+    if (pinnedRevision) return this.files.inspect(game, true, 'web', undefined, pinnedRevision);
     const inspect = async () => {
       const lock = await shelf.getLockState?.({ projectId });
       if (lock?.locked) throw locked();
@@ -114,7 +115,14 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     return { digest: cloudPublicationDigest(row), revision, publication: row ? publicationRecord({ ...row, status: 'published' }, 'game', this.origin).url ?? undefined : undefined };
   }
 
-  async change(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop', expectedRevision?: string, expectedPublication?: string) {
+  async change(
+    auth: AuthContext,
+    id: string,
+    mode: 'publish' | 'new_link' | 'resume' | 'stop',
+    expectedRevision?: string,
+    expectedPublication?: string,
+    options?: { pinRevision?: boolean },
+  ) {
     const game = await this.project(auth, id, true);
     let updated = false;
     const next = await this.store.mutate(id, async previous => {
@@ -129,8 +137,9 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
         const status = mode === 'stop' ? 'stopped' : 'published';
         return previous.status === status ? previous : { ...previous, status, updatedAt: now };
       }
-      const snapshot = await this.freeze(game);
-      if (expectedRevision && expectedRevision !== snapshot.revision) {
+      const pinned = Boolean(options?.pinRevision && expectedRevision);
+      const snapshot = await this.freeze(game, pinned ? expectedRevision : undefined);
+      if (!pinned && expectedRevision && expectedRevision !== snapshot.revision) {
         throw new CloudError('REVISION_CONFLICT', 'The selected game revision is no longer current. Refresh the game before publishing.',
           { applied: false, details: { currentRevision: snapshot.revision } });
       }
