@@ -117,15 +117,15 @@ export function CinemaStudioPage({ onTemplate, onStart }: {
     }
     counts.set('image-to-video', i2vCount);
     return [
-      { id: 'all' as const, label: chinese ? '全部' : 'All', count: counts.get('all') ?? 0 },
+      { id: 'all' as const, label: t('All'), count: counts.get('all') ?? 0 },
       ...CINEMA_TEMPLATE_CATEGORIES.map(cat => ({
         id: cat.id as CinemaFilterId,
-        label: chinese ? cat.zh : cat.en,
+        label: t(cat.en),
         count: counts.get(cat.id) ?? 0,
       })),
       { id: 'image-to-video' as const, label: t('Image to video'), count: counts.get('image-to-video') ?? 0 },
     ];
-  }, [chinese, t]);
+  }, [t]);
 
   const visibleTemplates = useMemo(() => {
     if (activeFilter === 'all') return cinemaTemplates;
@@ -155,7 +155,7 @@ export function CinemaStudioPage({ onTemplate, onStart }: {
             <h2 className="om-title" id="cinema-templates-title">{t('Templates')}</h2>
             <span className="om-cinema-template-count">{visibleTemplates.length}</span>
           </div>
-          <div className="om-cinema-filter-bar" role="tablist" aria-label={chinese ? '按题材筛选影视模板' : 'Filter cinema templates'}>
+          <div className="om-cinema-filter-bar" role="tablist" aria-label={t('Filter cinema templates')}>
             {filterOptions.map(option => {
               const selected = activeFilter === option.id;
               return (

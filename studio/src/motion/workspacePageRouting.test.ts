@@ -389,6 +389,11 @@ it('keeps a Cinema template on the unified video editor and on legacy Cinema lin
     .toMatchObject({ cinemaTemplate: 'sd-4k-interstellar-planetary-rings-horizon', studio: { studio: { id: 'cinema' }, scene: { id: 'text-to-video' } } });
   expect(readWorkspacePage('?page=create&scene=image-to-video&cinemaTemplate=sd-4k-interstellar-planetary-rings-horizon').cinemaTemplate).toBeUndefined();
   expect(workspacePageHref('http://localhost/', { studio: mediaEditorDestination('image-to-video'), cinemaTemplate: 'sd-4k-interstellar-planetary-rings-horizon' })).toBe('/create/image-to-video');
+  // Legacy Cinema bookmarks remain resolvable even after those templates leave the gallery grid.
+  expect(readWorkspacePage('?cinemaTemplate=lunar-tracking-shot', '', '/create/text-to-video'))
+    .toMatchObject({ cinemaTemplate: 'lunar-tracking-shot', studio: { landing: true, scene: { id: 'text-to-video' } } });
+  expect(readWorkspacePage('?cinemaTemplate=interior-first-frame', '', '/create/image-to-video'))
+    .toMatchObject({ cinemaTemplate: 'interior-first-frame', studio: { landing: true, scene: { id: 'image-to-video' } } });
 });
 
 it.each(['text-to-image', 'image-edit', 'remove-background', 'image-blend', 'relight'] as const)('opens a bookmarked Design Studio %s link in the unified Image editor', scene => {

@@ -211,8 +211,17 @@ export const CINEMA_TEMPLATE_SCENES: Readonly<Record<string, 'text-to-video' | '
   "sr-big-sur": "text-to-video",
 };
 
+/** Legacy Cinema Studio template IDs kept resolvable for older bookmarks outside the active gallery catalog. */
+const LEGACY_CINEMA_TEMPLATE_SCENES: Readonly<Record<string, 'text-to-video' | 'image-to-video'>> = {
+  'drink-splash-slow-motion': 'text-to-video',
+  'lunar-tracking-shot': 'text-to-video',
+  'interior-first-frame': 'image-to-video',
+  'product-window-light-push-in': 'image-to-video',
+  'product-light-reveal': 'text-to-video',
+};
+
 export function cinemaTemplateScene(id: string | null | undefined): 'text-to-video' | 'image-to-video' | undefined {
-  return id ? CINEMA_TEMPLATE_SCENES[id] : undefined;
+  return id ? (CINEMA_TEMPLATE_SCENES[id] ?? LEGACY_CINEMA_TEMPLATE_SCENES[id]) : undefined;
 }
 
 export const MODEL_HUB_LATEST_MODELS: Readonly<Record<string, string>> = {

@@ -550,7 +550,7 @@
   text-align: start;
   white-space: normal;
   content-visibility: auto;
-  contain-intrinsic-size: 260px 240px;
+  contain-intrinsic-block-size: auto 320px;
 }
 .om-cinema-template-card .om-design-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .om-cinema-template-card .om-cinema-card-video {
