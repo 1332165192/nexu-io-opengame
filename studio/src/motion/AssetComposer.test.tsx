@@ -2896,3 +2896,54 @@ it('hides Provider picker on unified cloud gateway and dispatches parallel batch
   expect(generate).toHaveBeenCalledTimes(2);
   expect(onCreated).toHaveBeenCalledTimes(2);
 });
+
+it('places the Image dock reference tray between mode tabs and prompt card and opens @ mentions on direct typing', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const flare: Model = {
+    id: 'opendesign:gpt-image-2.6-flare', provider: 'opendesign', modelId: 'gpt-image-2.6-flare',
+    label: 'GPT Image 2.6 Flare', modality: 'image', mode: 'text-to-image', source: 'live',
+    supportsImageReference: true, maxInputImages: 5,
+  };
+  let latestDraft: AssetDraft = {
+    modality: 'image',
+    prompt: 'Glass bottle',
+    references: [{ name: 'studio-hero', reference: { assetId: 'img-1', versionId: 'v1' } }],
+  };
+  const setDraft = vi.fn((update: AssetDraft | ((prev: AssetDraft) => AssetDraft)) => {
+    latestDraft = typeof update === 'function' ? update(latestDraft) : update;
+  });
+  const renderDock = () => root.render(<AssetComposer
+    {...props}
+    dockHeader={<div className="om-dock-scene-tabs">Scenes</div>}
+    draft={latestDraft}
+    setDraft={setDraft}
+    studio={{
+      catalog: { catalog: { models: [flare], status: { routes: {}, providers: [{ id: 'opendesign', label: 'OpenDesign Cloud', available: true }] } }, failed: false, retry: vi.fn() },
+      chooseModel: vi.fn(), remember: vi.fn(),
+      destination: mediaEditorDestination('text-to-image', flare.id),
+    }}
+  />);
+
+  await act(async () => renderDock());
+  const dockRoot = container.querySelector('.om-image-dock-composer')!;
+  const childClasses = [...dockRoot.children].map(el => el.className);
+  expect(childClasses.indexOf('om-image-dock-scenes')).toBeLessThan(childClasses.indexOf('om-dock-above-tray'));
+  expect(childClasses.indexOf('om-dock-above-tray')).toBeLessThan(childClasses.indexOf('om-image-dock-card'));
+  // No explicit @ button clutters the Image dock prompt row.
+  expect(container.querySelector('.om-dock-mention-btn')).toBeNull();
+
+  // Typing @ directly into the dock prompt opens the reference mention popover and inserts @1.
+  const textarea = container.querySelector<HTMLTextAreaElement>('.om-dock-prompt-input')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setter.call(textarea, 'Glass bottle @');
+    textarea.selectionStart = textarea.selectionEnd = 'Glass bottle @'.length;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => renderDock());
+  const mentionOption = container.querySelector<HTMLButtonElement>('.om-dock-mention-popover .om-vertical-option')!;
+  expect(mentionOption).not.toBeNull();
+  expect(mentionOption.textContent).toContain('@1');
+  await act(async () => mentionOption.click());
+  expect(latestDraft.prompt).toContain('@1 ');
+});

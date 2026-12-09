@@ -1195,16 +1195,70 @@
  * Strict solid surfaces (zero backdrop-filter), semantic design tokens only.
  * ============================================================================ */
 
-/* Unified local upload tile & toolbar button inside AssetPicker modal */
-.om-picker-upload-tile { border-style: dashed; background: var(--motion-raised); }
-[data-motion-studio] .om-picker-upload-tile .om-picker-upload-trigger { justify-content: flex-start; }
-.om-picker-upload-preview {
-  display: grid;
+/* Unified local upload tile & pure media-only asset tiles inside AssetPicker modal */
+[data-motion-studio] .om-asset-picker .om-asset-tile[data-minimal="true"] .om-asset-open {
+  position: relative;
+  padding: 0;
+  gap: 0;
+}
+[data-motion-studio] .om-asset-picker .om-asset-tile[data-minimal="true"] .om-asset-preview img,
+[data-motion-studio] .om-asset-picker .om-asset-tile[data-minimal="true"] .om-asset-preview video {
+  object-fit: cover;
+}
+.om-picker-check {
+  position: absolute;
+  top: var(--motion-space-6);
+  inset-inline-end: var(--motion-space-6);
+  width: 20px;
+  height: 20px;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-creation-home-accent);
+  color: var(--motion-creation-home-accent-ink);
+  display: inline-grid;
   place-items: center;
-  border-radius: var(--motion-radius-md);
+  box-shadow: var(--motion-shadow-sm);
+  pointer-events: none;
+}
+.om-picker-attached-tag {
+  position: absolute;
+  top: var(--motion-space-6);
+  inset-inline-start: var(--motion-space-6);
+  padding: 1px var(--motion-space-6);
+  border-radius: var(--motion-radius-sm);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
+  font-size: var(--motion-text-step-10);
+  font-weight: var(--motion-weight-medium);
+  pointer-events: none;
+}
+.om-picker-upload-tile { border-style: dashed; background: var(--motion-raised); }
+[data-motion-studio] .om-picker-upload-tile .om-picker-upload-trigger { justify-content: center; }
+.om-picker-upload-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-12);
+  border-radius: inherit;
   background: color-mix(in srgb, var(--motion-raised) 70%, var(--motion-panel));
   color: var(--motion-strong);
   border: 1px dashed var(--motion-border);
+}
+.om-picker-upload-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-creation-home-accent);
+  color: var(--motion-creation-home-accent-ink);
+  display: inline-grid;
+  place-items: center;
+}
+.om-picker-upload-label {
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-strong);
+  text-align: center;
 }
 .om-picker-upload-tile:hover .om-picker-upload-preview {
   border-color: var(--motion-accent);
@@ -3220,8 +3274,9 @@ video.om-step-output-art {
   flex-direction: column;
   gap: var(--motion-space-10);
 }
-/* Open Borderless Prompt Area (Expands Upward Smoothly as User Types) */
+/* Open Borderless Prompt Area (Expands Upward Smoothly as User Types; Type @ Directly to Mention Refs) */
 .om-dock-prompt-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--motion-space-8);
@@ -3230,9 +3285,11 @@ video.om-step-output-art {
   background: transparent;
   border: 0;
 }
-[data-motion-studio] .om-dock-mention-btn {
-  flex: none;
-  margin-top: var(--motion-space-2);
+.om-dock-mention-popover {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + var(--motion-space-8));
+  z-index: 30;
 }
 [data-motion-studio] .om-dock-add-btn {
   width: 32px;

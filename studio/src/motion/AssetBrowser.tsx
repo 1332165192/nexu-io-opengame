@@ -154,6 +154,7 @@ type BrowserActions = {
   onOpen: (asset: LibraryAsset) => void;
   onCreate?: (kind: 'image' | 'video' | 'audio') => void;
   compact?: boolean;
+  minimalTiles?: boolean;
   selectedId?: string;
   selectedIds?: ReadonlySet<string>;
   attachedIds?: ReadonlySet<string>;
@@ -163,7 +164,7 @@ export function AssetBrowser({ kind, revision, active, leadingTiles, ...actions 
   const browser = useAssetBrowser({ kind, revision, active });
   return <AssetBrowserContent browser={browser} leadingTiles={leadingTiles} {...actions} />;
 }
-export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, selectedId, selectedIds, attachedIds, onLoadedAssets, toolbar, emptyContent, leadingTiles, hoverPreview = false }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser>; toolbar?: ReactNode; emptyContent?: ReactNode; leadingTiles?: ReactNode; hoverPreview?: boolean }) {
+export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, minimalTiles = false, selectedId, selectedIds, attachedIds, onLoadedAssets, toolbar, emptyContent, leadingTiles, hoverPreview = false }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser>; toolbar?: ReactNode; emptyContent?: ReactNode; leadingTiles?: ReactNode; hoverPreview?: boolean }) {
   const { t } = useI18n();
   const { kind, query, setQuery, source, setSource, sort, setSort, data, stale, loading, error, page, setPage, retry } = browser;
   const [previewId, setPreviewId] = useState<string>();
@@ -230,8 +231,8 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
   const estimateRowHeight = useCallback(() => {
     const width = virtualMetrics.containerWidth > 0 ? virtualMetrics.containerWidth : 200;
     const cardWidth = Math.max(120, (width - (columns - 1) * gridGap) / columns);
-    return Math.round(cardWidth * 0.75 + (compact ? 56 : 76));
-  }, [virtualMetrics.containerWidth, columns, gridGap, compact]);
+    return Math.round(cardWidth * 0.75 + (minimalTiles ? 10 : compact ? 56 : 76));
+  }, [virtualMetrics.containerWidth, columns, gridGap, compact, minimalTiles]);
 
   const getRowKey = useCallback((rowIndex: number) => {
     const firstIdx = rowIndex * columns;
@@ -253,10 +254,20 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
 
   const renderAssetTile = (asset: LibraryAsset) => {
     const isAttached = Boolean(attachedIds?.has(asset.id));
-    return <div key={asset.id} className="om-asset-tile om-card" data-attached={isAttached || undefined}><Button variant="plain" className="om-nav-item om-asset-open" onClick={() => onOpen(asset)} aria-label={asset.name} aria-current={selectedId === asset.id ? 'true' : undefined} aria-pressed={selectedIds ? selectedIds.has(asset.id) : undefined}
+    const isSelected = selectedId === asset.id || Boolean(selectedIds?.has(asset.id));
+    return <div key={asset.id} className="om-asset-tile om-card" data-attached={isAttached || undefined} data-minimal={minimalTiles || undefined}><Button variant="plain" className="om-nav-item om-asset-open" onClick={() => onOpen(asset)} title={minimalTiles ? asset.name : undefined} aria-label={asset.name} aria-current={selectedId === asset.id ? 'true' : undefined} aria-pressed={selectedIds ? selectedIds.has(asset.id) : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') preview(asset); }} onPointerLeave={() => setPreviewId(undefined)} onPointerCancel={() => setPreviewId(undefined)}
     onFocus={event => { if (event.currentTarget.matches(':focus-visible')) preview(asset); }} onBlur={() => setPreviewId(undefined)}>
-    <AssetPreview asset={asset} previewing={canPreview && previewId === asset.id} /><span className="om-asset-tile-caption"><AssetTitle name={asset.name} />{!compact && <span className="om-muted">{isAttached ? t('Already attached') : `${t(assetVersion(asset)?.source === 'upload' ? 'Local upload' : 'AI generated')} · V${asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1}`}</span>}</span>
+    <AssetPreview asset={asset} previewing={canPreview && previewId === asset.id} />
+    {minimalTiles ? (
+      <>
+        <span className="om-sr-only">{asset.name}</span>
+        {isAttached && <span className="om-picker-attached-tag">{t('Already attached')}</span>}
+        {isSelected && <span className="om-picker-check" aria-hidden="true"><RemixIcon name="check-line" size={13} /></span>}
+      </>
+    ) : (
+      <span className="om-asset-tile-caption"><AssetTitle name={asset.name} />{!compact && <span className="om-muted">{isAttached ? t('Already attached') : `${t(assetVersion(asset)?.source === 'upload' ? 'Local upload' : 'AI generated')} · V${asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1}`}</span>}</span>
+    )}
   </Button></div>;
   };
 
@@ -278,10 +289,12 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
                   <div className="om-asset-preview om-media-surface">
                     <Skeleton className="om-asset-poster-skeleton om-asset-loading-card" />
                   </div>
-                  <span className="om-asset-tile-caption">
-                    <Skeleton className="om-asset-skeleton-line" style={{ width: `${64 + (i % 3) * 10}%` }} />
-                    {!compact && <Skeleton className="om-asset-skeleton-subline" style={{ width: `${42 + (i % 2) * 12}%` }} />}
-                  </span>
+                  {!minimalTiles && (
+                    <span className="om-asset-tile-caption">
+                      <Skeleton className="om-asset-skeleton-line" style={{ width: `${64 + (i % 3) * 10}%` }} />
+                      {!compact && <Skeleton className="om-asset-skeleton-subline" style={{ width: `${42 + (i % 2) * 12}%` }} />}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -492,7 +505,7 @@ export function AssetPicker({
   }, [attachedVersionKeys]);
 
   const uploadTile = onUploadFiles ? (
-    <div key="__picker_upload" className="om-asset-tile om-picker-upload-tile">
+    <div key="__picker_upload" className="om-asset-tile om-picker-upload-tile" data-minimal="true">
       <Button
         variant="plain"
         type="button"
@@ -501,16 +514,15 @@ export function AssetPicker({
         aria-busy={uploading || undefined}
         onClick={() => uploadInputRef.current?.click()}
       >
-        <span className="om-asset-preview om-picker-upload-preview" aria-hidden="true">
-          <RemixIcon
-            name={uploading ? 'loader-4-line' : 'add-line'}
-            size={24}
-            className={uploading ? 'animate-spin motion-reduce:animate-none' : undefined}
-          />
-        </span>
-        <span className="om-asset-tile-caption">
-          <strong>{t(uploading ? 'Uploading…' : 'Upload local media')}</strong>
-          <span className="om-muted">{t('Save to library & attach')}</span>
+        <span className="om-asset-preview om-picker-upload-preview">
+          <span className="om-picker-upload-badge" aria-hidden="true">
+            <RemixIcon
+              name={uploading ? 'loader-4-line' : 'add-line'}
+              size={22}
+              className={uploading ? 'animate-spin motion-reduce:animate-none' : undefined}
+            />
+          </span>
+          <strong className="om-picker-upload-label">{t(uploading ? 'Uploading…' : 'Upload local media')}</strong>
         </span>
       </Button>
     </div>
@@ -574,6 +586,7 @@ export function AssetPicker({
       kind={kind}
       onOpen={pick}
       revision={revision}
+      minimalTiles
       leadingTiles={uploadTile}
       selectedId={!multiple ? selected?.id : undefined}
       selectedIds={multiple ? selectedIds : undefined}

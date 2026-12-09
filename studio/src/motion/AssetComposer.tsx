@@ -473,8 +473,18 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
     onChange: event => {
       const nextValue = event.target.value;
       setDraft({ ...draft, prompt: nextValue });
-      if (isVideoSidebar && draft.references.length > 0 && /(?:^|\s)@$/.test(nextValue.slice(0, event.target.selectionStart ?? nextValue.length))) {
+      const cursor = event.target.selectionStart ?? nextValue.length;
+      const shouldMention = (isVideoSidebar || isDock) && draft.references.length > 0 && /(?:^|[^A-Za-z0-9._%+-])@$/.test(nextValue.slice(0, cursor));
+      if (shouldMention) {
         setMentionOpen(true);
+      } else if (isDock && mentionOpen) {
+        setMentionOpen(false);
+      }
+    },
+    onKeyDown: event => {
+      if (isDock && mentionOpen && event.key === 'Escape') {
+        event.preventDefault();
+        setMentionOpen(false);
       }
     },
   };
@@ -985,6 +995,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
     return <aside className="om-asset-composer om-creation-surface om-image-dock-composer" data-active={active} data-mode={mode} data-layout="dock"
       data-form-surface="subtle" aria-label={t('Create asset')}
       onDragOver={handleComposerDragOver} onDrop={handleComposerDrop}>
+      {dockHeader && <div className="om-image-dock-scenes">{dockHeader}</div>}
       {hasDockAboveTray && (
         <div className="om-dock-above-tray">
           {hasDockCapabilityControls && <div className="om-dock-capability-bar">{renderCapabilityControls()}</div>}
@@ -994,29 +1005,31 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, draf
           {(unknownReferences || cloudModelMissing) && modelNotice}
         </div>
       )}
-      {dockHeader && <div className="om-image-dock-scenes">{dockHeader}</div>}
       <div className="om-image-dock-card" data-dragging={draggingFiles || undefined}>
         <div className="om-dock-body">
           <div className="om-dock-main">
             <div className="om-dock-prompt-row">
               <label className="sr-only" htmlFor={promptId}>{t('Prompt')}</label>
               <FieldTextarea ref={promptRef} {...promptInput} appearance="embedded" className="om-media-prompt om-dock-prompt-input" rows={2} />
-              {draft.references.length > 0 && (
-                <Button
-                  variant="plain"
-                  className="om-mention-trigger om-dock-mention-btn"
-                  onClick={() => {
-                    const nextIndex = Math.min(draft.references.length, (draft.prompt.match(/@\d+/g)?.length ?? 0) + 1);
-                    setDraft(current => {
-                      const trimmed = current.prompt.trimEnd();
-                      return { ...current, prompt: `${trimmed}${trimmed ? ' ' : ''}@${nextIndex} ` };
-                    });
-                    promptRef.current?.focus();
-                  }}
-                >
-                  <RemixIcon name="at-line" size={12} />
-                  <span>{t('Ref')}</span>
-                </Button>
+              {mentionOpen && draft.references.length > 0 && (
+                <div className={cn('om-vertical-popover om-dock-mention-popover', formPopupClass)} role="menu" aria-label={t('Reference asset')}>
+                  <div className="om-vertical-popover-head">
+                    <strong>{t('Reference asset')}</strong>
+                  </div>
+                  <div className="om-vertical-menu" role="group" aria-label={t('Reference asset')}>
+                    {draft.references.map((item, index) => (
+                      <Button
+                        variant="plain"
+                        key={`${item.reference.assetId}/${item.reference.versionId}`}
+                        className="om-vertical-option"
+                        onClick={() => insertReferenceMention(String(index + 1))}
+                      >
+                        <img className="om-mention-thumb" src={assetMediaUrl(item.reference.assetId, item.reference.versionId)} alt="" />
+                        <span className="om-vertical-option-label">@{index + 1} · {item.name}</span>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
             <div className="om-dock-controls-row">
