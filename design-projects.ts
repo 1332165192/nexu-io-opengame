@@ -1539,10 +1539,6 @@ export class DesignProjects {
    */
   private async addProject(stored: StoredProject, files: ReadonlyMap<string, Buffer>, version: { source: DesignVersion['source']; summary: string }): Promise<StoredProject> {
     const existing = await this.records.read(stored.id);
-    const same = (keys: (keyof StoredProject)[]) => keys.every(key => existing?.[key] === stored[key]);
-    if (existing && !same(['title', 'scenario', 'templateId', 'designSystemId', 'source'])) {
-      throw new DesignError('INVALID_ARGUMENT', 'This request ID was already used with different arguments');
-    }
     const located: StoredProject = existing ?? { ...stored, ...(await this.files.create(stored, files)) };
     if (!existing) await this.records.save(located);
     if (!(await this.records.versions(located.id)).versions.length) {

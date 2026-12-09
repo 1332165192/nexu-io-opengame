@@ -96,8 +96,12 @@ test('PostgreSQL design records: changes by as many people as the pool has conne
       await handle.pool.query('INSERT INTO workspaces(id,slug,name,owner_user_id) VALUES($1,$2,$2,$3)', [workspaceId, workspaceId, users[0]]);
       const records = createPgDesignRecords(handle.db);
       let inside = 0;
-      const bothInside = new Promise<void>(resolve => {
-        const check = setInterval(() => { if (inside === users.length) { clearInterval(check); resolve(); } }, 10);
+      const bothInside = new Promise<void>((resolve, reject) => {
+        const started = Date.now();
+        const check = setInterval(() => {
+          if (inside === users.length) { clearInterval(check); resolve(); }
+          else if (Date.now() - started > 5_000) { clearInterval(check); reject(new Error('the changes did not run side by side')); }
+        }, 10);
       });
       const ids = await Promise.all(users.map(userId => {
         const store = records.forOwner({ workspaceId, userId });

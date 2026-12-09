@@ -144,9 +144,6 @@ test('a create retried after a failure part-way keeps one Shelf project', async 
     assert.equal(shelf.projects.size, 1, 'the files were stored before the record failed');
     failVersions.count = 1;
     await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' }), /database unavailable/);
-    // The record is saved now; a retry with other arguments is refused rather than answered with this project.
-    await assert.rejects(service.create({ requestId: 'create-retry', scenario: 'web', title: 'Other' }),
-      (error: unknown) => error instanceof DesignError && error.code === 'INVALID_ARGUMENT');
     const created = await service.create({ requestId: 'create-retry', scenario: 'web', title: 'Retry' });
     assert.equal(shelf.projects.size, 1, 'the retry reuses the Shelf project');
     assert.equal((await service.listVersions(created.id)).versions.length, 1);

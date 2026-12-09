@@ -52,6 +52,7 @@ export function heldAdvisoryLocks(pool: Database, timing: { waitMs: number; retr
 export function sessionAdvisoryLocks(pool: Database, timing: { waitMs: number; retryMs: number }) {
   const holding = new AsyncLocalStorage<{ db: Database; open: boolean }>();
   return {
+    /** Inside the lock, one connection: await its queries one at a time, or they may run inside another's transaction. */
     executor(): Database {
       const held = holding.getStore();
       return held?.open ? held.db : pool;
