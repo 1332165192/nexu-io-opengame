@@ -32,8 +32,15 @@ import { browserExecutable, browserAutomation, requireLinuxChromiumSandbox } fro
 import type { Page, Browser, ElementHandle, HTTPRequest, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, type CommunityFeedQuery } from './shared/game-community-feed.ts';
+import { AssetLibrary } from './gateway/asset-library.ts';
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
+import {
+  collectGameAssetManifestFromDir,
+  type GameAssetManifest,
+  type GameAssetManifestSummary,
+  type WorkspaceAssetMetaLookup,
+} from './gateway/publish-asset-refs.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import { optimizeGamePublishBundle, type GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
 import { getGameMechanic, verifyGameMechanic } from './gateway/game-mechanics.ts';
@@ -71,7 +78,14 @@ import { zip } from './scripts/zip.mjs';
 import { classifyOriginalRemakeReport } from './shared/game-audit-summary.ts';
 import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { assetVersion } from './shared/asset-library.ts';
+import {
+  analyzeChangePreservation,
+  PRESERVATION_SOURCE_FILE_RE,
+  type PreservationFileSnapshot,
+  type PreservationWarning,
+} from './shared/change-preservation.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameRemixState, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { GAME_RECEIPT_CONFLICT, GAME_SAVE_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from './src/contracts/game-store.ts';
@@ -84,7 +98,7 @@ import {
   formatPlaytestEndFilename,
   formatPlaytestLabeledFilename,
 } from './shared/playtest-screenshots.ts';
-import { gameCreateInput, isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
+import { gameCreateInput, isGameCatalogListId, isValidGamePlaytestClickSelector, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
 import { shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './gateway/cloud/shelf-remix.ts';
@@ -1064,7 +1078,11 @@ export function validateGameScript(
       if (typeof a.key !== 'string' || !/^(?:[a-zA-Z0-9]|Arrow(?:Up|Down|Left|Right)|Enter|Escape|Tab|Space|Shift|Control)$/.test(a.key) || !['down','up','press'].includes(a.event ?? 'press')) throw invalid('Invalid scripted key');
     } else if (a.type === 'mouse') {
       if (!['move','down','up','click'].includes(a.event) || !['left','middle','right'].includes(a.button ?? 'left')) throw invalid('Invalid scripted mouse action');
-      if (a.selector !== undefined) { if (a.event !== 'click' || typeof a.selector !== 'string' || !/^#[a-zA-Z][\w-]{0,79}$/.test(a.selector)) throw invalid('Click selectors must be simple element ids'); }
+      if (a.selector !== undefined) {
+        if (a.event !== 'click' || !isValidGamePlaytestClickSelector(a.selector)) {
+          throw invalid('Click selectors must be a simple #id or valid compound (no combinators) [data-*] CSS selector; quote numeric or punctuation attribute values (e.g. [data-pin="0"])');
+        }
+      }
       else if (![a.x,a.y].every(Number.isFinite) || a.x < 0 || a.x > viewport.width || a.y < 0 || a.y > viewport.height) throw invalid(`Mouse coordinates must be inside ${viewport.width}x${viewport.height}`);
     } else if (a.type === 'wait') {
       if (!Number.isInteger(a.ms) || a.ms < 0 || a.ms > 10000) throw invalid('Each wait must be 0–10000 ms');
@@ -3674,7 +3692,157 @@ export class GameProjects {
       hasLogicModule: logic !== null && !isUnusedStarterLogic,
     };
   }
-  async detail(id: string) {
+  private workspaceAssetMetaResolver(): (assetId: string, versionId: string) => Promise<WorkspaceAssetMetaLookup | null> {
+    const library = new AssetLibrary(new WorkspaceStore(path.dirname(this.root)));
+    return async (assetId: string, versionId: string): Promise<WorkspaceAssetMetaLookup | null> => {
+      try {
+        const asset = await library.get(assetId);
+        const version = assetVersion(asset, versionId);
+        if (!version) return null;
+        return {
+          modality: asset.modality,
+          name: version.name ?? asset.name,
+          filename: version.filename,
+          mimeType: version.mimeType,
+          bytes: version.bytes,
+          width: version.width,
+          height: version.height,
+          duration: version.duration,
+        };
+      } catch {
+        return null;
+      }
+    };
+  }
+  private async isUntouchedStarterScaffold(
+    dir: string,
+    stored: StoredGame,
+    existingFiles: ReadonlyArray<{ path: string; bytes: number }>,
+  ): Promise<boolean> {
+    if (stored.pristineTemplateCopy) return false;
+    const playable = existingFiles.filter(file => {
+      const lower = file.path.toLowerCase();
+      return (
+        lower !== 'game.json'
+        && !lower.startsWith('vendor/')
+        && !lower.startsWith('characters/')
+        && !nonPlayableAuxiliaryPath.test(lower)
+        && !isPublishRecord(lower)
+        && !isGameTuningFilePath(lower)
+      );
+    });
+    if (playable.length === 0) return true;
+
+    if (stored.kit === 'arcade-2d' || stored.kit === 'coop-3d') {
+      const kitDir = path.join(this.kits, stored.kit);
+      const kitFiles = await inventory(kitDir).catch(() => null);
+      if (!kitFiles?.length) return false;
+      const expected = new Map<string, string>();
+      for (const file of kitFiles) {
+        const lower = file.path.toLowerCase();
+        if (nonPlayableAuxiliaryPath.test(lower) || isPublishRecord(lower) || isGameTuningFilePath(lower)) continue;
+        expected.set(file.path, path.join(kitDir, file.path));
+      }
+      if (playable.length !== expected.size) return false;
+      for (const file of playable) {
+        const baselinePath = expected.get(file.path);
+        if (!baselinePath) return false;
+        const [actualBuf, kitBuf] = await Promise.all([
+          readFile(await safeFile(dir, file.path)).catch(() => null),
+          readFile(baselinePath).catch(() => null),
+        ]);
+        if (!actualBuf || !kitBuf || Buffer.compare(actualBuf, kitBuf) !== 0) return false;
+      }
+      return true;
+    }
+
+    if (stored.kit === 'starter' || (!stored.kit && !stored.remixOf)) {
+      const starterFiles = starter(Boolean(stored.multiplayer));
+      if (playable.length !== starterFiles.length) return false;
+      const expected = new Map(starterFiles.map(file => [file.path, Buffer.from(file.content, 'utf8')]));
+      for (const file of playable) {
+        const expectedBuf = expected.get(file.path);
+        if (!expectedBuf) return false;
+        const actualBuf = await readFile(await safeFile(dir, file.path)).catch(() => null);
+        if (!actualBuf || Buffer.compare(actualBuf, expectedBuf) !== 0) return false;
+      }
+      return true;
+    }
+
+    return false;
+  }
+  private async readShelfRemixStateAtRevision(
+    shelfProjectId: string,
+    revision: string,
+    game: GameCard,
+  ): Promise<GameRemixState | undefined> {
+    try {
+      const bytes = await this.readShelfFile(shelfProjectId, SHELF_REMIX_STATE_PATH, revision);
+      return normalizePersistedRemixState(JSON.parse(bytes.toString('utf8'))) ?? undefined;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      const status = (error as GameError)?.status;
+      if (code === 'ENOENT' || status === 404) {
+        if (game.remix) {
+          const html = await this.readShelfFile(shelfProjectId, 'index.html', revision)
+            .then(buf => buf.toString('utf8'), () => null);
+          if (html !== null) return readLegacyRemixState(html, game.remix);
+        }
+        return game.remixState;
+      }
+      return game.remixState;
+    }
+  }
+  private async collectGameAssetManifest(options: {
+    game: GameCard;
+    dir: string;
+    allFiles: ReadonlyArray<{ path: string; bytes: number }>;
+    editableKind: GameEditableKind;
+    preloadedTextFiles?: ReadonlyMap<string, string>;
+    shelfSnapshot?: ShelfFileList | null;
+  }): Promise<GameAssetManifest> {
+    const shelfProjectId = options.game.shelfProjectId;
+    const shelfSnapshot = shelfProjectId
+      ? (options.shelfSnapshot ?? await this.listShelfFiles(shelfProjectId))
+      : null;
+    const files = shelfSnapshot ? shelfSnapshot.files : options.allFiles;
+    let editableKind = options.editableKind;
+    let preloadedTextFiles = options.preloadedTextFiles;
+    if (shelfSnapshot && shelfProjectId && !options.shelfSnapshot) {
+      const hasIndexHtml = files.some(file => file.path.toLowerCase() === 'index.html');
+      const indexHtml = hasIndexHtml
+        ? await this.readShelfFile(shelfProjectId, 'index.html', shelfSnapshot.revision)
+          .then(buf => buf.toString('utf8'), () => null)
+        : null;
+      editableKind = detectGameEditableKind(files, { indexHtml: indexHtml ? indexHtml.slice(0, 16384) : null });
+      if (indexHtml !== null) {
+        const seeded = new Map<string, string>();
+        seeded.set('index.html', indexHtml);
+        preloadedTextFiles = seeded;
+      } else {
+        preloadedTextFiles = undefined;
+      }
+    }
+    const remixState = shelfSnapshot && shelfProjectId
+      ? await this.readShelfRemixStateAtRevision(shelfProjectId, shelfSnapshot.revision, options.game)
+      : options.game.remixState;
+    return collectGameAssetManifestFromDir({
+      dir: options.dir,
+      allFiles: files,
+      editableKind,
+      remixState,
+      preloadedTextFiles,
+      ...(shelfSnapshot && shelfProjectId
+        ? {
+          readTextFile: async relativePath =>
+            this.readShelfFile(shelfProjectId, relativePath, shelfSnapshot.revision)
+              .then(buf => buf.toString('utf8'), () => null),
+        }
+        : {}),
+      resolveWorkspaceAssetMeta: this.workspaceAssetMetaResolver(),
+    });
+  }
+  async detail(id: string, options: { foldFiles?: boolean; includeAssetManifest?: boolean } = {}) {
     await this.ensureStorage();
     let location: GameLocation;
     try {
@@ -3693,11 +3861,54 @@ export class GameProjects {
       try { dir = await this.hosted.directory(location.resolvedId, dir); }
       catch (error) { bundleError = error instanceof Error ? error.message : String(error); }
     }
-    const files = game.shelfProjectId ? (await this.listShelfFiles(game.shelfProjectId)).files : await inventory(dir);
-    const hasLogicFile = files.some(file => file.path === 'logic.js');
+    const bundleReady = bundleError === undefined;
+    const shelfSnapshot = game.shelfProjectId ? await this.listShelfFiles(game.shelfProjectId) : null;
+    const allFiles = shelfSnapshot ? shelfSnapshot.files : await inventory(dir);
+    const hasIndexHtml = allFiles.some(file => file.path.toLowerCase() === 'index.html');
+    const indexHtmlHead = bundleReady && hasIndexHtml
+      ? (shelfSnapshot
+        ? await this.readShelfFile(game.shelfProjectId!, 'index.html', shelfSnapshot.revision)
+          .then(buf => buf.toString('utf8').slice(0, 16384), () => null)
+        : await readFile(path.join(dir, 'index.html'), 'utf8').then(s => s.slice(0, 16384), () => null))
+      : null;
+    const editableKind: GameEditableKind = bundleReady
+      ? detectGameEditableKind(allFiles, { indexHtml: indexHtmlHead })
+      : (game.editableKind ?? 'source');
+    const hasLogicFile = allFiles.some(file => file.path === 'logic.js');
     const hasLogicModule = hasLogicFile && (Boolean(game.shelfProjectId) || (await this.inspectLogicModule(location.resolvedId, dir, game)).hasLogicModule);
-    const folded = foldGameFileInventory(files);
-    return { ...game, editableKind: detectGameEditableKind(files) === 'compiled-bundle' ? 'compiled-bundle' as const : game.editableKind, hasLogicModule, files: folded.files, totalFiles: folded.totalFiles, ...(folded.truncated ? { filesTruncated: true } : {}), ...(bundleError !== undefined ? { bundleReady: false, bundleError } : {}) };
+    const shouldFold = options.foldFiles !== false;
+    const folded = shouldFold
+      ? foldGameFileInventory(allFiles)
+      : { files: allFiles, totalFiles: allFiles.length, truncated: false };
+    let assetManifest: GameAssetManifest | undefined;
+    if (options.includeAssetManifest === true) {
+      assetManifest = bundleReady
+        ? await this.collectGameAssetManifest({
+          game,
+          dir,
+          allFiles,
+          editableKind,
+          shelfSnapshot,
+        })
+        : {
+          assets: [],
+          summary: {
+            total: 0,
+            byKind: { image: 0, model3d: 0, audio: 0 },
+            bySource: { local: 0, workspace: 0, catalog: 0 },
+          },
+        };
+    }
+    return {
+      ...game,
+      editableKind,
+      hasLogicModule,
+      files: folded.files,
+      totalFiles: folded.totalFiles,
+      ...(folded.truncated ? { filesTruncated: true } : {}),
+      ...(!bundleReady ? { bundleReady: false, bundleError } : {}),
+      ...(assetManifest ? { assetManifest } : {}),
+    };
   }
   async files(id: string) {
     const location = await this.locateCard(id);
@@ -4377,6 +4588,63 @@ server.listen(port, '127.0.0.1', () => {
         return !nonPlayableAuxiliaryPath.test(clean) && !isGameTuningFilePath(clean);
       })
       || removals.some(removal => !nonPlayableAuxiliaryPath.test(removal.rel) && !isGameTuningFilePath(removal.rel));
+
+    // Non-blocking write-time semantic preservation check on follow-up playable edits BEFORE writing.
+    let preservationWarnings: PreservationWarning[] = [];
+    if (!replaceAll && title === undefined && modifiesPlayableSource && stored.editableKind !== 'compiled-bundle') {
+      const existingInventory = await inventory(dir).catch(() => []);
+      const existingEditableKind = detectGameEditableKind(existingInventory);
+      if (
+        existingInventory.length > 0
+        && existingEditableKind !== 'compiled-bundle'
+        && !(await this.isUntouchedStarterScaffold(dir, stored, existingInventory))
+      ) {
+        const isPreservationCandidate = (relPath: string): boolean => {
+          const lower = relPath.toLowerCase();
+          return (
+            PRESERVATION_SOURCE_FILE_RE.test(lower)
+            && !lower.startsWith('vendor/')
+            && !nonPlayableAuxiliaryPath.test(lower)
+            && !isPublishRecord(lower)
+            && !isGameTuningFilePath(lower)
+          );
+        };
+        const beforeMap = new Map<string, string>();
+        for (const item of existingInventory) {
+          if (!isPreservationCandidate(item.path) || item.bytes > 512 * 1024) continue;
+          const raw = await readFile(await safeFile(dir, item.path), 'utf8').catch(() => null);
+          if (raw !== null) beforeMap.set(item.path, raw);
+        }
+        if (beforeMap.size > 0) {
+          const afterMap = new Map(beforeMap);
+          for (const existingPath of [...afterMap.keys()]) {
+            if (removedByBatch(existingPath.toLowerCase())) {
+              afterMap.delete(existingPath);
+            }
+          }
+          for (const [i, file] of files.entries()) {
+            const cleanPath = cleanGamePath(file.path);
+            if (!isPreservationCandidate(cleanPath)) continue;
+            const lower = cleanPath.toLowerCase();
+            for (const existingPath of [...afterMap.keys()]) {
+              if (existingPath.toLowerCase() === lower && existingPath !== cleanPath) {
+                afterMap.delete(existingPath);
+              }
+            }
+            afterMap.set(cleanPath, targets[i].content);
+          }
+          const toSnapshots = (map: Map<string, string>): PreservationFileSnapshot[] =>
+            [...map.entries()].map(([p, content]) => ({ path: p, content }));
+          preservationWarnings = analyzeChangePreservation({
+            studio: 'game',
+            beforeFiles: toSnapshots(beforeMap),
+            afterFiles: toSnapshots(afterMap),
+            replaceAll,
+          }).warnings;
+        }
+      }
+    }
+
     if (title === undefined && modifiesPlayableSource) {
       if (options.requireSelfTests || stored.selfTestVerification) {
         stored.selfTestVerification = { checkId: randomUUID(), passed: false };
@@ -4389,7 +4657,10 @@ server.listen(port, '127.0.0.1', () => {
       }
       if (stored.status === 'published' || stored.status === 'ready') stored.status = 'building';
     }
-    return this.commitSourceChanges(id, dir, stored, targets, removals, () => this.detail(id));
+    return this.commitSourceChanges(id, dir, stored, targets, removals, async () => {
+      const detail = await this.detail(id);
+      return preservationWarnings.length > 0 ? { ...detail, preservationWarnings } : detail;
+    });
   }
   private async commitSourceChanges<T>(
     id: string, dir: string, stored: StoredGame,
@@ -4697,12 +4968,26 @@ server.listen(port, '127.0.0.1', () => {
         diagnostics.push({ path: 'design/contract.json', message: `Invalid JSON in design/contract.json: ${(error as Error).message}` });
       }
     }
+    const preloadedTextFiles = new Map<string, string>();
+    if (indexHtmlSource) preloadedTextFiles.set('index.html', indexHtmlSource);
+    for (const [modPath, modSource] of moduleGraph.moduleSources.entries()) {
+      preloadedTextFiles.set(modPath, modSource);
+    }
+    const editableKindForManifest = detectGameEditableKind(allFiles, { indexHtml: indexHtmlSource || null });
+    const assetSummary: GameAssetManifestSummary = (await this.collectGameAssetManifest({
+      game,
+      dir,
+      allFiles,
+      editableKind: editableKindForManifest,
+      preloadedTextFiles,
+    })).summary;
     return {
       id,
       passed: diagnostics.length === 0,
       hasLogicModule: logicInfo.hasLogicModule,
       diagnostics,
       warnings,
+      assetSummary,
       ...(playableBudget ? { playableBudget } : {}),
       ...(revisionContract ? { revisionContract } : {}),
     };
@@ -5503,7 +5788,70 @@ server.listen(port, '127.0.0.1', () => {
             }
           }
           else if(a.type==='key'){const key=(a.key==='Space'?'Space':a.key) as KeyInput;if(a.event==='down')await page.keyboard.down(key);else if(a.event==='up')await page.keyboard.up(key);else await page.keyboard.press(key);}
-          else if(a.selector)await page.click(a.selector,{button:a.button??'left'});
+          else if(a.selector){
+            let handles: ElementHandle<Element>[] = [];
+            try {
+              handles = await page.$$(a.selector);
+            } catch (selectorErr) {
+              reports[clientIndex].consoleErrors.push(`Input script: invalid click selector ${JSON.stringify(a.selector)}: ${String(selectorErr)}`);
+              continue;
+            }
+            try {
+              const visibleHits: Array<{ handle: ElementHandle<Element>; x: number; y: number }> = [];
+              const renderedCount = (await Promise.all(handles.map(handle => handle.evaluate((el) => {
+                if (!(el instanceof Element)) return false;
+                if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+                const style = window.getComputedStyle(el);
+                if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none' || Number.parseFloat(style.opacity) === 0) return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+              }).catch(() => false)))).filter(Boolean).length;
+              for (const handle of handles) {
+                const hitPoint = await handle.evaluate((el, allowScroll) => {
+                  if (!(el instanceof Element)) return null;
+                  if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return null;
+                  const style = window.getComputedStyle(el);
+                  if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none' || Number.parseFloat(style.opacity) === 0) return null;
+                  const tryHit = () => {
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) return null;
+                    const left = Math.max(0, r.left);
+                    const top = Math.max(0, r.top);
+                    const right = Math.min(window.innerWidth, r.right);
+                    const bottom = Math.min(window.innerHeight, r.bottom);
+                    if (right <= left || bottom <= top) return null;
+                    const x = (left + right) / 2;
+                    const y = (top + bottom) / 2;
+                    const hit = document.elementFromPoint(x, y);
+                    return hit && (hit === el || el.contains(hit)) ? { x, y } : null;
+                  };
+                  const initial = tryHit();
+                  if (initial) return initial;
+                  if (!allowScroll) return null;
+                  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+                  return tryHit();
+                }, renderedCount === 1).catch(() => null);
+                if (hitPoint) visibleHits.push({ handle, x: hitPoint.x, y: hitPoint.y });
+              }
+              if (handles.length === 0) {
+                reports[clientIndex].consoleErrors.push(`Input script: click selector ${JSON.stringify(a.selector)} matched 0 elements`);
+                continue;
+              }
+              if (visibleHits.length === 0) {
+                reports[clientIndex].consoleErrors.push(`Input script: click selector ${JSON.stringify(a.selector)} matched ${handles.length} element(s), none visible/enabled`);
+                continue;
+              }
+              if (visibleHits.length > 1) {
+                reports[clientIndex].consoleErrors.push(`Input script: click selector ${JSON.stringify(a.selector)} matched ${visibleHits.length} visible elements (ambiguous; use a unique #id or [data-*] selector)`);
+                continue;
+              }
+              await page.mouse.click(visibleHits[0].x, visibleHits[0].y, { button: a.button ?? 'left' });
+            } catch (clickErr) {
+              reports[clientIndex].consoleErrors.push(`Input script: click selector ${JSON.stringify(a.selector)} failed: ${String(clickErr)}`);
+            } finally {
+              await Promise.all(handles.map(handle => handle.dispose().catch(() => {})));
+            }
+          }
           else {await page.mouse.move(a.x!,a.y!);if(a.event==='click')await page.mouse.click(a.x!,a.y!,{button:a.button??'left'});else if(a.event==='down')await page.mouse.down({button:a.button??'left'});else if(a.event==='up')await page.mouse.up({button:a.button??'left'});}
         }
       };
@@ -6163,7 +6511,11 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
     }
     case 'get': {
       const targetId = typeof args?.id === 'string' ? args.id.trim() : '';
-      return isGameCatalogListId(targetId) ? service.catalog() : service.detail(targetId);
+      return isGameCatalogListId(targetId)
+        ? service.catalog()
+        : service.detail(targetId, {
+          ...(args?.includeAssetManifest === true ? { includeAssetManifest: true } : {}),
+        });
     }
     case 'read_file': return service.read(args.id,args.path);
     case 'write_files':
