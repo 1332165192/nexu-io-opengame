@@ -13,7 +13,7 @@ import { getMotionSignedIn } from '../motion/trackingContext';
 import { gameApi, isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
   allParams, baseSkinId, buildRemixCustomization, defaultSelection, flushPendingRemixSaves, hasPendingRemixSaves,
-  hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, readRemixSpec, remixEditRevision,
+  getRemixState, hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, readRemixSpec, remixEditRevision,
   remixSaveAttempt, remixTemplateFor, setAiThemeThumb, setPendingMakeMine, setSkinSelection, updateGameCopy,
   useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
@@ -250,7 +250,9 @@ export function GameRemixHost({
   const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
   const metadata = !isTrial && gameMeta?.source === 'mine' && gameMeta.id === gameId ? gameMeta : null;
   const ownedShelfId = cloud && metadata?.remixOf && getCloudAuthHint() !== 'guest' ? metadata.shelfProjectId : undefined;
-  const openKey = JSON.stringify([scope, accountEpoch, gameId, ownedShelfId, selectedRevision, reloadKey]);
+  // The Agent saved its drawing to the copy's remix settings: read them again once its turn is over.
+  const drawnAt = remix.agentEdits[gameId]?.kind === 'draw' ? remix.agentEdits[gameId]?.finishedAt : undefined;
+  const openKey = JSON.stringify([scope, accountEpoch, gameId, ownedShelfId, selectedRevision, reloadKey, drawnAt]);
   const [loaded, setLoaded] = useState<{ key: string; game: GameCard } | null>(null);
   const feedbackRef = useRef({ onNotify, t });
   feedbackRef.current = { onNotify, t };
@@ -365,14 +367,11 @@ export function GameRemixHost({
     }
   }, [cloud, copy, gameId, metadata, template]);
 
-  // A request for the copy's Agent (AI drawing from the trial) waits here while the player signs in.
-  const firstPromptRef = useRef<string | undefined>(undefined);
-  const runMakeMine = useCallback(async () => {
+  // `firstPrompt`: a request for the copy's Agent (AI drawing from the trial); across sign-in it waits with the pick.
+  const runMakeMine = useCallback(async (firstPrompt?: string) => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
-    const firstPrompt = firstPromptRef.current;
-    firstPromptRef.current = undefined;
     try {
       const created = await onMakeMine(buildRemixCustomization(template, selection), firstPrompt);
       setMakeState(created === null ? 'error' : 'idle');
@@ -386,18 +385,18 @@ export function GameRemixHost({
     if (!pendingHere || makeState === 'busy') return;
     if (signedIn) {
       setResumed(true);
-      void runMakeMine();
+      void runMakeMine(remix.pendingFirstPrompt ?? undefined);
       return;
     }
     const timer = window.setInterval(() => {
       if (!forcedSignedOut && (getCachedCloudDisklessMode() ? getCloudAuthHint() === 'authenticated' : getMotionSignedIn() === true)) {
         window.clearInterval(timer);
         setResumed(true);
-        void runMakeMine();
+        void runMakeMine(getRemixState().pendingFirstPrompt ?? undefined);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [forcedSignedOut, makeState, pendingHere, runMakeMine, signedIn]);
+  }, [forcedSignedOut, makeState, pendingHere, remix.pendingFirstPrompt, runMakeMine, signedIn]);
 
   const touchedNow = Boolean(mode && template && selection && !isOriginalSelection(template, selection));
   useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
@@ -449,7 +448,8 @@ export function GameRemixHost({
   if (!mode) return <>{children}</>;
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
-  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  // A finished drawing is part of the remix settings, so the panel comes back to show it.
+  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]) && drawnAt === undefined;
   const agentWorking = handedToAgent && !remix.agentEdits[gameId]?.finishedAt;
   // The comparison belongs to the panel; without the panel the copy itself is always what plays.
   const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
@@ -486,14 +486,13 @@ export function GameRemixHost({
   ) : null;
 
   const handleMakeMine = (firstPrompt?: string) => {
-    if (!template) return;
-    firstPromptRef.current = firstPrompt;
+    if (!template || makeState === 'busy') return;
     reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
     if (!signedIn) {
-      setPendingMakeMine(template.id);
+      setPendingMakeMine(template.id, firstPrompt);
       return;
     }
-    void runMakeMine();
+    void runMakeMine(firstPrompt);
   };
 
   const showPanel = !handedToAgent && (!inFeed || panelOpen);

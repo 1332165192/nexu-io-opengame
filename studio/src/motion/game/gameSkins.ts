@@ -234,6 +234,8 @@ type RemixState = {
   agentEdits: Record<string, GameAgentEdit>;
   /** Template whose "make it mine" click is waiting for sign-in. */
   pendingMakeMine: string | null;
+  /** The request for the new copy's Agent that waits with that click (AI drawing asked from the trial). */
+  pendingFirstPrompt?: string | null;
   /** Heroes the player uploaded or had drawn, per template, so they stay among the options. */
   heroLibrary: Record<string, Array<{ id: string; src: string; kind: 'upload' | 'ai' }>>;
   /** Themes the player had drawn, kept in local storage so a copy made with one still has it after a reload. */
@@ -335,11 +337,12 @@ function refreshScope() {
   if (scope === activeScope) return state;
   const guestIntent = activeScope === 'cloud:guest' && scope.startsWith('cloud:') ? state.pendingMakeMine : null;
   const selection = guestIntent ? state.selections[guestIntent] : undefined;
+  const firstPrompt = guestIntent ? state.pendingFirstPrompt : null;
   activeScope = scope;
   keepThemeInMemory = null;
   state = initialState();
   if (guestIntent && selection) {
-    state = { ...state, pendingMakeMine: guestIntent, selections: { ...state.selections, [guestIntent]: selection } };
+    state = { ...state, pendingMakeMine: guestIntent, ...(firstPrompt ? { pendingFirstPrompt: firstPrompt } : {}), selections: { ...state.selections, [guestIntent]: selection } };
   }
   return state;
 }
@@ -355,8 +358,11 @@ export function requestRemixPanelOpen(gameId: string, publicationId?: string) {
   state = { ...refreshScope(), panelOpenRequest: { gameId, publicationId } };
   emit();
 }
-export function setPendingMakeMine(templateId: string | null) {
-  if (state.pendingMakeMine !== templateId) setState({ ...state, pendingMakeMine: templateId });
+export function setPendingMakeMine(templateId: string | null, firstPrompt?: string) {
+  const pendingFirstPrompt = templateId ? firstPrompt ?? null : null;
+  if (state.pendingMakeMine !== templateId || (state.pendingFirstPrompt ?? null) !== pendingFirstPrompt) {
+    setState({ ...state, pendingMakeMine: templateId, pendingFirstPrompt });
+  }
 }
 export function addHeroToLibrary(templateId: string, src: string, kind: 'upload' | 'ai') {
   const existing = state.heroLibrary[templateId] ?? [];
