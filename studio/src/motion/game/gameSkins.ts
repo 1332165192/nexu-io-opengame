@@ -22,8 +22,11 @@ export type GameCopyRecord = GameSkinSelection & {
   /** The Agent redrew the hero inside the copy's own files: a drawn theme's hero must not cover it. Cleared by picking another theme. */
   agentHero?: boolean;
 };
-/** `chatId`: the conversation that holds the request, once one has seen it; only that one settles the edit. */
-export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay'; startedAt: number; finishedAt?: number; chatId?: string };
+/**
+ * `chatId`: the conversation that holds the request, once one has seen it; only that one settles the edit.
+ * `draw`: the Agent draws a theme or hero and saves it to the copy's remix settings itself.
+ */
+export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay' | 'draw'; startedAt: number; finishedAt?: number; chatId?: string };
 /** What a remix-aware game reports to the Studio (`postMessage` with `type: 'og-state'`). */
 export type GameRemixEvent = { event: string; mode?: string; level?: number; score?: number; goal?: number; timeLeft?: number };
 export type ThemeAiPart = NonNullable<GameRemixSpec['themeAi']>['parts'][number];

@@ -233,7 +233,8 @@ export function GameRemixHost({
   audio?: { muted: boolean; volume: number };
   /** True when the game view is the feed stage with its side rail; the remix picture then goes inside it. */
   feedRail?: boolean;
-  onMakeMine?: (overrides: GameRemixOverrides) => void | Promise<GameCard | null | void>;
+  /** Copies the trial with these choices; `firstPrompt` is then sent to the new copy's conversation. */
+  onMakeMine?: (overrides: GameRemixOverrides, firstPrompt?: string) => void | Promise<GameCard | null | void>;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
   onSignIn?: () => void;
@@ -364,12 +365,16 @@ export function GameRemixHost({
     }
   }, [cloud, copy, gameId, metadata, template]);
 
+  // A request for the copy's Agent (AI drawing from the trial) waits here while the player signs in.
+  const firstPromptRef = useRef<string | undefined>(undefined);
   const runMakeMine = useCallback(async () => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
+    const firstPrompt = firstPromptRef.current;
+    firstPromptRef.current = undefined;
     try {
-      const created = await onMakeMine(buildRemixCustomization(template, selection));
+      const created = await onMakeMine(buildRemixCustomization(template, selection), firstPrompt);
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
@@ -480,8 +485,9 @@ export function GameRemixHost({
       />
   ) : null;
 
-  const handleMakeMine = () => {
+  const handleMakeMine = (firstPrompt?: string) => {
     if (!template) return;
+    firstPromptRef.current = firstPrompt;
     reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
     if (!signedIn) {
       setPendingMakeMine(template.id);
@@ -535,6 +541,7 @@ export function GameRemixHost({
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
           onMakeMine={handleMakeMine}
+          drawWithAgent={cloud}
           account={{ signedIn, onSignIn, onOpenCardSettings }}
           compare={compare}
           onCompare={side => { inPlayRef.current = true; setCompare(side); }}
