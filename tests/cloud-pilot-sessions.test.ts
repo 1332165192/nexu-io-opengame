@@ -321,6 +321,25 @@ describe('Pilot session management', () => {
     assert.equal(pilot.calls.length, 0);
   });
 
+  it('records a game the Agent created and mounted during a turn instead of mounting it again (OPEND-6489)', async () => {
+    const { pilot, chat, sessions, projects } = setup({ locateGame: async gameId => ({ gameId, shelfProjectId: `shelf-${gameId}` }) });
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Make a new game', 'game-a'));
+    // What `createGame` does from the MCP process: records the game, then mounts it into the running session.
+    await projects.add(chat.id, { studio: 'game', projectId: 'game-new', shelfProjectId: 'shelf-new', access: 'rw' });
+    await pilot.client.mountProject('session-1', { shelfProjectId: 'shelf-new', name: 'game-new', access: 'rw' });
+
+    const next = await sessions.ensureSession(userTurn(chat, 'm2', 'Tweak it'));
+    assert.equal(next.sessionId, 'session-1');
+    assert.equal(next.fresh, false);
+    assert.equal(pilot.mountCalls.length, 1, 'the game is not mounted a second time');
+    assert.deepEqual(chat.remote?.session?.mounts, [
+      { projectId: 'game-a', shelfProjectId: 'shelf-game-a', access: 'rw' },
+      { projectId: 'game-new', shelfProjectId: 'shelf-new', access: 'rw' },
+    ]);
+    await sessions.ensureSession(userTurn(chat, 'm3', 'Again'));
+    assert.equal(pilot.mountCalls.length, 1);
+  });
+
   it('mounts a game once it has a Shelf project', async () => {
     const shelf: Record<string, string | undefined> = { 'game-a': undefined };
     const { pilot, chat, sessions } = setup({ locateGame: async gameId => ({ gameId, ...(shelf[gameId] ? { shelfProjectId: shelf[gameId] } : {}) }) });

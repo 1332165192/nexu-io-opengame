@@ -222,17 +222,31 @@ function currentSetup(record: SuperAgentPilotSession, skills: PilotSkills | unde
 type PilotSessionMounts = { sessionId: string; mounts?: PilotProjectMount[] };
 
 /** Checks that Pilot mounted each project where the contract says. */
-async function verifyMounts(client: PilotSessionsClient, sessionId: string, expected: readonly SuperAgentPilotMount[], signal: AbortSignal) {
-  if (!expected.length) return;
+/** Whether Pilot reports `mount` where the contract puts it. */
+function reportsMount(reported: readonly PilotProjectMount[], mount: SuperAgentPilotMount): boolean {
+  const path = projectMountPath(mount.projectId, mount.access);
+  return reported.some(item => item.name === mount.projectId && item.shelfProjectId === mount.shelfProjectId
+    && item.path === path && item.writable === (mount.access === 'rw'));
+}
+
+/**
+ * Checks that Pilot mounted each expected project where the contract says, and returns every mount Pilot reports.
+ * Pilot is asked only when a project is expected or `always` is set.
+ */
+async function verifyMounts(
+  client: PilotSessionsClient,
+  sessionId: string,
+  expected: readonly SuperAgentPilotMount[],
+  signal: AbortSignal,
+  always = false,
+): Promise<PilotProjectMount[]> {
+  if (!expected.length && !always) return [];
   const status = await observePilotRequest('get_session', () => client.getSession(sessionId, signal)) as unknown as PilotSessionMounts;
   const mounted = status.sessionId === sessionId ? status.mounts ?? [] : [];
-  for (const mount of expected) {
-    const path = projectMountPath(mount.projectId, mount.access);
-    if (!mounted.some(item => item.name === mount.projectId && item.shelfProjectId === mount.shelfProjectId
-      && item.path === path && item.writable === (mount.access === 'rw'))) {
-      throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the projects mounted for this conversation.');
-    }
+  if (!expected.every(mount => reportsMount(mounted, mount))) {
+    throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the projects mounted for this conversation.');
   }
+  return mounted;
 }
 
 /** What OpenGame asks Pilot to mount: the directory is named after the project, never its Shelf ID (OPEND-6489). */
@@ -516,12 +530,15 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         const signal = turn.abortController?.signal;
         try {
           const deadline = turnDeadline(turn);
-          await verifyMounts(client, sessionId, current.mounts, deadline);
-          // Projects the conversation took on since the session started are mounted into the running session.
-          for (const project of projects) {
+          const added = projects.flatMap(project => {
             const mount = mountOf(project);
-            if (!mount || current.mounts.some(item => sameMount(item, mount))) continue;
-            await mountSessionProject(client, sessionId, project, deadline);
+            return mount && !current.mounts!.some(item => sameMount(item, mount)) ? [{ project, mount }] : [];
+          });
+          const reported = await verifyMounts(client, sessionId, current.mounts, deadline, added.length > 0);
+          // Projects the conversation took on since the session started are mounted into the running session. A game
+          // the Agent created during a turn was mounted then, by another process: record it instead of mounting it again.
+          for (const { project, mount } of added) {
+            if (!reportsMount(reported, mount)) await mountSessionProject(client, sessionId, project, deadline);
             current.mounts = [...current.mounts, mount];
             await deps.persist(turn);
           }
