@@ -26,6 +26,7 @@ import type { GameStoresByOwner } from '../src/contracts/game-store.ts';
 import type { GameTrailerStoresByOwner } from '../src/contracts/game-media.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { CloudError } from '../src/contracts/errors.ts';
+import { remixStateCustomization } from '../shared/game-remix-inject.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setPilotCatalog, type PilotCatalog } from './cloud/pilot/catalog.ts';
 import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
@@ -421,7 +422,8 @@ export async function createCloudBridge(
       const store = await storeFor(owner);
       const service = games.gameProjectsFor(store.directory);
       const id = String(args.id);
-      return args.subAction === 'get' ? service.getRemixState(id)
+      return args.subAction === 'get'
+        ? service.getRemixState(id).then(card => ({ ...card, customization: remixStateCustomization(card.remixState, card.remix) }))
         : service.updateRemixState(id, args.customization, typeof args.shelfRevision === 'string' ? args.shelfRevision : undefined);
     },
     async getShelfBinding(owner, gameId) {

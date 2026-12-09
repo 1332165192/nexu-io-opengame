@@ -13,7 +13,7 @@ import { getMotionSignedIn } from '../motion/trackingContext';
 import { gameApi, isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
   allParams, baseSkinId, buildRemixCustomization, defaultSelection, flushPendingRemixSaves, hasPendingRemixSaves,
-  hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, readRemixSpec, remixEditRevision,
+  getRemixState, hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, readRemixSpec, remixEditRevision,
   remixSaveAttempt, remixTemplateFor, setAiThemeThumb, setPendingMakeMine, setSkinSelection, updateGameCopy,
   useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
@@ -233,7 +233,8 @@ export function GameRemixHost({
   audio?: { muted: boolean; volume: number };
   /** True when the game view is the feed stage with its side rail; the remix picture then goes inside it. */
   feedRail?: boolean;
-  onMakeMine?: (overrides: GameRemixOverrides) => void | Promise<GameCard | null | void>;
+  /** Copies the trial with these choices; `firstPrompt` is then sent to the new copy's conversation. */
+  onMakeMine?: (overrides: GameRemixOverrides, firstPrompt?: string) => void | Promise<GameCard | null | void>;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
   onSignIn?: () => void;
@@ -249,7 +250,9 @@ export function GameRemixHost({
   const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
   const metadata = !isTrial && gameMeta?.source === 'mine' && gameMeta.id === gameId ? gameMeta : null;
   const ownedShelfId = cloud && metadata?.remixOf && getCloudAuthHint() !== 'guest' ? metadata.shelfProjectId : undefined;
-  const openKey = JSON.stringify([scope, accountEpoch, gameId, ownedShelfId, selectedRevision, reloadKey]);
+  // The Agent saved its drawing to the copy's remix settings: read them again once its turn is over.
+  const drawnAt = remix.agentEdits[gameId]?.kind === 'draw' ? remix.agentEdits[gameId]?.finishedAt : undefined;
+  const openKey = JSON.stringify([scope, accountEpoch, gameId, ownedShelfId, selectedRevision, reloadKey, drawnAt]);
   const [loaded, setLoaded] = useState<{ key: string; game: GameCard } | null>(null);
   const feedbackRef = useRef({ onNotify, t });
   feedbackRef.current = { onNotify, t };
@@ -364,12 +367,13 @@ export function GameRemixHost({
     }
   }, [cloud, copy, gameId, metadata, template]);
 
-  const runMakeMine = useCallback(async () => {
+  // `firstPrompt`: a request for the copy's Agent (AI drawing from the trial); across sign-in it waits with the pick.
+  const runMakeMine = useCallback(async (firstPrompt?: string) => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
     try {
-      const created = await onMakeMine(buildRemixCustomization(template, selection));
+      const created = await onMakeMine(buildRemixCustomization(template, selection), firstPrompt);
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
@@ -381,18 +385,18 @@ export function GameRemixHost({
     if (!pendingHere || makeState === 'busy') return;
     if (signedIn) {
       setResumed(true);
-      void runMakeMine();
+      void runMakeMine(remix.pendingFirstPrompt ?? undefined);
       return;
     }
     const timer = window.setInterval(() => {
       if (!forcedSignedOut && (getCachedCloudDisklessMode() ? getCloudAuthHint() === 'authenticated' : getMotionSignedIn() === true)) {
         window.clearInterval(timer);
         setResumed(true);
-        void runMakeMine();
+        void runMakeMine(getRemixState().pendingFirstPrompt ?? undefined);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [forcedSignedOut, makeState, pendingHere, runMakeMine, signedIn]);
+  }, [forcedSignedOut, makeState, pendingHere, remix.pendingFirstPrompt, runMakeMine, signedIn]);
 
   const touchedNow = Boolean(mode && template && selection && !isOriginalSelection(template, selection));
   useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
@@ -444,7 +448,8 @@ export function GameRemixHost({
   if (!mode) return <>{children}</>;
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
-  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  // A finished drawing is part of the remix settings, so the panel comes back to show it.
+  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]) && drawnAt === undefined;
   const agentWorking = handedToAgent && !remix.agentEdits[gameId]?.finishedAt;
   // The comparison belongs to the panel; without the panel the copy itself is always what plays.
   const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
@@ -480,14 +485,14 @@ export function GameRemixHost({
       />
   ) : null;
 
-  const handleMakeMine = () => {
-    if (!template) return;
+  const handleMakeMine = (firstPrompt?: string) => {
+    if (!template || makeState === 'busy') return;
     reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
     if (!signedIn) {
-      setPendingMakeMine(template.id);
+      setPendingMakeMine(template.id, firstPrompt);
       return;
     }
-    void runMakeMine();
+    void runMakeMine(firstPrompt);
   };
 
   const showPanel = !handedToAgent && (!inFeed || panelOpen);
@@ -535,6 +540,7 @@ export function GameRemixHost({
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
           onMakeMine={handleMakeMine}
+          drawWithAgent={cloud}
           account={{ signedIn, onSignIn, onOpenCardSettings }}
           compare={compare}
           onCompare={side => { inPlayRef.current = true; setCompare(side); }}

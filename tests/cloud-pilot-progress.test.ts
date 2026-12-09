@@ -79,6 +79,27 @@ test('pilot progress: a JSON result reaches the card as data, other text stays t
   assert.equal(finished[1].output, '{not json} yet');
 });
 
+test('pilot progress: media the Agent generated into the game is listed as a created file with a picture preview', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-1', undefined, { gameId: 'game 1' });
+  const media = (callId: string, text: string, outcome = 'ok') =>
+    ({ kind: 'settled', event: settled(callId, { type: 'tool', entryId: Number(callId), text, callId, name: 'generate_media', outcome }) });
+  for (const update of [
+    media('1', JSON.stringify({ path: 'assets/remix/ai-candy/scene.png', bytes: 2048, mimeType: 'image/png', kind: 'image' })),
+    media('2', JSON.stringify({ path: 'assets/jump.mp3', bytes: 900, kind: 'audio' })),
+    media('3', JSON.stringify({ path: '../secrets.png', bytes: 1 })),
+    media('4', '[media_error:quota] Out of credit', 'error'),
+  ] as StreamUpdate[]) await translator.apply(update);
+  const finished = events.filter(event => event.type === 'tool.finished') as Extract<AgentRunEvent, { type: 'tool.finished' }>[];
+  assert.deepEqual(finished[0].fileOp, {
+    action: 'create', path: 'assets/remix/ai-candy/scene.png', binary: true, sizeBytes: 2048,
+    previewUrl: '/motion-api/games/game%201/play/assets/remix/ai-candy/scene.png',
+  });
+  assert.deepEqual(finished[1].fileOp, { action: 'create', path: 'assets/jump.mp3', binary: true, sizeBytes: 900 });
+  assert.equal(finished[2].fileOp, undefined);
+  assert.equal(finished[3].fileOp, undefined);
+});
+
 test('tool card output preview: a missing output previews as empty, not as the text "undefined"', () => {
   assert.equal(previewJson(undefined), '');
   assert.equal(previewJson('undefined'), 'undefined');
