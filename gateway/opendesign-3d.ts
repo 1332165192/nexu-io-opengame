@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectGlb } from '../scripts/game-glb-inspect.mjs';
 import { OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES, OPEN_DESIGN_UPLOAD_SOFT_BUDGET_BYTES } from '../shared/asset-limits.ts';
+import { AMR_SPATIAL_GLB_FORMATS, getAmrSpatialMeshFaceParam, getAmrSpatialOperationRequirement, getAmrSpatialParameters } from '../shared/amr-media-contract.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { atomicAssetJson, assetHash } from './asset-library.ts';
 import type { CapabilityScriptContext, CapabilityScriptOutput, CapabilityScriptStage, CapabilityScriptTelemetryMeta } from './capability-scripts.ts';
@@ -13,15 +14,15 @@ import { boundedUpstreamCode, parseRetryAfterMs, ProviderError, publicProviderFe
 import { isExplicitSafetyRejectionText, resolveRemoteTaskUpstreamCode, type MediaGenerationMode, type MediaGenerationPipelineStep } from '../tracking/tool-fields.ts';
 import { cloud3dModels, cloudSpatialCatalog, cloudWorldModels, mediaSubmitHeaders, productionApi, type Cloud3dModelEntry } from './opendesign.ts';
 import { detectReferenceImageMime, uploadOpenDesignReference } from './reference-upload.ts';
-import { gatewayFor } from './service.ts';
+import { DEFAULT_MODALITY_TIMEOUT_MS, gatewayFor } from './service.ts';
 
-const DEFAULT_TRIPO_MODEL = 'tripo-3.0';
+const TRIPO_MODEL_ID = 'tripo-3.0';
 const DEFAULT_WORLD_MODEL = 'worldlabs-atlas';
 const DEFAULT_RIG_MODEL_VERSION = 'v1.0-20240301';
 const POLL_INTERVAL_MS = 2500;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SUBMIT_TIMEOUT_MS = 90_000;
-const DEFAULT_TASK_TIMEOUT_MS = 300_000;
+const MIN_SPATIAL_ENV_TIMEOUT_MS = 30_000;
 const DISCOVERY_CACHE_TTL_MS = 60_000;
 const MAX_REFERENCE_IMAGE_BYTES = OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES;
 const MAX_SPATIAL_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MiB hard streaming cap
@@ -141,9 +142,38 @@ function readEnvConfig(
   return { baseUrl, apiKey };
 }
 
-function resolveTaskTimeoutMs(): number {
-  const rawTimeout = Number(process.env.OPENMOTION_TRIPO_TIMEOUT_MS);
-  return Number.isFinite(rawTimeout) && rawTimeout >= 30_000 ? rawTimeout : DEFAULT_TASK_TIMEOUT_MS;
+/**
+ * Resolve the total spatial (3D / World) pipeline wait budget.
+ * Precedence:
+ *   1. Explicit gateway modality override (used by tests / programmatic callers)
+ *   2. `OPENMOTION_TRIPO_TIMEOUT_MS` (>= 30s, legacy override)
+ *   3. `OPENMOTION_GENERATION_TIMEOUT_3D_MS` (>= 30s, modality-specific override)
+ *   4. `DEFAULT_MODALITY_TIMEOUT_MS['3d']` (15m single source of truth)
+ * Intentionally skips global `OPENMOTION_GENERATION_TIMEOUT_MS` so short image/audio
+ * timeout overrides cannot silently truncate long 3D/World generations.
+ */
+export function resolveSpatialTaskTimeoutMs(
+  env: NodeJS.ProcessEnv = process.env,
+  overrides?: { modalityTimeoutsMs?: Partial<Record<string, number>> },
+  domain: '3d' | 'world' = '3d',
+): number {
+  const explicitOverride = overrides?.modalityTimeoutsMs?.[domain] ?? overrides?.modalityTimeoutsMs?.['3d'];
+  if (typeof explicitOverride === 'number' && Number.isFinite(explicitOverride) && explicitOverride > 0) {
+    return Math.floor(explicitOverride);
+  }
+  const tripoTimeout = Number(env.OPENMOTION_TRIPO_TIMEOUT_MS);
+  if (Number.isFinite(tripoTimeout) && tripoTimeout >= MIN_SPATIAL_ENV_TIMEOUT_MS) {
+    return Math.floor(tripoTimeout);
+  }
+  const modality3dTimeout = Number(env.OPENMOTION_GENERATION_TIMEOUT_3D_MS);
+  if (Number.isFinite(modality3dTimeout) && modality3dTimeout >= MIN_SPATIAL_ENV_TIMEOUT_MS) {
+    return Math.floor(modality3dTimeout);
+  }
+  return DEFAULT_MODALITY_TIMEOUT_MS[domain] ?? DEFAULT_MODALITY_TIMEOUT_MS['3d'];
+}
+
+function resolveTaskTimeoutMs(store?: WorkspaceStore, domain: '3d' | 'world' = '3d'): number {
+  return resolveSpatialTaskTimeoutMs(process.env, store ? gatewayFor(store).options : undefined, domain);
 }
 
 function resolveFetcher(store: WorkspaceStore): Fetcher {
@@ -266,7 +296,7 @@ async function resolveSpatialEndpoint(
   refresh = false,
   requestedProvider?: string,
 ): Promise<Resolved3dEndpoint | null> {
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, domain);
   const envCfg = domain === 'world'
     ? readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL')
     : readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
@@ -287,7 +317,7 @@ async function resolveSpatialEndpoint(
               description: 'Run World Labs Atlas v2 tasks (atlasTextToImage, images2PosedRGBD, atlasGenerate, atlasChisel, posedImages2Splats, splats2Mesh).',
             }
           : {
-              modelId: DEFAULT_TRIPO_MODEL,
+              modelId: TRIPO_MODEL_ID,
               label: 'Tripo 3D v3 (GLB + PBR + optional rig/retarget)',
               tier: 'flagship',
               bestFor: ['3d-mesh', 'text-to-3d', 'image-to-3d', 'humanoid-rig'],
@@ -383,7 +413,8 @@ export async function discoverOpenDesignSpatial(
   }
 
   const candidates = await filterAvailableCandidates(store, rawCandidates);
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, '3d');
+  const worldTaskTimeoutMs = resolveTaskTimeoutMs(store, 'world');
   const fetcher = resolveFetcher(store);
 
   let resolved3d: Resolved3dEndpoint | null = null;
@@ -396,7 +427,7 @@ export async function discoverOpenDesignSpatial(
         resolved3d = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs, models: models3d };
       }
       if (!envWorld && !resolvedWorld && modelsWorld.length > 0) {
-        resolvedWorld = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs, models: modelsWorld };
+        resolvedWorld = { provider: candidate.provider, baseUrl: candidate.baseUrl, apiKey: candidate.key, taskTimeoutMs: worldTaskTimeoutMs, models: modelsWorld };
       }
     } catch {
       // Keep probing remaining configured OpenDesign credentials.
@@ -760,6 +791,7 @@ async function submitAndWaitTask(
   options: {
     taskBasePath?: string;
     existingTaskId?: string;
+    deadlineMs?: number;
     onSubmitted?: (taskId: string) => Promise<void>;
     onTerminalFailure?: (failure: SpatialTerminalFailure) => Promise<void>;
     onAssetNotFound?: () => Promise<void>;
@@ -768,11 +800,26 @@ async function submitAndWaitTask(
 ): Promise<TripoTaskResult> {
   const taskBasePath = options.taskBasePath ?? '/api/v1/media/3d/tasks';
   const isWorld = taskBasePath.includes('/worlds/');
+  const domainLabel = isWorld ? '3D world' : '3D';
   const pipelineStep = spatialPipelineStepFor(payload.operation, isWorld);
   const mode = spatialModeFor(payload.operation, isWorld);
   const retryBaseDelayMs = pollMs < 100 ? pollMs : undefined;
+  const deadline = options.deadlineMs ?? (Date.now() + config.taskTimeoutMs);
+  const createTimeoutError = (activeTaskId?: string) => {
+    const timeoutSeconds = Math.max(1, Math.round(config.taskTimeoutMs / 1000));
+    const summary = activeTaskId
+      ? `${domainLabel} task ${activeTaskId} timed out after ${timeoutSeconds}s while still running remotely`
+      : `${domainLabel} pipeline timed out after ${timeoutSeconds}s before submitting the next step (${String(payload.operation ?? 'unknown')})`;
+    return Object.assign(
+      new Error(`GENERATION_TIMED_OUT: ${summary}; retry with the exact same requestId and identical inputs to resume from the saved checkpoint without duplicate billing.`),
+      { code: 'GENERATION_TIMED_OUT' as const, retrySafe: true, retryable: true },
+    );
+  };
   let taskId = options.existingTaskId;
   if (!taskId) {
+    if (options.deadlineMs !== undefined && Date.now() >= deadline) {
+      throw createTimeoutError();
+    }
     config.telemetry?.report('submitting', { pipelineStep, mode });
     const submissionJobId = deterministicAttributionUuid(idempotencyKey);
     const submitController = new AbortController();
@@ -819,10 +866,9 @@ async function submitAndWaitTask(
   }
 
   config.telemetry?.report('polling', { pipelineStep, mode, remoteId: taskId });
-  const deadline = Date.now() + config.taskTimeoutMs;
   const pollController = new AbortController();
   let lastReportedProgress: number | undefined;
-  while (Date.now() < deadline) {
+  for (;;) {
     const polled = await retryRead(
       () => tripoJson<any>(fetcher, config, `${taskBasePath}/${encodeURIComponent(taskId)}`),
       pollController.signal,
@@ -864,9 +910,11 @@ async function submitAndWaitTask(
         { ...(upstreamCode ? { upstreamCode } : {}), errorSource: 'api' },
       );
     }
-    await sleep(pollMs);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await sleep(Math.min(pollMs, remainingMs));
   }
-  throw new Error(`3D task ${taskId} timed out after ${Math.round(config.taskTimeoutMs / 1000)}s`);
+  throw createTimeoutError(taskId);
 }
 
 function hasExplicitGlbSignal(artifact: TripoArtifact): boolean {
@@ -1064,13 +1112,11 @@ async function downloadArtifact(
 
 const LOCAL_3D_CONTROL_KEYS = new Set(['model', 'operation', 'slim', 'max_texture_size', 'jpeg_quality']);
 const GENERIC_3D_BASE_OPERATIONS = new Set(['text_to_model', 'image_to_model', 'multiview_to_model']);
+const GENERIC_3D_FACE_DEFAULT_OPERATIONS = new Set(['text_to_model', 'image_to_model', 'multiview_to_model', 'generate']);
 const SAFE_3D_OPERATION_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/i;
 const MAX_BROWSER_3D_FACE_LIMIT = 30_000;
 const MAX_GENERIC_3D_REFERENCES = 8;
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
+const ALLOWED_SPATIAL_GLB_FORMATS = new Set(AMR_SPATIAL_GLB_FORMATS.map(fmt => fmt.toUpperCase()));
 
 function hasNonEmptyValue(value: unknown): boolean {
   if (value === undefined || value === null) return false;
@@ -1080,46 +1126,80 @@ function hasNonEmptyValue(value: unknown): boolean {
   return true;
 }
 
-function schemaParameterProperties(inputSchema?: Record<string, unknown>): Record<string, unknown> | undefined {
-  if (!isJsonObject(inputSchema)) return undefined;
-  const props = inputSchema.properties;
-  if (!isJsonObject(props)) return undefined;
-  const paramsField = props.parameters;
-  if (!isJsonObject(paramsField)) return undefined;
-  return isJsonObject(paramsField.properties) ? paramsField.properties : undefined;
-}
-
-function extractNumericSchemaField(field: unknown): { isInteger: boolean; min?: number; max?: number; defaultValue?: number } | undefined {
-  if (!isJsonObject(field)) return undefined;
-  if (field.type !== 'integer' && field.type !== 'number') return undefined;
-  const min = typeof field.minimum === 'number' && Number.isFinite(field.minimum) ? field.minimum : undefined;
-  const max = typeof field.maximum === 'number' && Number.isFinite(field.maximum) ? field.maximum : undefined;
-  const defaultValue = typeof field.default === 'number' && Number.isFinite(field.default) ? field.default : undefined;
-  return { isInteger: field.type === 'integer', min, max, defaultValue };
-}
-
 /** Only apply Tripo v3 parameter/rig/animation rules to the verified Tripo v3 model ID. */
 function isTripoModel(modelId: string): boolean {
-  return modelId.trim() === DEFAULT_TRIPO_MODEL;
+  return modelId.trim() === TRIPO_MODEL_ID;
 }
 
-function rigSchemaAdvertisesGlb(inputSchema?: Record<string, unknown>): boolean {
-  const outFmtProp = schemaParameterProperties(inputSchema)?.out_format;
-  const outFmtEnum = isJsonObject(outFmtProp) && Array.isArray(outFmtProp.enum) ? outFmtProp.enum : [];
-  return outFmtEnum.some(v => typeof v === 'string' && v.trim().toLowerCase() === 'glb');
+function parameterAllowsGlbFormat(
+  parameters: Cloud3dModelEntry['parameters'],
+  fieldName: 'out_format' | 'result_format',
+): boolean | undefined {
+  const field = parameters?.find(item => item.key === fieldName);
+  const values = Array.isArray(field?.enum)
+    ? field.enum.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  if (values.length === 0) return undefined;
+  return values.some(v => v.trim().toLowerCase() === 'glb');
+}
+
+function rigParametersAdvertiseGlb(parameters?: Cloud3dModelEntry['parameters']): boolean {
+  return parameterAllowsGlbFormat(parameters, 'out_format') === true;
+}
+
+function collectAdvertised3dOperations(
+  model?: Pick<Cloud3dModelEntry, 'operations' | 'capabilities'>,
+): Set<string> {
+  const ops = new Set<string>();
+  const addOps = (raw: unknown) => {
+    if (!Array.isArray(raw)) return;
+    for (const op of raw) {
+      if (typeof op === 'string') {
+        const trimmed = op.trim();
+        if (SAFE_3D_OPERATION_PATTERN.test(trimmed)) ops.add(trimmed);
+      }
+    }
+  };
+  addOps(model?.operations);
+  addOps(model?.capabilities?.operations);
+  return ops;
+}
+
+function isGlbCapable3dModel(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  if (model.capabilities?.glb === false) return false;
+  if (parameterAllowsGlbFormat(model.parameters, 'result_format') === false) return false;
+  if (parameterAllowsGlbFormat(model.parameters, 'out_format') === false) return false;
+  return true;
+}
+
+function modelAdvertisesGlbRig(
+  model?: Pick<Cloud3dModelEntry, 'modelId' | 'parameters' | 'capabilities' | 'recommendedCapabilities'>,
+): boolean {
+  if (!model) return false;
+  if (isTripoModel(model.modelId)) return true;
+  if (rigParametersAdvertiseGlb(model.parameters)) return true;
+  if (model.capabilities?.glb_rig === true || model.capabilities?.rig_glb === true) return true;
+  if (typeof model.capabilities?.rig_out_format === 'string' && model.capabilities.rig_out_format.trim().toLowerCase() === 'glb') {
+    return true;
+  }
+  if (Array.isArray(model.recommendedCapabilities) && model.recommendedCapabilities.some(tag => /glb.*rig|rig.*glb|humanoid[_-]?rig[_-]?glb/i.test(tag))) {
+    return true;
+  }
+  return false;
 }
 
 /** Filter server-advertised 3D operations to those that can produce binary .glb meshes importable by 3d-asset. */
 export function filterGlbCompatible3dOperations(
-  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations' | 'inputSchema'>,
+  model: Pick<Cloud3dModelEntry, 'modelId' | 'operations' | 'parameters' | 'capabilities' | 'recommendedCapabilities'>,
 ): string[] | undefined {
   if (!model.operations?.length) return undefined;
   if (isTripoModel(model.modelId)) return model.operations;
-  const rigGlb = rigSchemaAdvertisesGlb(model.inputSchema);
+  const rigGlb = modelAdvertisesGlbRig(model);
   const filtered = model.operations.filter(op => {
     const trimmed = op.trim();
     if (trimmed === 'motion') return false;
-    if (trimmed === 'rig' && !rigGlb) return false;
+    if (trimmed === 'rig') return rigGlb;
     return true;
   });
   return filtered.length > 0 ? filtered : undefined;
@@ -1127,21 +1207,8 @@ export function filterGlbCompatible3dOperations(
 
 function resolveAllowedGeneric3dOperations(modelEntry?: Cloud3dModelEntry): Set<string> {
   const allowed = new Set<string>(GENERIC_3D_BASE_OPERATIONS);
-  const addOps = (raw: unknown) => {
-    if (!Array.isArray(raw)) return;
-    for (const op of raw) {
-      if (typeof op === 'string') {
-        const trimmed = op.trim();
-        if (SAFE_3D_OPERATION_PATTERN.test(trimmed)) allowed.add(trimmed);
-      }
-    }
-  };
-  addOps(modelEntry?.operations);
-  addOps(modelEntry?.capabilities?.operations);
-  const schemaProps = isJsonObject(modelEntry?.inputSchema) ? modelEntry!.inputSchema.properties : undefined;
-  const opField = isJsonObject(schemaProps) ? schemaProps.operation : undefined;
-  if (isJsonObject(opField)) {
-    addOps(opField.enum);
+  for (const op of collectAdvertised3dOperations(modelEntry)) {
+    allowed.add(op);
   }
   return allowed;
 }
@@ -1175,43 +1242,53 @@ function prepareMeshParameters(
   modelId: string,
   raw: Record<string, unknown>,
   defaultFaceLimit: number,
-  modelEntry?: Cloud3dModelEntry,
+  _modelEntry?: Cloud3dModelEntry,
   effectiveOp?: string,
 ): { params: Record<string, unknown>; faceLimit?: number } {
   if (isTripoModel(modelId)) {
     return sanitizeMeshParameters(raw, defaultFaceLimit);
   }
   const params = stripLocal3dControlParameters(raw);
-  const schemaParamProps = schemaParameterProperties(modelEntry?.inputSchema);
-  const schemaFaceKey = extractNumericSchemaField(schemaParamProps?.face_count)
-    ? 'face_count'
-    : extractNumericSchemaField(schemaParamProps?.face_limit)
-      ? 'face_limit'
-      : undefined;
+  const faceField = getAmrSpatialMeshFaceParam(modelId);
 
-  if (schemaFaceKey && (!effectiveOp || GENERIC_3D_BASE_OPERATIONS.has(effectiveOp))) {
-    const field = extractNumericSchemaField(schemaParamProps![schemaFaceKey])!;
-    const min = field.min !== undefined ? Math.max(1, Math.round(field.min)) : 1000;
-    const schemaMax = field.max !== undefined ? Math.round(field.max) : 2_000_000;
-    const browserCap = Math.max(min, Math.min(schemaMax, MAX_BROWSER_3D_FACE_LIMIT));
-    const rawVal = params[schemaFaceKey];
-    if (rawVal !== undefined && rawVal !== null) {
-      const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
-        ? Number(rawVal)
-        : NaN;
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`3d-asset parameters.${schemaFaceKey} must be a positive integer (${min}..${browserCap})`);
+  if (faceField) {
+    const isBaseOp = !effectiveOp || GENERIC_3D_FACE_DEFAULT_OPERATIONS.has(effectiveOp);
+    const rawVal = params[faceField.key];
+    // AMR post-processing sub-models (hy-3d-retopology, uv, texture, component, format) do not accept
+    // `face_count` (hy-3d-retopology uses `face_level` / `polygon_type`). Reject explicit `face_count`
+    // locally on non-base ops instead of forwarding an unsupported field upstream, and only inject/clamp
+    // browser-safe defaults on base generation operations.
+    if (!isBaseOp) {
+      if (rawVal !== undefined && rawVal !== null) {
+        const hint = effectiveOp === 'retopology'
+          ? 'use parameters.face_level ("low" | "medium" | "high") for operation=retopology'
+          : `not supported on operation=${effectiveOp}`;
+        throw new Error(
+          `3d-asset parameters.${faceField.key} is only supported for base generation operations (text_to_model, image_to_model, multiview_to_model) on ${modelId}; ${hint}`,
+        );
       }
-      const clamped = Math.max(min, Math.min(browserCap, Math.round(parsed)));
-      params[schemaFaceKey] = clamped;
-      return { params, faceLimit: clamped };
+    } else {
+      const min = Math.max(1, Math.round(faceField.min));
+      const max = Math.round(faceField.max);
+      const browserCap = Math.max(min, Math.min(max, MAX_BROWSER_3D_FACE_LIMIT));
+      if (rawVal !== undefined && rawVal !== null) {
+        const parsed = typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim())
+          ? Number(rawVal)
+          : NaN;
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new Error(`3d-asset parameters.${faceField.key} must be a positive integer (${min}..${browserCap})`);
+        }
+        const clamped = Math.max(min, Math.min(browserCap, Math.round(parsed)));
+        params[faceField.key] = clamped;
+        return { params, faceLimit: clamped };
+      }
+      if (faceField.defaultValue === undefined || faceField.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
+        const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
+        params[faceField.key] = injected;
+        return { params, faceLimit: injected };
+      }
+      return { params, faceLimit: Math.round(faceField.defaultValue) };
     }
-    if (field.defaultValue === undefined || field.defaultValue > MAX_BROWSER_3D_FACE_LIMIT) {
-      const injected = Math.max(min, Math.min(browserCap, defaultFaceLimit));
-      params[schemaFaceKey] = injected;
-      return { params, faceLimit: injected };
-    }
-    return { params, faceLimit: Math.round(field.defaultValue) };
   }
 
   const faceRaw = typeof raw.face_limit === 'number' || (typeof raw.face_limit === 'string' && raw.face_limit.trim())
@@ -1219,61 +1296,6 @@ function prepareMeshParameters(
     : NaN;
   const faceLimit = Number.isFinite(faceRaw) && faceRaw > 0 ? Math.round(faceRaw) : undefined;
   return { params, ...(faceLimit !== undefined ? { faceLimit } : {}) };
-}
-
-function satisfiesAllOfClause(
-  clause: Record<string, unknown>,
-  input: { trimmedPrompt: string; referencesCount: number; params: Record<string, unknown> },
-): boolean {
-  if (Array.isArray(clause.required)) {
-    for (const key of clause.required) {
-      if (typeof key !== 'string') continue;
-      if (key === 'prompt' && !input.trimmedPrompt) return false;
-      if (key === 'image_asset_ids' && input.referencesCount === 0) return false;
-      if (key === 'parameters' && Object.keys(input.params).length === 0) return false;
-      if (key !== 'prompt' && key !== 'image_asset_ids' && key !== 'parameters' && !hasNonEmptyValue(input.params[key])) {
-        return false;
-      }
-    }
-  }
-  const props = isJsonObject(clause.properties) ? clause.properties : undefined;
-  const paramClause = isJsonObject(props?.parameters) ? props!.parameters : undefined;
-  if (paramClause) {
-    if (Array.isArray(paramClause.required)) {
-      for (const pKey of paramClause.required) {
-        if (typeof pKey === 'string' && !hasNonEmptyValue(input.params[pKey])) return false;
-      }
-    }
-    if (Array.isArray(paramClause.anyOf)) {
-      const matched = paramClause.anyOf.some(
-        sub => isJsonObject(sub)
-          && Array.isArray(sub.required)
-          && sub.required.every(k => typeof k === 'string' && hasNonEmptyValue(input.params[k])),
-      );
-      if (!matched) return false;
-    }
-  }
-  return true;
-}
-
-function describeAllOfAlternative(clause: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const props = isJsonObject(clause.properties) ? clause.properties : undefined;
-  const paramClause = isJsonObject(props?.parameters) ? props!.parameters : undefined;
-  if (Array.isArray(clause.required)) {
-    for (const key of clause.required) {
-      if (key === 'image_asset_ids') parts.push('references');
-      else if (key === 'prompt') parts.push('prompt');
-      else if (key === 'parameters' && paramClause && Array.isArray(paramClause.required)) {
-        for (const pKey of paramClause.required) {
-          if (typeof pKey === 'string') parts.push(`parameters.${pKey}`);
-        }
-      } else if (typeof key === 'string') {
-        parts.push(key);
-      }
-    }
-  }
-  return parts.join(' + ') || 'required inputs';
 }
 
 function validateGeneric3dSchemaPreflight(input: {
@@ -1291,7 +1313,7 @@ function validateGeneric3dSchemaPreflight(input: {
   }
   if (!allowedGenericOps.has(effectiveOp)) {
     throw new Error(
-      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+      `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...allowedGenericOps].join(', ')}; choose a model advertising this operation via capabilities.operations)`,
     );
   }
 
@@ -1307,85 +1329,82 @@ function validateGeneric3dSchemaPreflight(input: {
     );
   }
 
-  // Evaluate JSON Schema allOf if/then conditional requirements declared by expand=schema.
-  const allOf = isJsonObject(modelEntry?.inputSchema) && Array.isArray(modelEntry!.inputSchema.allOf)
-    ? modelEntry!.inputSchema.allOf
-    : [];
-  let matchedAllOfBranch = false;
-  for (const branch of allOf) {
-    if (!isJsonObject(branch) || !isJsonObject(branch.if) || !isJsonObject(branch.then)) continue;
-    const ifProps = isJsonObject(branch.if.properties) ? branch.if.properties : undefined;
-    const ifOp = isJsonObject(ifProps?.operation) ? ifProps!.operation : undefined;
-    const matchesOp = ifOp?.const === effectiveOp
-      || (Array.isArray(ifOp?.enum) && ifOp.enum.includes(effectiveOp));
-    if (!matchesOp) continue;
-    matchedAllOfBranch = true;
-    const thenClause = branch.then;
-    const thenProps = isJsonObject(thenClause.properties) ? thenClause.properties : undefined;
-    const promptClause = isJsonObject(thenProps?.prompt) ? thenProps!.prompt : undefined;
-    if (typeof promptClause?.maxLength === 'number' && Number.isFinite(promptClause.maxLength) && promptChars > promptClause.maxLength) {
+  // Enforce declarative per-operation preflight requirements from `shared/amr-media-contract.ts`.
+  const opReq = getAmrSpatialOperationRequirement(modelId, effectiveOp);
+  if (opReq) {
+    if (opReq.maxPromptLength && promptChars > opReq.maxPromptLength) {
       throw new Error(
-        `3d-asset operation=${effectiveOp} prompt exceeds maximum length of ${Math.round(promptClause.maxLength)} characters for ${modelId}`,
+        `3d-asset operation=${effectiveOp} prompt exceeds maximum length of ${Math.round(opReq.maxPromptLength)} characters for ${modelId}`,
       );
     }
-    if (Array.isArray(thenClause.required)) {
-      if (thenClause.required.includes('prompt') && !trimmedPrompt) {
-        throw new Error(`3d-asset operation=${effectiveOp} requires a non-empty prompt`);
-      }
-      if (thenClause.required.includes('image_asset_ids') && referencesCount === 0) {
-        throw new Error(`3d-asset operation=${effectiveOp} requires at least 1 reference image asset`);
+    for (const pKey of opReq.requiredParams ?? []) {
+      if (!hasNonEmptyValue(params[pKey])) {
+        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires parameters.${pKey}`);
       }
     }
-    if (Array.isArray(thenClause.anyOf) && thenClause.anyOf.length > 0) {
-      const ok = thenClause.anyOf.some(
-        opt => isJsonObject(opt) && satisfiesAllOfClause(opt, { trimmedPrompt, referencesCount, params }),
-      );
+    if (opReq.anyOfParams?.length) {
+      const ok = opReq.anyOfParams.some(group => group.every(k => hasNonEmptyValue(params[k])));
       if (!ok) {
-        const optionsText = thenClause.anyOf
-          .filter(isJsonObject)
-          .map(describeAllOfAlternative)
+        const alts = opReq.anyOfParams
+          .map(group => group.map(k => `parameters.${k}`).join(' + '))
           .join(' or ');
-        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${optionsText}`);
+        throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${alts}`);
       }
-    }
-    const paramClause = isJsonObject(thenProps?.parameters) ? thenProps!.parameters : undefined;
-    if (paramClause) {
-      if (Array.isArray(paramClause.required)) {
-        for (const pKey of paramClause.required) {
-          if (typeof pKey === 'string' && !hasNonEmptyValue(params[pKey])) {
-            throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires parameters.${pKey}`);
-          }
-        }
-      }
-      if (Array.isArray(paramClause.anyOf) && paramClause.anyOf.length > 0) {
-        const requiredOptions = paramClause.anyOf.filter(
-          (opt): opt is Record<string, unknown> => isJsonObject(opt) && Array.isArray(opt.required) && opt.required.length > 0,
-        );
-        if (requiredOptions.length > 0) {
-          const ok = requiredOptions.some(
-            opt => (opt.required as unknown[]).every(k => typeof k === 'string' && hasNonEmptyValue(params[k])),
-          );
-          if (!ok) {
-            const alts = requiredOptions
-              .map(opt => (opt.required as unknown[]).map(k => `parameters.${String(k)}`).join(' + '))
-              .filter(Boolean)
-              .join(' or ');
-            throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires ${alts}`);
-          }
-        }
-      }
-    } else if (Array.isArray(thenClause.required) && thenClause.required.includes('parameters') && Object.keys(params).length === 0) {
-      throw new Error(`3d-asset operation=${effectiveOp} on ${modelId} requires native parameters`);
     }
   }
 
-  // Pre-submit GLB output guards: 3d-asset only imports binary .glb meshes into Three.js.
-  if (params.result_format !== undefined && String(params.result_format).trim().toUpperCase() !== 'GLB') {
+  // Enforce declared contract parameter types and enum bounds (e.g. hy-3d-3.6 tex_res / enable_pbr / face_level)
+  // before hitting AMR so hallucinated agent parameters fail locally with actionable enum/type hints.
+  const declaredParams = getAmrSpatialParameters(modelId);
+  if (declaredParams?.length) {
+    for (const spec of declaredParams) {
+      if (spec.key === 'face_count' || spec.key === 'face_limit' || spec.key === 'result_format' || spec.key === 'format') {
+        continue;
+      }
+      const value = params[spec.key];
+      if (value === undefined) continue;
+      if (spec.type === 'boolean') {
+        if (typeof value !== 'boolean') {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a boolean (received ${JSON.stringify(value)})`,
+          );
+        }
+        continue;
+      }
+      if (spec.type === 'integer' || spec.type === 'number') {
+        if (typeof value !== 'number' || !Number.isFinite(value) || (spec.type === 'integer' && !Number.isInteger(value))) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a ${spec.type} (received ${JSON.stringify(value)})`,
+          );
+        }
+        if ((spec.min !== undefined && value < spec.min) || (spec.max !== undefined && value > spec.max)) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be within ${spec.min ?? '-Infinity'}..${spec.max ?? 'Infinity'} (received ${value})`,
+          );
+        }
+      } else if (spec.type === 'string') {
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `3d-asset parameters.${spec.key} on ${modelId} must be a non-empty string (received ${JSON.stringify(value)})`,
+          );
+        }
+      }
+      if (spec.enum?.length && !spec.enum.includes(value as string | number | boolean)) {
+        throw new Error(
+          `3d-asset parameters.${spec.key} on ${modelId} must be one of ${spec.enum.join(', ')} (received ${JSON.stringify(value)})`,
+        );
+      }
+    }
+  }
+
+  // Pre-submit GLB output guards: 3d-asset only imports binary .glb meshes into Three.js,
+  // sharing `AMR_SPATIAL_GLB_FORMATS` with discovery so advertised and accepted enums stay in lockstep.
+  if (params.result_format !== undefined && !ALLOWED_SPATIAL_GLB_FORMATS.has(String(params.result_format).trim().toUpperCase())) {
     throw new Error(
       `3d-asset only imports binary .glb meshes; parameters.result_format="${String(params.result_format)}" does not produce a GLB output`,
     );
   }
-  if (params.out_format !== undefined && String(params.out_format).trim().toUpperCase() !== 'GLB') {
+  if (params.out_format !== undefined && !ALLOWED_SPATIAL_GLB_FORMATS.has(String(params.out_format).trim().toUpperCase())) {
     throw new Error(
       `3d-asset only imports binary .glb meshes; parameters.out_format="${String(params.out_format)}" does not produce a GLB output`,
     );
@@ -1393,7 +1412,7 @@ function validateGeneric3dSchemaPreflight(input: {
   if (effectiveOp === 'format' || effectiveOp === 'convert') {
     const rawTarget = params.format ?? params.out_format;
     const targetFmt = typeof rawTarget === 'string' ? rawTarget.trim().toUpperCase() : '';
-    if (targetFmt !== 'GLB') {
+    if (!ALLOWED_SPATIAL_GLB_FORMATS.has(targetFmt)) {
       throw new Error(
         `3d-asset operation=${effectiveOp} only imports binary .glb meshes (pass parameters.format="GLB" to convert into GLB; received "${targetFmt || 'none'}")`,
       );
@@ -1401,13 +1420,13 @@ function validateGeneric3dSchemaPreflight(input: {
   }
   if (effectiveOp === 'motion') {
     throw new Error(
-      `3d-asset operation=motion on ${modelId} produces non-GLB motion/skeleton data rather than a Three.js binary .glb mesh; use ${DEFAULT_TRIPO_MODEL} with operation="rig_retarget" for animated humanoid .glb assets`,
+      `3d-asset operation=motion on ${modelId} produces non-GLB motion/skeleton data rather than a Three.js binary .glb mesh; use a GLB-rigging 3D model with operation="rig_retarget" for animated humanoid .glb assets`,
     );
   }
   if (effectiveOp === 'rig') {
-    if (!rigSchemaAdvertisesGlb(modelEntry?.inputSchema)) {
+    if (!modelAdvertisesGlbRig(modelEntry)) {
       throw new Error(
-        `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use ${DEFAULT_TRIPO_MODEL} for Mixamo .glb rigging`,
+        `3d-asset operation=rig on ${modelId} does not advertise binary .glb output (3d-asset imports .glb meshes only); use a GLB-rigging 3D model for humanoid .glb rigging`,
       );
     }
   }
@@ -1437,7 +1456,7 @@ function validateGeneric3dSchemaPreflight(input: {
     if (referencesCount > 1) {
       throw new Error('3d-asset image_to_model accepts at most 1 reference image asset (use multiview_to_model for multiple images)');
     }
-    if (!matchedAllOfBranch && referencesCount === 0 && !hasNonEmptyValue(params.image_url) && !hasNonEmptyValue(params.image_base64)) {
+    if (referencesCount === 0 && !hasNonEmptyValue(params.image_url) && !hasNonEmptyValue(params.image_base64)) {
       throw new Error('3d-asset image_to_model requires 1 reference image asset (or parameters.image_url / parameters.image_base64)');
     }
   } else if (effectiveOp === 'multiview_to_model') {
@@ -1514,6 +1533,152 @@ async function maybeOptimizeGlb(rawPath: string, optimizedPath: string): Promise
     // Graceful fallback to raw GLB if no WebP encoder is available.
   }
   return { file: rawPath, slimmed: false, bytes: rawBytes.length, convertedImages: 0, savedBytes: 0 };
+}
+
+export type Select3dModelIntent = {
+  operation?: string;
+  rigPreset?: string;
+  animation?: string;
+  animations?: readonly string[];
+  referencesCount?: number;
+  originalTaskId?: string;
+  options?: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+};
+
+function modelSupportsGlbRig(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  return ops.has('rig') && modelAdvertisesGlbRig(model);
+}
+
+function modelSupportsGlbRetarget(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  return ops.has('retarget') && isGlbCapable3dModel(model) && (modelAdvertisesGlbRig(model) || parameterAllowsGlbFormat(model.parameters, 'out_format') !== false);
+}
+
+function modelSupportsGlbRigRetarget(model: Cloud3dModelEntry): boolean {
+  if (isTripoModel(model.modelId)) return true;
+  const ops = collectAdvertised3dOperations(model);
+  // Multi-step base -> rig -> retarget orchestration only exists in the Tripo branch;
+  // non-Tripo models must explicitly advertise single-step `rig_retarget` (plus GLB rig output)
+  // so selection never diverges from `validateGeneric3dSchemaPreflight`.
+  return ops.has('rig_retarget') && modelAdvertisesGlbRig(model);
+}
+
+function modelSupportsExplicitGlbOperation(model: Cloud3dModelEntry, operation: string): boolean {
+  if (operation === 'motion') return false;
+  if (operation === 'rig') return modelSupportsGlbRig(model);
+  if (operation === 'retarget') return modelSupportsGlbRetarget(model);
+  if (operation === 'rig_retarget') return modelSupportsGlbRigRetarget(model);
+  if (isTripoModel(model.modelId)) {
+    return GENERIC_3D_BASE_OPERATIONS.has(operation) || TRIPO_TASK_CHAIN_OPERATIONS.has(operation) || TRIPO_MEDIA_PASSTHROUGH_OPERATIONS.has(operation);
+  }
+  if (!isGlbCapable3dModel(model)) return false;
+  if (GENERIC_3D_BASE_OPERATIONS.has(operation)) return true;
+  return collectAdvertised3dOperations(model).has(operation);
+}
+
+/**
+ * Capability-first dynamic 3D model selection:
+ * 1. Filters enabled live AMR 3D models by requested operation & GLB capability requirements
+ *    (e.g., rig_retarget/retarget/rig/rigPreset keep only GLB-compatible rigging/retarget models
+ *    or verified Tripo rig support; static generation keeps all enabled GLB-capable models).
+ * 2. Picks the first compatible model in server-returned order, honoring an optional explicit
+ *    numeric `defaultRank` (ascending; lower rank wins) when present.
+ */
+export function selectCompatible3dModel(
+  models: readonly Cloud3dModelEntry[],
+  intent: Select3dModelIntent = {},
+): Cloud3dModelEntry | undefined {
+  const enabled = models.filter(
+    m => Boolean(m && typeof m.modelId === 'string' && m.modelId.trim() && (m as { enabled?: unknown }).enabled !== false),
+  );
+  if (enabled.length === 0) return undefined;
+
+  const params = intent.parameters ?? {};
+  const options = intent.options ?? {};
+  const rawParamOp = typeof params.operation === 'string' && params.operation.trim() ? params.operation.trim() : undefined;
+  const rawOptOp = typeof options.operation === 'string' && options.operation.trim() ? options.operation.trim() : undefined;
+  const rawOp = (typeof intent.operation === 'string' && intent.operation.trim() ? intent.operation.trim() : undefined)
+    ?? rawParamOp
+    ?? rawOptOp
+    ?? 'auto';
+  const rigPreset = (typeof intent.rigPreset === 'string' && intent.rigPreset.trim() ? intent.rigPreset.trim() : undefined)
+    ?? (typeof options.rigPreset === 'string' && options.rigPreset.trim() ? options.rigPreset.trim() : undefined);
+  const rigOnlyPreset = rigPreset === 'mixamo-only';
+  const hasNonNoneRigPreset = Boolean(rigPreset && rigPreset !== 'none');
+  const hasRigPresetAnimation = Boolean(hasNonNoneRigPreset && !rigOnlyPreset);
+  const hasAnimation = Boolean(
+    (typeof intent.animation === 'string' && intent.animation.trim() && intent.animation.trim() !== 'none')
+    || (Array.isArray(intent.animations) && intent.animations.some(v => typeof v === 'string' && v.trim().length > 0))
+    || (typeof params.animation === 'string' && params.animation.trim())
+    || (Array.isArray(params.animations) && params.animations.some((v: unknown) => typeof v === 'string' && v.trim().length > 0))
+    || (typeof options.animation === 'string' && options.animation.trim() && options.animation !== 'none'),
+  );
+  const hasRetargetAnimation = hasRigPresetAnimation || hasAnimation;
+  const hasOriginalTaskId = Boolean(
+    (typeof intent.originalTaskId === 'string' && intent.originalTaskId.trim())
+    || (typeof params.original_model_task_id === 'string' && params.original_model_task_id.trim()),
+  );
+  const referencesCount = typeof intent.referencesCount === 'number' && Number.isFinite(intent.referencesCount) && intent.referencesCount >= 0
+    ? Math.floor(intent.referencesCount)
+    : 0;
+
+  const isUpgradeableBaseOp = rawOp === 'auto' || rawOp === 'text_to_model' || rawOp === 'image_to_model';
+  const wantsRigRetarget = rawOp === 'rig_retarget'
+    || (rawOp === 'rig' && hasRetargetAnimation)
+    || (isUpgradeableBaseOp && hasRetargetAnimation);
+  const wantsRetarget = !wantsRigRetarget && rawOp === 'retarget';
+  const wantsRig = !wantsRigRetarget && !wantsRetarget && (
+    rawOp === 'rig'
+    || (isUpgradeableBaseOp && (rigOnlyPreset || (rawOp === 'auto' && hasOriginalTaskId)))
+  );
+  // `resolve3dOperationPlan` only supports `options.rigPreset`, implicit `auto` + `original_model_task_id`,
+  // and implicit base/rig -> `rig_retarget` animation upgrades on verified Tripo models.
+  const requiresTripoOnly = hasNonNoneRigPreset
+    || (rawOp === 'auto' && hasOriginalTaskId)
+    || (wantsRigRetarget && rawOp !== 'rig_retarget');
+
+  let compatible: Cloud3dModelEntry[];
+  if (wantsRigRetarget) {
+    compatible = enabled.filter(modelSupportsGlbRigRetarget);
+  } else if (wantsRetarget) {
+    compatible = enabled.filter(modelSupportsGlbRetarget);
+  } else if (wantsRig) {
+    compatible = enabled.filter(modelSupportsGlbRig);
+  } else if (rawOp === 'auto' || GENERIC_3D_BASE_OPERATIONS.has(rawOp)) {
+    const effectiveStaticOp = rawOp === 'auto'
+      ? (referencesCount >= 2 ? 'multiview_to_model' : referencesCount === 1 ? 'image_to_model' : 'text_to_model')
+      : rawOp;
+    compatible = enabled.filter(model => {
+      if (!isGlbCapable3dModel(model)) return false;
+      if (effectiveStaticOp === 'multiview_to_model' && referencesCount > 4 && isTripoModel(model.modelId)) {
+        return false;
+      }
+      return true;
+    });
+  } else {
+    compatible = enabled.filter(model => modelSupportsExplicitGlbOperation(model, rawOp));
+  }
+
+  if (requiresTripoOnly) {
+    compatible = compatible.filter(model => isTripoModel(model.modelId));
+  }
+
+  if (compatible.length === 0) return undefined;
+
+  const ranked = compatible
+    .map((model, index) => ({
+      model,
+      index,
+      rank: typeof model.defaultRank === 'number' && Number.isFinite(model.defaultRank)
+        ? model.defaultRank
+        : Number.POSITIVE_INFINITY,
+    }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index));
+  return ranked[0]?.model;
 }
 
 const RIG_PRESET_MAP: Record<string, string | readonly string[]> = {
@@ -1691,7 +1856,13 @@ export async function preflightOpenDesign3dRequest(input: {
   referencesCount: number;
   options: Record<string, unknown>;
   parameters: Record<string, unknown>;
-}): Promise<{ provider: SpatialProvider; modelId: string; operation: string; faceLimit?: number }> {
+}): Promise<{
+  provider: SpatialProvider;
+  modelId: string;
+  operation: string;
+  faceLimit?: number;
+  effectiveParameters: Record<string, unknown>;
+}> {
   const params = input.parameters ?? {};
   const requestedRaw = input.model || (typeof params.model === 'string' ? params.model : undefined);
   const requested = parseProviderModel(requestedRaw);
@@ -1700,16 +1871,24 @@ export async function preflightOpenDesign3dRequest(input: {
     throw new Error(
       requested.provider
         ? `CAPABILITY_UNAVAILABLE: Provider ${requested.provider} has no active 3D generation model`
-        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model (tripo-3.0) is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
+        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
     );
   }
-  if (requested.modelId && !resolvedConfig.models.some(m => m.modelId === requested.modelId)) {
-    throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);
+  const selectedModel = requested.modelId
+    ? resolvedConfig.models.find(m => m.modelId === requested.modelId)
+    : selectCompatible3dModel(resolvedConfig.models, {
+        referencesCount: input.referencesCount,
+        options: input.options,
+        parameters: params,
+      });
+  if (!selectedModel) {
+    throw new Error(
+      requested.modelId
+        ? `CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`
+        : `CAPABILITY_MODEL_INCOMPATIBLE: No active 3D generation model on provider ${resolvedConfig.provider} supports the requested GLB operation`,
+    );
   }
-  const modelId = requested.modelId
-    ?? resolvedConfig.models.find(m => m.modelId === DEFAULT_TRIPO_MODEL)?.modelId
-    ?? resolvedConfig.models[0]?.modelId
-    ?? DEFAULT_TRIPO_MODEL;
+  const modelId = selectedModel.modelId;
   const plan = resolve3dOperationPlan({
     modelId,
     models: resolvedConfig.models,
@@ -1743,6 +1922,7 @@ export async function preflightOpenDesign3dRequest(input: {
     modelId,
     operation: plan.effectiveOp,
     ...(faceLimit !== undefined ? { faceLimit } : {}),
+    effectiveParameters: meshParams,
   };
 }
 
@@ -1790,7 +1970,7 @@ async function resolveEndpointForSpatialRun(
   requestedProvider?: string,
   matchLegacyModelForProvider?: LegacySpatialModelMatcher,
 ): Promise<ResolvedSpatialRunTarget | null> {
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const taskTimeoutMs = resolveTaskTimeoutMs(store, domain);
   let resumeCandidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> | undefined;
 
   if (hasSubmittedTask) {
@@ -1908,7 +2088,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ? [requested.modelId]
       : [...new Set([
           ...(checkpoint.modelId ? [checkpoint.modelId] : []),
-          DEFAULT_TRIPO_MODEL,
+          TRIPO_MODEL_ID,
           ...liveModels.map(m => m.modelId),
         ])];
     for (const candidateModelId of candidateModels) {
@@ -1951,7 +2131,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       requested.provider
         ? `CAPABILITY_UNAVAILABLE: Provider ${requested.provider} has no active 3D generation model`
-        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model (tripo-3.0) is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
+        : 'CAPABILITY_UNAVAILABLE: No active 3D generation model is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
     );
   }
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
@@ -1965,20 +2145,34 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const fetcher = resolveFetcher(ctx.store);
   const redirectTransport = resolveSpatialRedirectTransport(ctx.store, fetcher);
   const pollMs = gateway.options.pollMs ?? POLL_INTERVAL_MS;
-  const modelId = requested.modelId
-    ?? resolvedTarget?.legacyMatchedModelId
+  const resumedCheckpointModelId =
+    resolvedTarget?.legacyMatchedModelId
     ?? (hasSubmittedCheckpointTask && checkpoint.modelId && (!checkpoint.origin || checkpoint.origin === resolvedConfig.baseUrl) && (!checkpoint.credentialFingerprint || checkpoint.credentialFingerprint === credFp)
       ? checkpoint.modelId
-      : undefined)
-    ?? resolvedConfig.models.find(m => m.modelId === DEFAULT_TRIPO_MODEL)?.modelId
-    ?? resolvedConfig.models[0]?.modelId
-    ?? DEFAULT_TRIPO_MODEL;
+      : undefined);
+  const autoSelectedModel = !requested.modelId && !resumedCheckpointModelId
+    ? selectCompatible3dModel(resolvedConfig.models, {
+        referencesCount: ctx.references.length,
+        options: ctx.options,
+        parameters: params,
+      })
+    : undefined;
+  if (!requested.modelId && !resumedCheckpointModelId && !autoSelectedModel) {
+    throw new Error(
+      `CAPABILITY_MODEL_INCOMPATIBLE: No active 3D generation model on provider ${resolvedConfig.provider} supports the requested GLB operation`,
+    );
+  }
+  const modelId = requested.modelId
+    ?? resumedCheckpointModelId
+    ?? autoSelectedModel!.modelId;
   const accountPlan = resolvedConfig.provider === 'account'
     ? (await gateway.status().catch(() => undefined))?.providers.find(p => p.id === 'account')?.plan
     : undefined;
+  const taskTimeoutMs = resolveTaskTimeoutMs(ctx.store, '3d');
   const config: Resolved3dEndpoint = ctx.reportStage
     ? {
         ...resolvedConfig,
+        taskTimeoutMs,
         telemetry: {
           report: (stage, meta) => ctx.reportStage?.(stage, {
             provider: resolvedConfig.provider,
@@ -1991,7 +2185,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           }),
         },
       }
-    : resolvedConfig;
+    : { ...resolvedConfig, taskTimeoutMs };
 
   const plan = resolve3dOperationPlan({
     modelId,
@@ -2086,6 +2280,10 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   let rigTaskId = checkpoint.rigTaskId;
   let retargetRan = false;
   let finalTask: TripoTaskResult;
+  // Share one total deadline across all steps of a single invocation (e.g. base -> rig -> retarget)
+  // so multi-step pipelines stay bounded under the local MCP bridge timeout; completed steps are
+  // checkpointed so retrying the same requestId cleanly resumes the remaining steps.
+  const pipelineDeadlineMs = Date.now() + config.taskTimeoutMs;
 
   if (effectiveOp === 'text_to_model') {
     if (ctx.references.length > 0) {
@@ -2105,6 +2303,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: meshParams,
     }, `${ctx.requestId}-t2m`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2123,6 +2322,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: meshParams,
     }, `${ctx.requestId}-i2m`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2150,6 +2350,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           parameters: meshParams,
         }, `${ctx.requestId}-base`, pollMs, {
           existingTaskId: checkpoint.baseTaskId,
+          deadlineMs: pipelineDeadlineMs,
           onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
           onTerminalFailure: recordTerminalFailure,
           onAssetNotFound: invalidateUploadedAssets,
@@ -2167,6 +2368,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
           parameters: meshParams,
         }, `${ctx.requestId}-base`, pollMs, {
           existingTaskId: checkpoint.baseTaskId,
+          deadlineMs: pipelineDeadlineMs,
           onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
           onTerminalFailure: recordTerminalFailure,
           verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2202,6 +2404,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
         },
       }, `${ctx.requestId}-rig`, pollMs, {
         existingTaskId: checkpoint.rigTaskId,
+        deadlineMs: pipelineDeadlineMs,
         onSubmitted: async id => { checkpoint.rigTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
         onTerminalFailure: recordTerminalFailure,
         verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2226,6 +2429,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
         },
       }, `${ctx.requestId}-retarget`, pollMs, {
         existingTaskId: checkpoint.retargetTaskId,
+        deadlineMs: pipelineDeadlineMs,
         onSubmitted: async id => { checkpoint.retargetTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
         onTerminalFailure: recordTerminalFailure,
         verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2279,6 +2483,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       parameters: passthrough,
     }, `${ctx.requestId}-${effectiveOp}`, pollMs, {
       existingTaskId: checkpoint.retargetTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.retargetTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       verifyBeforeRetry: verifyCredentialBeforeRetry,
@@ -2309,6 +2514,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ...(Object.keys(passthrough).length ? { parameters: passthrough } : {}),
     }, `${ctx.requestId}-${effectiveOp.replace(/[^a-zA-Z0-9_-]/g, '_')}`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2335,6 +2541,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
       ...(Object.keys(passthrough).length ? { parameters: passthrough } : {}),
     }, `${ctx.requestId}-${effectiveOp.replace(/[^a-zA-Z0-9_-]/g, '_')}`, pollMs, {
       existingTaskId: checkpoint.baseTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.baseTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: recordTerminalFailure,
       onAssetNotFound: invalidateUploadedAssets,
@@ -2345,7 +2552,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       tripoModel
         ? `Unsupported 3d-asset operation: ${effectiveOp} (3d-asset only supports GLB-producing Tripo operations)`
-        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
+        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; choose a model advertising this operation via capabilities.operations)`,
     );
   }
 
@@ -2603,9 +2810,11 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   const accountPlan = resolvedConfig.provider === 'account'
     ? (await gateway.status().catch(() => undefined))?.providers.find(p => p.id === 'account')?.plan
     : undefined;
+  const taskTimeoutMs = resolveTaskTimeoutMs(ctx.store, 'world');
   const config: Resolved3dEndpoint = ctx.reportStage
     ? {
         ...resolvedConfig,
+        taskTimeoutMs,
         telemetry: {
           report: (stage, meta) => ctx.reportStage?.(stage, {
             provider: resolvedConfig.provider,
@@ -2619,7 +2828,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
           }),
         },
       }
-    : resolvedConfig;
+    : { ...resolvedConfig, taskTimeoutMs };
 
   const preferredArtifact = typeof params.artifact === 'string' && params.artifact.trim() ? params.artifact.trim() : undefined;
   const passthrough: Record<string, unknown> = { ...params };
@@ -2709,6 +2918,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     await saveCheckpoint(checkpointPath, checkpoint);
   }
 
+  const pipelineDeadlineMs = Date.now() + config.taskTimeoutMs;
   const task = await submitAndWaitTask(
     fetcher,
     config,
@@ -2724,6 +2934,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     {
       taskBasePath: '/api/v1/media/worlds/tasks',
       existingTaskId: checkpoint.worldTaskId,
+      deadlineMs: pipelineDeadlineMs,
       onSubmitted: async id => { checkpoint.worldTaskId = id; await saveCheckpoint(checkpointPath, checkpoint); },
       onTerminalFailure: async failure => { checkpoint.terminalFailure = failure; await saveCheckpoint(checkpointPath, checkpoint); },
       onAssetNotFound: async () => {

@@ -3,13 +3,27 @@
  * Zero Node or DOM dependencies; safe in pure-JS MiniGame / Runtime 3 hosts and browsers.
  */
 
-export type SdkHostPlatform =
+import type { PlatformDriver } from './driver.ts';
+
+export type KnownHostPlatform =
   | 'web'
   | 'openpaas'
   | 'playgama'
   | 'wechat'
   | 'douyin'
+  | 'qq'
+  | 'kuaishou'
+  | 'bilibili'
+  | 'xiaohongshu'
+  | 'alipay'
+  | 'baidu'
+  | 'oppo'
+  | 'vivo'
+  | 'xiaomi'
+  | 'huawei'
   | 'unknown';
+
+export type SdkHostPlatform = KnownHostPlatform | (string & {});
 
 export type SdkRuntimeMode = 'preview' | 'production';
 
@@ -24,16 +38,30 @@ export type LifecycleEventName =
   | 'ready'
   | 'gameplayStart'
   | 'gameplayStop'
+  | 'levelStart'
+  | 'levelComplete'
+  | 'levelFail'
+  | 'levelPause'
+  | 'levelResume'
   | 'hostShow'
   | 'hostHide'
   | 'audioInterruptBegin'
   | 'audioInterruptEnd';
+
+export interface LevelLifecycleOptions {
+  level?: number | string;
+}
 
 export interface GameBridgeLifecycle {
   firstFrameReady(): void;
   ready(): void;
   gameplayStart(): void;
   gameplayStop(): void;
+  levelStart?(options?: LevelLifecycleOptions): void;
+  levelComplete?(options?: LevelLifecycleOptions): void;
+  levelFail?(options?: LevelLifecycleOptions): void;
+  levelPause?(options?: LevelLifecycleOptions): void;
+  levelResume?(options?: LevelLifecycleOptions): void;
   onSuspend(listener: () => void): () => void;
   onResume(listener: () => void): () => void;
 }
@@ -68,12 +96,15 @@ export interface SdkAbortControllerLike {
 }
 
 export interface SdkModuleContext {
+  readonly sdkVersion: string;
   readonly env: SdkEnvironment;
   readonly host: Record<string, unknown>;
+  readonly driver: PlatformDriver | null;
   readonly now: () => number;
   readonly audio: SdkAudioService;
   createAbortController(): SdkAbortControllerLike;
   emit(module: string, type: string, payload?: Record<string, unknown>): void;
+  onEvent(listener: (event: SdkEvent) => void): () => void;
   onLifecycle(listener: (event: LifecycleEventName) => void | boolean | Promise<void | boolean>): () => void;
   getPauseHandler(): SdkPauseHandler | null;
 }

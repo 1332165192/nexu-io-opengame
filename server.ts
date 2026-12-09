@@ -424,6 +424,9 @@ async function invokePhase1WithTracking(
   const mcpChannel: 'mcp_stdio' | 'mcp_http' = data.channel === 'mcp_http' ? 'mcp_http' : 'mcp_stdio';
   const callerSurface = normalizeMcpCallerSurface(data.callerSurface)
     ?? (channel === 'gui' || host.mcp_client_name === 'openmotion_super_agent' ? 'studio_super_agent' : 'external_mcp');
+  const trackingContext = typeof data.trackingContext === 'string' && data.trackingContext.trim()
+    ? data.trackingContext.trim()
+    : undefined;
   let result;
   try {
     result = isKernelToolName(data.name)
@@ -434,6 +437,7 @@ async function invokePhase1WithTracking(
           callerSurface,
           emitUpgradeLinkResult,
           ...(data.readOnly === true ? { readOnly: true } : {}),
+          ...(trackingContext ? { trackingContext } : {}),
         })
       : await phase1.call(data.name, data.arguments ?? {}, host, {
           attributeEntry: Object.hasOwn(data, 'trackingHost'),
@@ -442,6 +446,7 @@ async function invokePhase1WithTracking(
           callerSurface,
           emitUpgradeLinkResult,
           ...(data.readOnly === true ? { readOnly: true } : {}),
+          ...(trackingContext ? { trackingContext } : {}),
         });
   } finally {
     touchServerActivity(context);
@@ -1069,7 +1074,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         res.end(png);
         return;
       }
-      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor')));
+      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor'), url.searchParams.get('locale')));
       if (req.method === 'POST' && ['/api/model-catalog/open', '/api/model-catalog/acquire'].includes(url.pathname)) {
         const data = await input(req, 8192);
         const conversations = superAgentConversations(store, context.tracking);

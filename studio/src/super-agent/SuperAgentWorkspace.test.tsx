@@ -3818,13 +3818,15 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
 });
 
 it.each([
-  { title: '3D model catalog', catalogDimension: undefined, suffix: '', filePath: 'fern.glb' },
-  { title: 'Game asset catalog', catalogDimension: '2d' as const, suffix: '&dimension=2d', filePath: 'fern.png' },
-])('opens an Agent catalog named $title and returns from the acquired $filePath', async ({ title, catalogDimension, suffix, filePath }) => {
-  await ensureLocaleLoaded('zh-CN');
+  { title: '3D model catalog', catalogDimension: undefined, suffix: '', filePath: 'assets/fern.glb', locale: 'en' as const },
+  { title: 'Game asset catalog', catalogDimension: '2d' as const, suffix: '&dimension=2d&locale=zh-CN', filePath: 'assets/fern.png', locale: 'zh-CN' as const },
+])('opens an Agent catalog named $title, fills the draft and returns from the acquired $filePath', async ({ title, catalogDimension, suffix, filePath, locale }) => {
+  await ensureLocaleLoaded(locale);
+  const zh = locale === 'zh-CN';
+  const expandViewer = zh ? '最大化查看器' : 'Expand viewer';
   const chatId = 'efefefef-aaaa-bbbb-cccc-222222222222';
   const catalog: SuperAgentArtifact = { id: 'model-catalog', kind: 'model-catalog', title, catalogDimension, catalogQuery: 'fern', presentedAt: 4000, createdAt: 4000, updatedAt: 4000 };
-  const sourceItem = { id: 'kenney:nature-kit', title: 'Nature Kit', provider: 'kenney', sourceUrl: 'https://kenney.nl/assets/nature-kit', downloadable: Boolean(catalogDimension) };
+  const sourceItem = { id: 'kenney:nature-kit', title: 'Nature Kit', provider: 'kenney', sourceUrl: 'https://kenney.nl/assets/nature-kit', license: 'CC0', downloadable: Boolean(catalogDimension) };
   const chat: SuperAgentChat = { ...sampleChat, id: chatId, approvals: [], artifacts: [], messages: [sampleChat.messages[0]], activeArtifactId: undefined };
   const original = globalThis.fetch;
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3838,7 +3840,7 @@ it.each([
   globalThis.fetch = fetcher;
   const props = { active: true, chatId, onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(), onOpenMotionProject: vi.fn(),
     onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
-  await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await act(async () => root.render(<I18nProvider initialLocale={locale}><SuperAgentWorkspace {...props} /></I18nProvider>));
   await flush();
   await act(async () => {
     for (const fn of MockEventSource.instances.at(-1)!.listeners.get('chat') ?? []) {
@@ -3847,24 +3849,29 @@ it.each([
     }
   });
   await flush();
-  expect(container.querySelector('.om-sa-presented-assets .om-sa-link')?.textContent).toBe('游戏素材库');
+  expect(container.querySelector('.om-sa-presented-assets .om-sa-link')?.textContent).toBe(zh ? '游戏素材库' : 'Game asset catalog');
   expect(container.innerHTML).not.toContain(title);
   const item = container.querySelectorAll('.om-model-grid li')[1];
   const editor = getComposerEditor();
   if (catalogDimension) {
     await typeInComposer(editor, 'Keep this draft.');
     await act(async () => item.querySelector<HTMLButtonElement>('.om-model-actions button')!.click());
+    expect(editor.textContent).toBe('Keep this draft.');
   }
-  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="最大化查看器"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(`button[aria-label="${expandViewer}"]`)!.click());
   expect(container.querySelector('[data-viewer-expanded]')).toBeTruthy();
-  const ask = [...item.querySelectorAll('button')].find(button => button.textContent === '让 Agent 下载')!;
+  const ask = [...item.querySelectorAll('button')].find(button => button.textContent === (zh ? '带入对话使用' : 'Use in chat'))!;
   const requestsBeforeAsk = fetcher.mock.calls.length;
   await act(async () => ask.click());
   expect(getComposerEditor()).toBe(editor);
   expect(editor.getAttribute('contenteditable')).toBe('true');
   expect(document.activeElement).toBe(editor);
+  expect(editor.textContent).toContain(sourceItem.title);
   expect(editor.textContent).toContain(sourceItem.sourceUrl);
+  expect(editor.textContent).toContain(sourceItem.license);
+  expect(editor.textContent).toContain(sourceItem.id);
   expect(editor.textContent).toContain(chatId);
+  expect(editor.textContent).not.toContain('openmotion_asset_manage');
   if (catalogDimension) expect(editor.textContent).toMatch(/^Keep this draft\./);
   const inserted = editor.textContent;
   await act(async () => ask.click());
@@ -3872,13 +3879,29 @@ it.each([
   await typeInComposer(editor, ' My edit.');
   expect(editor.textContent).toMatch(/ My edit\.$/);
   expect(fetcher.mock.calls.slice(requestsBeforeAsk).some(([, init]) => init?.method === 'POST')).toBe(false);
+  const draftBeforeAcquire = editor.textContent;
+  await act(async () => container.querySelector<HTMLButtonElement>(`button[aria-label="${expandViewer}"]`)!.click());
+  const requestsBeforeAcquire = fetcher.mock.calls.length;
   await act(async () => container.querySelector<HTMLButtonElement>('.om-model-actions button')!.click());
   expect(fetcher).toHaveBeenCalledWith('/motion-api/model-catalog/acquire', expect.objectContaining({ method: 'POST', body: JSON.stringify({ conversationId: chatId, id: 'fern1' }) }));
+  expect(fetcher.mock.calls.slice(requestsBeforeAcquire).filter(([, init]) => init?.method === 'POST').map(([url]) => url))
+    .toEqual(['/motion-api/model-catalog/acquire']);
   expect(container.querySelector('.om-model-catalog')).toBeNull();
   expect(container.querySelector('.om-sa-viewer-tabs')?.textContent).toContain(filePath);
-  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="返回素材库"]')!.click());
+  expect(container.querySelector('[data-viewer-expanded]')).toBeNull();
+  expect(getComposerEditor()).toBe(editor);
+  expect(document.activeElement).toBe(editor);
+  expect(editor.textContent?.startsWith(draftBeforeAcquire!)).toBe(true);
+  expect(editor.textContent).toContain(zh
+    ? `请把刚加入工作区的「Fern」（路径：${filePath}）用到当前游戏里。`
+    : `Use “Fern” (${filePath}) that was just added to the workspace in this game.`);
+  const backToCatalog = zh ? '返回素材库' : 'Back to asset catalog';
+  await act(async () => container.querySelector<HTMLButtonElement>(`button[aria-label="${backToCatalog}"]`)!.click());
   expect(container.querySelector<HTMLInputElement>('.om-model-catalog input')?.value).toBe('fern');
   expect(container.querySelector('.om-model-dimensions [aria-pressed="true"]')?.textContent).toBe(catalogDimension ? '2D' : '3D');
+  const draftAfterAcquire = editor.textContent;
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-model-actions button')!.click());
+  expect(editor.textContent).toBe(draftAfterAcquire);
 });
 
 it('opens only explicit media presentations for the selected chat and keeps its live card available after dismissal', async () => {
@@ -8617,9 +8640,10 @@ it('keeps Motion graphics inside video creation and separates its templates from
   expect(videoTabsText).not.toContain('TOP 100 brands');
   expect(videoTabsText).not.toContain('Motion graphics');
 
-  // 4) Closing back to home and clicking Make a video directly opens AI Video with pure Video templates
-  const closeBtn = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
-  await act(async () => closeBtn.click());
+  // 4) Motion Studio hides the standalone hero close button; clearing the active mode returns home
+  expect(container.querySelector('.om-sa-mode-hero-close')).toBeNull();
+  const clearModeBtn = container.querySelector('button[aria-label="Clear mode"]') as HTMLButtonElement;
+  await act(async () => clearModeBtn.click());
   await flush();
   const videoStarter = [...container.querySelectorAll('.om-sa-starter-card')].find(
     el => el.textContent?.includes('Make a video'),
@@ -9747,7 +9771,7 @@ it('shows building overlay only while the chat is actively running and defaults 
   }
 });
 
-it('keeps a remix copy playable with staged progress while the Agent edits it', async () => {
+it('keeps a remix copy playable without a preview overlay while the Agent edits it', async () => {
   const { ArtifactBrowserPane } = await import('./ArtifactBrowserPane');
   const copyId = 'copy-of-catch-goose';
   const scratchId = 'scratch-built-game';
@@ -9780,44 +9804,23 @@ it('keeps a remix copy playable with staged progress while the Agent edits it', 
     onOpenInAssets: vi.fn(), onOpenInBrandKit: vi.fn(),
   };
   try {
-    // With project files (a remix copy): the game stays playable and the strip marks step 2 of 4 as active.
+    // With project files (a remix copy): the game stays playable and nothing is overlaid on it;
+    // the Agent explains the edit in the conversation instead.
     await act(async () => root.render(
       <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: [copyId] }} activeTabId={`game:${copyId}`} />
+        <ArtifactBrowserPane {...baseProps} chatRunning activeTabId={`game:${copyId}`} />
       </I18nProvider>,
     ));
     await flush();
     expect(container.querySelector('.om-sa-game-draft-stage')).toBeNull();
     expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
-    const strip = container.querySelector('.om-sa-game-edit-progress');
-    expect(strip?.textContent).toContain('Play it now — your changes are on the way');
-    const steps = [...container.querySelectorAll('.om-sa-game-edit-progress-steps li')].map(li => li.getAttribute('data-state'));
-    expect(steps).toEqual(['done', 'active', 'pending', 'pending']);
-
-    // A running turn that edits a different game (or attached no game) leaves this copy without the strip.
-    await act(async () => root.render(
-      <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: ['another-game'] }} activeTabId={`game:${copyId}`} />
-      </I18nProvider>,
-    ));
-    await flush();
     expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
-    expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
-
-    // When the turn ends the strip disappears and the edited copy keeps playing.
-    await act(async () => root.render(
-      <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning={false} gameEdit={null} activeTabId={`game:${copyId}`} />
-      </I18nProvider>,
-    ));
-    await flush();
-    expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
-    expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
+    expect(container.textContent).not.toContain('Play it now');
 
     // Without project files (built from a brief): the existing waiting state is unchanged.
     await act(async () => root.render(
       <I18nProvider>
-        <ArtifactBrowserPane {...baseProps} chatRunning gameEdit={{ step: 1, gameIds: [scratchId] }} activeTabId={`game:${scratchId}`} />
+        <ArtifactBrowserPane {...baseProps} chatRunning activeTabId={`game:${scratchId}`} />
       </I18nProvider>,
     ));
     await flush();
