@@ -23,8 +23,12 @@ function checkedImage(bytes: Buffer) {
 
 function imageBytes(value: string) {
   const data = /^data:image\/(?:jpeg|png|webp);base64,([a-zA-Z0-9+/]+={0,2})$/.exec(value)?.[1];
-  if (!data || data.length > MAX_IMAGE_BYTES) invalid('Invalid remix image');
-  return checkedImage(Buffer.from(data, 'base64'));
+  if (!data) invalid('Invalid remix image');
+  // Bound the base64 text before decoding, then apply the same limit as generated files to the decoded bytes.
+  if (data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 4) invalid('Remix image is larger than 4 MiB');
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.length > MAX_IMAGE_BYTES) invalid('Remix image is larger than 4 MiB');
+  return checkedImage(bytes);
 }
 
 async function generatedImageBytes(path: string, files: RemixFiles) {

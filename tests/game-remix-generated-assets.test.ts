@@ -97,6 +97,18 @@ test('generated pictures must exist, be images and stay within the size limit', 
     (error: Error & { status?: number }) => error.status === 400 && /4 MiB/.test(error.message));
 });
 
+test('uploaded pictures use the same 4 MiB limit on their decoded bytes', async () => {
+  const dataUrl = (bytes: Buffer) => 'data:image/png;base64,' + bytes.toString('base64');
+  // About 3.5 MiB decoded: its base64 text is longer than 4 MiB but the picture is within the limit.
+  const fits = Buffer.concat([png(9), Buffer.alloc(3.5 * 1024 * 1024)]);
+  const { files, io } = copyFiles();
+  const state = await applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: dataUrl(fits) } }, io);
+  assert.deepEqual(files.get(state!.assets!.scene.src), fits);
+  const large = Buffer.concat([png(9), Buffer.alloc(4 * 1024 * 1024)]);
+  await assert.rejects(applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: dataUrl(large) } }, copyFiles().io),
+    (error: Error & { status?: number }) => error.status === 400 && /4 MiB/.test(error.message));
+});
+
 test('a sandbox path says the picture must be named inside the game', async () => {
   await assert.rejects(applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: '/workspace/assets/remix/a.png' } }, copyFiles().io),
     (error: Error & { status?: number }) => error.status === 400 && /paths inside the game, such as assets\/remix\/scene\.png/.test(error.message));
