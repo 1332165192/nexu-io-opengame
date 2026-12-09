@@ -342,7 +342,7 @@ function refreshScope() {
   keepThemeInMemory = null;
   state = initialState();
   if (guestIntent && selection) {
-    state = { ...state, pendingMakeMine: guestIntent, ...(firstPrompt ? { pendingFirstPrompt: firstPrompt } : {}), selections: { ...state.selections, [guestIntent]: selection } };
+    state = { ...state, pendingMakeMine: guestIntent, pendingFirstPrompt: firstPrompt ?? null, selections: { ...state.selections, [guestIntent]: selection } };
   }
   return state;
 }
