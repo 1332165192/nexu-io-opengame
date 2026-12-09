@@ -562,7 +562,7 @@ export function StudioIdeas({ destination, onPrompt, active = true, modelName, f
           <strong>{t(preset.ctaTitle)}</strong>
         </span>
         <span className="om-video-remix-cta" aria-hidden="true">
-          <span>{t('Try', undefined, 'video guide')}</span>
+          <span>{t('Try preset')}</span>
           <RemixIcon name="arrow-right-line" size={14} />
         </span>
       </Button>

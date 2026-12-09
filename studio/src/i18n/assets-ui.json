@@ -478,8 +478,8 @@
     "Uploaded": "上传",
     "Descending": "倒序",
     "Ascending": "顺序",
-    "Try (video guide)": "试拍",
-    "Generated (asset picker)": "生成"
+    "Generated (asset picker)": "生成",
+    "Try preset": "试拍"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -629,8 +629,8 @@
     "Uploaded": "アップロード",
     "Descending": "降順",
     "Ascending": "昇順",
-    "Try (video guide)": "試す",
-    "Generated (asset picker)": "生成"
+    "Generated (asset picker)": "生成",
+    "Try preset": "試す"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -780,8 +780,8 @@
     "Uploaded": "업로드",
     "Descending": "내림차순",
     "Ascending": "오름차순",
-    "Try (video guide)": "체험",
-    "Generated (asset picker)": "생성"
+    "Generated (asset picker)": "생성",
+    "Try preset": "체험"
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -931,8 +931,8 @@
     "Uploaded": "Hochgeladen",
     "Descending": "Absteigend",
     "Ascending": "Aufsteigend",
-    "Try (video guide)": "Testen",
-    "Generated (asset picker)": "Erstellt"
+    "Generated (asset picker)": "Erstellt",
+    "Try preset": "Testen"
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -1082,8 +1082,8 @@
     "Uploaded": "Importé",
     "Descending": "Décroissant",
     "Ascending": "Croissant",
-    "Try (video guide)": "Essayer",
-    "Generated (asset picker)": "Généré"
+    "Generated (asset picker)": "Généré",
+    "Try preset": "Essayer"
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -1233,8 +1233,8 @@
     "Uploaded": "Загружено",
     "Descending": "По убыванию",
     "Ascending": "По возрастанию",
-    "Try (video guide)": "Пробовать",
-    "Generated (asset picker)": "Создано"
+    "Generated (asset picker)": "Создано",
+    "Try preset": "Пробовать"
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -1384,8 +1384,8 @@
     "Uploaded": "Subido",
     "Descending": "Descendente",
     "Ascending": "Ascendente",
-    "Try (video guide)": "Probar",
-    "Generated (asset picker)": "Generado"
+    "Generated (asset picker)": "Generado",
+    "Try preset": "Probar"
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -1547,8 +1547,8 @@
     "Uploaded": "Enviado",
     "Descending": "Decrescente",
     "Ascending": "Crescente",
-    "Try (video guide)": "Testar",
-    "Generated (asset picker)": "Gerado"
+    "Generated (asset picker)": "Gerado",
+    "Try preset": "Testar"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -1698,8 +1698,8 @@
     "Uploaded": "Caricato",
     "Descending": "Decrescente",
     "Ascending": "Crescente",
-    "Try (video guide)": "Prova",
-    "Generated (asset picker)": "Generato"
+    "Generated (asset picker)": "Generato",
+    "Try preset": "Prova"
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -1849,7 +1849,7 @@
     "Uploaded": "Yüklenen",
     "Descending": "Azalan",
     "Ascending": "Artan",
-    "Try (video guide)": "Dene",
-    "Generated (asset picker)": "Oluşturulan"
+    "Generated (asset picker)": "Oluşturulan",
+    "Try preset": "Dene"
   }
 }
