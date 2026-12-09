@@ -27,7 +27,7 @@ export type OneTapPlanTier = DesktopHandoffPlanTier;
 
 export interface AmrOneTapChallengeRequest {
   readonly expectedOrigin: string;
-  readonly surface: 'motion_web';
+  readonly surface: AmrOneTapExchangeRequest['surface'];
   readonly attemptId: string;
   readonly browserBindingHash: string;
 }
@@ -47,16 +47,26 @@ export interface AmrOneTapAttribution {
   readonly utmTerm?: string;
   readonly landingPath?: string;
   readonly odEntry?: Record<string, unknown>;
+  readonly surface?: string;
+  readonly deviceId?: string;
+  readonly odDeviceIdConsent?: boolean;
+  readonly hookId?: string;
+  readonly entryId?: string;
+  readonly refShareId?: string;
+  readonly refWorkId?: string;
+  readonly firstTouch?: Record<string, unknown>;
+  readonly lastTouch?: Record<string, unknown>;
 }
 
 export interface AmrOneTapExchangeRequest {
   readonly challengeId: string;
   readonly idToken: string;
   readonly expectedOrigin: string;
-  readonly surface: 'motion_web';
+  readonly surface: 'cloud_web' | 'motion_web';
   readonly browserBindingHash: string;
   readonly attribution?: AmrOneTapAttribution;
   readonly referralCode?: string;
+  readonly v2Headers?: Record<string, string>;
 }
 
 export interface AmrOneTapExchangeResponse {
@@ -407,6 +417,7 @@ export class AmrIdentityClient {
       avatarUrl: lookup.data.image ?? input.avatarUrl ?? null,
       externalWorkspaceId: ws.workspaceId,
       workspaceName: ws.workspaceName,
+      workspaceType: ws.workspaceType === 'team' ? 'team' : 'personal',
       role: mappedRole,
     });
 
@@ -423,6 +434,7 @@ export class AmrIdentityClient {
             avatarUrl: lookup.data.image ?? input.avatarUrl ?? null,
             externalWorkspaceId: entry.workspaceId,
             workspaceName: entry.workspaceName,
+            workspaceType: entry.workspaceType === 'team' ? 'team' : 'personal',
             role: mapAmrRoleToMotionRole(entry.role),
           })
           .catch(() => {});
@@ -484,6 +496,7 @@ export class AmrIdentityClient {
         avatarUrl: lookup.data.image ?? localAuth.avatarUrl ?? null,
         externalWorkspaceId: ws.workspaceId,
         workspaceName: ws.workspaceName,
+        workspaceType: ws.workspaceType === 'team' ? 'team' : 'personal',
         role: mappedRole,
       });
       workspaceId = projected.workspace.id;
@@ -504,6 +517,7 @@ export class AmrIdentityClient {
       authUserId: lookup.data.authUserId,
       appUserId: lookup.data.appUserId,
       externalWorkspaceId: ws.workspaceId,
+      workspaceType: ws.workspaceType === 'team' ? 'team' : 'personal',
       amrWorkspaceMemberId: ws.workspaceMemberId,
       amrWorkspaceRole: ws.role,
       amrWorkspaceLifecycleState: ws.lifecycleState,
@@ -518,6 +532,7 @@ export class AmrIdentityClient {
     path: string,
     payload: unknown,
     actionLabel: string,
+    extraHeaders?: Record<string, string>,
   ): Promise<Record<string, unknown>> {
     if (!this.oneTapApiUrl || !this.oneTapInternalToken) {
       throw new AmrOneTapError(
@@ -536,6 +551,7 @@ export class AmrIdentityClient {
           'x-internal-token': this.oneTapInternalToken,
           'content-type': 'application/json',
           Accept: 'application/json',
+          ...(extraHeaders ?? {}),
         },
         body: JSON.stringify(payload),
         signal,
@@ -638,6 +654,7 @@ export class AmrIdentityClient {
         ...(input.referralCode ? { referralCode: input.referralCode } : {}),
       },
       'one-tap exchange',
+      input.v2Headers,
     );
 
     const authUserId = typeof raw.authUserId === 'string' ? raw.authUserId.trim() : '';

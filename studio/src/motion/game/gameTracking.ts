@@ -2,21 +2,116 @@
 // page_name=creative_studio with studio_id=game, like the other creative studios. Titles, briefs, prompts,
 // instructions and links never leave the browser; only catalogue ids, UUIDs and fixed categories do.
 import type { GameCard } from '../../../../shared/game-contract';
+import { sanitizeSnakeEnum, sanitizeV2EntityId } from '../../../../tracking/v2/contract.ts';
+import { V2_FILTER_CATEGORIES, type V2Area, type V2Element, type V2FilterCategory } from '../../../../tracking/v2/enums.ts';
 import { rememberActiveTemplateAttribution } from '../entitlementAttribution';
 import { newTrackingId, optionId, searchKeyword, send, slugField, type Fields } from '../reporting';
+import { isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewed, trackV2SearchFinished } from '../trackingV2';
+
+const FILTER_CATEGORY_SET: ReadonlySet<string> = new Set(V2_FILTER_CATEGORIES);
+
+function toV2FilterCategory(raw?: string): V2FilterCategory | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (FILTER_CATEGORY_SET.has(normalized)) return normalized as V2FilterCategory;
+  return 'other';
+}
+
+function mapLegacyGameClickToV2Element(element: string): V2Element | null {
+  switch (element) {
+    case 'like_game':
+    case 'like_post':
+    case 'react_post':
+      return 'like';
+    case 'favorite_game':
+      return 'favorite';
+    case 'remix_game':
+    case 'make_mine':
+    case 'remix_again':
+      return 'remix';
+    case 'open_game':
+      return 'open';
+    case 'play':
+    case 'play_game':
+    case 'play_new_version':
+    case 'random_game':
+      return 'play';
+    case 'filter_option':
+    case 'collection_tab':
+    case 'category_select':
+      return 'filter';
+    case 'sort_option':
+      return 'sort';
+    case 'promo_video':
+    case 'play_promo_video':
+      return 'promo_video';
+    case 'share_copy':
+      return 'share';
+    case 'copy_game_link':
+      return 'copy_link';
+    case 'try_prompt':
+      return 'create';
+    case 'copy_instruction':
+    case 'surprise_me':
+    case 'continue_in_agent':
+    case 'open_in_codex':
+    case 'edit_in_agent':
+    case 'share_from_guide':
+    case 'dismiss_share_guide':
+    case 'play_while_waiting':
+    case 'enable_notifications':
+    case 'back_to_build':
+    case 'play_built_game':
+    case 'dismiss_build_notice':
+      return element;
+    default:
+      return null;
+  }
+}
 
 type Click = Fields<'ui_click'>;
 type GameArea = Extract<Click['area'], `game_${string}`>;
 type Action = Fields<'game_action_result'>['action'];
 type Outcome = Fields<'game_action_result'>['outcome'];
+type RemixElement = Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version' | 'hero_option' | 'hero_ai_open' | 'hero_ai_generate' | 'hero_ai_keep_current' | 'theme_ai_open' | 'theme_ai_generate' | 'theme_ai_keep_current'>;
 
 const studio = { page_name: 'creative_studio', studio_id: 'game' } as const;
+const v2GameContext = { studio: 'game', workType: 'game' } as const;
 const gameId = /^[A-Za-z0-9_.-]{1,128}$/;
 const gameSource = (game: GameCard) => game.external ? 'community' as const : game.source;
 const rememberGameTemplate = (game?: GameCard | null) => {
   if (!game || gameSource(game) === 'mine' || !gameId.test(game.id)) return;
   rememberActiveTemplateAttribution({ gameId: game.id });
 };
+
+const v2ClickAreas: Record<GameArea, V2Area> = {
+  game_composer: 'composer',
+  game_market: 'game_gallery',
+  game_sidebar: 'sidebar',
+  game_leaderboard: 'game_leaderboard',
+  game_community: 'game_community',
+  game_detail: 'game_detail',
+  game_news: 'game_news',
+  game_handoff: 'game_handoff',
+  game_build_wait: 'game_build_wait',
+  game_remix: 'game_remix',
+  game_publish: 'game_publish',
+  game_share_guide: 'game_share_guide',
+};
+
+function gameElementProps(area: V2Area, element: V2Element, game?: GameCard | string | null, option?: string, position?: number) {
+  const rawId = typeof game === 'string' ? game : game?.id;
+  const workId = rawId && gameId.test(rawId) ? sanitizeV2EntityId(rawId) : undefined;
+  const optionValue = sanitizeSnakeEnum(option);
+  return {
+    page: 'studio' as const,
+    area,
+    element,
+    ...(workId ? { work_id: workId } : {}),
+    ...(optionValue ? { option_value: optionValue } : {}),
+    ...(position !== undefined && Number.isInteger(position) && position > 0 ? { position } : {}),
+  };
+}
 
 /** The bounded description of one game. A malformed id is left out rather than rewritten. */
 export function gameFields(game: GameCard) {
@@ -35,27 +130,44 @@ export type LeaderboardOrigin = {
   data: NonNullable<Click['leaderboard_data']>;
 };
 
-export function reportGameClick(area: GameArea, element: Click['element'], game?: GameCard | null,
+export function reportGameClick(area: GameArea, element: Click['element'] | 'play_game', game?: GameCard | null,
   extra: Pick<Click, 'game_option_kind' | 'game_view' | 'selected' | 'position' | 'filter_value' | 'collection_id' | 'hub_id' | 'leaderboard_id' | 'leaderboard_data'> = {}) {
   rememberGameTemplate(game);
-  send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
+  send('ui_click', { ...studio, area, element: element === 'play_game' ? 'play' : element, ...(game ? gameFields(game) : {}), ...extra });
+  const v2Element = mapLegacyGameClickToV2Element(element);
+  if (v2Element) {
+    const optionValue =
+      v2Element === 'like' && typeof extra.selected === 'boolean'
+        ? (extra.selected ? 'like_add' : 'like_remove')
+        : v2Element === 'favorite' && typeof extra.selected === 'boolean'
+          ? (extra.selected ? 'favorite_add' : 'favorite_remove')
+          : [extra.filter_value, extra.collection_id, extra.hub_id, extra.leaderboard_id]
+              .map(sanitizeSnakeEnum).find(Boolean);
+    trackV2ElementClicked(
+      gameElementProps(v2ClickAreas[area], v2Element, game, optionValue, extra.position),
+      v2GameContext,
+    );
+  }
 }
 
 /** One click in the remix panel (looks, numbers, make it mine, Agent hand-offs). `value` is a look or number id, never free text. */
-export function reportGameRemixClick(
-  element: Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version' | 'hero_option' | 'hero_ai_open' | 'hero_ai_generate' | 'hero_ai_keep_current' | 'theme_ai_open' | 'theme_ai_generate' | 'theme_ai_keep_current'>,
-  game?: GameCard | null, value?: string, position?: number) {
-  send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+export function reportGameRemixClick(element: RemixElement, game?: GameCard | string | null, value?: string, position?: number) {
+  send('ui_click', { ...studio, area: 'game_remix', element, ...(game && typeof game !== 'string' ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+  trackV2ElementClicked(gameElementProps('game_remix', element, game, value, position), v2GameContext);
 }
 
 /** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
-export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in' | 'theme_ai_generate' | 'theme_ai_sign_in', game?: GameCard | null, durationMs?: number, outcome: Outcome = 'success', model?: string) {
-  send('game_action_result', { ...studio, action, outcome, ...(model ? { model_id: model } : {}), ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in' | 'theme_ai_generate' | 'theme_ai_sign_in', game?: GameCard | string | null, durationMs?: number, outcome: Outcome = 'success', model?: string) {
+  send('game_action_result', { ...studio, action, outcome, ...(model ? { model_id: model } : {}), ...(game && typeof game !== 'string' ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+  if (action === 'level_clear' || action === 'remix_ready') {
+    trackV2ElementViewed(gameElementProps('game_remix', action, game), v2GameContext);
+  }
 }
 
 /** The remix panel became visible beside a template trial or a copy. */
-export function reportGameRemixShown(game: GameCard) {
-  send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });
+export function reportGameRemixShown(game: GameCard | string) {
+  if (typeof game !== 'string') send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });
+  trackV2ElementViewed(gameElementProps('game_remix', 'remix_panel', game), v2GameContext);
 }
 
 export function reportGameCollectionBannerView(collectionId: string) {
@@ -89,15 +201,37 @@ export function reportGameCreate(route: 'brief' | 'remix', result: { game: GameC
 export function reportGameAction(action: Action, outcome: Outcome, game: GameCard) {
   rememberGameTemplate(game);
   send('game_action_result', { ...studio, action, outcome, ...gameFields(game) });
+  if (action === 'copy_instruction') {
+    const option = outcome === 'success' ? 'clipboard_written' : 'manual_fallback_shown';
+    trackV2ElementClicked(gameElementProps('game_handoff', 'copy_instruction', game, option), v2GameContext);
+  }
+}
+
+/** The legacy click records the attempt. V2 records the settled clipboard result once per attempt. */
+export function reportGameInstructionCopyAttempt(game: GameCard) {
+  if (!isTrackingV2Protocol()) reportGameClick('game_handoff', 'copy_instruction', game);
+}
+
+/** Same-tab preview delivery refresh: silent idle swap (`preview_auto_refresh`) or user-accepted refresh pill (`preview_manual_refresh`). */
+export function reportGamePreviewRefresh(
+  action: 'preview_auto_refresh' | 'preview_manual_refresh',
+  game?: GameCard | null,
+  fallbackGameId?: string | null,
+) {
+  rememberGameTemplate(game);
+  const id = fallbackGameId && gameId.test(fallbackGameId) ? { game_id: fallbackGameId } : {};
+  send('game_action_result', { ...studio, action, outcome: 'success', ...(game ? gameFields(game) : id) });
 }
 
 export function reportGameDetailShown(game: GameCard) {
   rememberGameTemplate(game);
   send('surface_view', { ...studio, area: 'game_detail', element: 'detail', ...gameFields(game) });
+  trackV2ElementViewed(gameElementProps('template_detail', 'detail', game), v2GameContext);
 }
 
 export function reportGameHandoffShown(game: GameCard) {
   send('surface_view', { ...studio, area: 'game_handoff', element: 'handoff', ...gameFields(game) });
+  trackV2ElementViewed(gameElementProps('game_handoff', 'handoff', game), v2GameContext);
 }
 
 export function reportGameAssetClick(element: Extract<Click['element'], 'open_game' | 'view_all_games' | 'open_game_studio'>, game?: GameCard | null) {
@@ -127,6 +261,17 @@ export function reportGameSearch(searchId: string, query: string, resultCount: n
     query_length: query.trim().length, result_count: resultCount, outcome: 'success',
     ...(category && category !== 'all' ? optionId(category) : {}),
   });
+  trackV2SearchFinished(
+    {
+      search_id: searchId,
+      search_scope: 'work',
+      query_text: query,
+      result_count: resultCount,
+      ...(category ? { filter_category: toV2FilterCategory(category) } : {}),
+      duration_ms: 0,
+    },
+    { studio: 'game', workType: 'game' },
+  );
 }
 
 type Leaderboard = LeaderboardOrigin;
@@ -134,33 +279,41 @@ type Leaderboard = LeaderboardOrigin;
 /** One leaderboard column became visible (at least half on screen for a second); reported once per column per visit. */
 export function reportLeaderboardShown(board: Leaderboard) {
   send('surface_view', { ...studio, area: 'game_leaderboard', element: 'leaderboard', leaderboard_id: board.id, leaderboard_data: board.data });
+  trackV2ElementViewed(gameElementProps('game_leaderboard', 'leaderboard'), { ...v2GameContext, viewKey: sanitizeSnakeEnum(board.id) });
 }
 
 /** A game opened from a leaderboard; `position` is its 1-based rank in that column. */
 export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
+  const area = board.id === 'trend_board' ? 'trend_board' : 'game_leaderboard';
+  trackV2ElementClicked(gameElementProps(area, 'open', game, board.id, rank), v2GameContext);
 }
 
 /** The Leaderboards tab of Discover templates was opened; reported once each time the tab is shown. */
 export function reportLeaderboardTabShown() {
   send('surface_view', { ...studio, area: 'game_leaderboard', element: 'library' });
+  trackV2ElementViewed(gameElementProps('game_leaderboard', 'leaderboard_tab'), v2GameContext);
 }
 
 /** A board chip above the leaderboards was pressed to jump to that board. */
-export function reportLeaderboardChipClick(board: Leaderboard) {
+export function reportLeaderboardChipClick(board: Leaderboard, position?: number) {
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: board.id, leaderboard_data: board.data });
+  trackV2ElementClicked(gameElementProps('game_leaderboard', 'filter', null, board.id, position), v2GameContext);
 }
 
 /** Inline Remix pressed directly on a leaderboard row. */
 export function reportLeaderboardRemix(board: Leaderboard, rank: number, game: GameCard) {
   rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'remix_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
+  const area = board.id === 'trend_board' ? 'trend_board' : 'game_leaderboard';
+  trackV2ElementClicked(gameElementProps(area, 'remix', game, board.id, rank), v2GameContext);
 }
 
 /** Region selector changed on the Leaderboards tab (slug id only, never free text). */
 export function reportLeaderboardRegionChange(region: string) {
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'filter_option', ...slugField('filter_value', region) });
+  trackV2ElementClicked(gameElementProps('game_leaderboard', 'filter', null, region), v2GameContext);
 }
 
 /** A blue-ocean gameplay opportunity row was used to seed an original game prompt (mechanic slug only, never prompts). */
@@ -170,6 +323,7 @@ export function reportLeaderboardOpportunityClick(mechanicId: string, rank: numb
     leaderboard_id: 'opportunities', leaderboard_data: 'live', position: rank,
     ...slugField('filter_value', mechanicId),
   });
+  trackV2ElementClicked(gameElementProps('game_leaderboard', 'create', null, mechanicId, rank), v2GameContext);
 }
 
 /** The live global trend board became visible; reported once per visit. */
@@ -178,6 +332,7 @@ export function reportTrendBoardShown() {
     ...studio, area: 'game_leaderboard', element: 'leaderboard',
     leaderboard_id: 'trend_board', leaderboard_data: 'live',
   });
+  trackV2ElementViewed(gameElementProps('trend_board', 'trend_board'), v2GameContext);
 }
 
 /** A live global trend board row was used to start an original game (desensitized mechanic slug only, never titles). */
@@ -187,11 +342,13 @@ export function reportTrendBoardCreateClick(mechanicId: string, rank: number) {
     leaderboard_id: 'trend_board', leaderboard_data: 'live', position: rank,
     ...slugField('filter_value', mechanicId),
   });
+  trackV2ElementClicked(gameElementProps('trend_board', 'create', null, mechanicId, rank), v2GameContext);
 }
 
 /** The earnings news block in game info became visible; counts only, never names, amounts or links. */
 export function reportGameNewsShown(game: GameCard, itemCount: number, sample: boolean) {
   send('surface_view', { ...studio, area: 'game_news', element: 'news', ...gameFields(game), news_item_count: itemCount, news_sample: sample });
+  trackV2ElementViewed(gameElementProps('game_news', 'game_news', game), v2GameContext);
 }
 
 /** A source link in the earnings news block was opened. */
@@ -200,6 +357,7 @@ export function reportGameNewsSourceClick(game: GameCard, item: { id: string; so
     ...studio, area: 'game_news', element: 'open_news_source', ...gameFields(game), position,
     ...slugField('news_item_id', item.id), news_source_type: item.sample ? 'sample' : item.sourceType, news_sample: Boolean(item.sample),
   });
+  trackV2ElementClicked(gameElementProps('game_news', 'open_news_source', game, item.sample ? 'sample' : item.sourceType, position + 1), v2GameContext);
 }
 
 type CommunityItem = { id: string; type: NonNullable<Click['news_type']>; sourceType: 'primary' | 'official' | 'reported' };

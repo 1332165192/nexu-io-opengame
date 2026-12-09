@@ -7,6 +7,7 @@ import { apiUrl } from '../../../../shared/api-paths';
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameCustomization, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
 import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
 import { motionApi } from '../useWorkspace';
+import { readV2ShareReferral } from '../trackingV2';
 import { injectGameAudioBridgeText } from './gameAudioPref';
 import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
 import type { BrowserPickedElement } from '../../../../shared/browser';
@@ -857,9 +858,10 @@ export const gameApi = {
       suppressAuthRecovery: true,
     });
   },
-  create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
+  create: (brief: GameBrief) => motionApi<GameCreated>('/games', json({ ...brief, ...readV2ShareReferral() })),
   delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
+  remix: (id: string, overrides?: GameRemixOptions) =>
+    motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json({ ...overrides, ...readV2ShareReferral() })),
   remixState: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/remix-state`),
   saveRemixState: (id: string, customization: GameCustomization, expectedRevision?: string) =>
     motionApi<GameCard>(`/games/${encodeURIComponent(id)}/remix-state`, json({ customization, expectedRevision })),

@@ -1,79 +1,19 @@
-export const TRACKING_RUNTIME_CONFIG_ELEMENT_ID = 'openmotion-tracking-config' as const;
 import { RuntimeEnv } from './runtime-env.ts';
+import { V2_CLIENT_EVENT_NAMES } from '../tracking/v2/enums.ts';
+import type { V2Env, V2Surface } from '../tracking/v2/enums.ts';
+
+export const TRACKING_RUNTIME_CONFIG_ELEMENT_ID = 'openmotion-tracking-config' as const;
 export const TRACKING_RUNTIME_CONFIG_PLACEHOLDER = '<!-- openmotion:tracking-config -->' as const;
 
 /**
- * Cloud production allowlist for browser-originated Studio events.
- *
- * Shared strictly across PostHog and Tracert so dual-reporting maintains 1:1 event parity while
- * cutting high-volume editor micro-interactions (playback, shortcuts, audio_fx_*), internal SDK/GSAP
- * shadow diagnostics, and card-level gallery impressions.
- *
- * Set `APP_CLOUD_TRACKING_FULL=1` on the API server to bypass the allowlist on both sinks
- * during diagnostics.
+ * OpenDesign Cloud v2 browser client event allowlist (direct replacement, no legacy dual-run).
  */
-export const CLOUD_ALLOWED_STUDIO_EVENTS: ReadonlySet<string> = new Set([
-  // Active baseline, navigation & monetization pre-funnel
-  'page_view',
-  'studio_load_result',
-  'provider_setup_opened',
-  'ui_click',
-  'surface_view',
-  'entitlement_refresh_result',
-  // Google One Tap sign-in funnel (one attempt per guest page load, then a single outcome)
-  'onetap_prompt_attempt',
-  'onetap_prompt_observed',
-  'onetap_credential_received',
-  'onetap_login_success',
-  'onetap_login_failed',
-  // Template, Skill & MCP discovery/adoption
-  'template_search_result',
-  'template_search_handoff_result',
-  'template_filter_result',
-  'template_guide_interaction',
-  'template_instruction_copy_result',
-  'template_project_result',
-  'resource_download_result',
-  'skill_search_result',
-  'skill_instruction_copy_result',
-  'mcp_copy_result',
-  // Media generation, assets, settings, projects & brand kits
-  'asset_generation_submit_result',
-  'asset_update_result',
-  'provider_setting_result',
-  'agent_setting_result',
-  'project_manage_result',
-  'version_history_result',
-  'brand_kit_create_result',
-  'brand_kit_import_result',
-  'brand_kit_instruction_copy_result',
-  'brand_kit_action_result',
-  // Low-frequency editor & export outcomes + feedback
-  'studio_edit_result',
-  'studio_asset_import_result',
-  'studio_export_request_result',
-  'studio_export_result',
-  'studio_io_result',
-  'studio_feedback',
-  'diagnostic_export_result',
-  // OpenGame Studio & web publish funnel outcomes
-  'game_create_result',
-  'game_action_result',
-  'game_search_result',
-  'web_publish_result',
-  // Critical reliability guardrails
-  'crash',
-  'unhandled_error',
-  'unhandled_promise_rejection',
-  'save_failure',
-  'commit_transaction_failed',
-]);
+export const CLOUD_V2_CLIENT_EVENTS: ReadonlySet<string> = new Set(V2_CLIENT_EVENT_NAMES);
 
-/** High-volume card-level `surface_view` areas dropped in cloud production. */
-export const CLOUD_BLOCKED_SURFACE_AREAS: ReadonlySet<string> = new Set([
-  'template_card',
-  'template_series_card',
-]);
+/**
+ * Kept as alias to the v2 client allowlist so no legacy browser events can leak into cloud.
+ */
+export const CLOUD_ALLOWED_STUDIO_EVENTS: ReadonlySet<string> = CLOUD_V2_CLIENT_EVENTS;
 
 export function isCloudFullTrackingEnabled(env?: Readonly<Record<string, string | undefined>>): boolean {
   const fullFlag = (new RuntimeEnv({ ...env }).get('cloudTrackingFull') ?? '').toLowerCase();
@@ -82,25 +22,17 @@ export function isCloudFullTrackingEnabled(env?: Readonly<Record<string, string 
 
 export function isCloudBrowserEventAllowed(
   raw: unknown,
-  env?: Readonly<Record<string, string | undefined>>,
+  _env?: Readonly<Record<string, string | undefined>>,
 ): boolean {
-  if (isCloudFullTrackingEnabled(env)) return true;
   if (!raw || typeof raw !== 'object') return false;
-  const record = raw as { event?: unknown; properties?: unknown };
-  if (typeof record.event !== 'string' || !CLOUD_ALLOWED_STUDIO_EVENTS.has(record.event)) {
-    return false;
-  }
-  if (record.event === 'surface_view' && record.properties && typeof record.properties === 'object') {
-    const area = (record.properties as { area?: unknown }).area;
-    if (typeof area === 'string' && CLOUD_BLOCKED_SURFACE_AREAS.has(area)) {
-      return false;
-    }
-  }
-  return true;
+  const record = raw as { event_name?: unknown; event?: unknown };
+  const name = typeof record.event_name === 'string' ? record.event_name : record.event;
+  return typeof name === 'string' && CLOUD_V2_CLIENT_EVENTS.has(name);
 }
 
 export type TracertEnvironment = 'prod' | 'test';
 export type TrackingLockReason = 'environment' | 'cloud' | null;
+export type TrackingProtocol = 'v2' | 'legacy';
 
 export interface BrowserTracertConfig {
   readonly spmA: string | number;
@@ -116,6 +48,12 @@ export interface BrowserTrackingRuntimeConfig {
   readonly locked: boolean;
   readonly reason: TrackingLockReason;
   readonly tracert: BrowserTracertConfig | null;
+  readonly protocol?: TrackingProtocol;
+  readonly env?: V2Env;
+  readonly surface?: V2Surface;
+  readonly appVersion?: string;
+  readonly appCommit?: string;
+  readonly testRunId?: string;
 }
 
 export interface BrowserTracertInput {
@@ -131,6 +69,12 @@ export interface BrowserTrackingRuntimeInput {
   readonly locked?: boolean;
   readonly reason?: TrackingLockReason;
   readonly tracert?: BrowserTracertInput | BrowserTracertConfig | null;
+  readonly protocol?: TrackingProtocol;
+  readonly env?: V2Env;
+  readonly surface?: V2Surface;
+  readonly appVersion?: string;
+  readonly appCommit?: string;
+  readonly testRunId?: string;
 }
 
 interface DocumentLike {
@@ -141,6 +85,8 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
 const MAX_SPM_A_LENGTH = 256;
 const MAX_APP_VERSION_LENGTH = 128;
+const APP_COMMIT_PATTERN = /^[0-9a-f]{7}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function trimOptional(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -148,10 +94,6 @@ function trimOptional(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/**
- * Validates Tracert `spmA` (positive safe integer or non-empty string up to 256 chars).
- * Pure positive integer strings normalize to numbers to match the Collector schema.
- */
 export function parseTracertSpmA(raw: unknown): string | number | null {
   if (typeof raw === 'number') {
     return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
@@ -165,12 +107,6 @@ export function parseTracertSpmA(raw: unknown): string | number | null {
   return value;
 }
 
-/**
- * Validates an optional Tracert collector endpoint override.
- * - `undefined`: omitted (SDK uses its default public collector endpoint).
- * - `string`: validated HTTPS URL, loopback HTTP URL (local tests), or same-origin path (e.g. `/t/events`).
- * - `null`: malformed non-empty value (caller must fail closed).
- */
 export function parseTracertEndpoint(raw: unknown): string | null | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'string') return null;
@@ -196,25 +132,17 @@ export function parseTracertEndpoint(raw: unknown): string | null | undefined {
   return parsed.toString();
 }
 
-/**
- * Maps OpenMotion environment labels (`production` / `development` / `test` / `prod`)
- * into the closed set accepted by `@powerformer/tracert` (`prod` | `test`).
- */
 export function normalizeTracertEnvironment(
   raw: unknown,
-  fallback: TracertEnvironment = 'prod',
+  fallback: TracertEnvironment = 'test',
 ): TracertEnvironment {
   const value = trimOptional(raw)?.toLowerCase();
   if (!value) return fallback;
   if (value === 'prod' || value === 'production') return 'prod';
-  if (value === 'test' || value === 'development' || value === 'dev' || value === 'staging') return 'test';
+  if (value === 'test' || value === 'development' || value === 'dev') return 'test';
   return fallback;
 }
 
-/**
- * Produces a validated browser Tracert config, or `null` when unconfigured or invalid.
- * Self-hosted deployments without `APP_TRACERT_SPM_A` stay completely disabled.
- */
 export function buildBrowserTracertConfig(
   input: BrowserTracertInput | BrowserTracertConfig | null | undefined,
 ): BrowserTracertConfig | null {
@@ -225,7 +153,7 @@ export function buildBrowserTracertConfig(
   const endpoint = parseTracertEndpoint(input.endpoint);
   if (endpoint === null) return null;
 
-  const environment = normalizeTracertEnvironment(input.environment, 'prod');
+  const environment = normalizeTracertEnvironment(input.environment, 'test');
   const rawVersion = trimOptional(input.appVersion);
   const appVersion = rawVersion && rawVersion.length <= MAX_APP_VERSION_LENGTH ? rawVersion : undefined;
 
@@ -247,6 +175,18 @@ export function buildBrowserTrackingRuntimeConfig(
   const locked = input.locked ?? true;
   const reason: TrackingLockReason =
     input.reason === 'environment' || input.reason === 'cloud' ? input.reason : null;
+  const env: V2Env | undefined =
+    input.env === 'production' || input.env === 'test' || input.env === 'development'
+      ? input.env
+      : undefined;
+  const testRunId =
+    env === 'test' && input.testRunId && UUID_PATTERN.test(input.testRunId.trim())
+      ? input.testRunId.trim().toLowerCase()
+      : undefined;
+  const appCommit =
+    input.appCommit && APP_COMMIT_PATTERN.test(input.appCommit.trim().toLowerCase())
+      ? input.appCommit.trim().toLowerCase()
+      : undefined;
 
   return Object.freeze({
     enabled,
@@ -255,6 +195,12 @@ export function buildBrowserTrackingRuntimeConfig(
     locked,
     reason,
     tracert,
+    ...(input.protocol ? { protocol: input.protocol } : {}),
+    ...(env ? { env } : {}),
+    ...(input.surface ? { surface: input.surface } : {}),
+    ...(input.appVersion ? { appVersion: input.appVersion } : {}),
+    ...(appCommit ? { appCommit } : {}),
+    ...(testRunId ? { testRunId } : {}),
   });
 }
 
@@ -267,14 +213,12 @@ function escapeJsonForHtmlScript(value: unknown): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-/**
- * Serializes a CSP-safe `<script type="application/json">` tag for Studio HTML.
- * Returns empty string when telemetry is disabled so self-hosted HTML stays untouched.
- */
 export function serializeTrackingRuntimeConfigTag(
   config: BrowserTrackingRuntimeConfig | null,
 ): string {
-  if (!config || !config.enabled) return '';
+  if (!config) return '';
+  // Always inject when protocol === 'v2' so Studio knows it is in cloud v2 mode even when sinks are off.
+  if (!config.enabled && config.protocol !== 'v2') return '';
   const payload = escapeJsonForHtmlScript(config);
   return `<script type="application/json" id="${TRACKING_RUNTIME_CONFIG_ELEMENT_ID}">${payload}</script>`;
 }
@@ -293,10 +237,6 @@ export function injectTrackingRuntimeConfigIntoHtml(
   return `${html.slice(0, headCloseIndex)}${tag}\n${html.slice(headCloseIndex)}`;
 }
 
-/**
- * Parses either an HTML-injected payload or a `/motion-api/tracking` JSON response.
- * Remains backwards-compatible with minimal `{ enabled: boolean }` responses.
- */
 export function parseTrackingRuntimeConfigResponse(
   raw: unknown,
 ): BrowserTrackingRuntimeConfig | null {
@@ -307,6 +247,25 @@ export function parseTrackingRuntimeConfigResponse(
   const locked = typeof record.locked === 'boolean' ? record.locked : true;
   const reason: TrackingLockReason =
     record.reason === 'environment' || record.reason === 'cloud' ? record.reason : null;
+  const protocol: TrackingProtocol | undefined =
+    record.protocol === 'v2' || record.protocol === 'legacy' ? record.protocol : undefined;
+  const env: V2Env | undefined =
+    record.env === 'production' || record.env === 'test' || record.env === 'development'
+      ? record.env
+      : undefined;
+  const surface: V2Surface | undefined =
+    record.surface === 'cloud_web' ||
+    record.surface === 'desktop' ||
+    record.surface === 'external_mcp' ||
+    record.surface === 'cli' ||
+    record.surface === 'other'
+      ? record.surface
+      : undefined;
+  const appVersion = trimOptional(record.appVersion);
+  const rawCommit = trimOptional(record.appCommit)?.toLowerCase();
+  const appCommit = rawCommit && APP_COMMIT_PATTERN.test(rawCommit) ? rawCommit : undefined;
+  const rawTestRunId = trimOptional(record.testRunId)?.toLowerCase();
+  const testRunId = env === 'test' && rawTestRunId && UUID_PATTERN.test(rawTestRunId) ? rawTestRunId : undefined;
 
   const posthogEnabled =
     typeof record.posthogEnabled === 'boolean' ? record.posthogEnabled : true;
@@ -321,6 +280,12 @@ export function parseTrackingRuntimeConfigResponse(
       locked,
       reason,
       tracert: null,
+      ...(protocol ? { protocol } : {}),
+      ...(env ? { env } : {}),
+      ...(surface ? { surface } : {}),
+      ...(appVersion ? { appVersion } : {}),
+      ...(appCommit ? { appCommit } : {}),
+      ...(testRunId ? { testRunId } : {}),
     });
   }
 
@@ -338,6 +303,12 @@ export function parseTrackingRuntimeConfigResponse(
     locked,
     reason,
     tracert,
+    ...(protocol ? { protocol } : {}),
+    ...(env ? { env } : {}),
+    ...(surface ? { surface } : {}),
+    ...(appVersion ? { appVersion } : {}),
+    ...(appCommit ? { appCommit } : {}),
+    ...(testRunId ? { testRunId } : {}),
   });
 }
 

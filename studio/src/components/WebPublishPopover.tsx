@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import qrcode from 'qrcode-generator';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { currentProductId } from '../../../shared/product-identity';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type {
@@ -9,7 +10,7 @@ import type {
   WebPublishStatusResponse,
   WebPublishTargetKind,
 } from '../../../shared/web-publish';
-import { useI18n } from '../i18n/I18n';
+import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { buildLoginUrl, useAccountSummary } from '../motion/AccountSettings';
@@ -17,6 +18,8 @@ import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
+import { normalizeHookId, sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
+import { trackV2ElementClicked, trackV2ElementViewed } from '../motion/trackingV2';
 import { resolveRemixOutputRevision, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
 import { supportsHostedWebPublish, WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
@@ -76,6 +79,34 @@ export function buildShareOnXUrl(
   intent.searchParams.set('text', text);
   intent.searchParams.set('url', url);
   return intent.toString();
+}
+
+export function buildSharePitchText(
+  url: string,
+  options: { title?: string; targetKind: WebPublishTargetKind; t?: Translate },
+): string {
+  const cleanTitle = options.title?.trim();
+  const format: Translate = options.t ?? ((message, values) =>
+    message.replace(/\{(\w+)\}/g, (_match, key: string) => String(values?.[key] ?? '')));
+  if (options.targetKind === 'game') {
+    return cleanTitle
+      ? format('Play "{title}" — I made this playable game with OpenDesign: {url}', { title: cleanTitle, url })
+      : format('Play my new game made with OpenDesign: {url}', { url });
+  }
+  return cleanTitle
+    ? format('Check out "{title}" made with OpenDesign: {url}', { title: cleanTitle, url })
+    : format('Check out what I made with OpenDesign: {url}', { url });
+}
+
+function buildShareQrDataUrl(url: string): string | null {
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    return qr.createDataURL(4, 2);
+  } catch {
+    return null;
+  }
 }
 
 function formatPublishError(err: unknown, fallback: string, t: (key: string) => string): string {
@@ -214,10 +245,12 @@ export function WebPublishPopover({
     deployAfterSignInTargetRef.current = null;
     setOpen(false);
     setStatus(null);
+    setSessionExpired(false);
     setError(null);
     setPrepublishEnabled(true);
     setCopied(false);
     setPublishNotice(null);
+    signInEntryIdRef.current = newTrackingId();
   }, [targetKind, targetId, filePath]);
 
   useEffect(() => {
@@ -290,7 +323,12 @@ export function WebPublishPopover({
         if (!navigator.clipboard?.writeText) {
           throw new Error('Clipboard API unavailable');
         }
-        await navigator.clipboard.writeText(url);
+        const shareText = buildSharePitchText(url, {
+          title: title || status?.title || status?.active?.name,
+          targetKind,
+          t,
+        });
+        await navigator.clipboard.writeText(shareText);
         copiedLink = true;
         if (notifyUser) onNotify?.(t('Share link copied'), 'info');
       }
@@ -314,7 +352,7 @@ export function WebPublishPopover({
       onNotify?.(t('Could not copy share link'), 'error');
     }
     return false;
-  }, [onCopyUrl, onNotify, reportPublish, t]);
+  }, [onCopyUrl, onNotify, reportPublish, status?.active?.name, status?.title, t, targetKind, title]);
 
   const runMutation = useCallback(async (op: Exclude<ActiveOp, null>, copyOnSuccess = false) => {
     if (activeOp) return;
@@ -403,18 +441,50 @@ export function WebPublishPopover({
     }
   }, [usesWebSession, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
 
+  const publishStudio = targetKind === 'game' ? 'game' : targetKind === 'motion' ? 'motion' : targetKind === 'design' ? 'design' : 'super_agent';
+  const publishWorkType = targetKind === 'game' ? 'game' : targetKind === 'motion' ? 'motion' : targetKind === 'design' ? 'design' : 'prototype';
+  const canonicalPublishHookId = normalizeHookId(publishHookId) ?? 'other_hook';
+  const validWorkId = sanitizeV2EntityId(targetId);
+  const signInEntryIdRef = useRef<string>(newTrackingId());
+
   const handleAccountAction = async (action: 'login' | 'cancel') => {
     if (usesWebSession) {
-      window.location.assign(buildLoginUrl(undefined, { hookId: publishHookId }));
+      if (action !== 'login') return;
+      const clickedEntryId = signInEntryIdRef.current;
+      signInEntryIdRef.current = newTrackingId();
+      trackV2ElementClicked(
+        {
+          page: 'studio',
+          area: 'publish_popover',
+          element: 'sign_in',
+          hook_id: canonicalPublishHookId,
+          entry_id: clickedEntryId,
+          ...(validWorkId ? { work_id: validWorkId } : {}),
+        },
+        { studio: publishStudio, workType: publishWorkType },
+      );
+      window.location.assign(buildLoginUrl(undefined, { hookId: canonicalPublishHookId, entryId: clickedEntryId, studio: publishStudio, workType: publishWorkType }));
       return;
     }
     setAuthBusy(true);
     setError(null);
     const targetAtSignIn = currentTargetKey;
     deployAfterSignInTargetRef.current = action === 'login' ? targetAtSignIn : null;
-    const entryId = action === 'login' ? newTrackingId() : undefined;
+    const entryId = action === 'login' ? signInEntryIdRef.current : undefined;
     if (action === 'login' && entryId) {
+      signInEntryIdRef.current = newTrackingId();
       send('ui_click', { page_name: 'creative_studio', area: 'web_publish', element: 'sign_in', publish_target: targetKind, hook_id: publishHookId, entry_id: entryId });
+      trackV2ElementClicked(
+        {
+          page: 'studio',
+          area: 'publish_popover',
+          element: 'sign_in',
+          hook_id: canonicalPublishHookId,
+          entry_id: entryId,
+          ...(validWorkId ? { work_id: validWorkId } : {}),
+        },
+        { studio: publishStudio, workType: publishWorkType },
+      );
     }
     try {
       const payload = action === 'login' && entryId ? { hookId: publishHookId, entryId } : {};
@@ -441,7 +511,7 @@ export function WebPublishPopover({
     }
   };
 
-  const accountResolved = account !== null || status !== null;
+  const accountResolved = account !== null || status !== null || (usesWebSession && sessionExpired);
   const accountState = resolvedAccountState ?? 'signed-out';
   const signedIn = accountState === 'signed-in';
   const authorizing = accountState === 'authorizing';
@@ -451,8 +521,19 @@ export function WebPublishPopover({
     if (accountResolved && !authorizing && !signInGateReportedRef.current) {
       signInGateReportedRef.current = true;
       send('surface_view', { page_name: 'creative_studio', area: 'entitlement_gate', element: 'gate_card', hook_id: publishHookId, publish_target: targetKind });
+      trackV2ElementViewed(
+        {
+          page: 'studio',
+          area: 'publish_popover',
+          element: 'gate',
+          hook_id: canonicalPublishHookId,
+          entry_id: signInEntryIdRef.current,
+          ...(validWorkId ? { work_id: validWorkId } : {}),
+        },
+        { studio: publishStudio, workType: publishWorkType },
+      );
     }
-  }, [open, accountResolved, signedIn, authorizing, publishHookId, targetKind]);
+  }, [open, accountResolved, signedIn, authorizing, publishHookId, canonicalPublishHookId, targetKind, validWorkId, publishStudio, publishWorkType]);
   const mutating = activeOp !== null;
   const pub = status?.active ?? null;
   const linkStatus = pub?.status ?? 'none';
@@ -499,6 +580,7 @@ export function WebPublishPopover({
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
   const shareLabel = triggerLabel ?? t('Share');
+  const shareQrUrl = useMemo(() => (isPublished && pub?.url ? buildShareQrDataUrl(pub.url) : null), [isPublished, pub?.url]);
 
   return (
     <Popover
@@ -647,6 +729,22 @@ export function WebPublishPopover({
             <WebPublishStatsStrip stats={pub.stats} isLive />
           )}
 
+          {shareQrUrl && (
+            <div className="om-web-publish-qr-card">
+              <img
+                className="om-web-publish-qr-img"
+                src={shareQrUrl}
+                alt={t('Scan to play on phone')}
+                width={76}
+                height={76}
+              />
+              <div className="om-web-publish-qr-copy">
+                <strong>{t('Scan to play on phone')}</strong>
+                <span>{t('Scan with your phone camera to open directly')}</span>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="om-web-publish-error" role="alert">
               <RemixIcon name="error-warning-line" size={14} />
@@ -663,7 +761,19 @@ export function WebPublishPopover({
                   className="om-button om-web-publish-full"
                   data-primary
                   disabled={mutating}
-                  onClick={() => void copyUrl(pub.url!)}
+                  onClick={() => {
+                    trackV2ElementClicked(
+                      {
+                        page: 'studio',
+                        area: 'publish_popover',
+                        element: 'copy_link',
+                        ...(validWorkId ? { work_id: validWorkId } : {}),
+                        ...(pub.slug ? { share_id: pub.slug } : {}),
+                      },
+                      { studio: publishStudio, workType: publishWorkType },
+                    );
+                    void copyUrl(pub.url!);
+                  }}
                 >
                   <RemixIcon name={copied ? 'check-line' : 'link'} size={15} />
                   <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
@@ -673,6 +783,18 @@ export function WebPublishPopover({
                   href={buildShareOnXUrl(pub.url, { title: title || status?.title || pub.name, targetKind })}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    trackV2ElementClicked(
+                      {
+                        page: 'studio',
+                        area: 'publish_popover',
+                        element: 'share',
+                        ...(validWorkId ? { work_id: validWorkId } : {}),
+                        ...(pub.slug ? { share_id: pub.slug } : {}),
+                      },
+                      { studio: publishStudio, workType: publishWorkType },
+                    );
+                  }}
                 >
                   <RemixIcon name="share-forward-line" size={15} />
                   <span>{t('Share on X')}</span>
@@ -716,7 +838,18 @@ export function WebPublishPopover({
                   type="button"
                   className="om-button om-web-publish-full"
                   disabled={mutating}
-                  onClick={() => void runMutation('new_link', true)}
+                  onClick={() => {
+                    trackV2ElementClicked(
+                      {
+                        page: 'studio',
+                        area: 'publish_popover',
+                        element: 'regenerate_link',
+                        ...(validWorkId ? { work_id: validWorkId } : {}),
+                      },
+                      { studio: publishStudio, workType: publishWorkType },
+                    );
+                    void runMutation('new_link', true);
+                  }}
                 >
                   <RemixIcon
                     name={activeOp === 'new_link' ? 'loader-4-line' : 'upload-line'}

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { GameProjects, forgetGameProjects, gameHttp } from '../game-projects.ts';
 import { createCloudBridge } from '../gateway/cloud-bridge.ts';
+import { installCloudTrackingBridgeHooks, runWithCloudTrackingActor } from '../gateway/cloud-tracking-context.ts';
+import type { CloudBridgeWorkCreatedEvent } from '../shared/cloud-tracking-bridge.ts';
 import {
   CLOUD_PILOT_ENABLED_STUDIOS,
   configuredPilotSkills,
@@ -260,7 +262,26 @@ test('GameProjects.importArchive and POST /cloud-api/games/import import frozen 
       },
     ]);
 
-    const first = await games.importArchive(archiveBytes, { requestId: 'eval-game-011-r1' });
+    const importedTrackingEvents: CloudBridgeWorkCreatedEvent[] = [];
+    installCloudTrackingBridgeHooks({
+      onWorkCreated(_actor, event) {
+        importedTrackingEvents.push(event);
+      },
+      onWorkUsableReached() {},
+      async onTurnStarted() {
+        return { isWorkUsableBeforeTurn: false };
+      },
+      onTurnFinished() {},
+      onFeedbackSubmitted() {},
+    });
+    const importActor = {
+      accountId: 'acct-import-1',
+      externalWorkspaceId: null,
+      workspaceType: 'personal' as const,
+    };
+    const first = await runWithCloudTrackingActor(importActor, dir, () =>
+      games.importArchive(archiveBytes, { requestId: 'eval-game-011-r1' }),
+    );
     assert.notEqual(first.game.id, 'foreign-game-id');
     assert.notEqual(first.game.shelfProjectId, 'foreign-shelf-id');
     assert.ok(first.game.shelfProjectId?.startsWith('shelf-'));
@@ -268,10 +289,18 @@ test('GameProjects.importArchive and POST /cloud-api/games/import import frozen 
     assert.equal(first.game.orientation, 'portrait');
     assert.equal(first.game.status, 'ready');
 
-    // Idempotent replay on identical requestId + archive.
-    const replay = await games.importArchive(archiveBytes, { requestId: 'eval-game-011-r1' });
+    // Idempotent replay on identical requestId + archive must not double-emit work_created.
+    const replay = await runWithCloudTrackingActor(importActor, dir, () =>
+      games.importArchive(archiveBytes, { requestId: 'eval-game-011-r1' }),
+    );
     assert.equal(replay.game.id, first.game.id);
     assert.equal(shelfProjects.size, 1);
+    assert.equal(importedTrackingEvents.length, 1);
+    assert.equal(importedTrackingEvents[0]!.workId, first.game.id);
+    assert.equal(importedTrackingEvents[0]!.createMode, 'import');
+    assert.equal(importedTrackingEvents[0]!.workType, 'game');
+    assert.equal(importedTrackingEvents[0]!.studio, 'game');
+    installCloudTrackingBridgeHooks(null);
 
     // Exported ZIP reads from Shelf and omits foreign game.json/serve.mjs while preserving playable files.
     const exported = await games.exportZip(first.game.id);
@@ -353,6 +382,7 @@ test('GameProjects.importArchive and POST /cloud-api/games/import import frozen 
       await new Promise<void>(resolve => server.close(() => resolve()));
     }
   } finally {
+    installCloudTrackingBridgeHooks(null);
     if (prevImportFlag === undefined) delete process.env.APP_GAME_ARCHIVE_IMPORT_ENABLED;
     else process.env.APP_GAME_ARCHIVE_IMPORT_ENABLED = prevImportFlag;
     forgetGameProjects(dir);

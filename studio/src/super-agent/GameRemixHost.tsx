@@ -23,6 +23,7 @@ import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } fro
 import type { GameCard, GameCustomization } from '../../../shared/game-contract';
 import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
 import { GameRemixPanel } from './GameRemixPanel';
+import { useGameReplayGuard } from './GameReplayGuard';
 
 export type GameRemixOverrides = GameCustomization;
 
@@ -298,6 +299,8 @@ export function GameRemixHost({
   // stored until the thumb is let go (the slider's commit), so a drag is not one storage write per step.
   const [preview, setPreview] = useState<{ gameId: string; selection: GameSkinSelection } | null>(null);
   const selection = preview && preview.gameId === gameId && storedSelection ? preview.selection : storedSelection;
+  const replayGuard = useGameReplayGuard(mode && template ? gameId : null, template && selection ? allParams(template, selection) : {});
+  const replayBlocked = replayGuard.blocked;
   const [compare, setCompare] = useState<'mine' | 'original'>('mine');
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
@@ -345,12 +348,17 @@ export function GameRemixHost({
   }, [pendingHere, resumed, signedIn]);
   useEffect(() => { setCleared(null); }, [selection?.skinId, compare]);
 
+  // The conversation takes over after the copy is handed to the Agent.
+  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  const inFeed = Boolean(feedRail) && mode === 'trial';
+  const showPanel = !handedToAgent && (!inFeed || panelOpen);
+  const panelVisible = Boolean(showPanel && (mode === 'copy' || (mode === 'trial' && template && selection)));
   const shownRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!mode || !templateGame || shownRef.current === `${mode}:${gameId}`) return;
+    if (!panelVisible || shownRef.current === `${mode}:${gameId}`) return;
     shownRef.current = `${mode}:${gameId}`;
-    reportGameRemixShown(templateGame);
-  }, [gameId, mode, templateGame]);
+    reportGameRemixShown(templateGame ?? gameId);
+  }, [gameId, mode, panelVisible, templateGame]);
 
   const backfilled = useRef(new Set<string>());
   useEffect(() => {
@@ -365,7 +373,7 @@ export function GameRemixHost({
   }, [cloud, copy, gameId, metadata, template]);
 
   const runMakeMine = useCallback(async () => {
-    if (!template || !selection || !onMakeMine) return;
+    if (!template || !selection || !onMakeMine || replayBlocked) return;
     setMakeState('busy');
     setPendingMakeMine(null);
     try {
@@ -374,11 +382,11 @@ export function GameRemixHost({
     } catch {
       setMakeState('error');
     }
-  }, [onMakeMine, selection, template]);
+  }, [onMakeMine, replayBlocked, selection, template]);
 
   // Sign-in finished while "make it mine" was waiting: continue with the same look and numbers.
   useEffect(() => {
-    if (!pendingHere || makeState === 'busy') return;
+    if (!pendingHere || makeState === 'busy' || replayBlocked || replayGuard.discovering) return;
     if (signedIn) {
       setResumed(true);
       void runMakeMine();
@@ -392,7 +400,7 @@ export function GameRemixHost({
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [forcedSignedOut, makeState, pendingHere, runMakeMine, signedIn]);
+  }, [forcedSignedOut, makeState, pendingHere, replayBlocked, replayGuard.discovering, runMakeMine, signedIn]);
 
   const touchedNow = Boolean(mode && template && selection && !isOriginalSelection(template, selection));
   useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
@@ -406,10 +414,10 @@ export function GameRemixHost({
       const key = `${gameId}:${selection?.skinId}`;
       if (readyReportedRef.current !== key) {
         readyReportedRef.current = key;
-        reportGameRemixResult('remix_ready', templateGame ?? null, sinceLoadMs);
+        reportGameRemixResult('remix_ready', templateGame ?? gameId, sinceLoadMs);
       }
     } else if (event.event === 'level_clear') {
-      reportGameRemixResult('level_clear', templateGame ?? null);
+      reportGameRemixResult('level_clear', templateGame ?? gameId);
       setCleared(event);
     } else if (event.event === 'level_start') {
       inPlayRef.current = true;
@@ -443,8 +451,6 @@ export function GameRemixHost({
 
   if (!mode) return <>{children}</>;
 
-  // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
-  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
   const agentWorking = handedToAgent && !remix.agentEdits[gameId]?.finishedAt;
   // The comparison belongs to the panel; without the panel the copy itself is always what plays.
   const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
@@ -461,7 +467,6 @@ export function GameRemixHost({
   const revision = heldRevision.current.revision;
 
   // In the trial the feed stage keeps its side rail and only its picture is swapped for the remix frame.
-  const inFeed = Boolean(feedRail) && mode === 'trial';
   const frameNode = remixFrame && template && selection ? (
       <GameRemixFrame
         // The original side of the comparison plays the template's own untouched files.
@@ -481,8 +486,8 @@ export function GameRemixHost({
   ) : null;
 
   const handleMakeMine = () => {
-    if (!template) return;
-    reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
+    if (!template || replayBlocked) return;
+    reportGameRemixClick('make_mine', templateGame ?? gameId, selection?.skinId);
     if (!signedIn) {
       setPendingMakeMine(template.id);
       return;
@@ -490,7 +495,6 @@ export function GameRemixHost({
     void runMakeMine();
   };
 
-  const showPanel = !handedToAgent && (!inFeed || panelOpen);
   const reskinToggle = inFeed && template && !handedToAgent
     ? { open: panelOpen, onToggle: () => setPanelOpen(open => !open) }
     : undefined;
@@ -514,6 +518,7 @@ export function GameRemixHost({
           title={artifact.title}
           template={template}
           selection={selection}
+          replayGuard={replayGuard}
           cleared={cleared}
           onPreviewSelection={next => { inPlayRef.current = true; setCompare('mine'); setPreview({ gameId, selection: next }); }}
           onChangeSelection={next => {

@@ -202,11 +202,28 @@ describe('per-locale lazy i18n loading', () => {
 
     const genres = Object.values(gameGenreLabels);
     const translated = genres.map(label => translate('zh-CN', label, undefined, 'game genre'));
-    const badges = [...host.querySelectorAll('.om-feed-card-label')];
+    const badges = [...host.querySelectorAll('.om-fable-marquee-chip')];
     expect(badges.length).toBeGreaterThan(0);
     for (const badge of badges) {
       expect(translated).toContain(badge.textContent);
       expect(genres).not.toContain(badge.textContent);
+    }
+  });
+
+  it('localizes the game asset description and copyable instructions using only the MCP route namespaces', async () => {
+    const { mcpScenarios } = await import('../motion/mcpCapabilities');
+    const scenario = mcpScenarios.find(item => item.id === 'browse-game-models')!;
+    const namespaces = LAZY_PAGE_I18N_MANIFEST['motion/McpConnectionPage.tsx'];
+
+    for (const locale of NON_ENGLISH_LOCALES) {
+      await ensureLocaleNamespaces(locale, ['core', ...namespaces]);
+      expect(isLocaleNamespaceLoaded(locale, 'super-agent')).toBe(false);
+      expect(translate(locale, scenario.description), locale).not.toBe(scenario.description);
+      const prompt = translate(locale, scenario.prompt);
+      expect(prompt, locale).not.toBe(scenario.prompt);
+      for (const identifier of ['opendesign_catalog', 'action=acquire_catalog', 'catalogId', 'params.conversationId', 'sourceUrl']) {
+        expect(prompt, locale).toContain(identifier);
+      }
     }
   });
 

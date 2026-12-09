@@ -14,6 +14,8 @@ import { routeUpgradeClick, type UpgradeDestination } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import * as tracking from '../pageTracking';
 import { send } from '../reporting';
+import { trackV2ElementClicked, trackV2ElementViewed } from '../trackingV2';
+import { mapCreativePageToV2Page } from '../../router/routeRegistry';
 
 const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -25,6 +27,9 @@ export interface StudioFreeGateCardProps {
   testId?: string;
   iconSize?: number;
   cloudCheckout?: Pick<EntitlementAttributionContext, 'modality' | 'userPlan'>;
+  /** Suppresses `element_viewed` when wrapped by an outer host that already tracks exposure. */
+  suppressViewTracking?: boolean;
+  entryId?: string;
   onManageSubscription: () => void;
 }
 
@@ -41,11 +46,13 @@ export function StudioFreeGateCard({
   testId = 'studio-free-gate',
   iconSize = 20,
   cloudCheckout,
+  suppressViewTracking = false,
+  entryId: externalEntryId,
   onManageSubscription,
 }: StudioFreeGateCardProps) {
   const { locale, t } = useI18n();
   const campaign = useBlackFridayActive();
-  const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const [entryId, setEntryId] = useState(() => externalEntryId ?? newCampaignEntryId());
   const effectiveStudioId = studioId ?? (pageName === 'assets' ? 'assets' : 'unknown');
   const validGameId = gameId && gameIdPattern.test(gameId) ? gameId : undefined;
   const markCheckoutReturn = useCheckoutReturnRefresh(pageName, 'studio_free_gate', {
@@ -65,11 +72,35 @@ export function StudioFreeGateCard({
       entry_id: entryId,
       ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
     });
-  }, [pageName, effectiveStudioId, modality, validGameId, entryId, campaign]);
+    if (!suppressViewTracking) {
+      trackV2ElementViewed(
+        {
+          page: mapCreativePageToV2Page(pageName),
+          area: 'entitlement_gate',
+          element: 'gate',
+          hook_id: 'free_limit_gate',
+          entry_id: entryId,
+          ...(validGameId ? { work_id: validGameId } : {}),
+        },
+        { studio: effectiveStudioId },
+      );
+    }
+  }, [pageName, effectiveStudioId, modality, validGameId, entryId, campaign, suppressViewTracking]);
 
   // Shared by click and middle click, so both arm the checkout-return refresh and report the click.
   const upgrade = (event: MouseEvent<HTMLAnchorElement>) => {
     const clickedId = entryId;
+    trackV2ElementClicked(
+      {
+        page: mapCreativePageToV2Page(pageName),
+        area: 'entitlement_gate',
+        element: 'upgrade',
+        hook_id: 'free_limit_gate',
+        entry_id: clickedId,
+        ...(validGameId ? { work_id: validGameId } : {}),
+      },
+      { studio: effectiveStudioId },
+    );
     const report = (destination: UpgradeDestination) => send('ui_click', {
       page_name: pageName,
       area: 'asset_create',
@@ -83,6 +114,12 @@ export function StudioFreeGateCard({
       ...(validGameId ? { game_id: validGameId } : {}),
     });
     if (cloudCheckout) {
+      event.currentTarget.href = campaignPricingUrl(locale, 'opengame_studio_free_gate', clickedId, {
+        studioId: effectiveStudioId,
+        modality: modality ?? 'all',
+        ...(validGameId ? { gameId: validGameId } : {}),
+        persistAuthContext: true,
+      });
       markExternalCheckoutPending('studio_free_gate', clickedId, { ...cloudCheckout, studioId: effectiveStudioId });
       report('landing_pricing');
     } else {
@@ -137,6 +174,16 @@ export function StudioFreeGateCard({
               ...(modality ? { modality } : {}),
               ...(validGameId ? { game_id: validGameId } : {}),
             });
+            trackV2ElementClicked(
+              {
+                page: mapCreativePageToV2Page(pageName),
+                area: 'entitlement_gate',
+                element: 'manage_subscription',
+                hook_id: 'free_limit_gate',
+                entry_id: manageEntryId,
+              },
+              { studio: effectiveStudioId },
+            );
             onManageSubscription();
           }}
         >

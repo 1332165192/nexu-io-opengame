@@ -22,6 +22,8 @@ import {
 } from './magi2LaunchModalConfig';
 import styles from './Magi2LaunchModal.module.css';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 
 function prefersReducedMotion(): boolean {
   return (
@@ -93,6 +95,14 @@ export function Magi2LaunchModal({
           hook_id: hookId,
           interaction_method: method,
         });
+        trackV2ElementClicked({
+          page: mapCreativePageToV2Page(trackingPage),
+          area: 'modal',
+          element: 'dismiss',
+          option_value: method === 'keyboard' ? 'escape_key' : 'close_button',
+          hook_id: 'campaign_cta',
+          entry_id: entryId,
+        });
       }
       if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = window.setTimeout(
@@ -145,6 +155,13 @@ export function Magi2LaunchModal({
         element: 'modal',
         campaign_id: MAGI2_MODAL_CAMPAIGN_ID,
         hook_id: hookId,
+      });
+      trackV2ElementViewed({
+        page: mapCreativePageToV2Page(trackingPage),
+        area: 'modal',
+        element: 'banner',
+        hook_id: 'campaign_cta',
+        entry_id: entryId,
       });
     }
   }, [canOpen, forcePreview, hookId, mounted, trackingPage]);
@@ -266,7 +283,16 @@ export function Magi2LaunchModal({
       hook_id: hookId,
       interaction_method: method,
     });
-    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId);
+    trackV2ElementClicked({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: 'modal',
+      element: 'cta_primary',
+      hook_id: 'campaign_cta',
+      entry_id: clickedEntryId,
+    });
+    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId, {
+      persistAuthContext: true,
+    });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
     closeModal(false);
   };

@@ -34,6 +34,21 @@ import {
 } from '../../scripts/verify-export.ts';
 import { projectPath } from '../../shared/project-validation.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import { workspaces } from '../db/schema/auth.ts';
+import { trackingWorks } from '../db/schema/tracking-v2.ts';
+import { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
+import {
+  normalizeClientApp,
+  normalizeWorkspaceType,
+  sanitizeV2EntityId,
+} from '../../tracking/v2/contract.ts';
+import type {
+  V2Caller,
+  V2ExportFailureCode,
+  V2ExportFailureStage,
+  V2ExportFormat,
+  V2FailureCategory,
+} from '../../tracking/v2/enums.ts';
 import { CloudError } from '../contracts/errors.ts';
 import type { JobProgressEvent, ProjectEvent, RenderWorkerHealth } from '../contracts/events.ts';
 import type { RenderExportJobName, RenderExportPayloadMap } from '../contracts/jobs.ts';
@@ -204,6 +219,7 @@ export interface RenderExportDeps {
   readonly logger: Logger;
   readonly workerId: string;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly runtimeRoot?: string;
   readonly tmpBaseDir?: string;
   readonly concurrency?: number;
@@ -1030,11 +1046,62 @@ export async function processExportRenderJob(
   let failureStage = 'hydrating';
   let failureCode = 'EXPORT_HYDRATION_FAILED';
   let uploadedOutputKey: string | null = null;
-  let telemetryOptOut = payload.telemetryOptOut === true;
-  let actorUserId: string | undefined = telemetryOptOut ? undefined : payload.userId;
-  let effectiveWorkId: string | undefined = telemetryOptOut ? undefined : payload.workId;
+  let actorUserId: string | undefined = payload.userId;
   let exportRoute: 'mcp' | 'studio' = payload.exportRoute ?? 'studio';
   let telemetryEmitted = false;
+  const milestoneService =
+    deps.workUsableMilestones ??
+    new WorkUsableMilestoneService(typeof deps.db?.transaction === 'function' ? deps.db : null);
+
+  const classifyExportFailure = (
+    rawStage?: string,
+    rawCode?: string,
+  ): {
+    failureStage: V2ExportFailureStage;
+    failureCode: V2ExportFailureCode;
+    failureCategory: V2FailureCategory;
+  } => {
+    const stage = (rawStage ?? '').toLowerCase();
+    const code = (rawCode ?? '').toUpperCase();
+    const mappedStage: V2ExportFailureStage =
+      stage === 'uploading' || stage === 'upload'
+        ? 'upload'
+        : stage === 'package'
+          ? 'package'
+          : stage === 'hydrating' || stage === 'enqueue' || stage === 'validation'
+            ? 'validation'
+            : 'render';
+
+    if (code.includes('TIMEOUT')) {
+      return { failureStage: mappedStage, failureCode: 'timeout', failureCategory: 'infra' };
+    }
+    if (code.includes('BALANCE') || code.includes('CREDIT')) {
+      return { failureStage: mappedStage, failureCode: 'insufficient_balance', failureCategory: 'user' };
+    }
+    if (code.includes('ENTITLEMENT')) {
+      return { failureStage: mappedStage, failureCode: 'entitlement_required', failureCategory: 'user' };
+    }
+    if (code.includes('UPLOAD')) {
+      return { failureStage: 'upload', failureCode: 'upload_failed', failureCategory: 'infra' };
+    }
+    if (code.includes('FFMPEG')) {
+      return { failureStage: 'render', failureCode: 'ffmpeg_failed', failureCategory: 'infra' };
+    }
+    if (code.includes('BROWSER') || code.includes('CRASH')) {
+      return { failureStage: 'render', failureCode: 'browser_crashed', failureCategory: 'infra' };
+    }
+    if (code.includes('MISSING') || code.includes('HYDRAT')) {
+      return { failureStage: 'validation', failureCode: 'missing_assets', failureCategory: 'product' };
+    }
+    if (code.includes('INVALID') || code.includes('VERIF')) {
+      return { failureStage: 'render', failureCode: 'render_failed', failureCategory: 'product' };
+    }
+    return {
+      failureStage: mappedStage,
+      failureCode: mappedStage === 'upload' ? 'upload_failed' : 'render_failed',
+      failureCategory: 'infra',
+    };
+  };
 
   const emitExportTerminalTelemetry = async (params: {
     jobState: 'completed' | 'failed' | 'cancelled';
@@ -1044,65 +1111,132 @@ export async function processExportRenderJob(
     failureStage?: string;
     errorCode?: string;
   }): Promise<void> => {
-    if (telemetryEmitted || telemetryOptOut || !deps.cloudTracking?.isEnabled()) return;
+    if (telemetryEmitted || !deps.cloudTracking?.isEnabled()) return;
     telemetryEmitted = true;
-    deps.cloudTracking.trackExportResult({
-      jobId,
-      jobState: params.jobState,
-      durationMs: params.durationMs,
-      technicalCheck: params.technicalCheck,
-      ...(params.jobState === 'failed'
-        ? { failureStage: params.failureStage, errorCode: params.errorCode }
-        : {}),
-      userId: actorUserId,
-    });
-    deps.cloudTracking.trackTaskTerminal({
-      taskId: jobId,
-      taskType: 'export',
-      projectId,
-      outcome:
-        params.jobState === 'completed'
-          ? 'success'
-          : params.jobState === 'cancelled'
-            ? 'cancelled'
-            : 'failure',
-      applied: params.jobState === 'completed' ? 'true' : 'false',
-      terminalAt: params.terminalAt,
-      ...(params.jobState === 'failed' && params.errorCode ? { errorCode: params.errorCode } : {}),
-      userId: actorUserId,
-      entrypoint: 'worker',
-    });
-    if (params.jobState === 'completed' && effectiveWorkId) {
-      let taskType: 'create' | 'modify' = 'create';
+
+    let externalWorkspaceId = payload.externalWorkspaceId ?? null;
+    let workspaceType = normalizeWorkspaceType(payload.workspaceType ?? 'personal');
+    if (!externalWorkspaceId) {
       try {
-        const roundRows = await deps.db
-          .select({ mode: workRounds.mode })
-          .from(workRounds)
-          .where(
-            and(
-              eq(workRounds.id, effectiveWorkId),
-              eq(workRounds.workspaceId, workspaceId),
-              eq(workRounds.projectId, projectId),
-            ),
-          )
-          .limit(1);
-        if (roundRows[0]?.mode === 'modify') {
-          taskType = 'modify';
+        const query = deps.db
+          .select({
+            externalWorkspaceId: workspaces.externalWorkspaceId,
+            workspaceType: workspaces.workspaceType,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId));
+        const rows = typeof query?.limit === 'function' ? await query.limit(1) : await query;
+        const ws = Array.isArray(rows) ? rows[0] : undefined;
+        if (ws) {
+          externalWorkspaceId = ws.externalWorkspaceId ?? null;
+          workspaceType = normalizeWorkspaceType(ws.workspaceType);
         }
       } catch {
-        // Best-effort lookup; export completion must never fail on telemetry metadata.
+        // Best-effort workspace lookup for telemetry enrichment
       }
-      deps.cloudTracking.trackWorkGenerationStage({
-        workId: effectiveWorkId,
-        projectId,
-        stage: 'exported',
-        taskType,
-        versionId,
-        revision: payload.revision,
-        exportRoute,
-        userId: actorUserId,
-        entrypoint: 'worker',
-      });
+    }
+
+    let hasManualEdit = payload.hasManualEdit;
+    let workCreatedAt: Date | null = null;
+    if (hasManualEdit === undefined || params.jobState === 'completed') {
+      try {
+        const query = deps.db
+          .select({
+            hasManualEdit: trackingWorks.hasManualEdit,
+            createdAt: trackingWorks.createdAt,
+          })
+          .from(trackingWorks)
+          .where(eq(trackingWorks.workId, projectId));
+        const rows = typeof query?.limit === 'function' ? await query.limit(1) : await query;
+        const workMeta = Array.isArray(rows) ? rows[0] : undefined;
+        if (workMeta) {
+          if (hasManualEdit === undefined) hasManualEdit = workMeta.hasManualEdit;
+          workCreatedAt = workMeta.createdAt;
+        }
+      } catch {
+        // Best-effort work metadata lookup
+      }
+    }
+    const resolvedHasManualEdit = Boolean(hasManualEdit);
+    const caller: V2Caller = payload.caller ?? (exportRoute === 'mcp' ? 'external_client' : 'user');
+    const clientApp = caller === 'external_client' ? normalizeClientApp(payload.clientApp).clientApp : undefined;
+    const v2Format: V2ExportFormat = format === 'webm' || format === 'gif' ? format : 'mp4';
+    const chatId = sanitizeV2EntityId(payload.chatId);
+    const traceId = sanitizeV2EntityId(payload.traceId) ?? jobId;
+    const outcome =
+      params.jobState === 'completed'
+        ? 'success'
+        : params.jobState === 'cancelled'
+          ? 'cancelled'
+          : 'failure';
+    const failInfo =
+      outcome === 'failure'
+        ? classifyExportFailure(params.failureStage, params.errorCode)
+        : undefined;
+
+    const actor = {
+      accountId: actorUserId,
+      workspaceId: externalWorkspaceId,
+      workspaceType,
+      studio: 'motion' as const,
+      workType: 'motion' as const,
+      surface: caller === 'external_client' ? ('external_mcp' as const) : ('cloud_web' as const),
+      traceId,
+    };
+
+    deps.cloudTracking.trackExportFinished(
+      actor,
+      {
+        export_id: jobId,
+        attempt_no: payload.attemptNo ?? 1,
+        work_id: projectId,
+        format: v2Format,
+        has_manual_edit: resolvedHasManualEdit,
+        ...(chatId ? { chat_id: chatId } : {}),
+        caller,
+        ...(clientApp ? { client_app: clientApp } : {}),
+        outcome,
+        ...(failInfo
+          ? {
+              failure_stage: failInfo.failureStage,
+              failure_code: failInfo.failureCode,
+              failure_category: failInfo.failureCategory,
+            }
+          : {}),
+        duration_ms: Math.max(0, Math.round(params.durationMs)),
+      },
+      { occurredAt: params.terminalAt },
+    );
+
+    if (params.jobState === 'completed') {
+      try {
+        const milestone = await milestoneService.recordUsableReached({
+          workId: projectId,
+          workType: 'motion',
+          dedupKey: `export:${jobId}`,
+          verification: 'export_completed',
+          hasManualEdit: resolvedHasManualEdit,
+          chatId: chatId ?? null,
+          workCreatedAt,
+          now: params.terminalAt,
+        });
+        if (milestone.inserted) {
+          deps.cloudTracking.trackWorkUsableReached(
+            actor,
+            {
+              work_id: projectId,
+              usable_seq: milestone.usableSeq,
+              verification: 'export_completed',
+              has_manual_edit: resolvedHasManualEdit,
+              ...(chatId ? { chat_id: chatId } : {}),
+              since_created_ms: milestone.sinceCreatedMs,
+            },
+            { occurredAt: params.terminalAt },
+          );
+        }
+      } catch {
+        // Best-effort milestone recording; never fail a completed export.
+      }
     }
   };
 
@@ -1185,16 +1319,11 @@ export async function processExportRenderJob(
     claimed = true;
     const claimedRow = claimedRows[0];
     const claimedInput = (claimedRow.inputPayload ?? {}) as Record<string, unknown>;
-    if (claimedInput.telemetryOptOut === true) {
-      telemetryOptOut = true;
-      actorUserId = undefined;
-      effectiveWorkId = undefined;
-    } else if (!telemetryOptOut) {
-      if (!actorUserId && typeof claimedInput.userId === 'string') {
+    if (!actorUserId) {
+      if (typeof claimedInput.accountId === 'string') {
+        actorUserId = claimedInput.accountId;
+      } else if (typeof claimedInput.userId === 'string') {
         actorUserId = claimedInput.userId;
-      }
-      if (!effectiveWorkId && claimedRow.workId) {
-        effectiveWorkId = claimedRow.workId;
       }
     }
     if (!payload.exportRoute && claimedInput.exportRoute === 'mcp') {

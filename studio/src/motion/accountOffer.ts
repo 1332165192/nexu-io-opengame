@@ -1,6 +1,9 @@
 import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
 import { isDesktopApp } from '../utils/platformHost';
+import { appendV2CheckoutParams } from './trackingV2';
 import type { EntryAttribution } from './entitlementAttribution';
+import { buildLoginUrl } from './accountLogin';
+import { isOdSilentSignInOptedOut } from './odSilentSignIn';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -34,14 +37,21 @@ export function buildSubscriptionUrl(
     targetPath?: string;
     requireAuth?: boolean;
     expectedAppUserId?: string | null;
+    persistAuthContext?: boolean;
   },
 ): string {
+  const entryId = crypto.randomUUID();
   const params = new URLSearchParams({
     billing: 'plan',
     od_origin: 'openmotion',
     od_entry_source: entrySource,
-    od_entry_id: crypto.randomUUID(),
+    od_entry_id: entryId,
     od_entry_at: new Date().toISOString(),
+  });
+  appendV2CheckoutParams(params, {
+    hookId: entrySource,
+    entryId,
+    persistAuthContext: options?.persistAuthContext,
   });
   if (options?.useUpgradeHandoff) {
     const baseOrigin =
@@ -97,7 +107,7 @@ export function getHostedSubscriptionAccount(): HostedSubscriptionAccount | null
 export function buildCloudSubscriptionUrl(
   attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
   account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
-  options?: { requireAuth?: boolean },
+  options?: { requireAuth?: boolean; persistAuthContext?: boolean },
 ): string {
   const params = new URLSearchParams({
     billing: 'plan',
@@ -114,6 +124,13 @@ export function buildCloudSubscriptionUrl(
     ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
     ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
   });
+  appendV2CheckoutParams(params, {
+    hookId: attribution.hookId,
+    entryId: attribution.entryId,
+    studio: attribution.studioId,
+    workType: attribution.gameId ? 'game' : attribution.templateId || attribution.modality === 'video' ? 'motion' : attribution.studioId === 'game' ? 'game' : undefined,
+    persistAuthContext: options?.persistAuthContext ?? true,
+  });
   const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';
   if (useUpgradeHandoff) {
     const baseOrigin =
@@ -122,14 +139,20 @@ export function buildCloudSubscriptionUrl(
         : DEFAULT_CONSOLE_URL;
     const handoff = new URL('/auth/upgrade-handoff', baseOrigin);
     handoff.searchParams.set('targetPath', '/dashboard');
-    if (options?.requireAuth || account?.state === 'signed-in') {
+    const freshSignIn = account?.state !== 'signed-in' && isOdSilentSignInOptedOut();
+    if (options?.requireAuth || account?.state === 'signed-in' || freshSignIn) {
       handoff.searchParams.set('requireAuth', '1');
-      if (account?.appUserId) {
+      if (account?.appUserId && !freshSignIn) {
         handoff.searchParams.set('expectedAppUserId', account.appUserId);
       }
     }
     for (const [key, value] of params.entries()) {
       handoff.searchParams.set(key, value);
+    }
+    // A guest who explicitly signed out must authenticate before the subscription handoff.
+    if (freshSignIn) {
+      handoff.searchParams.set('prompt', 'login');
+      return new URL(buildLoginUrl(handoff.pathname + handoff.search), baseOrigin).href;
     }
     return handoff.href;
   }

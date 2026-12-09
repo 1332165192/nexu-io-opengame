@@ -1,10 +1,14 @@
-import { rotateBrowserTrackingDeviceId } from './trackingDeviceId.ts';
+import {
+  isDeviceIdRotationDisabled,
+  rotateBrowserTrackingDeviceId,
+} from './trackingDeviceId.ts';
 import {
   isTracertEnabled,
   resetTracertIdentity,
   syncTracertIdentity,
   type TrackingUserIdentity,
 } from './tracertClient.ts';
+import { clearTrackingV2Queue, setTrackingV2SessionIdentity } from './trackingV2.ts';
 
 export type { TrackingUserIdentity };
 
@@ -13,6 +17,7 @@ interface TrackingIdentityHooks {
   readonly onReset?: () => void;
 }
 
+let hasSyncedIdentity = false;
 let lastSyncedIdentityKey: string | null = null;
 let hooks: TrackingIdentityHooks = {};
 
@@ -22,23 +27,46 @@ export function registerTrackingIdentityHooks(nextHooks: TrackingIdentityHooks):
 
 function identityKeyFor(identity: TrackingUserIdentity): string | null {
   if (!identity.signedIn) return null;
-  const trimmed = typeof identity.userId === 'string' ? identity.userId.trim() : '';
-  return trimmed || '__signed_in__';
+  const trimmedUser = typeof identity.userId === 'string' ? identity.userId.trim() : '';
+  const trimmedWorkspace = typeof identity.workspaceId === 'string' ? identity.workspaceId.trim() : '';
+  const userPart = trimmedUser || '__signed_in__';
+  return trimmedWorkspace ? `${userPart}::${trimmedWorkspace}` : userPart;
 }
 
 export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void {
   hooks.onBeforeSync?.();
   const nextIdentityKey = identityKeyFor(identity);
+  const signedInAfterGuest = hasSyncedIdentity && nextIdentityKey !== null && lastSyncedIdentityKey === null;
   const signedOutAfterSignIn = nextIdentityKey === null && lastSyncedIdentityKey !== null;
-  const switchedAccount =
+  const switchedAccountOrWorkspace =
     nextIdentityKey !== null &&
     lastSyncedIdentityKey !== null &&
     nextIdentityKey !== lastSyncedIdentityKey;
+  hasSyncedIdentity = true;
   lastSyncedIdentityKey = nextIdentityKey;
 
-  if (signedOutAfterSignIn || switchedAccount) {
+  if (signedInAfterGuest || signedOutAfterSignIn || switchedAccountOrWorkspace) {
+    // Clear queued browser v2 events and abort in-flight flushes so events queued under one
+    // session or workspace cannot be flushed under a different account or workspace.
+    clearTrackingV2Queue();
+  }
+  setTrackingV2SessionIdentity({
+    signedIn: identity.signedIn,
+    accountId: identity.signedIn ? (identity.userId ?? null) : null,
+    workspaceId: identity.signedIn ? (identity.workspaceId ?? null) : null,
+  });
+
+  if (isDeviceIdRotationDisabled()) {
+    // Cloud Web v2: keep od_device_id persistent across sign-in / sign-out / account or workspace switch.
+    if (signedInAfterGuest || signedOutAfterSignIn || switchedAccountOrWorkspace) {
+      hooks.onReset?.();
+    }
+    return;
+  }
+
+  if (signedOutAfterSignIn || switchedAccountOrWorkspace) {
     // Discard pending browser batches and abort in-flight retries before
-    // identity or device_id changes so queued events never cross accounts.
+    // identity or device_id changes so queued events never cross accounts or workspaces.
     hooks.onReset?.();
   }
   syncTracertIdentity(identity);
@@ -48,11 +76,20 @@ export function syncMotionTrackingIdentity(identity: TrackingUserIdentity): void
 }
 
 export function resetMotionTrackingIdentity(): void {
+  hasSyncedIdentity = true;
   lastSyncedIdentityKey = null;
+  clearTrackingV2Queue();
+  setTrackingV2SessionIdentity({ signedIn: false, accountId: null, workspaceId: null });
+  if (isDeviceIdRotationDisabled()) {
+    // Cloud Web v2: clear pending queue, but do NOT rotate od_device_id on sign-out.
+    hooks.onReset?.();
+    return;
+  }
   hooks.onReset?.();
   resetTracertIdentity();
 }
 
 export function resetMotionTrackingIdentityStateForTests(): void {
+  hasSyncedIdentity = false;
   lastSyncedIdentityKey = null;
 }

@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { Hono } from 'hono';
 import { createCloudBridge } from '../gateway/cloud-bridge.ts';
+import { getCloudTrackingBridge, installCloudTrackingBridgeHooks, rememberCloudTrackingActorForDir } from '../gateway/cloud-tracking-context.ts';
+import type { CloudBridgeWorkCreatedEvent, CloudTrackingBridgeActor } from '../shared/cloud-tracking-bridge.ts';
 import { createGameShelfClient, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { gameProjectsFor } from '../game-projects.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
@@ -33,8 +35,37 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   const env = {
     ...process.env, SHELF_BASE_URL: shelfOrigin, SHELF_SERVICE_TOKEN: 'fixture',
   };
-  const bridge = await createCloudBridge({ dataDir, publicOrigin: appOrigin }, env);
-  t.after(() => bridge.close());
+  const workCreatedEvents: Array<{ actor: CloudTrackingBridgeActor; event: CloudBridgeWorkCreatedEvent }> = [];
+  const bridge = await createCloudBridge(
+    {
+      dataDir,
+      publicOrigin: appOrigin,
+      trackingHooks: {
+        onWorkCreated(actor, event) {
+          workCreatedEvents.push({ actor, event });
+        },
+        onWorkUsableReached() {},
+        async onTurnStarted() {
+          return { isWorkUsableBeforeTurn: false };
+        },
+        onTurnFinished() {},
+        onFeedbackSubmitted() {},
+      },
+    },
+    env,
+  );
+  t.after(() => {
+    installCloudTrackingBridgeHooks(null);
+    return bridge.close();
+  });
+  // Seed a browser actor for this owner dir and verify external MCP creation does not overwrite it.
+  const ownerDir = cloudDataDir(dataDir, auth);
+  rememberCloudTrackingActorForDir(ownerDir, {
+    accountId: 'browser-account',
+    externalWorkspaceId: null,
+    workspaceType: 'personal',
+    caller: 'user',
+  });
   const binding = 'shelf-project-a';
   let creates = 0;
   const versions = new Map<string, Map<string, Buffer>>();
@@ -113,12 +144,23 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   const call = createExternalGameTool({ createOwnedGame: bridge.createOwnedGame,
     refreshGameDelivery: bridge.refreshGameDelivery, projects, shelf, appOrigin, publication });
   const create = { studio: 'game', action: 'create', title: 'Star catcher', requestId: 'create-1' };
-  const made = await call(auth, 'opendesign_project_write', create);
+  const made = await call(auth, 'opendesign_project_write', create, undefined, { clientName: 'claude-code', traceId: 'trace-ext-1' });
   const projectId = String(made.projectId);
   const studioUrl = `${appOrigin}/studios/game?game=${encodeURIComponent(projectId)}`;
   assert.equal(made.studioUrl, studioUrl);
   assert.equal(made.versionId, 'r1');
-  assert.deepEqual(await call(auth, 'opendesign_project_write', create), made);
+  assert.deepEqual(await call(auth, 'opendesign_project_write', create, undefined, { clientName: 'claude-code' }), made);
+  assert.equal(workCreatedEvents.length, 1);
+  assert.equal(workCreatedEvents[0]!.actor.caller, 'external_client');
+  assert.equal(workCreatedEvents[0]!.actor.clientApp, 'claude');
+  assert.equal(workCreatedEvents[0]!.actor.traceId, 'trace-ext-1');
+  assert.equal(workCreatedEvents[0]!.event.workId, projectId);
+  assert.equal(workCreatedEvents[0]!.event.workType, 'game');
+  assert.equal(workCreatedEvents[0]!.event.studio, 'game');
+  assert.equal(workCreatedEvents[0]!.event.createMode, 'brief');
+  assert.equal(workCreatedEvents[0]!.event.caller, 'external_client');
+  assert.equal(workCreatedEvents[0]!.event.clientApp, 'claude');
+  assert.equal(getCloudTrackingBridge(ownerDir)?.actor.accountId, 'browser-account');
   assert.equal(creates, 1);
   await assert.rejects(call(auth, 'opendesign_project_write', { ...create, title: 'A different game' }), { code: 'REQUEST_ID_CONFLICT' });
   const studio = gameProjectsFor(cloudDataDir(dataDir, auth));
@@ -153,6 +195,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   assert.equal((await studio.get(projectId)).deliveredShelfRevision, undefined);
   const saved = await call(auth, 'opendesign_file_write', write);
   assert.equal(saved.versionId, 'r2');
+  assert.equal(saved.status, 'ready');
   assert.equal(saved.studioUrl, studioUrl);
   const delivered = await studio.get(projectId);
   assert.equal(delivered.status, 'ready');

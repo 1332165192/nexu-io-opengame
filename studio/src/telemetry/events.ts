@@ -1,5 +1,6 @@
 import { trackEvent } from "./client";
 import { breadcrumbTrail } from "./breadcrumbs";
+import { isTrackingV2Protocol, submitV2Feedback } from "../motion/trackingV2";
 
 // Studio frontend events. The corresponding `render_complete` / `render_error`
 // events are emitted server-side by `packages/cli/src/server/studioServer.ts`
@@ -171,6 +172,37 @@ export function trackStudioFeedback(
     context?: Record<string, string | number | boolean | undefined>;
   },
 ): void {
+  if (isTrackingV2Protocol()) {
+    const score = typeof props.rating === "number" && Number.isFinite(props.rating)
+      ? Math.max(0, Math.min(10, Math.round(props.rating)))
+      : undefined;
+    if (score !== undefined && props.render_id) {
+      void submitV2Feedback({
+        feedbackScene: "export",
+        action: "rate",
+        score,
+        rating: score >= 7 ? "positive" : "negative",
+        ...(props.comment ? { note: props.comment } : {}),
+        exportId: props.render_id,
+        studio: "motion",
+        workType: "motion",
+      });
+    } else {
+      const isFailureReason = props.reason === "render_failed" || props.reason === "crash";
+      void submitV2Feedback({
+        feedbackScene: "work",
+        action: "rate",
+        rating: score !== undefined ? (score >= 7 ? "positive" : "negative") : "negative",
+        ...(isFailureReason ? { reasonTags: ["technical_error"] } : {}),
+        ...(props.comment ? { note: props.comment } : {}),
+        ...(props.render_id ? { exportId: props.render_id } : {}),
+        studio: "motion",
+        workType: "motion",
+      });
+    }
+    return;
+  }
+
   // Plain product event, not a PostHog survey response: nothing here is served
   // by the surveys product (no survey definition, no targeting, no popover).
   trackEvent("studio_feedback", {

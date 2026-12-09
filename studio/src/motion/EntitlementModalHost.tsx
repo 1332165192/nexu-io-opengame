@@ -1,7 +1,8 @@
 import { readWorkspacePage } from './workspacePageRouting';
-import { resolveNavTrackingPage } from '../router/routeRegistry';
+import { mapCreativePageToV2Page, resolveNavTrackingPage } from '../router/routeRegistry';
 import { useEffect, useRef, useState } from 'react';
 import { cancelAuthPendingIntent } from './authRecoveryStore';
+import { newCampaignEntryId } from './campaignAttribution';
 import {
   consumeExternalCheckoutPending,
   entitlementAttributionFields,
@@ -9,8 +10,11 @@ import {
   subscribeEntitlementModal,
   type EntitlementModalRequest,
 } from './entitlementModalBus';
+import { templateTrackingIds } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { cancelActiveAuthPopup } from './popupAuth';
+import { trackV2ElementViewed } from './trackingV2';
+import { normalizeHookId } from '../../../tracking/v2/contract.ts';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
 type EntitlementPromoModalComponent = typeof import('./EntitlementPromoModal').EntitlementPromoModal;
@@ -63,12 +67,36 @@ export function EntitlementModalHost() {
         }
       }
       const id = ++nextIdRef.current;
-      setActive({ id, request: next });
+      const effectiveEntryId = next.entryId ?? newCampaignEntryId();
+      setActive({ id, request: { ...next, entryId: effectiveEntryId } });
     });
   }, []);
 
   useEffect(() => {
     setEntitlementModalOpenSignal(Boolean(active));
+    if (active && typeof window !== 'undefined') {
+      // Section 7.1 Rule 3: outer modal host owns the single `element_viewed` exposure;
+      // inner `EntitlementPromoModal` MUST NOT emit duplicate exposure events.
+      const route = readWorkspacePage(location.search, location.hash, location.pathname);
+      const creativePage = resolveNavTrackingPage(route, {
+        templatesPage: route.templates,
+        standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
+      });
+      trackV2ElementViewed(
+        {
+          page: mapCreativePageToV2Page(creativePage),
+          area: 'entitlement_gate',
+          element: 'gate',
+          hook_id: normalizeHookId(active.request.hookId),
+          entry_id: active.request.entryId,
+          ...templateTrackingIds(active.request.attribution),
+        },
+        {
+          studio: active.request.attribution?.studioId,
+          workType: active.request.attribution?.modality === 'video' ? 'motion' : undefined,
+        },
+      );
+    }
     return () => setEntitlementModalOpenSignal(false);
   }, [active]);
 
@@ -204,8 +232,8 @@ export function EntitlementModalHost() {
       attribution={request.attribution}
       returnTo={request.returnTo}
       preferPopup={request.preferPopup}
-      autoSendDraft={request.autoSendDraft}
       pendingRedirectDraft={request.pendingRedirectDraft}
+      onBeforeAuthRedirect={request.onBeforeAuthRedirect}
       onAuthSuccess={request.onAuthSuccess}
       onCompleted={clearIfCurrent}
       onClose={() => {

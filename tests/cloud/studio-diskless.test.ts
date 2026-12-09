@@ -3434,18 +3434,18 @@ describe('Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     assert.equal(pending.find((item) => item.id === staleWebJobId), undefined);
   });
 
-  it('propagates telemetryOptOut consistently to stored job input and render queue payload while emitting task_accepted for non-opted-out renders', async () => {
-    const acceptedCalls: Array<Record<string, unknown>> = [];
+  it('preserves v2 server business-fact identity on render jobs regardless of browser telemetryOptOut and does not emit legacy task_accepted', async () => {
+    const exportedCalls: Array<Record<string, unknown>> = [];
     const env = createStudioTestEnv({
       cloudTracking: {
         isEnabled: () => true,
-        trackTaskAccepted: (input: Record<string, unknown>) => {
-          acceptedCalls.push(input);
+        trackExportFinished: (ctx: Record<string, unknown>, payload: Record<string, unknown>) => {
+          exportedCalls.push({ ctx, payload });
         },
       } as never,
     });
 
-    // 1. Opted-out Studio render suppresses task_accepted, omits userId/workId, and persists/enqueues telemetryOptOut: true.
+    // 1. Even with browser telemetryOptOut: true, v2 Section 7.3 server business facts preserve authoritative userId/accountId/traceId/caller on job input and queue payload, and emit no legacy task_accepted on enqueue.
     const optOutProject = await env.workspace.createProject(env.auth, {
       title: 'Telemetry OptOut Render Project',
       initialFiles: [{ path: 'index.html', content: '<html><body>optout</body></html>' }],
@@ -3457,22 +3457,27 @@ describe('Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     });
     assert.equal(optOutRes.status, 200);
     const optOutBody = (await optOutRes.json()) as { jobId: string };
-    assert.equal(acceptedCalls.length, 0);
+    assert.equal(exportedCalls.length, 0);
 
     const optOutQueued = env.enqueued.find(
       (entry) => entry.queue === 'render-export' && (entry.payload as { jobId?: string }).jobId === optOutBody.jobId,
     )?.payload as Record<string, unknown>;
     assert.equal(optOutQueued.telemetryOptOut, true);
-    assert.equal(optOutQueued.userId, undefined);
-    assert.equal(optOutQueued.workId, undefined);
+    assert.equal(optOutQueued.userId, env.auth.userId);
+    assert.equal(optOutQueued.caller, 'user');
+    assert.equal(optOutQueued.attemptNo, 1);
 
     const optOutDbRow = env.pgClient.rows('jobs').find((row) => row.id === optOutBody.jobId);
     const optOutInput = (optOutDbRow?.input_payload ?? {}) as Record<string, unknown>;
     assert.equal(optOutInput.telemetryOptOut, true);
-    assert.equal(optOutInput.userId, undefined);
+    assert.equal(optOutInput.userId, env.auth.userId);
+    assert.equal(optOutInput.accountId, env.auth.userId);
+    assert.equal(optOutInput.studio, 'motion');
+    assert.equal(optOutInput.workType, 'motion');
+    assert.equal(optOutInput.caller, 'user');
     assert.equal(optOutDbRow?.work_id, null);
 
-    // 2. Non-opted-out Studio render persists/enqueues userId without telemetryOptOut and emits task_accepted.
+    // 2. Non-opted-out Studio render persists/enqueues userId without telemetryOptOut and defers export_finished until worker terminal completion (no enqueue task_accepted).
     const normalProject = await env.workspace.createProject(env.auth, {
       title: 'Normal Render Telemetry Project',
       initialFiles: [{ path: 'index.html', content: '<html><body>normal</body></html>' }],
@@ -3484,15 +3489,13 @@ describe('Diskless Studio HTTP Routes (ETag, HEAD direct, 302 headers, DOM & GSA
     });
     assert.equal(normalRes.status, 200);
     const normalBody = (await normalRes.json()) as { jobId: string };
-    assert.equal(acceptedCalls.length, 1);
-    assert.equal(acceptedCalls[0].taskId, normalBody.jobId);
-    assert.equal(acceptedCalls[0].taskType, 'export');
-    assert.equal(acceptedCalls[0].userId, env.auth.userId);
+    assert.equal(exportedCalls.length, 0);
 
     const normalQueued = env.enqueued.find(
       (entry) => entry.queue === 'render-export' && (entry.payload as { jobId?: string }).jobId === normalBody.jobId,
     )?.payload as Record<string, unknown>;
     assert.equal(normalQueued.telemetryOptOut, undefined);
     assert.equal(normalQueued.userId, env.auth.userId);
+    assert.equal(normalQueued.attemptNo, 1);
   });
 });

@@ -23,6 +23,7 @@ import type { AssetNamesService } from '../services/asset-names-service.ts';
 import type { EventBusPort, HotTextCachePort, ProjectFilesService } from '../services/project-files-service.ts';
 import type { VersionHistoryService } from '../services/version-history-service.ts';
 import type { WorkRoundsService } from '../services/work-rounds-service.ts';
+import type { WorkUsableMilestoneService } from '../services/work-usable-milestones.ts';
 import type { WorkspaceService } from '../services/workspace-service.ts';
 import type { ContainerFontCatalog } from './fonts-catalog.ts';
 
@@ -65,6 +66,7 @@ export interface DisklessStudioDeps {
   readonly workRounds?: WorkRoundsService;
   readonly resolveActiveAgentTurn?: (auth: AuthContext, projectId: string) => Promise<ActiveProjectAgentTurn | null>;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly workUsableMilestones?: WorkUsableMilestoneService;
   readonly fontCatalog?: ContainerFontCatalog;
   readonly fontsDir?: string;
   readonly runtimeRoot?: string;

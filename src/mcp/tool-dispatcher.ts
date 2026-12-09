@@ -24,8 +24,21 @@ import { ToolInputError } from '../../shared/tool-input-error.ts';
 import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { identifyHost, type HostContext } from '../../tracking/host.ts';
-import type { McpCallerSurface, MediaGenerationEntrySurface } from '../../tracking/tool-fields.ts';
+import type { MediaGenerationEntrySurface } from '../../tracking/tool-fields.ts';
 import type { MediaJobSubmissionContext } from '../routes/models.ts';
+import { elapsedSecondsSince, recordMcpToolCall } from '../observability/metrics.ts';
+import {
+  canonicalV2TurnId,
+  normalizeToolName,
+  normalizeClientApp,
+  sanitizeV2EntityId,
+} from '../../tracking/v2/contract.ts';
+import type {
+  V2FailureCategory,
+  V2Studio,
+  V2ToolFailureCode,
+  V2WorkType,
+} from '../../tracking/v2/enums.ts';
 import {
   hasMinRole,
   hasScope,
@@ -125,6 +138,9 @@ export interface McpDispatchContext {
   clientInfo?: { name?: string; version?: string };
   supportsMcpAppsUi: boolean;
   skipMcpToolTracking?: boolean;
+  clientName?: string;
+  isInternalProbe?: boolean;
+  traceId?: string;
   externalGame?: { definition: typeof externalGameTools[number]; call?: ExternalGameProjectTool };
   templatePresentation?: McpTemplatePresentation | null;
   renderTemplateRecommendations?: (
@@ -325,6 +341,7 @@ export class McpToolDispatcher {
     ctx: McpDispatchContext,
   ): Promise<McpToolCallResponse> {
     const startedAt = Date.now();
+    const startNs = process.hrtime.bigint();
     const callId = randomUUID();
     const name = publicToolName(rawToolName);
     const argsObj =
@@ -333,35 +350,171 @@ export class McpToolDispatcher {
         : {};
     let accepted = false;
 
-    const callerSurface: McpCallerSurface =
-      ctx.auth.authMethod === 'pilot_turn' ? 'studio_super_agent' : 'external_mcp';
-    const hostContext = ctx.clientInfo ? identifyHost(ctx.clientInfo) : undefined;
+    const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
+
+    const classifyToolError = (
+      error: unknown,
+    ): { code: V2ToolFailureCode; category: V2FailureCategory } => {
+      if (isCloudError(error)) {
+        switch (error.code) {
+          case 'INVALID_ARGUMENT':
+          case 'INVALID_PATH':
+            return { code: 'invalid_arguments', category: 'user' };
+          case 'NOT_FOUND':
+          case 'PROJECT_NOT_FOUND':
+          case 'EXPORT_NOT_FOUND':
+            return { code: 'not_found', category: 'user' };
+          case 'UNAUTHORIZED':
+            return { code: 'unauthorized', category: 'user' };
+          case 'FORBIDDEN':
+            return { code: 'forbidden', category: 'user' };
+          case 'RATE_LIMITED':
+            return { code: 'rate_limited', category: 'user' };
+          case 'SERVICE_UNAVAILABLE':
+          case 'STORAGE_ERROR':
+            return { code: 'upstream_error', category: 'upstream' };
+          default:
+            return { code: 'execution_error', category: error.status >= 500 ? 'infra' : 'product' };
+        }
+      }
+      if (error instanceof ToolInputError) {
+        return { code: 'invalid_arguments', category: 'user' };
+      }
+      if (error instanceof GatewayError) {
+        if (error.status === 402) return { code: 'insufficient_balance', category: 'user' };
+        if (error.status === 429) return { code: 'rate_limited', category: 'user' };
+        if (error.status === 403) return { code: 'policy_blocked', category: 'policy' };
+        if (error.status === 408 || error.status === 504) return { code: 'timeout', category: 'upstream' };
+        return { code: 'upstream_error', category: 'upstream' };
+      }
+      if (error instanceof PublishError) {
+        return { code: 'execution_error', category: error.status >= 500 ? 'upstream' : 'user' };
+      }
+      return { code: 'internal_error', category: 'infra' };
+    };
+
+    const isPilotGameCall = Boolean(pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name));
+    const traceId =
+      ctx.traceId ??
+      (typeof argsObj.requestId === 'string' ? sanitizeV2EntityId(argsObj.requestId) : undefined) ??
+      callId;
 
     const emitToolFinished = (
       outcome: 'success' | 'failure',
-      extra?: { replayed?: boolean; error?: unknown; result?: unknown },
+      extra?: {
+        replayed?: boolean;
+        error?: unknown;
+        failureCode?: V2ToolFailureCode;
+        failureCategory?: V2FailureCategory;
+        workId?: string;
+        metricOutcome?: 'ok' | 'error';
+      },
     ): void => {
+      if (!ctx.skipMcpToolTracking) {
+        recordMcpToolCall({
+          tool: name,
+          outcome: extra?.metricOutcome ?? (outcome === 'success' ? 'ok' : 'error'),
+          durationSeconds: elapsedSecondsSince(startNs),
+        });
+      }
       if (!this.cloudTracking || ctx.skipMcpToolTracking) return;
-      this.cloudTracking.trackMcpToolFinished({
-        canonicalToolName: legacyToolName(name),
-        publicToolName: name,
-        rawToolName,
-        args: argsObj,
-        result: extra?.result,
-        callerSurface,
-        hostContext,
-        callId,
-        operationId: typeof argsObj.requestId === 'string' ? argsObj.requestId : undefined,
-        accepted,
-        outcome,
-        durationMs: Date.now() - startedAt,
-        replayed: extra?.replayed,
-        error: extra?.error,
-        userId: ctx.auth.appUserId ?? ctx.auth.userId,
-      });
-    };
+      const caller = pilotTurn ? ('own_agent' as const) : ('external_client' as const);
+      const rawClient = ctx.clientName ?? ctx.clientInfo?.name ?? ctx.auth.clientId ?? undefined;
+      const normalizedClient = caller === 'external_client' ? normalizeClientApp(rawClient) : undefined;
+      const webPublishInput =
+        (name === 'openmotion_assets_use' || name === 'openmotion_assets') &&
+        argsObj.action === 'web_publish' &&
+        argsObj.webPublish &&
+        typeof argsObj.webPublish === 'object' &&
+        !Array.isArray(argsObj.webPublish)
+          ? (argsObj.webPublish as { targetKind?: unknown; targetId?: unknown })
+          : undefined;
+      const rawWorkId =
+        (isPilotGameCall ? pilotTurn?.gameId : undefined) ??
+        extra?.workId ??
+        (typeof argsObj.gameId === 'string' ? argsObj.gameId : undefined) ??
+        (typeof argsObj.projectId === 'string' ? argsObj.projectId : undefined) ??
+        (typeof webPublishInput?.targetId === 'string' ? webPublishInput.targetId : undefined) ??
+        (typeof argsObj.templateId === 'string' ? argsObj.templateId : undefined) ??
+        ((name === 'openmotion_game_get' ||
+          (name === 'opendesign_catalog' &&
+            (argsObj.kind === 'templates' || argsObj.kind === 'games'))) &&
+        typeof argsObj.id === 'string'
+          ? argsObj.id
+          : undefined) ??
+        ctx.boundProjectId;
+      const workId = sanitizeV2EntityId(rawWorkId);
+      const studioArg = typeof argsObj.studio === 'string' ? argsObj.studio : undefined;
+      const isGameTool =
+        isPilotGameCall ||
+        Boolean(ctx.externalGame && ctx.externalGame.definition.name === name) ||
+        name.startsWith('openmotion_game_') ||
+        ((name === 'openmotion_assets_use' || name === 'openmotion_assets') &&
+          (argsObj.action === 'search_game_props' ||
+            argsObj.action === 'import_game_prop' ||
+            webPublishInput?.targetKind === 'game'));
+      const studio: V2Studio =
+        studioArg === 'game' || studioArg === 'motion' || studioArg === 'design' || studioArg === 'super_agent'
+          ? studioArg
+          : isGameTool
+            ? 'game'
+            : name === 'openmotion_design_catalog'
+              ? 'design'
+              : 'motion';
+      const workType: V2WorkType = workId
+        ? studio === 'game'
+          ? 'game'
+          : studio === 'design'
+            ? 'design'
+            : 'motion'
+        : 'none';
+      const isProbe =
+        Boolean(ctx.isInternalProbe) ||
+        name === 'openmotion_health' ||
+        name === 'opendesign_health' ||
+        argsObj._probe === true;
+      const errInfo =
+        outcome === 'failure'
+          ? extra?.failureCode && extra?.failureCategory
+            ? { code: extra.failureCode, category: extra.failureCategory }
+            : classifyToolError(extra?.error)
+          : undefined;
+      const canonicalToolName =
+        name === 'opendesign_present' && argsObj.target === 'share'
+          ? 'web_publish'
+          : normalizeToolName(name || legacyToolName(name));
 
-    const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
+      this.cloudTracking.trackToolCallFinished(
+        {
+          accountId: ctx.auth.appUserId ?? ctx.auth.userId,
+          workspaceId: ctx.auth.externalWorkspaceId ?? null,
+          workspaceType: ctx.auth.workspaceType ?? 'personal',
+          email: ctx.auth.email ?? null,
+          studio,
+          workType,
+          surface: pilotTurn ? 'cloud_web' : 'external_mcp',
+          traceId,
+        },
+        {
+          tool_call_id: callId,
+          ...(pilotTurn
+            ? {
+                ...(canonicalV2TurnId(pilotTurn.turnId) ? { turn_id: canonicalV2TurnId(pilotTurn.turnId) } : {}),
+                chat_id: pilotTurn.chatId,
+              }
+            : {}),
+          ...(workId ? { work_id: workId } : {}),
+          tool_name: canonicalToolName,
+          caller,
+          ...(normalizedClient ? { client_app: normalizedClient.clientApp } : {}),
+          ...(normalizedClient?.clientAppRaw ? { client_app_raw: normalizedClient.clientAppRaw } : {}),
+          is_internal_probe: isProbe,
+          outcome,
+          ...(errInfo ? { failure_code: errInfo.code, failure_category: errInfo.category } : {}),
+          duration_ms: Math.max(0, Date.now() - startedAt),
+        },
+      );
+    };
     try {
       // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
       // tools (OPEND-6350) take the ordinary path below.
@@ -397,7 +550,7 @@ export class McpToolDispatcher {
         const result = (value && typeof value === 'object' && !Array.isArray(value)
           ? operation.result(publicToolResult(value) as Record<string, unknown>)
           : { result: value ?? null }) as Record<string, unknown>;
-        emitToolFinished('success', { result });
+        emitToolFinished('success', { replayed: Boolean(result.replayed) });
         return {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
@@ -419,11 +572,24 @@ export class McpToolDispatcher {
             'game', project, argsObj.action as 'publish' | 'resume' | 'stop', argsObj.versionId as string | undefined, argsObj.approvalId,
             publication ? () => publication.approvalSelection(ctx.auth, project, argsObj.action as 'publish' | 'resume' | 'stop') : undefined);
           const pending = publishApprovalMcpResult(approval.required, undefined);
-          if (pending && 'content' in pending) return pending as McpToolCallResponse;
+          if (pending && 'content' in pending) {
+            emitToolFinished('failure', {
+              failureCode: 'policy_blocked',
+              failureCategory: 'policy',
+              metricOutcome: 'ok',
+            });
+            return pending as McpToolCallResponse;
+          }
           expectedPublication = approval.expectedPublication;
         }
-        const result = await call(ctx.auth, definition.name, argsObj, expectedPublication);
-        emitToolFinished('success', { replayed: result.replayed === true, result });
+        const result = await call(ctx.auth, definition.name, argsObj, expectedPublication, {
+          clientName: ctx.clientName ?? ctx.clientInfo?.name,
+          traceId,
+        });
+        emitToolFinished('success', {
+          replayed: result.replayed === true,
+          workId: typeof result.projectId === 'string' ? result.projectId : undefined,
+        });
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       }
 
@@ -566,7 +732,14 @@ export class McpToolDispatcher {
 
       const result = await this.dispatchDomainTool(name, argsObj, ctx);
       const approval = publishApprovalMcpResult(result, undefined);
-      if (approval && 'content' in approval) return approval as McpToolCallResponse;
+      if (approval && 'content' in approval) {
+        emitToolFinished('failure', {
+          failureCode: 'policy_blocked',
+          failureCategory: 'policy',
+          metricOutcome: 'ok',
+        });
+        return approval as McpToolCallResponse;
+      }
 
       // Update Redis-backed session selection binding if projectId & sessionId were returned.
       if (
@@ -582,12 +755,18 @@ export class McpToolDispatcher {
 
       const replayed = typeof result.replayed === 'boolean' ? result.replayed : undefined;
       if (isAssetsUseTool && argsObj.action === 'read' && Array.isArray(result.content)) {
-        emitToolFinished('success', { replayed, result });
+        emitToolFinished('success', {
+          replayed,
+          workId: typeof result.projectId === 'string' ? result.projectId : undefined,
+        });
         return assetReadToolResult(result as unknown as AssetReadResult) as McpToolCallResponse;
       }
 
       const normalized = publicToolResult(result) as Record<string, unknown>;
-      emitToolFinished('success', { replayed, result: normalized });
+      emitToolFinished('success', {
+        replayed,
+        workId: typeof result.projectId === 'string' ? result.projectId : undefined,
+      });
       return {
         content: [{ type: 'text', text: JSON.stringify(normalized) }],
         structuredContent: normalized,

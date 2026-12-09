@@ -1,6 +1,9 @@
 import { pickGameTrials } from './gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from './shared/game-trial-request.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
+import { getCloudTrackingBridge } from './gateway/cloud-tracking-context.ts';
+import { didPlaytestClientsPass, sanitizeV2EntityId } from './tracking/v2/contract.ts';
+export { didPlaytestClientsPass };
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
@@ -33,6 +36,8 @@ import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import { optimizeGamePublishBundle, type GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
+import { getGameMechanic, verifyGameMechanic } from './gateway/game-mechanics.ts';
+import type { MechanicVerifyInput } from './shared/game-mechanic-contract.ts';
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
@@ -972,7 +977,7 @@ export function remixCopyEditSteps(gameId: string, editableKind: GameEditableKin
   if (editableKind === 'compiled-bundle') {
     return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read opendesign://workflow/game/start, call opendesign_project_write(action="set_status", studio="game", projectId="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...], params={replaceAll:true}) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with opendesign_verify(studio="game", projectId="${gameId}", verifier="validate") and opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Then recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}"), and update metadata with opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}").`;
   }
-  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
+  return `The copy is already playable and open for the user, so keep it playable while you work. The preview shows no progress banner, so open your reply with one short sentence in the user's language telling them they can keep playing the copy on the right while you make the changes; when you finish, tell them the new version is ready and that, if they were already playing, they can click Refresh above the preview to load it. Do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest", params={requireSelfTests:true}). ${gameSelfTestInstructions} Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
 }
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
@@ -2663,6 +2668,16 @@ export class GameProjects {
     const shareStats = location.source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', location.resolvedId) : undefined;
     return { ...withViewer(card, state), ...(trailer ? { trailer } : {}), ...(shareStats ? { shareStats } : {}) };
   }
+  async mechanicTemplateId(id: string): Promise<string | null> {
+    const card = await this.locateCard(id).catch(error => {
+      if (error instanceof GameError && error.code === 'GAME_NOT_FOUND') return null;
+      throw error;
+    });
+    if (!card) return null;
+    if (card.source === 'template') return card.resolvedId;
+    const stored = await this.storedGame(card.resolvedId);
+    return stored.remixOf ?? null;
+  }
   async gallery(params: URLSearchParams) {
     if (!this.prismEnvironment || (runtimeEnv.deploymentMode() === 'local' && !await this.templateRelease())) {
       const catalog = await this.catalog();
@@ -2719,7 +2734,7 @@ export class GameProjects {
     if (release || (this.prismEnvironment && runtimeEnv.deploymentMode() !== 'local')) catalog.templateSource = 'prism';
     return catalog;
   }
-  async create(raw: GameBrief, requestedTitle?: string): Promise<GameCreated> { return this.mutate(async () => {
+  async create(raw: GameBrief & { refShareId?: string }, requestedTitle?: string): Promise<GameCreated> { return this.mutate(async () => {
     const { requestId, ...brief } = briefInput(raw), now = new Date().toISOString();
     const title = requestedTitle?.trim();
     if (title && title.length > 200) throw new GameError('Invalid metadata title (1–200 characters)');
@@ -2746,7 +2761,7 @@ export class GameProjects {
       game.title = title;
       game.metadataEdited = true;
     }
-    return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
+    const committed = await this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
       const { kit, files } = await this.starterFiles(brief);
       game.kit = kit;
       if (kit === 'coop-3d') game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
@@ -2765,6 +2780,21 @@ export class GameProjects {
       const stored = jsonCopy(unsaved) as StoredGame;
       return { stored, result: { game: await galleryCard(jsonCopy(stored), dir, id, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) } };
     });
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge) {
+      const refShareId = typeof raw.refShareId === 'string' ? sanitizeV2EntityId(raw.refShareId) : undefined;
+      void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+        workId: id,
+        workType: 'game',
+        studio: 'game',
+        createMode: 'brief',
+        ...(refShareId ? { refShareId } : {}),
+        caller: bridge.actor.caller ?? 'user',
+        ...(bridge.actor.clientApp ? { clientApp: bridge.actor.clientApp } : {}),
+        createdAt: new Date(now),
+      })).catch(() => {});
+    }
+    return committed;
   }); }
   /**
    * Imports a playable single-player game archive (.zip) into the caller's workspace (and Shelf in cloud mode),
@@ -2926,7 +2956,7 @@ export class GameProjects {
         .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
         .map(([filePath, body]) => ({ path: filePath, body }));
 
-      return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
+      const committed = await this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
         if (shelf && intent.shelfRequestId) {
           const project = await shelf
             .createProject({ requestId: intent.shelfRequestId, title: game.title, files: sortedFiles })
@@ -2954,6 +2984,19 @@ export class GameProjects {
           }),
         } };
       });
+      const bridge = getCloudTrackingBridge(this.root);
+      if (bridge) {
+        void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          createMode: 'import',
+          caller: bridge.actor.caller ?? 'user',
+          ...(bridge.actor.clientApp ? { clientApp: bridge.actor.clientApp } : {}),
+          createdAt: new Date(now),
+        })).catch(() => {});
+      }
+      return committed;
     });
   }
   private async starterFiles(brief: Pick<GameBrief, 'multiplayer' | 'style' | 'genre'>) {
@@ -3247,13 +3290,14 @@ export class GameProjects {
       return { files, game };
     }, true);
   }
-  async remix(id: string, rawOverrides?: GameRemixOptions): Promise<GameCreated> {
+  async remix(id: string, rawOverrides?: GameRemixOptions & { refShareId?: string }): Promise<GameCreated> {
     idPart(id);
     const shelf = this.shelfClient;
     const options = remixOverridesInput(rawOverrides, Boolean(shelf || this.shelfRemixWriter));
     const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, this.shelfOwnerKey));
     if (writer && options.templatePublicationId && !options.requestId) throw new GameError('A stable requestId is required for a Shelf remix');
-    return this.mutate(() => this.commitRemix(id, options, writer ?? undefined));
+    const refShareId = typeof rawOverrides?.refShareId === 'string' ? sanitizeV2EntityId(rawOverrides.refShareId) : undefined;
+    return this.mutate(() => this.commitRemix(id, options, writer ?? undefined, refShareId));
   }
   private async replayGame(key: string | undefined, fingerprint: string) {
     if (!key) return;
@@ -3263,7 +3307,7 @@ export class GameProjects {
     const completed = await this.completedGameReceipt(key, intent);
     if (completed) return this.finishRecordedGame(completed, key);
   }
-  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter) {
+  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter, refShareId?: string) {
     const { requestId, ...overrides } = options;
     const fingerprint = receiptKey(JSON.stringify([id, options]));
     const shelf = this.shelfClient;
@@ -3300,8 +3344,23 @@ export class GameProjects {
         }
       }
     }
-    return this.commitGame(key, candidate, (stage, intent) =>
+    const committed = await this.commitGame(key, candidate, (stage, intent) =>
       this.prepareRemix(id, options, intent, stage, location, writer, key));
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge && committed?.game?.id) {
+      const isUserRemix = location?.source === 'mine';
+      void Promise.resolve(bridge.hooks.onWorkCreated(bridge.actor, {
+        workId: committed.game.id,
+        workType: 'game',
+        studio: 'game',
+        createMode: isUserRemix ? 'remix' : 'template',
+        ...(isUserRemix ? { sourceWorkId: id } : { templateId: id }),
+        ...(refShareId ? { refShareId } : {}),
+        caller: 'user',
+        createdAt: committed.game.createdAt ? new Date(committed.game.createdAt) : new Date(),
+      })).catch(() => {});
+    }
+    return committed;
   }
   private async commitGame(key: string | undefined, candidate: GameCreationReceipt, prepare: (stage: string, intent: GameCreationReceipt) => Promise<PreparedGame>) {
     const intent = key ? await this.installGameIntent(key, candidate) : candidate;
@@ -4085,6 +4144,15 @@ server.listen(port, '127.0.0.1', () => {
             placements: readGameAdsManifest(game)?.placements ?? [],
           }
           : {}),
+        ...(format === 'douyin_minigame'
+          ? {
+            gameId: id,
+            rewardedUnitId,
+            interstitialUnitId,
+            bannerUnitId,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
         ...(format === 'openpaas'
           ? {
             rewardedUnitId,
@@ -4649,7 +4717,21 @@ server.listen(port, '127.0.0.1', () => {
     // actually made this game". Playable edits clear pristineTemplateCopy, so a changed copy still moves it.
     const contentUnchanged = game.status === status || (status === 'ready' && game.pristineTemplateCopy === true);
     if (!contentUnchanged) game.updatedAt = new Date().toISOString();
-    game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
+    game.status = status as GameCard['status']; await this.save(id, game);
+    if (status === 'ready') {
+      const bridge = getCloudTrackingBridge(this.root);
+      if (bridge) {
+        void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          dedupKey: `status:${game.updatedAt || 'ready'}`,
+          verification: 'status_set',
+          workCreatedAt: game.createdAt ? new Date(game.createdAt) : null,
+        })).catch(() => {});
+      }
+    }
+    return this.get(id);
   }); }
   async touch(id: string) { return this.mutate(async () => {
     const { resolvedId } = await this.locate(id, true), game = await this.storedGame(resolvedId);
@@ -4671,7 +4753,19 @@ server.listen(port, '127.0.0.1', () => {
     game.status = 'published'; game.updatedAt = new Date().toISOString(); await this.save(id, game);
     let plan='';try{plan=(await content.read(id,'design/plan.md')).content;}catch{/* Optional planning input; missing artifacts already have validation reminders. */}
     const nextSteps=gameNextSteps(plan);nextSteps[2]='Make a gameplay trailer for this game with openmotion_game_trailer.';
-    const card = await this.get(id); return { game: card, playUrl: card.playUrl, warnings, nextSteps, ...(card.multiplayer ? { roomInviteUrlPattern: card.playUrl + '?room={room}' } : {}) };
+    const card = await this.get(id);
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge) {
+      void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+        workId: id,
+        workType: 'game',
+        studio: 'game',
+        dedupKey: `publish:${game.updatedAt}`,
+        verification: 'status_set',
+        workCreatedAt: game.createdAt ? new Date(game.createdAt) : null,
+      })).catch(() => {});
+    }
+    return { game: card, playUrl: card.playUrl, warnings, nextSteps, ...(card.multiplayer ? { roomInviteUrlPattern: card.playUrl + '?room={room}' } : {}) };
   }); }
   async simulate(id: string, options: {players?:number;scripts?:GameSimulationScripts;maxTicks?:number} = {}) {
     const players = options.players ?? 1;
@@ -4735,6 +4829,23 @@ server.listen(port, '127.0.0.1', () => {
     }
     return {root,resolvedId:located.resolvedId};
   }
+  /**
+   * A Shelf-bound game's current revision copied into a temporary workspace (OPEND-6399): this server's folder for the
+   * game is only a cache and may hold none of its files. Undefined for a game kept on disk.
+   */
+  private async copyShelfGame(id:string):Promise<GameRevisionCopy|undefined> {
+    const located=await this.locateCard(id);
+    if(located.source!=='mine')return undefined;
+    const projectId=await this.getShelfBinding(located.resolvedId);
+    if(!projectId)return undefined;
+    const snapshot=await this.listShelfFiles(projectId);
+    if(snapshot.files.reduce((sum,file)=>sum+file.bytes,0)>maxGameExportBytes)throw gameExportTooLarge(maxGameExportBytes);
+    const byPath=new Map(snapshot.files.map(file=>[file.path,file]));
+    return copyGameRevision({
+      gameId:located.resolvedId,metadata:await this.gameMetadata(located),files:snapshot.files,runtimeRoot:this.runtimeRoot,
+      read:relative=>this.readShelfEntry(projectId,snapshot.revision,byPath.get(relative)!),
+    });
+  }
   private async readTrailer(id:string):Promise<GameTrailer|null> {
     const {resolvedId,root}=await this.trailerLocation(id);
     let job=await this.trailers.read(resolvedId);
@@ -4771,9 +4882,14 @@ server.listen(port, '127.0.0.1', () => {
     const game=await this.get(id);
     if(!['ready','published'].includes(game.status))throw new GameError('The game must be ready or published before recording a trailer',409);
     if(game.external)throw new GameError('External games cannot be recorded locally. Import a playable local game first.',409);
-    const validation=await this.validate(id);if(!validation.passed)throw new GameError('Game validation failed before trailer recording: '+JSON.stringify(validation.diagnostics),409,'GAME_VALIDATION_FAILED',false);
-    const {resolvedId,root}=await this.trailerLocation(id,true);
     if(game.trailer&&trailerRunning(game.trailer.status))return this.trailer(id);
+    // A Shelf-bound game is validated, and its cover read, from one copy of its current revision.
+    const copy=await this.copyShelfGame(id);
+    let started=false;
+    try{
+    const validation=copy?await copy.service.validate(path.basename(copy.dir)):await this.validate(id);
+    if(!validation.passed)throw new GameError('Game validation failed before trailer recording: '+JSON.stringify(validation.diagnostics),409,'GAME_VALIDATION_FAILED',false);
+    const {resolvedId,root}=await this.trailerLocation(id,true);
     const runId=randomUUID(),job:StoredTrailer={runId,ownerPid:process.pid,status:'recording',progress:0,clips:[],updatedAt:new Date().toISOString()};
     const current=await this.trailers.begin(resolvedId,job);
     if(current.runId!==runId)return publicTrailer(current);
@@ -4785,7 +4901,7 @@ server.listen(port, '127.0.0.1', () => {
           await this.updateTrailer(id,runId,{progress:.1+current.length*.08,clips:current.map(file=>`/api/games/${id}/play/${file}`)});
         },{mode});
         await this.updateTrailer(id,runId,{status:'composing',progress:.4});
-        const projectId=await this.composeTrailer(game,root,recorded.clips,async projectId=>this.updateTrailer(id,runId,{projectId}),{mode,withAudio:recorded.hasAudio});
+        const projectId=await this.composeTrailer(game,root,recorded.clips,async projectId=>this.updateTrailer(id,runId,{projectId}),{mode,withAudio:recorded.hasAudio,gameDir:copy?.dir});
         await this.updateTrailer(id,runId,{status:'rendering',progress:.7,projectId});
         const rendered=await this.renderTrailer(projectId,{withAudio:recorded.hasAudio});
         const output=await safeFile(root,'trailer/trailer.mp4',true);await copyFile(rendered,output);
@@ -4797,9 +4913,10 @@ server.listen(port, '127.0.0.1', () => {
             .catch(error=>console.warn('[game-trailers] Could not remove earlier trailer clips',{error:(error as Error)?.message}));
         }
       }catch(error){const stage=(await this.readTrailer(id))?.status??'Trailer';await this.updateTrailer(id,runId,{status:'failed',error:(stage+' failed: '+(error instanceof Error?error.message:String(error))).slice(0,2000)});}
-    }).finally(()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);});
-    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});
+    }).finally(async()=>{stopKeepingAlive();if(activeGameTrailers.get(root)?.runId===runId)activeGameTrailers.delete(root);await copy?.dispose();});
+    activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});started=true;
     return publicTrailer(job);
+    }finally{if(!started)await copy?.dispose();}
   }));}
   protected async recordTrailer(id:string,root:string,runId:string,onClip:(clips:string[])=>Promise<void>,options:{mode?:'default'|'playable_fail_close'}={}):Promise<{clips:string[];hasAudio:boolean}> {
     const {ffmpeg}=verificationBinaries();
@@ -4808,7 +4925,7 @@ server.listen(port, '127.0.0.1', () => {
     const result=await this.runBrowser(id,1,[[]],0,undefined,true,mode==='playable_fail_close'?{viewport:{width:720,height:1280}}:{}, {root,runId,ffmpeg,onClip,mode});
     return {clips:result.recordedClips,hasAudio:Boolean(result.recordedWithAudio)};
   }
-  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{mode?:'default'|'playable_fail_close';withAudio?:boolean}={}):Promise<string> {
+  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{mode?:'default'|'playable_fail_close';withAudio?:boolean;gameDir?:string}={}):Promise<string> {
     const {Phase1Service}=await import('./phase1.ts');
     const store=new WorkspaceStore(path.dirname(this.root));
     const phase1=new Phase1Service(store,this.runtimeRoot,{origin:()=> 'http://127.0.0.1',nativeUrl:()=>undefined,openProject:async()=>{},mutation:async task=>task(),cancel:async()=>{throw new Error('Trailer composition does not cancel exports');}});
@@ -4820,10 +4937,12 @@ server.listen(port, '127.0.0.1', () => {
       const target=`assets/gameplay-${i+1}.mp4`,source=await safeFile(root,clips[i]);
       await project.importAsset((await project.get()).revision,source,target);media.push(target);
     }
-    const located=await this.locate(game.id),stored=await this.gameMetadata(located);
+    const located=await this.locate(game.id);
+    // A copied revision brings its own metadata, so the cover path and file come from the same revision.
+    const stored:StoredGame=options.gameDir?JSON.parse(await readFile(path.join(options.gameDir,'game.json'),'utf8')):await this.gameMetadata(located);
     let coverSource:string,coverPath:string;
     if(stored.cover&&!/^(?:[a-z]+:|\/)/i.test(stored.cover)){
-      coverSource=await safeFile(located.dir,stored.cover);coverPath='assets/cover'+path.extname(stored.cover).toLowerCase();
+      coverSource=await safeFile(options.gameDir??located.dir,stored.cover);coverPath='assets/cover'+path.extname(stored.cover).toLowerCase();
     }else{
       coverSource=await safeFile(root,'trailer/poster.png',true);coverPath='assets/cover.png';
       const {ffmpeg}=verificationBinaries();const poster=await execute(ffmpeg,['-y','-ss','0.5','-i',await safeFile(root,clips[0]),'-frames:v','1',coverSource],root,30000);
@@ -4989,6 +5108,19 @@ server.listen(port, '127.0.0.1', () => {
       game.selfTestVerification.passed = true;
       await this.save(id, game);
     });
+    const bridge = getCloudTrackingBridge(this.root);
+    if (bridge && Array.isArray(result.clients) && result.clients.length > 0) {
+      if (didPlaytestClientsPass(result.clients)) {
+        void Promise.resolve(bridge.hooks.onWorkUsableReached(bridge.actor, {
+          workId: id,
+          workType: 'game',
+          studio: 'game',
+          dedupKey: `playtest:${current.updatedAt || current.id}`,
+          verification: 'playtest_passed',
+          workCreatedAt: current.createdAt ? new Date(current.createdAt) : null,
+        })).catch(() => {});
+      }
+    }
     return result;
   }
   private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]},viewport:GameViewport = LANDSCAPE_GAME_VIEWPORT, selectorTimeoutMs = GAME_RECORDING_READY_TIMEOUT_MS):Promise<boolean> {
@@ -5929,6 +6061,54 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
 export function forgetGameProjects(workspace: string) {
   services.delete(path.resolve(workspace));
 }
+/** The Shelf binding fields a copy of a game must drop, so the copy reads only its own files. */
+export const SHELF_BINDING_FIELDS = ['shelfRemixReceiptKey', 'shelfProjectId', 'shelfRevision', 'shelfFiles', 'createRequest'] as const;
+/** A game revision copied into a temporary workspace: `<workspace>/games/<id>/` holds the game. */
+export type GameRevisionCopy = { workspace: string; dir: string; service: GameProjects; dispose(): Promise<void> };
+const GAME_COPY_READ_CONCURRENCY = 8;
+/**
+ * Copies a game revision's files and its metadata into a temporary workspace that a plain GameProjects reads like a
+ * game on disk. Callers check the revision's size; `read` returns one file of the revision. `dispose()` removes it.
+ */
+export async function copyGameRevision(options: {
+  gameId: string; metadata: Record<string, unknown>; files: readonly { path: string }[];
+  read: (relative: string) => Promise<Buffer>; runtimeRoot?: string; tmpDir?: string;
+}): Promise<GameRevisionCopy> {
+  const metadata = { ...options.metadata };
+  for (const field of SHELF_BINDING_FIELDS) delete metadata[field];
+  const workspace = await mkdtemp(path.join(options.tmpDir ?? tmpdir(), 'opengame-revision-'));
+  const dir = path.join(workspace, 'games', options.gameId);
+  const dispose = async () => {
+    forgetGameProjects(workspace);
+    await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+  };
+  try {
+    await mkdir(dir, { recursive: true });
+    const files = options.files.filter(file => file.path.toLowerCase() !== 'game.json');
+    // After a failed read every worker stops before the copy is removed, so none writes into it afterwards.
+    let next = 0, failure: { error: unknown } | undefined;
+    await Promise.all(Array.from({ length: Math.min(GAME_COPY_READ_CONCURRENCY, files.length) }, async () => {
+      while (!failure && next < files.length) {
+        const file = files[next++];
+        try {
+          const data = await options.read(file.path);
+          if (failure) return;
+          const target = path.join(dir, ...file.path.split('/'));
+          await mkdir(path.dirname(target), { recursive: true });
+          await writeFile(target, data);
+        } catch (error) {
+          failure ??= { error };
+        }
+      }
+    }));
+    if (failure) throw failure.error;
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify(metadata, null, 2));
+    return { workspace, dir, service: gameProjectsFor(workspace, options.runtimeRoot), dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}
 function normalizeGameArtifactPath(relative: string) {
   return path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '');
 }
@@ -6023,10 +6203,29 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       }
     }
     case 'wechat': return (await import('./gateway/wechat-minigame.ts')).wechatMinigameFor(workspace).action(args);
-    case 'tune': return (await service.tuning(args.id)).toolAction(args);
+    case 'tune': {
+      if (args.action === 'mechanic') return getGameMechanic(await service.mechanicTemplateId(args.id));
+      if (args.action === 'mechanic_verify') return verifyMechanicForGame(service, args.id, { params: args.params, simulateBroken: args.simulateBroken });
+      return (await service.tuning(args.id)).toolAction(args);
+    }
     default: throw new GameError('Unknown game tool');
   }
 }
+async function verifyMechanicForGame(service: GameProjects, id: string, body: unknown) {
+  if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body))) {
+    throw new GameError('Expected a mechanic verification object');
+  }
+  const { params, simulateBroken } = (body ?? {}) as MechanicVerifyInput;
+  if (params !== undefined && (
+    !params || typeof params !== 'object' || Array.isArray(params)
+    || !Object.values(params).every(value => Number.isFinite(value))
+  )) throw new GameError('Mechanic parameters must be finite numbers');
+  if (simulateBroken !== undefined && typeof simulateBroken !== 'boolean') {
+    throw new GameError('simulateBroken must be a boolean');
+  }
+  return verifyGameMechanic(await service.mechanicTemplateId(id), { params, simulateBroken });
+}
+
 async function optionalJsonInput(req: IncomingMessage, maxBytes: number): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json') || req.headers['content-length'] === '0') {
     return undefined;
@@ -6161,6 +6360,12 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       }
     }
     if (action === 'card' && !rest.length && req.method === 'GET') return json(200, await service.get(id, selectedPin, url.searchParams.get('details') === 'play'));
+    if (!rest.length && action === 'mechanic' && req.method === 'GET') {
+      return json(200, await getGameMechanic(await service.mechanicTemplateId(id)));
+    }
+    if (!rest.length && action === 'mechanic-verify' && req.method === 'POST') {
+      return json(200, await verifyMechanicForGame(service, id, await optionalJsonInput(req, 8 * 1024)));
+    }
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;
       const card = await service.get(id);
@@ -6372,7 +6577,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));
       if (action === 'update-meta') return json(200,await service.updateMeta(id,await input(req, LIMIT)));
       if (action === 'remix') {
-        const remixed = await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined);
+        const body = await optionalJsonInput(req, LIMIT) as Parameters<GameProjects['remix']>[1];
+        const remixed = await service.remix(id, body);
         await service.markStudioOrigin(remixed.game.id);
         return json(201, remixed);
       }

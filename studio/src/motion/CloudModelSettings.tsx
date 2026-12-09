@@ -242,7 +242,9 @@ function EmptyModelCatalogCard({
   const offer = activeAccountOffer();
   const openUpgrade = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.detail === 0 && event.button === 0) {
-      event.currentTarget.href = buildSubscriptionUrl(consoleUrl, 'openmotion_manage_subscription');
+      event.currentTarget.href = buildSubscriptionUrl(consoleUrl, 'openmotion_manage_subscription', {
+        persistAuthContext: true,
+      });
     }
     tracking.reportSettingsClick('provider_detail', 'view_plans');
   };
@@ -275,7 +277,9 @@ function EmptyModelCatalogCard({
           target="_blank"
           rel="noreferrer"
           onPointerDown={event => {
-            event.currentTarget.href = buildSubscriptionUrl(consoleUrl, 'openmotion_manage_subscription');
+            event.currentTarget.href = buildSubscriptionUrl(consoleUrl, 'openmotion_manage_subscription', {
+              persistAuthContext: true,
+            });
           }}
           onClick={openUpgrade}
           onAuxClick={event => { if (event.button === 1) openUpgrade(event); }}

@@ -13,6 +13,8 @@ import {
   parseTracertEndpoint,
   parseTracertSpmA,
 } from '../../shared/tracking-runtime-config.ts';
+import { resolveTrackingEnvironmentGate } from '../../tracking/v2/ingest-helpers.ts';
+import { cloudTrackingLockReason } from '../cloud-tracking.ts';
 
 const booleanEnv = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -64,6 +66,8 @@ const rawConfigSchema = z.object({
   PREVIEW_TOKEN_TTL_SEC: z.coerce.number().int().positive().default(900),
   PORT: z.coerce.number().int().min(1).max(65535).default(4173),
   BIND_HOST: z.string().min(1).default('0.0.0.0'),
+  WORKER_METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(9090),
+  METRICS_AUTH_TOKEN: optionalNonEmptyString,
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   WORKER_ROLE: z.enum(['api', 'media', 'render']).default('api'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -169,6 +173,26 @@ const rawConfigSchema = z.object({
   // Cloud web analytics (Tracert spmA injected into Studio HTML at runtime; empty = disabled)
   APP_TRACERT_SPM_A: optionalNonEmptyString,
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
+
+  // OpenDesign Tracking v2 governance & environment leak gates
+  APP_TRACKING_ENV: optionalNonEmptyString,
+  APP_TRACKING_PROD_HOSTS: optionalNonEmptyString,
+  APP_TRACKING_TEST_RUN_ID: optionalNonEmptyString,
+  APP_TRACKING_COLD_ARCHIVE_ENABLED: booleanEnv.default(false),
+  APP_TRACKING_INTERNAL_ACCOUNTS: optionalNonEmptyString,
+  APP_TRACKING_INTERNAL_DEVICES: optionalNonEmptyString,
+  APP_TRACKING_INTERNAL_EMAIL_DOMAINS: optionalNonEmptyString,
+  APP_COMMIT: optionalNonEmptyString,
+  APP_TRACKING_PROD_API_KEY: optionalNonEmptyString,
+  APP_TRACKING_NONPROD_API_KEY: optionalNonEmptyString,
+
+  // Public game runtime analytics relay (same-origin /t/events proxy on share host; empty = disabled)
+  GAME_RUNTIME_TRACERT_SPM_A: optionalNonEmptyString,
+  GAME_RUNTIME_TRACERT_ENDPOINT: optionalNonEmptyString,
+  GAME_RUNTIME_TRACERT_ENVIRONMENT: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['prod', 'test']).optional(),
+  ),
 });
 
 export type AppConfig = z.infer<typeof rawConfigSchema> & {
@@ -273,6 +297,45 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(
       'INVALID_CONFIG: APP_TRACERT_ENDPOINT must be an HTTPS URL, loopback HTTP URL, or same-origin path without query/hash.',
     );
+  }
+
+  // Tracking v2 Gate 1 & Gate 2: strict 3-state env, container fail-fast, key isolation.
+  const runtimeVars = new RuntimeEnv(env);
+  const trackingFlag = (runtimeVars.get('trackingEnabled') ?? '').toLowerCase();
+  const posthogToken = runtimeVars.get('posthogToken') || runtimeVars.get('posthogKey') || '';
+  const trackingLockedOff = cloudTrackingLockReason(env) !== null;
+  const hasTrackingSink =
+    !trackingLockedOff &&
+    (Boolean(config.APP_TRACERT_SPM_A) ||
+      ((trackingFlag === '1' || trackingFlag === 'true') && Boolean(posthogToken)));
+  const envGate = resolveTrackingEnvironmentGate({
+    rawTrackingEnv: config.APP_TRACKING_ENV ?? runtimeVars.raw('trackingEnv'),
+    nodeEnv: config.NODE_ENV,
+    hasAnySinkConfigured: hasTrackingSink,
+    activeApiKey: posthogToken || undefined,
+    prodApiKey: config.APP_TRACKING_PROD_API_KEY,
+    nonProdApiKey: config.APP_TRACKING_NONPROD_API_KEY,
+  });
+  if (envGate.startupError) {
+    throw new Error(`INVALID_CONFIG: ${envGate.startupError}`);
+  }
+
+  if (config.GAME_RUNTIME_TRACERT_SPM_A) {
+    const parsedGameSpmA = Number(config.GAME_RUNTIME_TRACERT_SPM_A);
+    if (!/^[1-9]\d*$/.test(config.GAME_RUNTIME_TRACERT_SPM_A) || !Number.isSafeInteger(parsedGameSpmA)) {
+      throw new Error(
+        'INVALID_CONFIG: GAME_RUNTIME_TRACERT_SPM_A must be a positive safe integer.',
+      );
+    }
+  }
+
+  if (config.GAME_RUNTIME_TRACERT_ENDPOINT) {
+    const parsedEndpoint = parseTracertEndpoint(config.GAME_RUNTIME_TRACERT_ENDPOINT);
+    if (!parsedEndpoint || parsedEndpoint.startsWith('/')) {
+      throw new Error(
+        'INVALID_CONFIG: GAME_RUNTIME_TRACERT_ENDPOINT must be an absolute HTTPS URL (or loopback HTTP URL for local testing) without query/hash.',
+      );
+    }
   }
 
   return Object.freeze({

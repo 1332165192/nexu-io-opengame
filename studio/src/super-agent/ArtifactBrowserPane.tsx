@@ -42,7 +42,7 @@ import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
 import { WebPublishPopover } from '../components/WebPublishPopover';
 import { gameSharePlayCounts, normalizeWebPublishStats } from '../components/webPublishStats';
-import { GameShareGuide, shouldOfferShareGuide } from './GameShareGuide';
+import { GameShareGuide, openGameShareFromRemix, shouldOfferShareGuide } from './GameShareGuide';
 import type { WebPublishStatusResponse } from '../../../shared/web-publish';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -87,14 +87,15 @@ import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPl
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
-import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameDetailShown, reportGamePreviewRefresh, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
+import { startDirectAccountSignIn } from '../motion/directSignIn';
 import { readRemixSpec } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
-import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
+import { isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
 import { lazyWithChunkReload, preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { releaseMediaElement } from '../utils/releaseMediaElement';
@@ -467,7 +468,6 @@ function ProjectPreviewCodeView({
   posterUrl,
   awaitingSource = false,
   onRetry,
-  editStep,
   overlay,
 }: {
   frameKey: string;
@@ -496,7 +496,6 @@ function ProjectPreviewCodeView({
   posterUrl?: string | null;
   awaitingSource?: boolean;
   onRetry?: () => void;
-  editStep?: number;
   overlay?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -817,7 +816,6 @@ function ProjectPreviewCodeView({
             onIframeLoad?.();
           }}
         />
-        {frameLoaded && editStep !== undefined && <GameEditProgressStrip step={editStep} />}
         {overlay}
       </div>
     </div>
@@ -1270,7 +1268,6 @@ function GameProjectArtifactView({
   isTrial,
   chatId,
   chatRunning,
-  gameEdit = null,
   mode,
   viewport,
   reloadKey,
@@ -1314,8 +1311,6 @@ function GameProjectArtifactView({
   isTrial: boolean;
   chatId: string | null;
   chatRunning?: boolean;
-  /** Furthest step of the running edit turn (see gameEditProgress); null when no turn is running. */
-  gameEdit?: GameEditProgress | null;
   mode: 'preview' | 'code' | 'trailer';
   viewport: DesignViewportId;
   feedViewportOverride?: 'desktop' | 'tablet' | 'mobile';
@@ -1374,6 +1369,7 @@ function GameProjectArtifactView({
     reloadKey,
   }));
   const hasInteractedRef = useRef(false);
+  const lastAutoRefreshKeyRef = useRef('');
   const programmaticFocusAtRef = useRef(0);
   const iframeInteractionCleanupRef = useRef<(() => void) | null>(null);
   const markUserInteracted = useCallback(() => {
@@ -1384,13 +1380,19 @@ function GameProjectArtifactView({
     const next = { artifactId: artifact.id, revision: targetPlayableRevision, shelfRevision: deliveredRevision, reloadKey };
     if (mountedState.artifactId !== artifact.id || mountedState.reloadKey !== reloadKey) {
       hasInteractedRef.current = false;
+      lastAutoRefreshKeyRef.current = '';
       setMountedState(next);
       return;
     }
     if (targetPlayableRevision && targetPlayableRevision !== mountedState.revision && !hasInteractedRef.current) {
+      const refreshKey = `${artifact.id}:${mountedState.revision}->${targetPlayableRevision}`;
+      if ((mountedState.revision || deliveredRevision) && lastAutoRefreshKeyRef.current !== refreshKey) {
+        lastAutoRefreshKeyRef.current = refreshKey;
+        reportGamePreviewRefresh('preview_auto_refresh', deliveryCard ?? gameMeta, projectId);
+      }
       setMountedState(next);
     }
-  }, [artifact.id, reloadKey, targetPlayableRevision, deliveredRevision, mountedState]);
+  }, [artifact.id, reloadKey, targetPlayableRevision, deliveredRevision, mountedState, deliveryCard, gameMeta, projectId]);
 
   // A draft becoming ready should request its delivered files on the first playable render.
   const useMountedRevision = mountedState.artifactId === artifact.id && mountedState.reloadKey === reloadKey
@@ -1493,16 +1495,6 @@ function GameProjectArtifactView({
   }, [artifact.id, projectId, trialPublication, revisionKey, bundledMatch, communityMatch, deliveryCard]);
 
   const { hasPlayablePreview, isBuilding, stalledBuild, isDraftOrFailed } = previewBuild;
-  const showEditProgress = Boolean(
-    projectId
-    && chatRunning
-    && gameEdit
-    && gameMeta
-    && gameEdit.gameIds.includes(gameMeta.id)
-    && gameMeta.source === 'mine'
-    && gameMeta.remixOf
-    && gameMeta.status !== 'failed',
-  );
   const isMultiplayer = gameMeta?.multiplayer === true || isMultiplayerGameArtifact(artifact);
   const hasPendingUpdate = Boolean(
     projectId
@@ -1818,6 +1810,7 @@ function GameProjectArtifactView({
         canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(game.id)}
         reloadKey={reloadKey}
         useWarmFramePool
+        loadScene="random_trial"
         viewportOverride={feedViewportOverride}
         audioPref={{ muted: audioMuted, volume: audioVolume }}
         onChangeAudioPref={onChangeAudioPref}
@@ -2032,7 +2025,6 @@ function GameProjectArtifactView({
       } : undefined}
       onBackgroundLoadingChange={onBackgroundLoadingChange}
       onRetry={cloudPreview && resolveIsolatedPreview ? onReloadPreview : undefined}
-      editStep={showEditProgress && !annotateActive ? gameEdit?.step : undefined}
       overlay={annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
           mode="game-iframe"
@@ -2054,30 +2046,6 @@ function GameProjectArtifactView({
         />
       ) : null}
     />
-  );
-}
-
-/** Tells the player the copy is playable now while the Agent works through the edit steps. */
-function GameEditProgressStrip({ step }: { step: number }) {
-  const { t } = useI18n();
-  const current = Math.min(Math.max(step, 0), GAME_EDIT_STEPS.length - 1);
-  return (
-    <div className="om-sa-game-edit-progress" role="status" aria-live="polite">
-      <span className="om-sa-game-edit-progress-head">
-        <span className="om-sa-game-edit-progress-spinner" aria-hidden="true" />
-        <strong>{t('Play it now — your changes are on the way')}</strong>
-      </span>
-      <ol className="om-sa-game-edit-progress-steps">
-        {GAME_EDIT_STEPS.map((label, index) => (
-          <li key={label} data-state={index < current ? 'done' : index === current ? 'active' : 'pending'}>
-            {index < current
-              ? <RemixIcon name="check-line" size={12} />
-              : <span className="om-sa-game-edit-progress-dot" aria-hidden="true" />}
-            <span>{t(label)}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }
 
@@ -2642,7 +2610,6 @@ export function ArtifactBrowserPane({
   previewBrowserSessionId,
   localPreviewArtifactIds,
   chatRunning,
-  gameEdit = null,
   workingDir,
   artifacts,
   openTabIds,
@@ -2657,7 +2624,7 @@ export function ArtifactBrowserPane({
   onOpenFilePath,
   onOpenArtifact,
   onModelCatalogAction,
-  onAskAgentToDownload,
+  onAskAgent,
   onOpenResource,
   onToggleExpand,
   onClosePane,
@@ -2689,8 +2656,6 @@ export function ArtifactBrowserPane({
   previewBrowserSessionId?: string;
   localPreviewArtifactIds?: ReadonlySet<string>;
   chatRunning?: boolean;
-  /** Furthest edit step of the running game turn; null when none is running. */
-  gameEdit?: GameEditProgress | null;
   workingDir?: string;
   artifacts: SuperAgentArtifact[];
   openTabIds: string[];
@@ -2704,8 +2669,8 @@ export function ArtifactBrowserPane({
   onOpenWebUrl: (url: string) => void;
   onOpenFilePath?: (filePath: string, label?: string, rootKey?: string) => void;
   onOpenArtifact: (artifactId: string) => void;
-  onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
-  onAskAgentToDownload?: (conversationId: string, prompt: string) => void;
+  onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<SuperAgentArtifact | void>;
+  onAskAgent?: (conversationId: string, prompt: string) => void;
   onOpenResource: (item: SuperAgentResourceAttachment) => void;
   onToggleExpand: () => void;
   onClosePane: () => void;
@@ -3945,7 +3910,10 @@ export function ArtifactBrowserPane({
         data-state="ready"
         data-compact={compactToolbar || undefined}
         aria-label={t('New version ready · Refresh')}
-        onClick={handleReload}
+        onClick={() => {
+          reportGamePreviewRefresh('preview_manual_refresh', deliveryCard ?? gameMeta?.game, activeGameProjectId);
+          handleReload();
+        }}
       >
         <span className="om-sa-game-update-dot" aria-hidden="true" />
         <RemixIcon name="refresh-line" size={13} />
@@ -5223,7 +5191,7 @@ export function ArtifactBrowserPane({
           </div>
         ) : activeArtifact.kind === 'model-catalog' && onModelCatalogAction ? (
           <ModelCatalogView key={catalogKey} reloadKey={reloadKey} conversationId={chatId ?? undefined}
-            onAskAgent={onAskAgentToDownload}
+            onAskAgent={onAskAgent}
             query={currentCatalog.query} dimension={currentCatalog.dimension}
             onQuery={query => setCatalogSearch({ key: catalogKey, query, dimension: currentCatalog.dimension })}
             onDimension={dimension => setCatalogSearch({ key: catalogKey, dimension, query: '' })}
@@ -5348,8 +5316,8 @@ export function ArtifactBrowserPane({
             audio={{ muted: gameAudioMuted, volume: gameAudioVolume }}
             onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
-            onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
-            onSignIn={onOpenAccountSettings}
+            onShare={() => openGameShareFromRemix(viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger'))}
+            onSignIn={() => void startDirectAccountSignIn('game_remix_signin', onOpenAccountSettings)}
             onOpenCardSettings={onOpenActionCardSettings}
           >
           <GameProjectArtifactView
@@ -5360,7 +5328,6 @@ export function ArtifactBrowserPane({
             isTrial={isGameTrial}
             chatId={chatId}
             chatRunning={chatRunning}
-            gameEdit={gameEdit}
             mode={isGameTrial ? 'preview' : viewMode}
             viewport={viewport}
             feedViewportOverride={manualViewport?.artifactId === activeArtifact.id ? manualViewport.preset : undefined}

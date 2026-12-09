@@ -425,6 +425,9 @@ async function invokePhase1WithTracking(
   const mcpChannel: 'mcp_stdio' | 'mcp_http' = data.channel === 'mcp_http' ? 'mcp_http' : 'mcp_stdio';
   const callerSurface = normalizeMcpCallerSurface(data.callerSurface)
     ?? (channel === 'gui' || host.mcp_client_name === 'openmotion_super_agent' ? 'studio_super_agent' : 'external_mcp');
+  const trackingContext = typeof data.trackingContext === 'string' && data.trackingContext.trim()
+    ? data.trackingContext.trim()
+    : undefined;
   let result;
   try {
     const kernelTool = isKernelToolName(data.name);
@@ -436,6 +439,7 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(trackingContext ? { trackingContext } : {}),
         })
       : await phase1.call(data.name, data.arguments ?? {}, host, {
           attributeEntry: Object.hasOwn(data, 'trackingHost'),
@@ -443,6 +447,7 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(trackingContext ? { trackingContext } : {}),
         });
   } finally {
     touchServerActivity(context);
@@ -1096,7 +1101,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           throw error;
         }
       }
-      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor')));
+      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor'), url.searchParams.get('locale')));
       if (req.method === 'POST' && ['/api/model-catalog/open', '/api/model-catalog/acquire'].includes(url.pathname)) {
         const data = await input(req, 8192);
         const conversations = superAgentConversations(store, context.tracking);
@@ -1462,7 +1467,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const queueId = rawQueueId ? decodeURIComponent(rawQueueId) : undefined;
         await superAgent.resumePilot(id, superAgentRuntime());
         if (!queueId && req.method === 'POST') {
-          return json(res, 200, { conversation: await superAgent.enqueueMessage(id, await input(req, 512 * 1024), pilotAccess) });
+          const payload = await input(req, 512 * 1024);
+          return json(res, 200, {
+            conversation: await superAgent.start(id, { ...payload, followUpBehavior: 'queue' }, superAgentRuntime()),
+          });
         }
         if (queueId && !action) {
           if (req.method === 'PATCH') {

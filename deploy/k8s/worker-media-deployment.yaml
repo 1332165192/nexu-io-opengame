@@ -20,6 +20,10 @@ spec:
         app.kubernetes.io/name: openmotion-worker-media
         app.kubernetes.io/component: worker-media
         app.kubernetes.io/part-of: openmotion
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: openmotion-worker-media
       automountServiceAccountToken: false
@@ -35,6 +39,10 @@ spec:
         - name: worker-media
           image: ghcr.io/nexu-io/openmotion-worker-media:latest
           imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -54,6 +62,18 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: LOG_LEVEL
+            - name: BIND_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: BIND_HOST
+                  optional: true
+            - name: WORKER_METRICS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: WORKER_METRICS_PORT
+                  optional: true
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -120,6 +140,12 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: OPENDESIGN_LINK_URL
+            - name: OPENDESIGN_INTERNAL_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: OPENDESIGN_INTERNAL_API_TOKEN
+                  optional: true
             - name: OPENDESIGN_S2S_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -162,6 +188,60 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: APP_TRACKING_ENABLED
+                  optional: true
+            - name: APP_TRACKING_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_ENV
+                  optional: true
+            - name: APP_TRACKING_PROD_HOSTS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_PROD_HOSTS
+                  optional: true
+            - name: APP_TRACKING_TEST_RUN_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_TEST_RUN_ID
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_ACCOUNTS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_ACCOUNTS
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_DEVICES
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_DEVICES
+                  optional: true
+            - name: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_INTERNAL_EMAIL_DOMAINS
+                  optional: true
+            - name: APP_COMMIT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_COMMIT
+                  optional: true
+            - name: APP_TRACKING_PROD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: APP_TRACKING_PROD_API_KEY
+                  optional: true
+            - name: APP_TRACKING_NONPROD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: APP_TRACKING_NONPROD_API_KEY
                   optional: true
             - name: APP_POSTHOG_TOKEN
               valueFrom:

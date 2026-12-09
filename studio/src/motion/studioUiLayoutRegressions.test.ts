@@ -6,6 +6,15 @@ const readStudioCss = (relativePath: string) =>
   readFileSync(resolve(import.meta.dirname, relativePath), 'utf8');
 
 describe('Studio UI layout regressions', () => {
+  it('swaps guest avatar icons for account triggers in every layout (OPEND-6448)', () => {
+    const css = readStudioCss('./application.css');
+    expect(css).toMatch(/^\.om-account-trigger \.om-default-avatar-icon-solid\s*\{\s*display: none;\s*\}/m);
+    const activeTrigger = '.om-account-trigger:is(:hover, :focus-visible, [aria-expanded="true"])';
+    expect(css.split('\n')).toContain(`${activeTrigger} .om-default-avatar-icon-outline { display: none; }`);
+    expect(css.split('\n')).toContain(`${activeTrigger} .om-default-avatar-icon-solid { display: block; }`);
+    expect(readStudioCss('./appSidebar.css')).not.toContain('.om-default-avatar-icon-solid');
+  });
+
   it('scopes Black Friday negative hero offsets away from hosted MCP media guides (OPEND-6435)', () => {
     const css = readStudioCss('./McpConnectionPage.css');
     expect(css).toContain('.om-application[data-has-bf-banner="true"] .om-mcp-page:not([data-media-guide]) .om-mcp-hero-h1');

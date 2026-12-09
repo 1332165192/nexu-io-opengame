@@ -11,6 +11,7 @@ import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
 import { createGameSearchRoutes } from './search.ts';
 
 import { gameFileRoutes, gameRequestContext } from './publication.ts';
+import type { CloudTrackingHandle } from '../../cloud-tracking.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
 
 import { createCommunityRoutes } from './community.ts';
@@ -28,6 +29,7 @@ export interface GamesRouterDeps {
   readonly fallbackToNextOnNotFound?: boolean;
   readonly trustProxyHops?: number;
   readonly checkGuestPlayRateLimit?: (clientKey: string) => Promise<boolean>;
+  readonly cloudTracking?: CloudTrackingHandle;
   readonly logger?: GamePlayRoutesLogger;
 }
 
@@ -63,7 +65,7 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
   router.use('*', gameRequestContext);
   router.route('/', createGameExternalRoutes());
   if (deps.community) router.route('/', createCommunityRoutes(deps.community, deps.requireAuth ?? FAIL_CLOSED_AUTH, deps.optionalAuth));
-  if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
+  if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth, { cloudTracking: deps.cloudTracking }));
   if (deps.search) {
     router.route(
       '/',

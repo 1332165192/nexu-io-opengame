@@ -1,4 +1,6 @@
 import { templateEntries } from '../shared/template-attribution.ts';
+import { isPilotModelAuthFailedMessage } from '../shared/pilot-errors.ts';
+import { isGameAssetCatalogKind } from '../shared/registries/types.ts';
 import { uuid } from './core.ts';
 import {
   actionSets,
@@ -241,7 +243,7 @@ export function resolveKernelToolStudioId(tool: string, input: unknown, result?:
     return undefined;
   }
   if (tool === 'opendesign_catalog') {
-    if (args.kind === 'models_2d' || args.kind === 'models_3d') return 'media';
+    if (isGameAssetCatalogKind(args.kind)) return 'media';
     if (args.kind === 'design_systems') return 'design';
     if (args.kind === 'community') return 'game';
     if (args.kind === 'workflows' && typeof args.id === 'string') {
@@ -322,7 +324,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
     case 'opendesign_catalog': {
       if (kind === 'design_systems') return 'motion_design_catalog';
       if (kind === 'community') return 'motion_game_community';
-      if (kind === 'models_2d' || kind === 'models_3d') return 'motion_asset_manage';
+      if (isGameAssetCatalogKind(kind)) return 'motion_asset_manage';
       if (kind === 'templates') {
         if (studio === 'design') return 'motion_design_catalog';
         if (action === 'get') return 'motion_get_template';
@@ -570,12 +572,54 @@ function isTerminatedTransportText(lower: string): boolean {
   return trimmed === 'terminated' || /\b(?:stream|connection|socket)\s+terminated\b/.test(trimmed);
 }
 
+function isConnectTimeoutError(error: unknown): boolean {
+  let cur: unknown = error;
+  for (let depth = 0; depth < 4 && cur && typeof cur === 'object'; depth++) {
+    const rec = cur as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+    if (rec.code === 'UND_ERR_CONNECT_TIMEOUT' || rec.name === 'ConnectTimeoutError') return true;
+    if (typeof rec.message === 'string' && rec.message.toLowerCase().includes('connect timeout')) return true;
+    cur = rec.cause;
+  }
+  return typeof error === 'string' && error.toLowerCase().includes('connect timeout');
+}
+
+function isLowLevelNetworkError(
+  error: unknown,
+  lower: string,
+  causeKind: ReturnType<typeof inspectWrappedCause>,
+): boolean {
+  if (causeKind === 'network') return true;
+  const localCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : '';
+  if (/^(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_TLS_|ERR_SSL_|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|CLOSED|DESTROYED))/.test(localCode)) {
+    return true;
+  }
+  return lower.includes('fetch failed')
+    || isTerminatedTransportText(lower)
+    || lower.includes('premature close')
+    || lower.includes('other side closed')
+    || lower.includes('econnreset')
+    || lower.includes('etimedout')
+    || lower.includes('enotfound')
+    || lower.includes('econnrefused')
+    || lower.includes('eai_again')
+    || lower.includes('socket hang up')
+    || lower.includes('public dns')
+    || lower.includes('check your connection');
+}
+
 function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' | 'provider_unavailable' | 'local_storage' | 'network' | undefined {
   let cur: unknown = error && typeof error === 'object' && 'cause' in error ? (error as { cause?: unknown }).cause : undefined;
   for (let depth = 0; depth < 3 && cur && typeof cur === 'object'; depth++) {
     const rec = cur as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown; message?: unknown; cause?: unknown };
     const code = typeof rec.code === 'string' ? rec.code : '';
     const msg = typeof rec.message === 'string' ? rec.message.toLowerCase() : '';
+    if (
+      code === 'UND_ERR_CONNECT_TIMEOUT'
+      || rec.name === 'ConnectTimeoutError'
+      || msg.includes('connect timeout')
+    ) return 'network';
     if (
       rec.name === 'TimeoutError'
       || code === 'ETIMEDOUT'
@@ -705,6 +749,10 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (upstreamCode === 'codex_circuit_open' || lower.startsWith('codex_image_circuit_open:')) {
     return 'PROVIDER_UNAVAILABLE';
   }
+  // TCP/TLS connect timeouts (before any HTTP exchange) are local/proxy network errors, not server/generation timeouts.
+  if (status === undefined && !upstreamCode && isConnectTimeoutError(error)) {
+    return 'NETWORK_ERROR';
+  }
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
     upstreamCode === 'timeout'
@@ -737,6 +785,9 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (phase === 'uploading' && (source === 'storage' || lower.includes('reference upload storage') || lower.includes('reference image put failed'))) return 'UPLOAD_FAILED';
   if (phase === 'downloading' || source === 'download') {
     if (status === 401 && upstreamCode === 'unauthorized') return 'AUTH_REJECTED';
+    if (status === undefined && !upstreamCode && isLowLevelNetworkError(error, lower, causeKind)) {
+      return 'NETWORK_ERROR';
+    }
     return 'DOWNLOAD_FAILED';
   }
   if (
@@ -936,6 +987,8 @@ function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefin
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
   const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
+  // Pilot model authorization is not a local Agent account sign-in error.
+  if (isPilotModelAuthFailedMessage(text)) return 'TURN_FAILED';
   // JSON-RPC -32000 is a generic implementation-defined server error (agents use it for auth, missing sessions and
   // more), so it is reported only through error_signature and never decides the category on its own.
   // Classify explicit transport/gateway network failures before generic "abort" wording so
@@ -1162,6 +1215,7 @@ export function gameResultStatusIsLifecycle(tool: string, input?: unknown) {
   if (args.studio !== 'game') return false;
   if (tool === 'opendesign_present' && args.target === 'artifact') return true;
   if (tool === 'opendesign_project_read' && args.action === 'get') return true;
+  if (tool === 'opendesign_file_write' && args.action === 'write') return true;
   if (tool === 'opendesign_project_write' && ['create', 'update_meta', 'set_status', 'duplicate'].includes(String(args.action ?? ''))) {
     return true;
   }

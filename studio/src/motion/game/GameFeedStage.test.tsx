@@ -774,7 +774,8 @@ describe('GameFeedStage', () => {
       const login = new URL(String(assign.mock.calls[0]?.[0]), window.location.origin);
       expect(login.pathname).toBe('/auth/login');
       expect(login.searchParams.get('returnTo')).toBe(returnTo);
-      expect(login.searchParams.get('hook_id')).toBe('template_use');
+      expect(login.searchParams.get('surface')).toBe('cloud_web');
+      expect(login.searchParams.get('hook_id')).toBe('onboarding_signin');
       expect(login.searchParams.get('entry_id')).toMatch(/^[0-9a-f-]{36}$/);
       expect(onRemix).not.toHaveBeenCalled();
       expect(onSignIn).not.toHaveBeenCalled();

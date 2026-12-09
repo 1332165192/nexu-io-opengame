@@ -811,6 +811,7 @@ export async function distributionFiles(profile: string, include: (file: string)
     'shared/install-attribution.ts', 'shared/asset-name-ui.json', 'shared/design-mention-titles.zh-CN.json', 'shared/workflow-entry.js', 'shared/inline-video-result.js', 'shared/provider-registry-LICENSE.txt', 'shared/provider-registry-NOTICE.md', 'studio/LICENSE', 'studio/README.md', 'studio/skill-cover-attribution.md', 'template-library/LICENSE', 'shared/editor-launch.pl',
     'gateway/brand-capture/LICENSE', 'gateway/brand-capture/NOTICE.md',
     'tracking/core.ts', 'tracking/node.ts', 'tracking/browser.ts', 'tracking/events.ts', 'tracking/tool-field-enums.ts', 'tracking/tool-fields.ts', 'tracking/studio-events.ts', 'tracking/studio-properties.ts', 'tracking/host.ts', 'tracking/device.ts', 'tracking/task-ledger.ts',
+    'tracking/v2/enums.ts', 'tracking/v2/contract.ts', 'tracking/v2/index.ts', 'tracking/v2/ingest-helpers.ts',
     // Required, reviewed native MCP presentation assets; do not widen media globs.
     'mcp-ui/template-recommendations/manifest.json', 'mcp-ui/template-recommendations/inline.fragment.html',
     'mcp-ui/template-recommendations/project-previews/manifest.json',
@@ -848,7 +849,7 @@ export async function distributionFiles(profile: string, include: (file: string)
         if (/^studio\/(?:build|public)\//.test(file) && /\.(?:gif|mp4|webm|mov|m4v|mp3|m4a|wav|ogg|flac|aac)$/i.test(file) && !files.includes(file)) {
           throw new Error(`Unregistered Studio media: ${file}. Host optional previews and load them on demand. Add required offline media to scripts/distribution.ts with its runtime purpose.`);
         }
-        if (file.startsWith('templates/games/') || file.startsWith('templates/game-kits/') || extensions.test(entry.name)) files.push(file);
+        if (file.startsWith('templates/games/') || file.startsWith('templates/game-kits/') || file.startsWith('templates/mechanics/') || extensions.test(entry.name)) files.push(file);
       }
     }
   }

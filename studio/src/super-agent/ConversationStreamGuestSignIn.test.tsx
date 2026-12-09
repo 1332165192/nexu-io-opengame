@@ -22,6 +22,11 @@ const startAccountLogin = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../motion/accountLogin', () => ({ startAccountLogin }));
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
+const trackV2ElementClicked = vi.hoisted(() => vi.fn(() => 'queued'));
+vi.mock('../motion/trackingV2', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/trackingV2')>()),
+  trackV2ElementClicked,
+}));
 
 const DRAFT_KEY = 'om:sa-guest-send-draft';
 let container: HTMLDivElement | null = null;
@@ -37,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   cloudState.guest = true;
   startAccountLogin.mockClear();
+  trackV2ElementClicked.mockClear();
   sessionStorage.clear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
@@ -60,7 +66,7 @@ const template = (id: string, title: string): GameCard => ({
 function render(
   promptText?: string,
   gameTemplate?: GameCard,
-  overrides?: { runtimes?: AgentRuntimeInfo[]; selection?: AgentSelection },
+  overrides?: { runtimes?: AgentRuntimeInfo[]; selection?: AgentSelection; key?: number },
 ) {
   const id = seedId++;
   const onSend = vi.fn(async () => true);
@@ -68,7 +74,7 @@ function render(
     root!.render(
       <I18nProvider initialLocale="en">
         <ConversationStream
-          key={id}
+          key={overrides?.key ?? id}
           active
           chat={null}
           requestedMode="game"
@@ -125,6 +131,17 @@ it('lets a cloud guest press send to sign in, keeping the prompt for the return 
 
   expect(startAccountLogin).toHaveBeenCalledTimes(1);
   expect(startAccountLogin).toHaveBeenCalledWith(expect.objectContaining({ hookId: 'studio_generate', studioId: 'game' }));
+  const loginArgs = startAccountLogin.mock.calls[0]?.[0] as { entryId?: string } | undefined;
+  expect(trackV2ElementClicked).toHaveBeenCalledWith(
+    {
+      page: 'chat',
+      area: 'composer',
+      element: 'sign_in',
+      hook_id: 'onboarding_signin',
+      entry_id: loginArgs?.entryId,
+    },
+    { studio: 'game', workType: 'game' },
+  );
   expect(onSend).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({ text: 'Make a game like Turbo Kart', example: false });
 });
@@ -227,9 +244,12 @@ it('opens the guest onboarding modal instead of redirecting directly when the mo
     expect(modalRequests[0]).toMatchObject({
       mode: 'guest',
       hookId: 'studio_generate',
-      autoSendDraft: true,
+      preferPopup: true,
       attribution: { studioId: 'game' },
     });
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    // The popup-blocked fallback persists the draft just before navigation.
+    await act(async () => { modalRequests[0].onBeforeAuthRedirect?.(); });
     expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({
       text: 'Build a cozy island farming game',
       autoSend: true,
@@ -239,6 +259,56 @@ it('opens the guest onboarding modal instead of redirecting directly when the mo
     await act(async () => { modalRequests[0].onAuthCancel?.(); });
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
     expect(container!.textContent).toContain('Build a cozy island farming game');
+  } finally {
+    unsubscribe();
+  }
+});
+
+it.each(['success', 'cancelled', 'edited'] as const)('only submits the current popup draft once after verified sign-in (%s)', async outcome => {
+  const modalRequests: EntitlementModalRequest[] = [];
+  const unsubscribe = subscribeEntitlementModal(req => modalRequests.push(req));
+  const cloudRuntime: AgentRuntimeInfo = {
+    id: PILOT_RUNTIME_ID,
+    kind: 'remote-service',
+    name: 'Cloud',
+    status: 'online',
+    agents: [{
+      id: PILOT_AGENT_ID, label: 'Cloud', bin: PILOT_AGENT_ID, icon: 'cloud', website: '',
+      installed: true, auth: 'signed-in', models: [{ id: 'vela/claude-haiku-5.5', label: 'Claude Haiku 5.5', source: 'cli', default: true }],
+    }],
+    runnableAgentIds: [PILOT_AGENT_ID],
+  };
+  const options = {
+    key: 9999,
+    runtimes: [cloudRuntime],
+    selection: { runtimeId: PILOT_RUNTIME_ID, engine: PILOT_AGENT_ID, model: 'vela/claude-haiku-5.5', reasoning: 'default' } as AgentSelection,
+  };
+  try {
+    const { onSend } = render('Build a cozy island farming game', undefined, options);
+    await flush();
+    const composer = container!.querySelector('[contenteditable="true"]');
+    await act(async () => { sendButton()!.click(); });
+    const request = modalRequests[0]!;
+    expect(request.preferPopup).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    if (outcome === 'edited') {
+      render('A different prompt', undefined, options);
+      await flush();
+    }
+    await act(async () => {
+      if (outcome === 'cancelled') request.onAuthCancel?.();
+      await request.onAuthSuccess?.();
+      await request.onAuthSuccess?.();
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    cloudState.guest = false;
+    const signedIn = render(undefined, undefined, options);
+    await flush();
+    expect(container!.querySelector('[contenteditable="true"]')).toBe(composer);
+    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(signedIn.onSend).toHaveBeenCalledTimes(outcome === 'success' ? 1 : 0);
+    if (outcome === 'success') expect(signedIn.onSend).toHaveBeenCalledWith('Build a cozy island farming game', expect.objectContaining({ mode: 'game' }));
   } finally {
     unsubscribe();
   }

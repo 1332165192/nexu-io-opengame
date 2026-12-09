@@ -1143,12 +1143,8 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
       cache,
     );
-    const signIns: Array<{ outcome: string; hookId?: string }> = [];
-    const cloudTracking = {
-      trackWebSignInResult: (event: { outcome: string; hookId?: string }) => { signIns.push({ outcome: event.outcome, hookId: event.hookId }); },
-    } as unknown as Parameters<typeof createAuthRoutes>[0]['cloudTracking'];
     const app = new Hono<AuthEnv>();
-    app.route('/', createAuthRoutes({ config, store, cache, oidc, cloudTracking }));
+    app.route('/', createAuthRoutes({ config, store, cache, oidc }));
     app.post('/mcp', createMcpBearerAuthMiddleware({ config, store, cache }), c => c.json({ ok: true }));
 
     const isSilentCookie = (c: string) => c.startsWith('om_oidc_silent_');
@@ -1203,6 +1199,30 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       const interactive = await startInteractive('/create');
       assert.ok(!interactive.state.startsWith('s.'));
     }
+    // A hosted sign-in after logout requests fresh authentication without switching
+    // or revoking an unrelated session. Both browser presentations forward the prompt.
+    const existing = store.seedWorkspace({ role: 'owner' });
+    const existingSession = await createBrowserSession(store, {
+      userId: existing.user.id,
+      workspaceId: existing.workspace.id,
+    });
+    const existingHeaders = { Cookie: `${SESSION_COOKIE_NAME}=${existingSession.token}` };
+    for (const popup of ['', '&popup=1']) {
+      const interactive = await app.request(`/auth/login?returnTo=%2Fcreate&prompt=login${popup}`, {
+        headers: existingHeaders,
+      });
+      assert.equal(interactive.status, 302);
+      const authorizeUrl = new URL(interactive.headers.get('location')!);
+      assert.equal(authorizeUrl.searchParams.get('prompt'), 'login');
+      assert.ok(!authorizeUrl.searchParams.get('state')!.startsWith('s.'));
+      const setCookies = interactive.headers.getSetCookie();
+      assert.equal(setCookies.some(isSilentCookie), false);
+      assert.ok(extractCookieValue(setCookies, 'om_oidc_tx'));
+      assert.equal(setCookies.some((cookie) => cookie.startsWith(`${SESSION_COOKIE_NAME}=`)), false);
+      const session = await app.request('/auth/session', { headers: existingHeaders });
+      assert.equal(session.status, 200);
+      assert.equal((await session.json() as { authenticated: boolean }).authenticated, true);
+    }
     // switch=1 always forces an interactive login, even when prompt=none is supplied.
     {
       const switching = await app.request('/auth/login?returnTo=%2Fcreate&switch=1&prompt=none');
@@ -1241,11 +1261,6 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       assert.ok(!setCookies.some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`) && !c.startsWith(`${SESSION_COOKIE_NAME}=;`)));
       assert.ok(setCookies.some((c) => c.startsWith(`${attempt.cookieName}=;`)));
       assert.equal(touchesInteractiveCookies(setCookies), false);
-      // Success and "no OpenDesign session" are both attributed to the silent hook, never to a user cancel.
-      assert.deepEqual(signIns, [
-        { outcome: 'success', hookId: 'silent_sync' },
-        { outcome: 'cancelled', hookId: 'silent_sync' },
-      ]);
     }
 
     // 3. Any other failure during a silent attempt returns quietly instead of rendering an error page.
@@ -1265,7 +1280,6 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     // 4. Tab A starts an interactive sign-in, then an ordinary Studio visit in tab B runs a silent attempt that
     //    misses. Tab A's callback must still complete with its own transaction and attribution.
     {
-      signIns.length = 0;
       const tabA = await startInteractive('/assets');
       const tabB = await startSilent('/auth/silent-complete');
       const browserCookies = `${tabA.cookie}; ${tabB.cookie}`;
@@ -1284,10 +1298,6 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       assert.equal(cb.status, 302);
       assert.equal(cb.headers.get('location'), '/assets');
       assert.ok(extractCookieValue(cb.headers.getSetCookie(), SESSION_COOKIE_NAME));
-      assert.deepEqual(signIns, [
-        { outcome: 'cancelled', hookId: 'silent_sync' },
-        { outcome: 'success', hookId: 'header_signin' },
-      ]);
     }
 
     await t.test('keeps explicit account changes and logout across tabs and delayed silent responses', async () => {
@@ -1808,7 +1818,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(((await crossTenant.json()) as { code: string }).code, 'WORKSPACE_FORBIDDEN');
   });
 
-  it('persists device_id in om_auth_attr cookie on /auth/login and forwards it into trackWebSignInResult on callback success and cancel', async () => {
+  it('persists device_id and v2 attribution in om_auth_attr cookie on /auth/login and forwards v2 handoff params to AMR OIDC authorize URL', async () => {
     const config = makeConfig();
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
@@ -1848,21 +1858,22 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       cache,
     );
 
-    const signInCalls: Array<Record<string, unknown>> = [];
-    const cloudTracking = {
-      trackWebSignInResult(params: Record<string, unknown>) {
-        signInCalls.push(params);
-      },
-    } as unknown as Parameters<typeof createAuthRoutes>[0]['cloudTracking'];
-
     const app = new Hono<AuthEnv>();
-    app.route('/', createAuthRoutes({ config, store, cache, oidc, cloudTracking }));
+    app.route('/', createAuthRoutes({ config, store, cache, oidc }));
 
-    // 1. Device-only login (no hook_id/entry_id) -> cookie carries deviceId -> callback success emits it
+    // 1. Tracking v2 handoff: GET /auth/login forwards surface=cloud_web, device_id, attribution params to AMR authorize URL
+    //    and preserves deviceId in om_auth_attr without emitting legacy web_sign_in_result (AMR owns signin_finished).
     const browserDeviceId = '11111111-2222-4333-8444-555555555555';
-    const loginRes = await app.request(`/auth/login?returnTo=/studio&device_id=${encodeURIComponent(browserDeviceId)}`);
+    const loginRes = await app.request(
+      `/auth/login?returnTo=/studio&device_id=${encodeURIComponent(browserDeviceId)}&od_ref_share=share_abc&od_ref_work=work_xyz&utm_source=x`,
+    );
     assert.equal(loginRes.status, 302);
     const authUrl = new URL(loginRes.headers.get('location')!);
+    assert.equal(authUrl.searchParams.get('surface'), 'cloud_web');
+    assert.equal(authUrl.searchParams.get('device_id'), browserDeviceId);
+    assert.equal(authUrl.searchParams.get('od_ref_share'), 'share_abc');
+    assert.equal(authUrl.searchParams.get('od_ref_work'), 'work_xyz');
+    assert.equal(authUrl.searchParams.get('utm_source'), 'x');
     capturedNonce = authUrl.searchParams.get('nonce')!;
     const loginCookies = loginRes.headers.getSetCookie();
     const txCookie = extractCookieValue(loginCookies, 'om_oidc_tx');
@@ -1881,18 +1892,20 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     );
     assert.equal(cbRes.status, 302);
-    assert.equal(signInCalls.length, 1);
-    assert.equal(signInCalls[0]?.outcome, 'success');
-    assert.equal(signInCalls[0]?.deviceId, browserDeviceId);
-    assert.ok(signInCalls[0]?.userId);
+    assert.equal(cbRes.headers.get('location'), '/studio');
+    assert.ok(extractCookieValue(cbRes.headers.getSetCookie(), SESSION_COOKIE_NAME));
 
-    // 2. Cancelled callback also forwards deviceId + hookId
+    // 2. Cancelled callback also carries v2 hook_id/entry_id/device_id into AMR authorize URL and redirects cleanly.
     const entryId = '22222222-3333-4444-8555-666666666666';
     const cancelLoginRes = await app.request(
       `/auth/login?returnTo=/studio&hook_id=bf_banner&entry_id=${entryId}&device_id=${encodeURIComponent(browserDeviceId)}`,
     );
     assert.equal(cancelLoginRes.status, 302);
     const cancelAuthUrl = new URL(cancelLoginRes.headers.get('location')!);
+    assert.equal(cancelAuthUrl.searchParams.get('surface'), 'cloud_web');
+    assert.equal(cancelAuthUrl.searchParams.get('hook_id'), 'campaign_cta');
+    assert.equal(cancelAuthUrl.searchParams.get('entry_id'), entryId);
+    assert.equal(cancelAuthUrl.searchParams.get('device_id'), browserDeviceId);
     const cancelCookies = cancelLoginRes.headers.getSetCookie();
     const cancelTx = extractCookieValue(cancelCookies, 'om_oidc_tx')!;
     const cancelAttr = extractCookieValue(cancelCookies, 'om_auth_attr')!;
@@ -1905,15 +1918,10 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       },
     );
     assert.equal(cancelCbRes.status, 302);
-    assert.equal(signInCalls.length, 2);
-    assert.equal(signInCalls[1]?.outcome, 'cancelled');
-    assert.equal(signInCalls[1]?.hookId, 'bf_banner');
-    assert.equal(signInCalls[1]?.cancelSource, 'browser');
-    assert.equal(signInCalls[1]?.entryId, entryId);
-    assert.equal(signInCalls[1]?.deviceId, browserDeviceId);
+    assert.match(cancelCbRes.headers.get('location') ?? '', /auth_cancelled=1/);
   });
 
-  it('tracks silent_sync isNewUser/cancelSource/failure stages and interactive callback failures while skipping unattributed noise', async () => {
+  it('keeps silent sync out of active login attribution and handles callback failures and forged callbacks', async () => {
     const config = makeConfig({
       APP_PUBLIC_ORIGIN: 'http://127.0.0.1:4173',
       OIDC_CLIENT_SECRET: 'hs256-client-secret-32-bytes-minimum!',
@@ -1978,71 +1986,37 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       cache,
     );
 
-    const events: Array<Record<string, unknown>> = [];
-    const makeSpyCloudTracking = () => ({
-      isEnabled: () => true,
-      isPosthogEnabled: () => true,
-      isTracertEnabled: () => false,
-      lockReason: () => null,
-      browserConfig: () => ({
-        enabled: false,
-        posthogEnabled: false,
-        allowlistEnabled: false,
-        locked: false,
-        reason: null,
-        tracert: null,
-      }),
-      acceptBrowserBatch: () => 0,
-      trackWebSignInResult(params: Record<string, unknown>) {
-        events.push(params);
-      },
-      trackWorkGenerationStage: () => {},
-      trackMediaGenerationRequested: () => {},
-      trackMediaGenerationSubmitted: () => {},
-      trackMediaGenerationResult: () => {},
-      trackExportResult: () => {},
-      trackTaskAccepted: () => {},
-      trackTaskTerminal: () => {},
-      trackMcpToolFinished: () => {},
-      flush: async () => null,
-      shutdown: async () => {},
-    });
     const app = new Hono<AuthEnv>();
-    app.route(
-      '/',
-      createAuthRoutes({
-        config,
-        store,
-        cache,
-        oidc,
-        cloudTracking: makeSpyCloudTracking(),
-      }),
-    );
+    app.route('/', createAuthRoutes({ config, store, cache, oidc }));
 
-    const deviceId = 'dev_silent_flow_check_01';
+    const deviceId = '33333333-4444-4555-8666-777777777777';
 
-    // 1. silent_sync login_required -> cancelled with cancelSource='silent_sync' and deviceId
+    // Silent sync must not enter the active sign-in funnel, even if a link supplied attribution.
     const missLogin = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
     assert.equal(missLogin.status, 302);
-    const missState = new URL(missLogin.headers.get('location')!).searchParams.get('state')!;
+    const missAuthUrl = new URL(missLogin.headers.get('location')!);
+    assert.equal(missAuthUrl.searchParams.get('prompt'), 'none');
+    for (const key of ['surface', 'device_id', 'hook_id', 'entry_id']) {
+      assert.equal(missAuthUrl.searchParams.get(key), null);
+    }
+    const missState = missAuthUrl.searchParams.get('state')!;
     const missCookies = missLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const missCb = await app.request(
       `/auth/callback?error=login_required&state=${encodeURIComponent(missState)}`,
       { headers: { Cookie: missCookies } },
     );
     assert.equal(missCb.status, 302);
-    assert.equal(events[0]?.outcome, 'cancelled');
-    assert.equal(events[0]?.cancelSource, 'silent_sync');
-    assert.equal(events[0]?.hookId, 'silent_sync');
-    assert.equal(events[0]?.deviceId, deviceId);
+    assert.equal(missCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
 
-    // 2. silent_sync success -> isNewUser=true on first user creation, false on second login
+    // 2. silent_sync success -> establishes silent session cookie cleanly on first & repeat logins
     const okLogin1 = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
     const okAuth1 = new URL(okLogin1.headers.get('location')!);
+    assert.equal(okAuth1.searchParams.get('surface'), null);
+    assert.equal(okAuth1.searchParams.get('device_id'), null);
     currentNonce = okAuth1.searchParams.get('nonce')!;
     const okCookies1 = okLogin1.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const okCb1 = await app.request(
@@ -2050,10 +2024,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       { headers: { Cookie: okCookies1 } },
     );
     assert.equal(okCb1.status, 302);
-    assert.equal(events[1]?.outcome, 'success');
-    assert.equal(events[1]?.isNewUser, true);
-    assert.equal(events[1]?.hookId, 'silent_sync');
-    assert.equal(events[1]?.deviceId, deviceId);
+    assert.equal(okCb1.headers.get('location'), '/auth/silent-complete');
 
     const okLogin2 = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
@@ -2066,10 +2037,9 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       { headers: { Cookie: okCookies2 } },
     );
     assert.equal(okCb2.status, 302);
-    assert.equal(events[2]?.outcome, 'success');
-    assert.equal(events[2]?.isNewUser, false);
+    assert.equal(okCb2.headers.get('location'), '/auth/silent-complete');
 
-    // 3. silent_sync downstream 5xx token exchange failure -> failure with connector_unavailable + network_error + httpStatus=502 while still quiet 302
+    // 3. silent_sync downstream 5xx token exchange failure -> quiet 302 miss
     const failLogin = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
@@ -2083,15 +2053,8 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     failTokenExchangeStatus = null;
     assert.equal(failCb.status, 302);
     assert.equal(failCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
-    assert.equal(events[3]?.outcome, 'failure');
-    assert.equal(events[3]?.webFailedStage, 'token_exchange');
-    assert.equal(events[3]?.errorCode, 'connector_unavailable');
-    assert.equal(events[3]?.errorKind, 'network_error');
-    assert.equal(events[3]?.httpStatus, 502);
-    assert.equal(events[3]?.hookId, 'silent_sync');
-    assert.equal(events[3]?.deviceId, deviceId);
 
-    // 3b. interactive 400 token endpoint rejection -> credentials_rejected + oauth_denied + httpStatus=400
+    // 3b. interactive 400 token endpoint rejection -> 401
     const rejectLogin = await app.request(
       `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
     );
@@ -2104,15 +2067,8 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     );
     failTokenExchangeStatus = null;
     assert.equal(rejectCb.status, 401);
-    assert.equal(events[4]?.outcome, 'failure');
-    assert.equal(events[4]?.webFailedStage, 'token_exchange');
-    assert.equal(events[4]?.errorCode, 'credentials_rejected');
-    assert.equal(events[4]?.errorKind, 'oauth_denied');
-    assert.equal(events[4]?.httpStatus, 400);
-    assert.equal(events[4]?.hookId, 'header_signin');
-    assert.equal(events[4]?.deviceId, deviceId);
 
-    // 4. Interactive /auth/callback identity verification mismatch -> webFailedStage='identity_verification'
+    // 4. Interactive /auth/callback identity verification mismatch -> 401
     const intLogin = await app.request(
       `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
     );
@@ -2124,41 +2080,20 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       { headers: { Cookie: intCookies } },
     );
     assert.equal(intCb.status, 401);
-    assert.equal(events[5]?.outcome, 'failure');
-    assert.equal(events[5]?.webFailedStage, 'identity_verification');
-    assert.equal(events[5]?.errorCode, 'credentials_rejected');
-    assert.equal(events[5]?.errorKind, 'invalid_state');
-    assert.equal(events[5]?.httpStatus, 401);
-    assert.equal(events[5]?.hookId, 'header_signin');
-    assert.equal(events[5]?.deviceId, deviceId);
 
-    // 5. /auth/login discovery 503 -> webFailedStage='authorization_start'
+    // 5. /auth/login discovery 503 -> 500
     const oidcFresh = new OidcService(
       { ...oidcCfg, fetcher: async () => new Response('down', { status: 503 }) },
       cache,
     );
     const appDown = new Hono<AuthEnv>();
-    appDown.route(
-      '/',
-      createAuthRoutes({
-        config,
-        store,
-        cache,
-        oidc: oidcFresh,
-        cloudTracking: makeSpyCloudTracking(),
-      }),
-    );
+    appDown.route('/', createAuthRoutes({ config, store, cache, oidc: oidcFresh }));
     const downRes = await appDown.request(
       `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
     );
     assert.equal(downRes.status, 500);
-    assert.equal(events[6]?.outcome, 'failure');
-    assert.equal(events[6]?.webFailedStage, 'authorization_start');
-    assert.equal(events[6]?.errorCode, 'connector_unavailable');
-    assert.equal(events[6]?.errorKind, 'network_error');
-    assert.equal(events[6]?.httpStatus, 502);
 
-    // 6. Expired silent_sync transaction with valid silent cookie -> authorization_start + authorization_expired
+    // 6. Expired silent_sync transaction with valid silent cookie -> quiet 302 miss
     const expiredLogin = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
@@ -2171,20 +2106,12 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     );
     assert.equal(expiredCb.status, 302);
     assert.equal(expiredCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
-    assert.equal(events[7]?.outcome, 'failure');
-    assert.equal(events[7]?.webFailedStage, 'authorization_start');
-    assert.equal(events[7]?.errorCode, 'authorization_expired');
-    assert.equal(events[7]?.errorKind, 'invalid_state');
-    assert.equal(events[7]?.httpStatus, 401);
-    assert.equal(events[7]?.hookId, 'silent_sync');
-    assert.equal(events[7]?.deviceId, deviceId);
 
-    // 7. Unattributed /auth/callback and forged silent-prefixed callbacks without cookies MUST NOT emit noise
+    // 7. Unattributed /auth/callback and forged silent-prefixed callbacks without cookies return safe status
     const forgedCb = await app.request('/auth/callback?code=bad&state=unattributed');
     assert.equal(forgedCb.status, 401);
     const forgedSilentCb = await app.request('/auth/callback?code=bad&state=s.forged_without_cookie');
     assert.equal(forgedSilentCb.status, 302);
     assert.equal(forgedSilentCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
-    assert.equal(events.length, 8);
   });
 });

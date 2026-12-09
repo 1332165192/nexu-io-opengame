@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { cloudDataKey } from '../../shared/cloud-data-dir.ts';
 import { isUuid } from '../../shared/project-validation.ts';
 import type { WebPublishMode, WebPublishStatusResponse } from '../../shared/web-publish.ts';
+import type { CloudTrackingHandle } from '../cloud-tracking.ts';
+import { normalizeClientApp } from '../../tracking/v2/contract.ts';
+import type { V2Caller } from '../../tracking/v2/enums.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import type { GamePublication, GamePublicationStore } from './game-publication-store.ts';
@@ -13,9 +16,15 @@ import type { MotionShareStorage } from './motion-share-storage.ts';
 const forbidden = () => new CloudError('FORBIDDEN', 'Only the project owner can manage this preview.');
 const missing = () => new CloudError('NOT_FOUND', 'Motion share was not found.');
 
+const CLOUD_DATA_PROJECT_KEY_RE = /^ws\/[0-9a-f-]+\/u\/[0-9a-f-]+\/project$/i;
+
 // The built-in disk project has the same local ID in every owner's directory.
 function publicationKey(auth: AuthContext, id: string) {
   return id === 'project' ? cloudDataKey(auth) + '/project' : id.toLowerCase();
+}
+
+function publicMotionWorkId(storedKey: string): string {
+  return CLOUD_DATA_PROJECT_KEY_RE.test(storedKey) ? 'project' : storedKey;
 }
 
 function checkOwner(row: GamePublication | null, auth: AuthContext) {
@@ -28,6 +37,7 @@ export class MotionWebPublishService {
     store: GamePublicationStore;
     storage: MotionShareStorage;
     source(auth: AuthContext, id: string): Promise<MotionShareSource>;
+    cloudTracking?: CloudTrackingHandle;
   };
 
   constructor(options: MotionWebPublishService['deps'] & { origin: string }) {
@@ -118,6 +128,35 @@ export class MotionWebPublishService {
       };
     });
     const publication = publicationRecord(row, 'motion', this.origin, id);
+    if ((mode === 'publish' && !updated) || mode === 'new_link') {
+      const caller: V2Caller =
+        auth.authMethod === 'pilot_turn'
+          ? 'own_agent'
+          : auth.entry === 'mcp' || auth.authMethod === 'oauth_bearer'
+            ? 'external_client'
+            : 'user';
+      const clientApp = caller === 'external_client' ? normalizeClientApp(auth.clientId).clientApp : undefined;
+      this.deps.cloudTracking?.trackShareCreated(
+        {
+          accountId: auth.appUserId ?? auth.userId,
+          workspaceId: auth.externalWorkspaceId ?? null,
+          workspaceType: auth.workspaceType ?? 'personal',
+          email: auth.email ?? null,
+          studio: 'motion',
+          workType: 'motion',
+          surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+          traceId: row.id,
+        },
+        {
+          share_id: row.slug,
+          work_id: id,
+          share_target: 'cloud_link',
+          is_regenerated: mode === 'new_link',
+          caller,
+          ...(clientApp ? { client_app: clientApp } : {}),
+        },
+      );
+    }
     return { publication, deployment: publication, url: publication.url, updated };
   }
 
@@ -125,5 +164,11 @@ export class MotionWebPublishService {
     const row = isUuid(slug) ? await this.deps.store.bySlug(slug) : null;
     if (row?.targetKind !== 'motion' || row.status !== 'published') throw missing();
     return this.deps.storage.read(row.frozenRevision, name);
+  }
+
+  async getShareTrackingMeta(slug: string): Promise<{ workId: string; ownerId: string } | null> {
+    const row = isUuid(slug) ? await this.deps.store.bySlug(slug) : null;
+    if (row?.targetKind !== 'motion' || row.status !== 'published') return null;
+    return { workId: publicMotionWorkId(row.gameId), ownerId: row.ownerId };
   }
 }

@@ -1,5 +1,6 @@
 import { CLOUD_API_PREFIX } from './api-paths.ts';
 import type { AudioKind } from './audio-kind.ts';
+import type { CatalogDimension } from './model-catalog.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary } from './external-mcp-origin.ts';
@@ -414,7 +415,7 @@ export type SuperAgentArtifact = {
   kind: SuperAgentArtifactKind;
   title: string;
   catalogQuery?: string;
-  catalogDimension?: '2d' | '3d';
+  catalogDimension?: CatalogDimension;
   subtitle?: string;
   playableAd?: boolean;
   projectId?: string;
@@ -644,6 +645,8 @@ export type SuperAgentMessage = {
   hiddenInstructions?: string;
   /** User turns only: the creation mode the turn was sent with (e.g. coding), so a retry runs the same path. */
   mode?: SuperAgentModeId;
+  /** User turns only: canonical Tracking v2 turn_id when it differs from message.id (e.g. Pilot turns). */
+  trackingTurnId?: string;
   toolEvent?: SuperAgentToolEvent;
   artifactIds?: string[];
 };
@@ -793,6 +796,8 @@ export type SuperAgentPilotInput = {
   requestId: string;
   sessionId: string;
   startedAt: number;
+  /** When the gateway confirmed Pilot holds the input, after sending or reconciling the send. */
+  acceptedAt?: number;
   /** The turn's owner asked to stop it. Pilot is asked to cancel the input until its final state is known. */
   stopRequested?: boolean;
   /** How many of this input's replies have settled; after a restart the next reply's message is numbered from it. */
@@ -1036,7 +1041,8 @@ export function artifactCanonicalAddress(artifact: SuperAgentArtifact): string {
     case 'workspace-file':
       return `file://${artifact.filePath ?? artifact.title}`;
     case 'model-catalog':
-      return `catalog://${artifact.catalogDimension === '2d' ? 'sprites' : 'models'}${artifact.catalogQuery ? `?q=${encodeURIComponent(artifact.catalogQuery)}` : ''}`;
+      const catalogHost = artifact.catalogDimension === '2d' ? 'sprites' : artifact.catalogDimension === 'texture' ? 'textures' : artifact.catalogDimension === 'audio' ? 'audio' : 'models';
+      return `catalog://${catalogHost}${artifact.catalogQuery ? `?q=${encodeURIComponent(artifact.catalogQuery)}` : ''}`;
     case 'web':
       return artifact.url || 'about:blank';
   }

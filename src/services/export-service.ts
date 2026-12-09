@@ -8,6 +8,9 @@ import {
   projectPath,
   validateStableRequestId,
 } from '../../shared/project-validation.ts';
+import { normalizeClientApp, normalizeWorkspaceType, sanitizeV2EntityId } from '../../tracking/v2/contract.ts';
+import { trackingWorks } from '../db/schema/tracking-v2.ts';
+import type { V2Caller, V2ClientApp, V2ExportFormat } from '../../tracking/v2/enums.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import { CloudError, revisionConflict } from '../contracts/errors.ts';
@@ -281,12 +284,32 @@ export class ExportService {
       )
       .digest('hex');
 
+    let preloadedHasManualEdit = false;
+    if (this.cloudTracking) {
+      try {
+        const rows = await this.db
+          .select({ hasManualEdit: trackingWorks.hasManualEdit })
+          .from(trackingWorks)
+          .where(eq(trackingWorks.workId, projectId))
+          .limit(1);
+        preloadedHasManualEdit = Boolean(rows[0]?.hasManualEdit);
+      } catch {
+        // Optional telemetry dimension lookup must never block export submission or abort the DB transaction.
+      }
+    }
+
     let txOutcome: {
       replayed: boolean;
       row: typeof jobs.$inferSelect;
       snapshotVersionId: string;
       includedStudioManifests: string[];
       outputName: string;
+      attemptNo?: number;
+      hasManualEdit?: boolean;
+      chatId?: string;
+      caller?: V2Caller;
+      clientApp?: V2ClientApp;
+      traceId?: string;
     };
 
     try {
@@ -336,7 +359,7 @@ export class ExportService {
                 ? existing.inputPayload.outputName
                 : sanitizeExportFilename(opts.outputName, project.title, format);
             return {
-              replayed: true,
+              replayed: true as const,
               row: existing,
               snapshotVersionId: existing.versionId ?? project.currentVersionId ?? '',
               includedStudioManifests: [],
@@ -437,6 +460,21 @@ export class ExportService {
         const deadlineAt = new Date(now.getTime() + EXPORT_DEADLINE_MS);
         const actorUserId = ctx.appUserId ?? ctx.userId;
         const exportRoute: 'mcp' | 'studio' = opts.exportRoute ?? (ctx.entry === 'mcp' ? 'mcp' : 'studio');
+        const caller: V2Caller =
+          ctx.authMethod === 'pilot_turn'
+            ? 'own_agent'
+            : ctx.entry === 'mcp' || ctx.authMethod === 'oauth_bearer'
+              ? 'external_client'
+              : 'user';
+        const clientApp = caller === 'external_client' ? normalizeClientApp(ctx.clientId).clientApp : undefined;
+        const priorAttempts = await tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(and(eq(jobs.workspaceId, ctx.workspaceId), eq(jobs.projectId, projectId), eq(jobs.kind, 'export_render')));
+        const attemptNo = priorAttempts.length + 1;
+        const hasManualEdit =
+          preloadedHasManualEdit || includedStudioManifests.includes('.hyperframes/studio-manual-edits.json');
+        const traceId = requestId ?? jobId;
 
         const inserted = await tx
           .insert(jobs)
@@ -461,6 +499,17 @@ export class ExportService {
                 format,
                 phase1: opts.phase1 ?? true,
                 userId: actorUserId,
+                accountId: actorUserId,
+                ...(ctx.externalWorkspaceId ? { externalWorkspaceId: ctx.externalWorkspaceId } : {}),
+                workspaceType: ctx.workspaceType ?? 'personal',
+                attemptNo,
+                hasManualEdit,
+                ...(project.sessionId ? { chatId: project.sessionId } : {}),
+                caller,
+                ...(clientApp ? { clientApp } : {}),
+                studio: 'motion',
+                workType: 'motion',
+                traceId,
                 exportRoute,
                 ...(opts.settings ? { settings: opts.settings } : {}),
                 ...(validatedExpected ? { expected: validatedExpected } : {}),
@@ -474,11 +523,17 @@ export class ExportService {
           .returning();
 
         return {
-          replayed: false,
+          replayed: false as const,
           row: inserted[0],
           snapshotVersionId,
           includedStudioManifests,
           outputName,
+          attemptNo,
+          hasManualEdit,
+          chatId: project.sessionId ?? undefined,
+          caller,
+          clientApp,
+          traceId,
         };
       });
     } catch (error) {
@@ -541,6 +596,14 @@ export class ExportService {
             format,
             phase1: opts.phase1 ?? true,
             userId: actorUserId,
+            ...(ctx.externalWorkspaceId ? { externalWorkspaceId: ctx.externalWorkspaceId } : {}),
+            workspaceType: ctx.workspaceType ?? 'personal',
+            attemptNo: txOutcome.attemptNo,
+            hasManualEdit: txOutcome.hasManualEdit,
+            ...(txOutcome.chatId ? { chatId: txOutcome.chatId } : {}),
+            caller: txOutcome.caller,
+            ...(txOutcome.clientApp ? { clientApp: txOutcome.clientApp } : {}),
+            traceId: txOutcome.traceId,
             ...(opts.workId ? { workId: opts.workId } : {}),
             exportRoute,
             ...(opts.settings ? { settings: opts.settings } : {}),
@@ -564,19 +627,36 @@ export class ExportService {
             }),
           )
           .where(and(eq(jobs.id, txOutcome.row.id), eq(jobs.workspaceId, ctx.workspaceId)));
+        const v2Format: V2ExportFormat = format === 'webm' || format === 'gif' ? format : 'mp4';
+        this.cloudTracking?.trackExportFinished(
+          {
+            accountId: actorUserId,
+            workspaceId: ctx.externalWorkspaceId ?? null,
+            workspaceType: ctx.workspaceType ?? 'personal',
+            email: ctx.email ?? null,
+            studio: 'motion',
+            workType: 'motion',
+            surface: txOutcome.caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+            traceId: txOutcome.traceId,
+          },
+          {
+            export_id: txOutcome.row.id,
+            attempt_no: txOutcome.attemptNo ?? 1,
+            work_id: projectId,
+            format: v2Format,
+            has_manual_edit: Boolean(txOutcome.hasManualEdit),
+            ...(txOutcome.chatId ? { chat_id: txOutcome.chatId } : {}),
+            caller: txOutcome.caller ?? 'user',
+            ...(txOutcome.clientApp ? { client_app: txOutcome.clientApp } : {}),
+            outcome: 'failure',
+            failure_stage: 'validation',
+            failure_code: 'internal_error',
+            failure_category: 'infra',
+            duration_ms: 0,
+          },
+        );
         throw error;
       }
-
-      this.cloudTracking?.trackTaskAccepted({
-        taskId: txOutcome.row.id,
-        taskType: 'export',
-        projectId,
-        acceptedAt: txOutcome.row.createdAt,
-        deadlineAt: txOutcome.row.deadlineAt ?? new Date(txOutcome.row.createdAt.getTime() + EXPORT_DEADLINE_MS),
-        operationId: requestId,
-        userId: actorUserId,
-        entrypoint: exportRoute === 'mcp' ? 'mcp' : 'worker',
-      });
 
       const progressEvent: JobProgressEvent = {
         jobId: txOutcome.row.id,
@@ -749,6 +829,66 @@ export class ExportService {
         .getJob(jobId)
         .then((queuedJob) => queuedJob?.remove())
         .catch(() => {});
+
+      const payload =
+        outcome.row.inputPayload && typeof outcome.row.inputPayload === 'object' && !Array.isArray(outcome.row.inputPayload)
+          ? (outcome.row.inputPayload as Record<string, unknown>)
+          : {};
+      const workId = outcome.row.projectId ?? sanitizeV2EntityId(typeof payload.workId === 'string' ? payload.workId : undefined);
+      if (workId) {
+        const rawFormat = typeof payload.format === 'string' ? payload.format : 'mp4';
+        const v2Format: V2ExportFormat = rawFormat === 'webm' || rawFormat === 'gif' ? rawFormat : 'mp4';
+        const rawCaller = payload.caller;
+        const caller: V2Caller =
+          rawCaller === 'user' || rawCaller === 'own_agent' || rawCaller === 'external_client'
+            ? rawCaller
+            : 'user';
+        const clientApp =
+          caller === 'external_client' && typeof payload.clientApp === 'string'
+            ? normalizeClientApp(payload.clientApp).clientApp
+            : undefined;
+        const attemptNo =
+          typeof payload.attemptNo === 'number' && Number.isInteger(payload.attemptNo) && payload.attemptNo >= 1
+            ? payload.attemptNo
+            : 1;
+        const chatId = sanitizeV2EntityId(typeof payload.chatId === 'string' ? payload.chatId : undefined);
+        const durationMs = Math.max(0, Math.round(Date.now() - outcome.row.createdAt.getTime()));
+        this.cloudTracking?.trackExportFinished(
+          {
+            accountId:
+              (typeof payload.accountId === 'string' && payload.accountId.trim()) ||
+              ctx.appUserId ||
+              ctx.userId,
+            workspaceId:
+              (typeof payload.externalWorkspaceId === 'string' && payload.externalWorkspaceId.trim()) ||
+              ctx.externalWorkspaceId ||
+              null,
+            workspaceType: normalizeWorkspaceType(
+              typeof payload.workspaceType === 'string' ? payload.workspaceType : ctx.workspaceType,
+            ),
+            email: ctx.email ?? null,
+            studio: 'motion',
+            workType: 'motion',
+            surface: caller === 'external_client' ? 'external_mcp' : 'cloud_web',
+            traceId:
+              (typeof payload.traceId === 'string' && payload.traceId.trim()) ||
+              outcome.row.requestId ||
+              outcome.row.id,
+          },
+          {
+            export_id: outcome.row.id,
+            attempt_no: attemptNo,
+            work_id: workId,
+            format: v2Format,
+            has_manual_edit: Boolean(payload.hasManualEdit),
+            ...(chatId ? { chat_id: chatId } : {}),
+            caller,
+            ...(clientApp ? { client_app: clientApp } : {}),
+            outcome: 'cancelled',
+            duration_ms: durationMs,
+          },
+        );
+      }
     }
 
     if (outcome.shouldPublishCancel) {

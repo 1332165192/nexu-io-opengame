@@ -3,9 +3,11 @@ import { isDesktopApp } from '../utils/platformHost';
 import { useId, useState, type MouseEvent } from 'react';
 import { useI18n } from '../i18n/I18n';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingHref, newCampaignEntryId, pricingLinkTargetProps, productCampaignSource, useBlackFridayActive } from './campaignAttribution';
-import { useCheckoutReturnRefresh } from './entitlementAttribution';
+import { readActiveTemplateAttribution, templateTrackingIds, useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { useAccountSummary } from './AccountSettings';
 import styles from './PricingEntry.module.css';
@@ -40,12 +42,24 @@ export function PricingEntry({
     const clickedEntryId = entryId;
     (onCheckout ?? markCheckoutReturn)(clickedEntryId);
     const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
+    trackV2ElementClicked({
+      page: mapCreativePageToV2Page(trackingPage),
+      area: layout === 'sidebar' ? 'sidebar' : 'header',
+      element: 'pricing_entry',
+      nav_target: 'pricing',
+      hook_id: 'pricing_cta',
+      entry_id: clickedEntryId,
+      ...templateTrackingIds(),
+    });
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, handoff, binding);
+    event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, handoff, {
+      ...binding,
+      persistAuthContext: true,
+    });
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
         destination, interaction_method: interactionMethod });
     if (cloudWeb) report('landing_pricing');
-    else routeUpgradeClick(event, productCampaignSource('header_pricing'), clickedEntryId, { context: { studioId: 'header', modality: 'all' }, report });
+    else routeUpgradeClick(event, productCampaignSource('header_pricing'), clickedEntryId, { context: { studioId: 'header', modality: 'all', ...readActiveTemplateAttribution() }, report });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   }
 

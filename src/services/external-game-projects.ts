@@ -1,7 +1,9 @@
 import { listShelfFilesAt, verifyShelfRevision, type ShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { requestDigest } from '../../gateway/request-uuid.ts';
 import { cloudDataKey, isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import type { CloudTrackingBridgeActor } from '../../shared/cloud-tracking-bridge.ts';
 import type { ExternalGameToolName } from '../../shared/external-game-mcp.ts';
+import { normalizeClientApp } from '../../tracking/v2/contract.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { canReadGameDraft, type GameProjectReadPort, type GameProjectRecord } from './game-ports.ts';
@@ -9,8 +11,20 @@ import { normalizeGameId } from './game-play-service.ts';
 import type { GameWebPublishService } from './game-web-publish.ts';
 
 type Args = Record<string, unknown>;
-export type ExternalGameProjectTool = (auth: AuthContext, name: ExternalGameToolName, args: Args, expectedPublication?: string) => Promise<Args>;
-export type CreateOwnedGame = (owner: CloudDataOwner, title: string, requestId: string) => Promise<{ projectId: string; versionId: string }>;
+export type ExternalGameToolMeta = { readonly clientName?: string; readonly traceId?: string };
+export type ExternalGameProjectTool = (
+  auth: AuthContext,
+  name: ExternalGameToolName,
+  args: Args,
+  expectedPublication?: string,
+  meta?: ExternalGameToolMeta,
+) => Promise<Args>;
+export type CreateOwnedGame = (
+  owner: CloudDataOwner,
+  title: string,
+  requestId: string,
+  trackingActor?: CloudTrackingBridgeActor,
+) => Promise<{ projectId: string; versionId: string }>;
 
 type Options = {
   projects: GameProjectReadPort;
@@ -158,14 +172,23 @@ function externalFailure(error: unknown, name: ExternalGameToolName): never {
 
 export function createExternalGameTool(options: Options): ExternalGameProjectTool {
   const { shelf, projects } = options;
-  return async (auth, name, args, expectedPublication) => {
+  return async (auth, name, args, expectedPublication, meta) => {
     requireExternalGameAccess(auth, name, args);
     if (args.studio !== 'game') throw new CloudError('INVALID_ARGUMENT', 'Select the game studio.');
     try {
       if (name === 'opendesign_project_write' && args.action === 'create') {
         const title = typeof args.title === 'string' && args.title.trim();
         if (!title || title.length > 200) throw new CloudError('INVALID_ARGUMENT', 'Supply a game title of 1–200 characters.');
-        const created = await options.createOwnedGame(auth, title, requestKey(args.requestId, cloudDataKey(auth)));
+        const trackingActor: CloudTrackingBridgeActor = {
+          accountId: auth.appUserId ?? auth.userId,
+          externalWorkspaceId: auth.externalWorkspaceId ?? null,
+          workspaceType: auth.workspaceType ?? 'personal',
+          email: auth.email ?? null,
+          traceId: meta?.traceId ?? null,
+          caller: 'external_client',
+          clientApp: normalizeClientApp(meta?.clientName ?? auth.clientId).clientApp,
+        };
+        const created = await options.createOwnedGame(auth, title, requestKey(args.requestId, cloudDataKey(auth)), trackingActor);
         return { studio: 'game', ...created, title, studioUrl: studioUrl(options.appOrigin, created.projectId) };
       }
       if (name === 'opendesign_project_read' && args.action === 'list') {
@@ -194,7 +217,16 @@ export function createExternalGameTool(options: Options): ExternalGameProjectToo
             applied: true, details: { projectId, versionId: saved.revision }, cause,
           });
         }
-        return { studio: 'game', projectId, versionId: saved.revision, files: puts.map(file => file.path), studioUrl: studioUrl(options.appOrigin, projectId) };
+        const refreshed = await projects.getProject(auth, projectId).catch(() => null);
+        const status = refreshed?.status ?? project.status;
+        return {
+          studio: 'game',
+          projectId,
+          versionId: saved.revision,
+          ...(status ? { status } : {}),
+          files: puts.map(file => file.path),
+          studioUrl: studioUrl(options.appOrigin, projectId),
+        };
       }
       if (name === 'opendesign_file_read' && args.action === 'list') {
         const { revision, files } = await listShelfFilesAt(shelf, location.projectId, undefined, args.versionId === undefined ? undefined : version(args.versionId));

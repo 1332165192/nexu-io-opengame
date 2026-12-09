@@ -87,6 +87,23 @@ export function createDisklessStudioApp(deps: DisklessStudioDeps): Hono<{ Variab
 
   app.onError((err, c) => handleStudioError(c, err));
 
+  // Track browser-initiated manual Studio edits on Motion projects so `work_usable_reached`
+  // and `export_finished` accurately report `has_manual_edit` (v2 spec).
+  const MANUAL_EDIT_ROUTE_RE = /^\/api\/projects\/([0-9a-f-]{36})\/(?:files(?:\/|$)|file-mutations(?:\/|$)|gsap(?:\/|$))/i;
+  app.use('*', async (c, next) => {
+    await next();
+    if (!enrichedDeps.workUsableMilestones) return;
+    const method = c.req.method.toUpperCase();
+    if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') return;
+    if (c.res.status < 200 || c.res.status >= 300) return;
+    const auth = c.get('auth');
+    if (auth && auth.entry !== 'web') return;
+    const match = MANUAL_EDIT_ROUTE_RE.exec(c.req.path);
+    if (match?.[1]) {
+      void enrichedDeps.workUsableMilestones.markManualEdit(match[1]).catch(() => {});
+    }
+  });
+
   app.route('/', createStudioProjectsRoutes(enrichedDeps));
   app.route('/', createStudioFilesRoutes(enrichedDeps));
   app.route('/', createStudioFileMutationsRoutes(enrichedDeps));

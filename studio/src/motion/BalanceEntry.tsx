@@ -4,16 +4,14 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import type { CreativePage } from './exploreTracking';
 import type { AccountSummary } from '../../../shared/provider-directory';
+import { templateTrackingIds } from './entitlementAttribution';
 import { trackMotion } from './tracking';
+import { trackV2ElementClicked } from './trackingV2';
+import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import styles from './BalanceEntry.module.css';
+import { formatBalance } from './balanceFormat';
 
-const amount = (value: string) => { const number = Number(value); return value.trim() !== '' && Number.isFinite(number) ? number : null; };
-
-/** Shows an OpenDesign balance string as dollars with two decimals; anything that is not a number is shown as given. */
-export function formatBalance(balance: string) {
-  const value = amount(balance);
-  return value === null ? `$${balance}` : `$${value.toFixed(2)}`;
-}
+export { formatBalance };
 
 /** The plan's display name: `free` becomes the Free plan; other tiers are capitalised, as the account service names them. */
 export function planLabel(plan: string, t: (message: string, values?: Record<string, string | number>) => string) {
@@ -59,7 +57,16 @@ export function BalanceMenuItem({ balance, quota, trackingPage, openUsage }: { b
   const percent = share === null ? null : `${Math.round(share * 100)}%`;
   const label = percent ? t('Plan quota') : t('Available balance'), left = percent ?? wallet!;
   function open(event: MouseEvent) {
-    if (trackingPage) void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_balance', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+    if (trackingPage) {
+      void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_balance', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+      trackV2ElementClicked({
+        page: mapCreativePageToV2Page(trackingPage),
+        area: 'header',
+        element: 'manage_subscription',
+        nav_target: 'account',
+        ...templateTrackingIds(),
+      });
+    }
     openUsage();
   }
   return <MenuItem className={styles.item} onClick={open} aria-label={`${label} · ${t('Remaining')} ${left}${percent && wallet ? ` · ${t('Available balance')} ${wallet}` : ''}`}>

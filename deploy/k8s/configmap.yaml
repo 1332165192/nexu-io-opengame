@@ -15,6 +15,7 @@ data:
   PREVIEW_TOKEN_TTL_SEC: "900"
   PORT: "4173"
   BIND_HOST: "0.0.0.0"
+  WORKER_METRICS_PORT: "9090"
   LOG_LEVEL: "info"
 
   # An empty URL uses the hosted Community feed. Set to "off" for the bundled Community snapshot.
@@ -89,6 +90,15 @@ data:
 
   # Cloud web & worker analytics (PostHog + optional Tracert; empty = disabled)
   APP_TRACKING_ENABLED: "0"
+  # Required when tracking is enabled: "production" | "test" | "development" (empty stays fail-closed).
+  APP_TRACKING_ENV: ""
+  APP_TRACKING_PROD_HOSTS: ""
+  APP_TRACKING_COLD_ARCHIVE_ENABLED: "false"
+  APP_TRACKING_TEST_RUN_ID: ""
+  APP_TRACKING_INTERNAL_ACCOUNTS: ""
+  APP_TRACKING_INTERNAL_DEVICES: ""
+  APP_TRACKING_INTERNAL_EMAIL_DOMAINS: ""
+  APP_COMMIT: ""
   APP_CLOUD_TRACKING_FULL: ""
   APP_POSTHOG_TOKEN: ""
   APP_POSTHOG_HOST: "https://us.i.posthog.com"

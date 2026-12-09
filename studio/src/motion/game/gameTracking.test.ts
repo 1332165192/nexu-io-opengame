@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../../shared/game-contract';
+import { buildBrowserTrackingRuntimeConfig } from '../../../../shared/tracking-runtime-config';
 import { validProperties } from '../../../../tracking/core.ts';
 import { studioEvents } from '../../../../tracking/events.ts';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../trackingV2';
 
 const sent: { event: string; properties: Record<string, unknown> }[] = [];
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async (event: string, properties: Record<string, unknown>) => { sent.push({ event, properties }); return 'queued'; }) }));
@@ -150,5 +152,162 @@ it('reports the earnings news exposure and source clicks without names, amounts 
     expect.objectContaining({ area: 'game_news', element: 'open_news_source', news_item_id: 'flappy-bird-dong-nguyen-2014', news_source_type: 'reported', news_sample: false, position: 0 }),
     expect.objectContaining({ news_item_id: 'sample-flappy-pixel-bird', news_source_type: 'sample', news_sample: true, position: 1 }),
   ]);
+  expectAdmitted();
+});
+
+describe('Game Studio tracking v2', () => {
+  const events: { event_name: string; properties: Record<string, unknown>; studio: string; work_type: string }[] = [];
+  const context = { studio: 'game', work_type: 'game' };
+  const properties = (eventName: string) => events.filter(event => event.event_name === eventName).map(event => event.properties);
+
+  beforeEach(() => {
+    events.length = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      events.push(...JSON.parse(String(init?.body)).events);
+      return Response.json({ ok: true });
+    }));
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', posthogEnabled: true, allowlistEnabled: true, env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+    }));
+  });
+
+  afterEach(() => {
+    resetTrackingV2ForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it('counts one detail and handoff exposure and one settled result per clipboard attempt', async () => {
+    const game = card();
+    tracking.reportGameDetailShown(game);
+    tracking.reportGameDetailShown(game);
+    tracking.reportGameDetailShown(card({ id: 'https://example.com/game' }));
+    tracking.reportGameHandoffShown(game);
+    for (const outcome of ['success', 'failure', 'failure'] as const) {
+      tracking.reportGameInstructionCopyAttempt(game);
+      tracking.reportGameAction('copy_instruction', outcome, game);
+    }
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    expect(properties('element_viewed')).toEqual([
+      { page: 'studio', area: 'template_detail', element: 'detail', work_id: game.id },
+      { page: 'studio', area: 'template_detail', element: 'detail' },
+      { page: 'studio', area: 'game_handoff', element: 'handoff', work_id: game.id },
+    ]);
+    expect(properties('element_clicked')).toEqual(['clipboard_written', 'manual_fallback_shown', 'manual_fallback_shown'].map(option_value => ({
+      page: 'studio', area: 'game_handoff', element: 'copy_instruction', work_id: game.id, option_value,
+    })));
+    expect(of('ui_click')).toHaveLength(0);
+    for (const event of events) expect(event).toMatchObject(context);
+  });
+
+  it('reports every remix action and gameplay milestone without client AI results', async () => {
+    const game = card();
+    const elements = [
+      'skin_option', 'param_slider', 'reset_params', 'make_mine', 'compare_toggle', 'swap_hero', 'agent_suggestion', 'share_copy', 'remix_again',
+      'play_new_version', 'hero_option', 'hero_ai_open', 'hero_ai_generate', 'hero_ai_keep_current', 'theme_ai_open', 'theme_ai_generate', 'theme_ai_keep_current',
+    ] as const;
+    tracking.reportGameRemixShown(game);
+    for (const [index, element] of elements.entries()) tracking.reportGameRemixClick(element, game, 'Catalog--Option.1', index + 1);
+    tracking.reportGameRemixClick('skin_option', game, 'https://example.com/private');
+    tracking.reportGameRemixResult('remix_ready', game, 140);
+    tracking.reportGameRemixResult('level_clear', game);
+    tracking.reportGameRemixResult('hero_ai_generate', game, 734);
+    tracking.reportGameRemixResult('theme_ai_generate', game, 527);
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    expect(properties('element_viewed')).toEqual(['remix_panel', 'remix_ready', 'level_clear'].map(element => ({
+      page: 'studio', area: 'game_remix', element, work_id: game.id,
+    })));
+    expect(properties('element_clicked')).toEqual([
+      ...elements.map((element, index) => ({
+        page: 'studio', area: 'game_remix', element, work_id: game.id, option_value: 'catalog_option_1', position: index + 1,
+      })),
+      { page: 'studio', area: 'game_remix', element: 'skin_option', work_id: game.id },
+    ]);
+    expect(events.every(event => event.event_name === 'element_viewed' || event.event_name === 'element_clicked')).toBe(true);
+  });
+
+  it('deduplicates board exposures independently and records board, region and rank on interactions', async () => {
+    const game = card();
+    const hot = { id: 'hot', data: 'live' } as const;
+    const social = { id: 'social', data: 'live' } as const;
+    tracking.reportLeaderboardTabShown();
+    tracking.reportLeaderboardShown(hot);
+    tracking.reportLeaderboardShown(hot);
+    tracking.reportLeaderboardShown(social);
+    tracking.reportTrendBoardShown();
+    tracking.reportGameNewsShown(game, 2, false);
+    tracking.reportLeaderboardClick(hot, 3, game);
+    tracking.reportLeaderboardRemix(social, 4, game);
+    tracking.reportLeaderboardClick({ id: 'trend_board', data: 'live' }, 2, game);
+    tracking.reportLeaderboardRemix({ id: 'trend_board', data: 'live' }, 6, game);
+    tracking.reportLeaderboardChipClick(social, 2);
+    tracking.reportLeaderboardRegionChange('North-America');
+    tracking.reportLeaderboardOpportunityClick('Stone-Gacha', 1);
+    tracking.reportTrendBoardCreateClick('Brick.Breaker', 5);
+    tracking.reportGameNewsSourceClick(game, { id: 'named-person', sourceType: 'reported' }, 0);
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    expect(properties('element_viewed').map(({ area, element }) => [area, element])).toEqual([
+      ['game_leaderboard', 'leaderboard_tab'], ['game_leaderboard', 'leaderboard'], ['game_leaderboard', 'leaderboard'],
+      ['trend_board', 'trend_board'], ['game_news', 'game_news'],
+    ]);
+    expect(properties('element_clicked')).toMatchObject([
+      { area: 'game_leaderboard', element: 'open', option_value: 'hot', position: 3, work_id: game.id },
+      { area: 'game_leaderboard', element: 'remix', option_value: 'social', position: 4, work_id: game.id },
+      { area: 'trend_board', element: 'open', option_value: 'trend_board', position: 2, work_id: game.id },
+      { area: 'trend_board', element: 'remix', option_value: 'trend_board', position: 6, work_id: game.id },
+      { area: 'game_leaderboard', element: 'filter', option_value: 'social', position: 2 },
+      { area: 'game_leaderboard', element: 'filter', option_value: 'north_america' },
+      { area: 'game_leaderboard', element: 'create', option_value: 'stone_gacha', position: 1 },
+      { area: 'trend_board', element: 'create', option_value: 'brick_breaker', position: 5 },
+      { area: 'game_news', element: 'open_news_source', option_value: 'reported', position: 1, work_id: game.id },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('named-person');
+  });
+
+  it('distinguishes open and play and preserves the surface and safe catalog option', async () => {
+    const game = card();
+    const clicks = [
+      ['game_market', 'open_game', 'game_gallery', 'open'],
+      ['game_market', 'play_game', 'game_gallery', 'play'],
+      ['game_market', 'surprise_me', 'game_gallery', 'surprise_me'],
+      ['game_market', 'category_select', 'game_gallery', 'filter'],
+      ['game_handoff', 'continue_in_agent', 'game_handoff', 'continue_in_agent'],
+      ['game_handoff', 'open_in_codex', 'game_handoff', 'open_in_codex'],
+      ['game_detail', 'edit_in_agent', 'game_detail', 'edit_in_agent'],
+      ['game_detail', 'copy_game_link', 'game_detail', 'copy_link'],
+      ['game_share_guide', 'share_from_guide', 'game_share_guide', 'share_from_guide'],
+      ['game_share_guide', 'dismiss_share_guide', 'game_share_guide', 'dismiss_share_guide'],
+      ['game_build_wait', 'play_while_waiting', 'game_build_wait', 'play_while_waiting'],
+      ['game_build_wait', 'enable_notifications', 'game_build_wait', 'enable_notifications'],
+      ['game_build_wait', 'back_to_build', 'game_build_wait', 'back_to_build'],
+      ['game_build_wait', 'play_built_game', 'game_build_wait', 'play_built_game'],
+      ['game_build_wait', 'dismiss_build_notice', 'game_build_wait', 'dismiss_build_notice'],
+    ] as const;
+    for (const [area, element] of clicks) tracking.reportGameClick(area, element, game, { filter_value: 'Top-Earning', position: 2 });
+    tracking.reportGameClick('game_market', 'open_game', game, { filter_value: 'person@example.com', collection_id: 'Top.Games' });
+    tracking.reportGameClick('game_market', 'open_game', game, { hub_id: 'Game--Hub' });
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    expect(properties('element_clicked')).toEqual([
+      ...clicks.map(([, , area, element]) => ({ page: 'studio', area, element, option_value: 'top_earning', position: 2, work_id: game.id })),
+      { page: 'studio', area: 'game_gallery', element: 'open', option_value: 'top_games', work_id: game.id },
+      { page: 'studio', area: 'game_gallery', element: 'open', option_value: 'game_hub', work_id: game.id },
+    ]);
+  });
+});
+
+it('reports same-tab preview auto-refresh and manual refresh actions under game_action_result', () => {
+  const mine = card({ id: '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b', source: 'mine', status: 'ready' });
+  tracking.reportGamePreviewRefresh('preview_auto_refresh', mine);
+  tracking.reportGamePreviewRefresh('preview_manual_refresh', null, mine.id);
+  tracking.reportGamePreviewRefresh('preview_manual_refresh', null, 'invalid/id with spaces');
+  expect(of('game_action_result')).toEqual([
+    expect.objectContaining({ page_name: 'creative_studio', studio_id: 'game', action: 'preview_auto_refresh', outcome: 'success', game_id: mine.id, game_source: 'mine', game_status: 'ready' }),
+    expect.objectContaining({ page_name: 'creative_studio', studio_id: 'game', action: 'preview_manual_refresh', outcome: 'success', game_id: mine.id }),
+    expect.objectContaining({ page_name: 'creative_studio', studio_id: 'game', action: 'preview_manual_refresh', outcome: 'success' }),
+  ]);
+  expect(of('game_action_result')[2]).not.toHaveProperty('game_id');
   expectAdmitted();
 });

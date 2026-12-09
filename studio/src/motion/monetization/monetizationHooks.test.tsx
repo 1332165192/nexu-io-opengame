@@ -17,6 +17,9 @@ import {
 } from './monetizationGateBus';
 import { MonetizationGateModal } from './MonetizationGateModal';
 import { trackMotion } from '../tracking';
+import { clearActiveTemplateAttribution, rememberActiveTemplateAttribution } from '../entitlementAttribution';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../trackingV2';
+import { buildBrowserTrackingRuntimeConfig } from '../../../../shared/tracking-runtime-config.ts';
 
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 vi.mock('../gatewayClient', () => ({
@@ -144,6 +147,38 @@ describe('OpenGame monetization attribution & gate hooks', () => {
       hook_id: 'failure_card_topup',
       entry_id: callerEntryId,
     });
+  });
+
+  it('joins the v2 recharge click and checkout link to the remembered game', async () => {
+    const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input, init?: RequestInit) => {
+      sent.push(...JSON.parse(String(init?.body)).events);
+      return Response.json({ ok: true });
+    }));
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', env: 'test', surface: 'cloud_web', posthogEnabled: true, allowlistEnabled: true,
+      appVersion: '2.0.0', appCommit: '1234567', testRunId: '55555555-5555-4555-8555-555555555555',
+    }));
+    const entryId = crypto.randomUUID();
+    try {
+      rememberActiveTemplateAttribution({ gameId: 'gallery-game' });
+      await act(async () => root.render(<I18nProvider initialLocale="en"><MonetizationGateModal /></I18nProvider>));
+      await act(async () => openBalanceGate({ reason: 'insufficient_balance', entryId }));
+      const link = document.querySelector<HTMLAnchorElement>('[data-testid="monetization-gate-cta"]')!;
+      const checkout = new URL(link.href).searchParams;
+      expect(checkout.get('entry_id')).toBe(entryId);
+      expect(checkout.get('game_id')).toBe('gallery-game');
+      await act(async () => link.click());
+      await flushTrackingV2();
+      expect(sent.map(({ event_name, properties }) => ({ event_name, ...properties }))).toMatchObject([
+        { event_name: 'element_viewed', element: 'gate', work_id: 'gallery-game', entry_id: entryId, hook_id: checkout.get('hook_id') },
+        { event_name: 'element_clicked', element: 'recharge', work_id: 'gallery-game', entry_id: entryId, hook_id: checkout.get('hook_id') },
+      ]);
+    } finally {
+      clearActiveTemplateAttribution();
+      resetTrackingV2ForTests();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('renders BalanceGateDialog, tracks impression & CTA click, and deduplicates focus+visibilitychange refresh', async () => {

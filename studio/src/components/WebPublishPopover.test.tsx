@@ -15,11 +15,14 @@ vi.mock('../motion/reporting', async importOriginal => {
   };
 });
 
+import { normalizeHookId } from '../../../tracking/v2/contract.ts';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config.ts';
 import { I18nProvider } from '../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { bundledGames, gameApi } from '../motion/game/gameCatalog';
 import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
 import { publishAccountAttribution } from '../motion/pageTracking';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../motion/trackingV2';
 import { buildShareOnXUrl, WebPublishPopover } from './WebPublishPopover';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -218,7 +221,7 @@ it('signs in with OpenDesign in-place and automatically deploys and copies the l
 
   expect(fetchCalls).toContain('POST /motion-api/settings/account/login');
   expect(fetchCalls).toContain('POST /motion-api/web-publish/game/g1');
-  expect(writeText).toHaveBeenCalledWith(shareUrl);
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining(shareUrl));
   expect(popover.textContent).toContain(shareUrl);
   expect(popover.textContent).toContain('Share link copied');
   expect(notifications).toContain('Deployed and copied share link');
@@ -567,7 +570,7 @@ it('publishes, copies, updates, closes and reopens a Motion preview with the bro
     await flushUi();
   }
   await click('button', 'Publish preview & copy link');
-  expect(copy).toHaveBeenCalledWith(url);
+  expect(copy).toHaveBeenCalledWith(expect.stringContaining(url));
   expect(document.querySelector('a[aria-label="Open in new window"]')?.getAttribute('href')).toBe(url);
   freshness = 'outdated';
   await click('button[aria-label="Refresh status"]');
@@ -764,7 +767,7 @@ it('does not claim clipboard success when async post-publish copy is rejected, s
   await flushUi();
 
   expect(writeText).toHaveBeenCalledTimes(2);
-  expect(writeText).toHaveBeenNthCalledWith(2, shareUrl);
+  expect(writeText).toHaveBeenNthCalledWith(2, expect.stringContaining(shareUrl));
   expect(copyBtn.textContent).toContain('Share link copied');
   expect(confirmBanner.getAttribute('data-state')).toBe('copied');
   expect(notifications.map(n => n.message)).toContain('Share link copied');
@@ -1258,4 +1261,223 @@ it('normalizes web_publish_result account attribution consistently and falls bac
 
   const copyReport = reportedEvents.find(e => e.event === 'web_publish_result' && e.properties.action === 'copy_link');
   expect(copyReport?.properties).toMatchObject({ outcome: 'success', copied: true, account_state: 'signed_in', is_guest: false });
+});
+
+it.each([
+  { targetKind: 'game', targetId: 'g-auth-v2', publishHookId: 'game_publish_signin', expectedStudio: 'game', expectedWorkType: 'game' },
+  { targetKind: 'motion', targetId: 'm-auth-v2', publishHookId: 'cloud_share_signin', expectedStudio: 'motion', expectedWorkType: 'motion' },
+] as const)('normalizes publishHookId consistently across v2 element_viewed, element_clicked, and AMR login handoff ($targetKind)', async ({
+  targetKind,
+  targetId,
+  publishHookId,
+  expectedStudio,
+  expectedWorkType,
+}) => {
+  setCachedCloudDisklessMode(true);
+  resetTrackingV2ForTests();
+  const capturedV2: Array<Record<string, unknown>> = [];
+  const assignedUrls: string[] = [];
+
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/motion-api/tracking')) {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { events?: Array<Record<string, unknown>> };
+      capturedV2.push(...(parsed.events ?? []));
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes(`/motion-api/web-publish/${targetKind}/${targetId}`)) {
+      return jsonResponse({ code: 'AUTH_REQUIRED', error: 'Sign in required' }, 401);
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  const originalLocation = window.location;
+  const assignSpy = vi.fn((url: string) => {
+    assignedUrls.push(url);
+  });
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, assign: assignSpy },
+  });
+
+  try {
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <WebPublishPopover targetKind={targetKind} targetId={targetId} title="Hosted Work" autoOpen />
+        </I18nProvider>,
+      );
+    });
+    await flushUi(8);
+
+    const popover = document.body.querySelector('.om-web-publish-popover') as HTMLElement;
+    expect(popover).toBeTruthy();
+    const signInBtn = Array.from(popover.querySelectorAll('button')).find(b =>
+      b.textContent?.includes('Sign in with OpenDesign'),
+    ) as HTMLButtonElement;
+    expect(signInBtn).toBeTruthy();
+
+    await act(async () => {
+      signInBtn.click();
+    });
+    await flushUi();
+    await flushTrackingV2();
+
+    const expectedHookId = normalizeHookId(publishHookId) ?? 'other_hook';
+    const views = capturedV2.filter(e => e.event_name === 'element_viewed');
+    const clicks = capturedV2.filter(e => e.event_name === 'element_clicked');
+    expect(views).toHaveLength(1);
+    expect(clicks).toHaveLength(1);
+    expect(assignedUrls).toHaveLength(1);
+
+    const viewProps = views[0]!.properties as Record<string, unknown>;
+    const clickProps = clicks[0]!.properties as Record<string, unknown>;
+    const handoffUrl = new URL(assignedUrls[0]!, 'https://app.open-design.ai');
+
+    expect(viewProps).toMatchObject({
+      page: 'studio',
+      area: 'publish_popover',
+      element: 'gate',
+      hook_id: expectedHookId,
+      work_id: targetId,
+    });
+    expect(clickProps).toMatchObject({
+      page: 'studio',
+      area: 'publish_popover',
+      element: 'sign_in',
+      hook_id: expectedHookId,
+      entry_id: viewProps.entry_id,
+      work_id: targetId,
+    });
+    expect(handoffUrl.pathname).toBe('/auth/login');
+    expect(handoffUrl.searchParams.get('surface')).toBe('cloud_web');
+    expect(handoffUrl.searchParams.get('hook_id')).toBe(expectedHookId);
+    expect(handoffUrl.searchParams.get('entry_id')).toBe(String(viewProps.entry_id));
+    expect(handoffUrl.searchParams.get('studio')).toBe(expectedStudio);
+    expect(handoffUrl.searchParams.get('work_type')).toBe(expectedWorkType);
+  } finally {
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+    resetTrackingV2ForTests();
+  }
+});
+
+it('pairs v2 element_viewed, element_clicked, and local account login entry_id and strips invalid work_id', async () => {
+  setCachedCloudDisklessMode(false);
+  resetTrackingV2ForTests();
+  const capturedV2: Array<Record<string, unknown>> = [];
+  let loginPayload: Record<string, unknown> | null = null;
+  const malformedTargetId = 'invalid work id with spaces';
+
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    if (url.endsWith('/motion-api/tracking')) {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { events?: Array<Record<string, unknown>> };
+      capturedV2.push(...(parsed.events ?? []));
+      return jsonResponse({ ok: true });
+    }
+    if (url.endsWith('/motion-api/settings/account')) {
+      return jsonResponse({ state: 'signed-out', consoleUrl: 'https://open-design.app' });
+    }
+    if (url.endsWith('/motion-api/settings/account/login') && method === 'POST') {
+      loginPayload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return jsonResponse({ state: 'authorizing', consoleUrl: 'https://open-design.app' });
+    }
+    if (url.includes('/motion-api/web-publish/design/')) {
+      return jsonResponse({
+        targetKind: 'design',
+        targetId: malformedTargetId,
+        projectId: malformedTargetId,
+        title: 'Local Design',
+        accountSignedIn: false,
+        accountState: 'signed-out',
+        freshness: 'unknown',
+        fileCount: 2,
+        totalBytes: 512,
+        publications: [],
+        deployments: [],
+        active: null,
+      });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }));
+
+  try {
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <WebPublishPopover targetKind="design" targetId={malformedTargetId} title="Local Design" autoOpen />
+        </I18nProvider>,
+      );
+    });
+    await flushUi(8);
+
+    const popover = document.body.querySelector('.om-web-publish-popover') as HTMLElement;
+    expect(popover).toBeTruthy();
+    const signInBtn = Array.from(popover.querySelectorAll('button')).find(b =>
+      b.textContent?.includes('Sign in with OpenDesign'),
+    ) as HTMLButtonElement;
+    expect(signInBtn).toBeTruthy();
+
+    await act(async () => {
+      signInBtn.click();
+    });
+    await flushUi();
+    await flushTrackingV2();
+
+    const views = capturedV2.filter(e => e.event_name === 'element_viewed');
+    const clicks = capturedV2.filter(e => e.event_name === 'element_clicked');
+    expect(views).toHaveLength(1);
+    expect(clicks).toHaveLength(1);
+
+    const viewProps = views[0]!.properties as Record<string, unknown>;
+    const clickProps = clicks[0]!.properties as Record<string, unknown>;
+    expect(viewProps).toMatchObject({
+      page: 'studio',
+      area: 'publish_popover',
+      element: 'gate',
+      hook_id: 'other_hook',
+    });
+    expect(viewProps.work_id).toBeUndefined();
+    expect(clickProps).toMatchObject({
+      page: 'studio',
+      area: 'publish_popover',
+      element: 'sign_in',
+      hook_id: 'other_hook',
+      entry_id: viewProps.entry_id,
+    });
+    expect(clickProps.work_id).toBeUndefined();
+    expect(loginPayload).toMatchObject({
+      hookId: 'cloud_share_signin',
+      entryId: viewProps.entry_id,
+    });
+  } finally {
+    resetTrackingV2ForTests();
+  }
 });

@@ -24,12 +24,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
+import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../../../shared/pilot-errors.ts';
 import { SUPER_AGENT_TURN_TIMEOUT_MS, type SuperAgentChat, type SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
 import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
+import {
+  observePilotRequest,
+  trackPilotSseStream,
+  type PilotSseOutcome,
+} from '../../../src/observability/metrics.ts';
 import { buildPilotInput, pilotPublishInstructions, publishTurnAttachment, stripNul, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
@@ -37,6 +43,10 @@ export type { PilotSession, PilotSessions, PilotTurn };
 
 /** A send step that takes longer than this is treated as having an uncertain result. */
 export const PILOT_SEND_DEADLINE_MS = 45_000;
+
+/** An accepted input must leave the Pilot queue within this time. Execution itself has a separate limit. */
+export const PILOT_QUEUE_DEADLINE_MS = 60_000;
+const PILOT_QUEUE_CHECK_MS = 5_000;
 
 /** After Stop, how long Pilot gets to report the input's final state before the turn is ended locally. */
 export const PILOT_STOP_CONFIRM_MS = 10_000;
@@ -125,6 +135,7 @@ export type PilotTurnDeps = {
   appOrigin?: string;
   readPublishRevision?: (shelfProjectId: string) => Promise<string | undefined>;
   sendDeadlineMs?: number;
+  queueDeadlineMs?: number;
   streamSettleMs?: number;
   streamResubscribeMs?: number;
   stopConfirmMs?: number;
@@ -171,13 +182,14 @@ export const PILOT_MESSAGES = {
   turnLost: 'The cloud Agent no longer has this message. Send it again.',
   rateLimited: 'The cloud model is receiving too many requests. Try again in a moment.',
   temporarilyUnavailable: 'The cloud Agent is temporarily unavailable. Try again in a moment.',
+  queueTimeout: 'The cloud Agent did not start this message in time. Try again in a moment.',
   stepLimit: 'The cloud Agent reached its step limit for this message. Send another message to continue.',
   notConfigured: 'The cloud Agent is not configured.',
   unavailable: 'The cloud Agent is unavailable. Try again later.',
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
   modelNotEntitled: 'Your plan does not include the selected cloud model. Choose another model or upgrade your plan.',
   quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
-  authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
+  authFailed: PILOT_MODEL_AUTH_FAILED_MESSAGE,
   noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
 } as const;
 
@@ -278,6 +290,7 @@ function handOverErrorMessage(error: unknown): string {
 }
 
 class TurnStopped extends Error {}
+class PilotQueueTimeout extends Error {}
 
 /**
  * Asks Pilot to cancel what the session is running. `gone` means Pilot no longer has the session. Each call
@@ -289,7 +302,7 @@ export async function cancelPilotInput(
   signal?: AbortSignal,
 ): Promise<'sent' | 'gone' | 'unreachable'> {
   try {
-    await client.cancel(record.sessionId).execute(signal);
+    await observePilotRequest('cancel', () => client.cancel(record.sessionId).execute(signal));
     return 'sent';
   } catch (error) {
     return errorCode(error) === 'not_found' ? 'gone' : 'unreachable';
@@ -313,16 +326,18 @@ export async function settlePilotInput(
   }
   let status: InputStatus;
   try {
-    status = await client.getInput(record.sessionId, record.requestId, signal);
+    status = await observePilotRequest('get_input', () => client.getInput(record.sessionId, record.requestId, signal));
   } catch (error) {
     return errorCode(error) === 'not_found' ? { kind: 'absent' } : { kind: 'unreachable' };
   }
   if ((status.state === 'queued' || status.state === 'processing') && options.waitMs) {
     try {
-      status = await client.waitForInput(
-        record.sessionId,
-        record.requestId,
-        AbortSignal.any([signal, AbortSignal.timeout(options.waitMs)]),
+      status = await observePilotRequest('wait_for_input', () =>
+        client.waitForInput(
+          record.sessionId,
+          record.requestId,
+          AbortSignal.any([signal, AbortSignal.timeout(options.waitMs!)]),
+        ),
       );
     } catch {
       return { kind: 'running' };
@@ -369,7 +384,9 @@ async function startCursor(
     let after: string | null = null;
     let last: string | null = null;
     for (let page = 0; page < HISTORY_PAGES; page += 1) {
-      const result = await client.readHistory(session.sessionId, { after, limit: HISTORY_PAGE, signal });
+      const result = await observePilotRequest('read_history', () =>
+        client.readHistory(session.sessionId, { after, limit: HISTORY_PAGE, signal }),
+      );
       if (result.items.length) last = result.items[result.items.length - 1].cursor;
       if (!result.next) return last;
       after = result.next;
@@ -395,6 +412,10 @@ export async function followPilotTurn(input: {
   /** Called after each settled event is shown, with its cursor and the number of settled replies. */
   onProgress?: (cursor: string, replies: number) => void;
   signal: AbortSignal;
+  /** Remaining time for this recorded input to leave the queue, including time before a restart. */
+  queueDeadlineMs?: number;
+  hasStarted?: () => boolean;
+  onProcessing?: () => void | Promise<void>;
   settleMs: number;
   /** Pause before subscribing again when the stream ends early; defaults to PILOT_STREAM_RESUBSCRIBE_MS. */
   resubscribeMs?: number;
@@ -418,18 +439,37 @@ export async function followPilotTurn(input: {
   const resubscribeMs = input.resubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS;
   const consume = translator ? (async () => {
     while (!streamSignal.aborted) {
+      const endSseStream = trackPilotSseStream();
+      let sseOutcome: PilotSseOutcome = 'completed';
       try {
         for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
-          if (streamSignal.aborted) return;
+          if (streamSignal.aborted) {
+            sseOutcome = signal.aborted ? 'aborted' : 'completed';
+            return;
+          }
           await translator.apply(update);
           if (update.kind === 'settled') {
             shown(update.event.cursor);
             if (target !== null && cursor === target) return;
           }
         }
+        if (signal.aborted) {
+          sseOutcome = 'aborted';
+          return;
+        }
       } catch (error) {
-        if (streamSignal.aborted) return;
+        if (signal.aborted) {
+          sseOutcome = 'aborted';
+          return;
+        }
+        if (stop.signal.aborted) {
+          sseOutcome = 'completed';
+          return;
+        }
+        sseOutcome = 'error';
         input.log('Pilot event stream ended early; subscribing again', { sessionId, after: cursor, error: (error as Error)?.message });
+      } finally {
+        endSseStream(sseOutcome);
       }
       await delay(resubscribeMs, undefined, { signal: streamSignal }).catch(() => {});
     }
@@ -437,7 +477,7 @@ export async function followPilotTurn(input: {
 
   let final: FinalInput;
   try {
-    final = await client.waitForInput(sessionId, requestId, signal);
+    final = await waitForPilotInput(input);
   } catch (error) {
     stop.abort();
     await consume;
@@ -456,7 +496,9 @@ export async function followPilotTurn(input: {
     try {
       let after = cursor;
       for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
-        const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
+        const result = await observePilotRequest('read_history', () =>
+          client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal }),
+        );
         for (const event of result.items) {
           signal.throwIfAborted();
           await translator.apply({ kind: 'settled', event });
@@ -471,6 +513,43 @@ export async function followPilotTurn(input: {
     }
   }
   return { final, cursor };
+}
+
+/** An HTTP acceptance is only a queue receipt, not proof that a worker has started the input. */
+async function waitForPilotInput(input: {
+  client: PilotInputClient;
+  sessionId: string;
+  requestId: string;
+  signal: AbortSignal;
+  queueDeadlineMs?: number;
+  hasStarted?: () => boolean;
+  onProcessing?: () => void | Promise<void>;
+}): Promise<FinalInput> {
+  const { client, sessionId, requestId, signal, queueDeadlineMs } = input;
+  const wait = (waitSignal: AbortSignal) =>
+    observePilotRequest('wait_for_input', () => client.waitForInput(sessionId, requestId, waitSignal));
+  if (queueDeadlineMs === undefined) return wait(signal);
+  const stopCheck = new AbortController();
+  const waitSignal = AbortSignal.any([signal, stopCheck.signal]);
+  const pending = wait(waitSignal);
+  const checkQueue = async (): Promise<FinalInput> => {
+    await delay(queueDeadlineMs, undefined, { signal: waitSignal });
+    if (input.hasStarted?.()) return pending;
+    const status = await observePilotRequest('get_input', () =>
+      client.getInput(sessionId, requestId, AbortSignal.any([waitSignal, AbortSignal.timeout(PILOT_QUEUE_CHECK_MS)])));
+    waitSignal.throwIfAborted();
+    if (status.state === 'completed' || status.state === 'failed' || status.state === 'cancelled') return status;
+    if (status.state === 'queued') throw new PilotQueueTimeout();
+    if (status.state !== 'processing') throw new Error('Unknown Pilot input state');
+    // Processing can legitimately take much longer, including waiting for approval or media generation.
+    await input.onProcessing?.();
+    return pending;
+  };
+  try {
+    return await Promise.race([pending, checkQueue()]);
+  } finally {
+    stopCheck.abort();
+  }
 }
 
 type Log = (message: string, detail?: Record<string, unknown>) => void;
@@ -530,6 +609,14 @@ async function followToEnd(input: {
         cursorAdvanced = true;
       },
       signal: deps.signal,
+      // Older or uncertain send records have no confirmed acceptance time.
+      queueDeadlineMs: Math.max(0, (record.acceptedAt ?? record.startedAt) + (deps.queueDeadlineMs ?? PILOT_QUEUE_DEADLINE_MS) - Date.now()),
+      hasStarted: () => Boolean(chat.turnActivity && chat.turnActivity.phase !== 'connecting'),
+      onProcessing: async () => {
+        if (chat.turnActivity?.phase === 'connecting') {
+          await deps.onEvent?.({ type: 'status.update', phase: 'thinking' });
+        }
+      },
       settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
       resubscribeMs: deps.streamResubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS,
       log,
@@ -543,6 +630,19 @@ async function followToEnd(input: {
     // The stream has drained. Keep its last applied cursor and reply count with the recoverable input.
     if (cursorAdvanced && chat.remote?.activeInput === record) await deps.persist();
     checkStopped();
+    if (error instanceof PilotQueueTimeout) {
+      if (record.stopRequested) return { state: 'cancelled' };
+      // A cancel receipt is also only queued. Keep the input recorded so a retry must settle it first,
+      // rather than creating a second potentially billable input.
+      record.stopRequested = true;
+      await deps.persist();
+      const cancel = await cancelPilotInput(client, record,
+        AbortSignal.any([deps.signal, AbortSignal.timeout(deps.stopConfirmMs ?? PILOT_STOP_CONFIRM_MS)]));
+      checkStopped();
+      if (cancel === 'gone') await clearActiveInput(record.requestId);
+      log('Pilot input did not leave the queue before the deadline', { chatId: chat.id, requestId: record.requestId, cancel });
+      return { state: 'failed', error: PILOT_MESSAGES.queueTimeout };
+    }
     log('Could not read the Pilot input state', { chatId: chat.id, requestId: record.requestId, code: errorCode(error) });
     return { state: 'unreachable' };
   }
@@ -575,7 +675,7 @@ export async function runPilotTurn(
     checkStopped();
     const deadline = AbortSignal.timeout(deadlineMs);
     try {
-      await command.execute(AbortSignal.any([signal, deadline]));
+      await observePilotRequest('send_input', () => command.execute(AbortSignal.any([signal, deadline])));
       return { kind: 'accepted' };
     } catch (error) {
       checkStopped();
@@ -641,7 +741,9 @@ export async function runPilotTurn(
     if (result.kind !== 'uncertain') return result;
     checkStopped();
     try {
-      await client.getInput(sessionId, requestId, AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]));
+      await observePilotRequest('get_input', () =>
+        client.getInput(sessionId, requestId, AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)])),
+      );
       return { kind: 'accepted' };
     } catch (error) {
       checkStopped();
@@ -772,6 +874,12 @@ export async function runPilotTurn(
       default:
         break;
     }
+
+    // Sending and reconciling an uncertain send have their own deadlines. Save the
+    // confirmed acceptance time separately so they do not consume the queue budget,
+    // and reconnecting does not restart that budget.
+    record.acceptedAt = Date.now();
+    await deps.persist();
 
     // Stop may have asked Pilot to cancel before the input arrived; ask again now that Pilot holds it.
     if (record.stopRequested) await cancelPilotInput(client, record, signal);
