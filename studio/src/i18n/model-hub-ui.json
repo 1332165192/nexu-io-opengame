@@ -623,7 +623,8 @@
     "Papercraft Coral Reef Underwater World": "立体纸艺海底珊瑚礁与斑斓游鱼",
     "Out of Frame Cut-Paper Stop-Motion": "手工剪纸卡纸定格破框循环",
     "Minimalist Origami Field Top-Down": "俯拍极简白台千只彩纸折鹤",
-    "ISS Perspective Earth Terminator Orbit": "国际空间站视角地球晨昏线与夜灯"
+    "ISS Perspective Earth Terminator Orbit": "国际空间站视角地球晨昏线与夜灯",
+    "{seconds}s": "{seconds} 秒"
   },
   "ja": {
     "New model": "新モデル",
@@ -1092,7 +1093,8 @@
     "Architecture & Space": "建築・空間",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "自然な動きと映画的なライティングを実現するAI動画生成。",
     "Templates coming soon": "テンプレート準備中",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} の厳選テンプレートはまもなく公開されます。スタジオですぐに制作を始められます。"
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} の厳選テンプレートはまもなく公開されます。スタジオですぐに制作を始められます。",
+    "{seconds}s": "{seconds}秒"
   },
   "ko": {
     "New model": "새 모델",
@@ -1561,7 +1563,8 @@
     "Architecture & Space": "건축 & 공간",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "자연스러운 움직임과 시네마틱 조명을 갖춘 AI 영상 생성.",
     "Templates coming soon": "템플릿 곧 공개",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} 엄선 템플릿이 곧 추가됩니다. 지금 바로 스튜디오에서 제작을 시작해 보세요."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "{model} 엄선 템플릿이 곧 추가됩니다. 지금 바로 스튜디오에서 제작을 시작해 보세요.",
+    "{seconds}s": "{seconds}초"
   },
   "de": {
     "New model": "Neues Modell",
@@ -2030,7 +2033,8 @@
     "Architecture & Space": "Architektur & Raum",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Ausdrucksstarke KI-Videogenerierung mit natürlicher Bewegung und filmischem Licht.",
     "Templates coming soon": "Vorlagen folgen in Kürze",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Kuratierte {model}-Vorlagen erscheinen bald hier. Du kannst sofort im Studio loslegen."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Kuratierte {model}-Vorlagen erscheinen bald hier. Du kannst sofort im Studio loslegen.",
+    "{seconds}s": "{seconds} Sek."
   },
   "fr": {
     "New model": "Nouveau modèle",
@@ -2499,7 +2503,8 @@
     "Architecture & Space": "Architecture & Espace",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Génération vidéo IA expressive au mouvement naturel et éclairage cinématographique.",
     "Templates coming soon": "Modèles bientôt disponibles",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Les modèles {model} sélectionnés arriveront bientôt ici. Vous pouvez déjà créer dans le studio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Les modèles {model} sélectionnés arriveront bientôt ici. Vous pouvez déjà créer dans le studio.",
+    "{seconds}s": "{seconds} s"
   },
   "ru": {
     "New model": "Новая модель",
@@ -2968,7 +2973,8 @@
     "Architecture & Space": "Архитектура и пространство",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Выразительная генерация видео с естественной динамикой и кинематографичным светом.",
     "Templates coming soon": "Шаблоны скоро появятся",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Подборка шаблонов {model} скоро появится здесь. Вы уже можете начать создавать в студии."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Подборка шаблонов {model} скоро появится здесь. Вы уже можете начать создавать в студии.",
+    "{seconds}s": "{seconds} с"
   },
   "es": {
     "New model": "Nuevo modelo",
@@ -3437,7 +3443,8 @@
     "Architecture & Space": "Arquitectura y Espacio",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Generación de video IA expresiva con movimiento natural e iluminación cinematográfica.",
     "Templates coming soon": "Plantillas muy pronto",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Las plantillas seleccionadas de {model} aparecerán aquí pronto. Ya puedes empezar a crear en el estudio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Las plantillas seleccionadas de {model} aparecerán aquí pronto. Ya puedes empezar a crear en el estudio.",
+    "{seconds}s": "{seconds} s"
   },
   "pt-BR": {
     "New model": "Novo modelo",
@@ -3906,7 +3913,8 @@
     "Architecture & Space": "Arquitetura e Espaço",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Geração de vídeo IA expressiva com movimento natural e iluminação cinematográfica.",
     "Templates coming soon": "Modelos em breve",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Os modelos selecionados de {model} aparecerão aqui em breve. Você já pode começar a criar no estúdio agora."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Os modelos selecionados de {model} aparecerão aqui em breve. Você já pode começar a criar no estúdio agora.",
+    "{seconds}s": "{seconds} s"
   },
   "it": {
     "New model": "Nuovo modello",
@@ -4375,7 +4383,8 @@
     "Architecture & Space": "Architettura e Spazio",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Generazione video AI espressiva con movimento naturale e luce cinematografica.",
     "Templates coming soon": "Modelli in arrivo",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "I modelli selezionati di {model} arriveranno presto qui. Puoi iniziare subito a creare nello studio."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "I modelli selezionati di {model} arriveranno presto qui. Puoi iniziare subito a creare nello studio.",
+    "{seconds}s": "{seconds} s"
   },
   "tr": {
     "New model": "Yeni model",
@@ -4844,6 +4853,7 @@
     "Architecture & Space": "Mimari ve Mekân",
     "Expressive AI video generation with natural motion, cinematic lighting & reference-driven control.": "Doğal hareket ve sinematik ışıkla etkileyici yapay zekâ video üretimi.",
     "Templates coming soon": "Şablonlar çok yakında",
-    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Özenle seçilmiş {model} şablonları yakında burada olacak. Stüdyoda hemen üretmeye başlayabilirsiniz."
+    "Curated {model} templates will appear here soon. You can start creating in the studio right now.": "Özenle seçilmiş {model} şablonları yakında burada olacak. Stüdyoda hemen üretmeye başlayabilirsiniz.",
+    "{seconds}s": "{seconds} sn"
   }
 }

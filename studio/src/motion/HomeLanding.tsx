@@ -102,7 +102,6 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
       </div>
       <HorizontalRail
         label="Models"
-        className="om-home-row-studios"
         viewportClassName="om-home-studios-viewport"
       >
         {modelHubCards.map(hub => (

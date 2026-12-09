@@ -334,7 +334,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onModel, onUse,
       modality,
       prompt,
       preferredModel: preferredModelId,
-      shotPreferences: { aspect, duration: modality === 'video' ? 5 : undefined },
+      shotPreferences: { aspect, duration: modality === 'video' ? Math.round(item.durationSec ?? 5) : undefined },
       guideExample: {
         title: t(item.title),
         prompt,
@@ -736,7 +736,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onModel, onUse,
                       <div className="om-hub-lightbox-chips">
                         <span>{hub.latestModel}</span>
                         <span>{activeAspect}</span>
-                        {isVideoCase && <span>{activeCase.durationSec ? `${Math.round(activeCase.durationSec)}s` : '5s'}</span>}
+                        {isVideoCase && <span>{t('{seconds}s', { seconds: Math.round(activeCase.durationSec ?? 5) })}</span>}
                         {activeCase.author && activeCase.sourceUrl && (
                           <a
                             className="om-hub-lightbox-credit"

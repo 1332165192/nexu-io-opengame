@@ -293,15 +293,18 @@ it('renders Happywan showcase hub first with video lightbox duration, remix hand
   expect(dialog).not.toBeNull();
   const promptBox = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
   expect(promptBox.value.length).toBeGreaterThan(0);
-  const firstDuration = hub.cases![0].durationSec;
-  if (firstDuration) {
-    expect(dialog.querySelector('.om-hub-lightbox-chips')?.textContent).toContain(`${Math.round(firstDuration)}s`);
-  }
+  const expectedDuration = Math.round(hub.cases![0].durationSec ?? 5);
+  expect(dialog.querySelector('.om-hub-lightbox-chips')?.textContent).toContain(`${expectedDuration} 秒`);
   await act(async () => dialog.querySelector<HTMLButtonElement>('.om-hub-lightbox-cta')!.click());
   expect(onScene).toHaveBeenCalledOnce();
   const [destination, draft] = onScene.mock.calls[0];
   expect(destination.scene.modality).toBe('video');
-  expect(draft).toMatchObject({ modality: 'video', prompt: promptBox.value, references: [] });
+  expect(draft).toMatchObject({
+    modality: 'video',
+    prompt: promptBox.value,
+    references: [],
+    shotPreferences: { duration: expectedDuration },
+  });
 
   act(() => root!.unmount());
   root = undefined;
