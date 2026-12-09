@@ -709,14 +709,19 @@
 
 /* Motion studio hero, laid out like Game Studio: centered title, scene chips, prompt box */
 .om-motion-hero { position: relative; overflow: hidden; border-radius: 24px; margin-bottom: 28px; min-height: 440px; display: grid; place-items: center; padding: 40px 24px; background: var(--motion-scrim-solid); }
-.om-motion-hero-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
-.om-motion-hero::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--motion-video-overlay) 60%, transparent), var(--motion-video-overlay) 75%); }
+.om-motion-hero-art,
+.om-motion-hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; pointer-events: none; }
+.om-motion-hero-art { opacity: 1; transition: opacity var(--motion-duration-slow) var(--motion-ease-out); }
+.om-motion-hero-video { opacity: 0; transition: opacity var(--motion-duration-slow) var(--motion-ease-out); }
+.om-motion-hero-video[data-ready] { opacity: 1; }
+.om-motion-hero:has(.om-motion-hero-video[data-ready]) .om-motion-hero-art { opacity: 0; }
+.om-motion-hero::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 76% 80% at 50% 48%, color-mix(in srgb, var(--motion-scrim-solid) 76%, transparent) 0%, color-mix(in srgb, var(--motion-scrim-solid) 62%, transparent) 58%, color-mix(in srgb, var(--motion-scrim-solid) 82%, transparent) 100%); pointer-events: none; }
 .om-motion-hero-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(760px, 100%); text-align: center; color: var(--motion-overlay-ink); }
-.om-motion-hero-inner h1 { margin: 0; font-size: clamp(30px, 3.4vw, 44px); font-weight: 800; }
-.om-motion-hero-inner p { margin: 0; color: color-mix(in srgb, var(--motion-overlay-ink) 78%, transparent); font-size: 15px; }
-.om-motion-scenes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; padding: 8px; border-radius: 16px; background: color-mix(in srgb, var(--motion-video-overlay) 60%, transparent); }
-.om-motion-scene { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; min-width: 84px; padding: 8px 10px; border-radius: 12px; color: color-mix(in srgb, var(--motion-overlay-ink) 90%, transparent); font-size: 12px; }
-.om-motion-scene:hover { background: color-mix(in srgb, var(--motion-overlay-ink) 8%, transparent); color: var(--motion-overlay-ink); }
+.om-motion-hero-inner h1 { margin: 0; font-size: clamp(30px, 3.4vw, 44px); font-weight: 800; text-shadow: 0 2px 18px color-mix(in srgb, var(--motion-scrim-solid) 55%, transparent); }
+.om-motion-hero-inner p { margin: 0; color: color-mix(in srgb, var(--motion-overlay-ink) 86%, transparent); font-size: 15px; }
+.om-motion-scenes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; padding: 8px; border-radius: 16px; background: var(--motion-video-overlay); }
+.om-motion-scene { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; min-width: 84px; padding: 8px 10px; border-radius: 12px; color: color-mix(in srgb, var(--motion-overlay-ink) 92%, transparent); font-size: 12px; }
+.om-motion-scene:hover { background: color-mix(in srgb, var(--motion-overlay-ink) 12%, transparent); color: var(--motion-overlay-ink); }
 .om-motion-hero .om-studio-prompt { width: 100%; min-height: 110px; }
 .om-motion-hero-actions { display: flex; gap: 16px; }
 .om-motion-hero-actions .om-home-link { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--motion-overlay-ink) 70%, transparent); }
