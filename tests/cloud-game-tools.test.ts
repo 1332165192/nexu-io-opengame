@@ -1,5 +1,6 @@
 // Cloud game tools (OPEND-6188): the Pilot turn check behind the per-turn MCP token, and game tools that run
-// against exactly the Shelf revision Pilot committed before the call.
+// against exactly the Shelf revision Pilot committed before the call, only on the games the conversation mounts
+// (OPEND-6489).
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +8,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
-import { createCloudGameTools, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
+import { createCloudGameTools, type CloudGameToolCall, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
+import { PilotSessionError, type PilotProjectMount } from '../gateway/cloud/pilot/sessions.ts';
+import type { ChatProjectRecord, ChatProjectStores } from '../src/contracts/agent-chat-projects.ts';
 import { loadShelfSdk, setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { cloudDataDir, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
@@ -20,6 +23,35 @@ import { createMcpHttpRoutes, InMemoryMcpSessionStore, McpToolDispatcher } from 
 const OWNER: CloudDataOwner = { workspaceId: '00000000-0000-4000-8000-00000000000a', userId: '00000000-0000-4000-8000-000000000001' };
 const LOCAL_OWNER: CloudDataOwner = { workspaceId: '00000000-0000-4000-8000-00000000000b', userId: '00000000-0000-4000-8000-000000000002' };
 const WAIT_MS = 25;
+const CHAT_ID = '00000000-0000-4000-8000-0000000000c1';
+const WRITE_TOOLS = new Set(['set_status', 'update_meta', 'publish', 'capture_cover']);
+
+/** Conversation project records kept in memory, keyed by owner and conversation. */
+function memoryChatProjects() {
+  const records = new Map<string, ChatProjectRecord[]>();
+  const stores: ChatProjectStores = {
+    forOwner: owner => {
+      const key = (chatId: string) => `${owner.workspaceId}/${owner.userId}/${chatId}`;
+      return {
+        list: async chatId => [...(records.get(key(chatId)) ?? [])],
+        add: async (chatId, project) => {
+          const list = records.get(key(chatId)) ?? [];
+          const existing = list.find(item => item.studio === project.studio && item.projectId === project.projectId);
+          if (existing) return existing;
+          const record = { ...project, addedAt: Date.now() };
+          records.set(key(chatId), [...list, record]);
+          return record;
+        },
+      };
+    },
+  };
+  return stores;
+}
+
+/** A game tool call for one game, with the single-project revision header. */
+function gameCall(gameId: string, name: string, args: Record<string, unknown>, revision: string): CloudGameToolCall {
+  return { gameId, name, args, write: WRITE_TOOLS.has(name.replace(/^openmotion_game_/, '')), revisions: { single: revision } };
+}
 
 /** A Shelf stand-in with numbered revisions; reads and listings at a revision see exactly that revision. */
 function fakeShelf() {
@@ -167,9 +199,11 @@ describe('cloud game tools', () => {
     await mkdir(store.directory, { recursive: true });
     return store;
   };
-  const claims = (overrides: Partial<{ gameId: string; chatId: string; turnId: string }> = {}) => ({
-    ...OWNER, gameId, chatId: '00000000-0000-4000-8000-0000000000c1', turnId: 'og-turn:x:1', ...overrides,
+  let projects: ChatProjectStores;
+  const claims = (overrides: Partial<{ chatId: string; turnId: string }> = {}) => ({
+    ...OWNER, chatId: CHAT_ID, turnId: 'og-turn:x:1', ...overrides,
   });
+  const call = (name: string, args: Record<string, unknown>, revision: string) => gameCall(gameId, name, args, revision);
 
   let kernelCall: (name: string, args: Record<string, unknown>, revision: string) => Promise<any>;
 
@@ -190,11 +224,14 @@ describe('cloud game tools', () => {
     assert.equal(projectId, 'p-1');
     r2 = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'notes.md': 'revision two' });
     r3 = shelf.commit(projectId, { 'index.html': brokenHtml, 'notes.md': 'revision three' });
-    tools = createCloudGameTools({ storeFor, shelf: shelf.client, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir });
+    projects = memoryChatProjects();
+    await projects.forOwner(OWNER).add(CHAT_ID, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'rw' });
+    tools = createCloudGameTools({ storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir });
 
     const chat = await superAgentConversations(store).create({ title: 'Hosted Kernel game' });
     const file = await superAgentConversations(store).file(chat.id);
     const turnId = 'og-turn:' + chat.id + ':1';
+    await projects.forOwner(OWNER).add(chat.id, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'rw' });
     const saved = JSON.parse(await readFile(file, 'utf8'));
     await writeFile(file, JSON.stringify({ ...saved, state: 'running', remote: {
       session: { gameId, seq: 1, instructionsVersion: 1 },
@@ -234,7 +271,7 @@ describe('cloud game tools', () => {
     await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
-  test('a token works only while its turn runs on that chat for that game', async () => {
+  test('a token works only while its turn runs on that chat', async () => {
     const store = await storeFor(OWNER);
     const conversations = superAgentConversations(store);
     const chat = await conversations.create({ title: 'Cloud game' });
@@ -250,7 +287,6 @@ describe('cloud game tools', () => {
 
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), true);
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId: `og-turn:${chat.id}:turn-0` })), false, 'an earlier turn');
-    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId, gameId: 'another-game' })), false, 'another game');
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: '00000000-0000-4000-8000-0000000000c2', turnId })), false, 'another chat');
     assert.equal(await tools.isPilotTurnActive({ ...claims({ chatId: chat.id, turnId }), workspaceId: 'not-a-uuid' }), false);
     assert.equal(await readFile(file, 'utf8'), before, 'the check never writes the conversation');
@@ -260,23 +296,45 @@ describe('cloud game tools', () => {
     await write({ session }, 'idle');
     assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false, 'an ended turn');
 
-    // A conversation without a game (OPEND-6350): its turn token names no game, and one naming a game is refused.
+
+    // The session's game does not matter: the conversation's project table decides what the turn may touch.
     const { gameId: _gameId, ...gameless } = session;
     await write({ session: gameless, activeInput: { requestId: turnId, sessionId: 's-1', startedAt: Date.now() } });
-    const { gameId: _claimGame, ...noGame } = claims({ chatId: chat.id, turnId });
-    assert.equal(await tools.isPilotTurnActive(noGame), true, 'a turn without a game');
-    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false, 'a game the session lacks');
-    await assert.rejects(tools.callGameTool(noGame, { name: 'openmotion_game_get', args: {}, revision: 'r-1' }), /no game/);
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), true, 'a turn without a session game');
+  });
+
+  test('stops only the running turn the token names, once its person lost write access (OPEND-6489)', async () => {
+    const store = await storeFor(OWNER);
+    const conversations = superAgentConversations(store);
+    const chat = await conversations.create({ title: 'Cloud game' });
+    const file = await conversations.file(chat.id);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    const session = { seq: 1, gameId, modelProvider: 'test', modelId: 'test', instructionsVersion: 1 };
+    const turnId = `og-turn:${chat.id}:turn-1`;
+    await writeFile(file, JSON.stringify({ ...saved, state: 'running', engine: 'pilot', threadId: 's-1',
+      remote: { session, activeInput: { requestId: turnId, sessionId: 's-1', startedAt: Date.now() } } }));
+
+    await tools.stopPilotTurn(claims({ chatId: chat.id, turnId: `og-turn:${chat.id}:turn-0` }), 'Access lost');
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), true, 'another turn is left running');
+    await tools.stopPilotTurn(claims({ chatId: '00000000-0000-4000-8000-0000000000c3', turnId }), 'Access lost');
+
+    await tools.stopPilotTurn(claims({ chatId: chat.id, turnId }), 'Access lost');
+    assert.equal(await tools.isPilotTurnActive(claims({ chatId: chat.id, turnId })), false);
+    const stopped = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(stopped.remote.activeInput.stopRequested, true);
+    assert.equal(stopped.state, 'cancelled');
   });
 
   test('a revision Shelf does not show after the wait is a retryable 503', async () => {
     const waits = shelf.revisionWaits.length;
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: 'r9' }),
+    await assert.rejects(tools.callGameTool(claims(), call('openmotion_game_get', { id: gameId }, 'r9')),
       status(503, 'shelf_revision_unavailable'));
     assert.deepEqual(shelf.revisionWaits.slice(waits), [{ atLeast: 'r9', waitMs: WAIT_MS }]);
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_validate', args: { id: gameId }, revision: 'r9' }),
+    await assert.rejects(tools.callGameTool(claims(), call('openmotion_game_validate', { id: gameId }, 'r9')),
       status(503, 'shelf_revision_unavailable'));
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: '' }),
+    await assert.rejects(tools.callGameTool(claims(), { ...call('openmotion_game_get', { id: gameId }, r2), revisions: {} }),
+      status(400, 'shelf_revision_required'));
+    await assert.rejects(tools.callGameTool(claims(), call('openmotion_game_get', { id: gameId }, 'bad revision!')),
       status(400, 'invalid_revision'));
   });
 
@@ -285,7 +343,7 @@ describe('cloud game tools', () => {
     assert.equal(got.id, gameId);
     assert.equal(got.revision, r2);
     assert.deepEqual(got.files.map((file: { path: string }) => file.path), ['index.html', 'main.js', 'notes.md']);
-    const later = await tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: r3 }) as any;
+    const later = await tools.callGameTool(claims(), call('openmotion_game_get', { id: gameId }, r3)) as any;
     assert.deepEqual(later.files.map((file: { path: string }) => file.path), ['index.html', 'notes.md']);
   });
 
@@ -295,7 +353,7 @@ describe('cloud game tools', () => {
     assert.equal(good.revision, r2);
     assert.deepEqual(good.diagnostics, []);
     assert.equal(good.passed, true);
-    const bad = await tools.callGameTool(claims(), { name: 'openmotion_game_validate', args: { id: gameId }, revision: r3 }) as any;
+    const bad = await tools.callGameTool(claims(), call('openmotion_game_validate', { id: gameId }, r3)) as any;
     assert.equal(bad.passed, false);
     assert.ok(bad.diagnostics.some((item: { message: string }) => /missing\.js/.test(item.message)), JSON.stringify(bad.diagnostics));
     assert.deepEqual(await readdir(snapshotDir), []);
@@ -304,9 +362,9 @@ describe('cloud game tools', () => {
   test('set_status, update_meta and publish change the real game; publish validates the given revision', async () => {
     const games = gameProjectsFor((await storeFor(OWNER)).directory);
     const commits = shelf.commits();
-    const ready = await tools.callGameTool(claims(), { name: 'openmotion_game_set_status', args: { id: gameId, status: 'ready' }, revision: r3 }) as any;
+    const ready = await tools.callGameTool(claims(), call('openmotion_game_set_status', { id: gameId, status: 'ready' }, r3)) as any;
     assert.equal(ready.status, 'ready');
-    const meta = await tools.callGameTool(claims(), { name: 'openmotion_game_update_meta', args: { id: gameId, description: 'Slide the square' }, revision: r3 }) as any;
+    const meta = await tools.callGameTool(claims(), call('openmotion_game_update_meta', { id: gameId, description: 'Slide the square' }, r3)) as any;
     assert.equal(meta.description, 'Slide the square');
     const ads = { placements: [{ id: 'revive', kind: 'rewarded', label: 'Continue' }] };
     await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads } }, r3);
@@ -314,10 +372,10 @@ describe('cloud game tools', () => {
     await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads: null } }, r3);
     assert.equal((await games.get(gameId)).ads, undefined);
 
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_publish', args: { id: gameId }, revision: r3 }),
+    await assert.rejects(tools.callGameTool(claims(), call('openmotion_game_publish', { id: gameId }, r3)),
       status(409, 'GAME_VALIDATION_FAILED'));
     assert.equal((await games.get(gameId)).status, 'ready');
-    const published = await tools.callGameTool(claims(), { name: 'openmotion_game_publish', args: { id: gameId }, revision: r2 }) as any;
+    const published = await tools.callGameTool(claims(), call('openmotion_game_publish', { id: gameId }, r2)) as any;
     assert.equal(published.game.status, 'published');
     assert.equal(published.revision, r2);
     assert.equal((await games.get(gameId)).status, 'published');
@@ -327,22 +385,111 @@ describe('cloud game tools', () => {
 
   test('unknown and retired tools, games kept on disk and other owners are refused', async () => {
     for (const name of ['openmotion_game_write_files', 'openmotion_game_read_file', 'openmotion_game_simulate', 'openmotion_game_playtest']) {
-      await assert.rejects(tools.callGameTool(claims(), { name, args: { id: gameId, path: 'index.html' }, revision: r2 }),
+      await assert.rejects(tools.callGameTool(claims(), call(name, { id: gameId, path: 'index.html' }, r2)),
         status(404, 'unknown_tool'));
     }
-    await assert.rejects(tools.callGameTool({ ...claims(), userId: 'nobody' }, { name: 'openmotion_game_get', args: {}, revision: r2 }),
+    await assert.rejects(tools.callGameTool({ ...claims(), userId: 'nobody' }, call('openmotion_game_get', {}, r2)),
       status(400, 'INVALID_WORKSPACE'));
     const local = gameProjectsFor((await storeFor(LOCAL_OWNER)).directory);
     const { game } = await local.create({ prompt: 'A game kept on disk', multiplayer: false } as never);
-    await assert.rejects(tools.callGameTool({ ...LOCAL_OWNER, gameId: game.id, chatId: 'c', turnId: 't' }, { name: 'openmotion_game_validate', args: {}, revision: r2 }),
+    await projects.forOwner(LOCAL_OWNER).add('c', { studio: 'game', projectId: game.id, access: 'rw' });
+    await assert.rejects(tools.callGameTool({ ...LOCAL_OWNER, chatId: 'c', turnId: 't' }, gameCall(game.id, 'openmotion_game_validate', {}, r2)),
       status(409, 'game_not_on_shelf'));
+  });
+
+  test('acts only on games the conversation mounts, and writes only the writable ones (OPEND-6489)', async () => {
+    await assert.rejects(tools.callGameTool(claims(), gameCall('not-mounted', 'openmotion_game_get', {}, r2)),
+      status(403, 'project_not_mounted'));
+    await assert.rejects(tools.callGameTool(claims({ chatId: 'chat-without-projects' }), call('openmotion_game_get', {}, r2)),
+      status(403, 'project_not_mounted'));
+    const refChat = 'chat-with-reference';
+    await projects.forOwner(OWNER).add(refChat, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'ro' });
+    const read = await tools.callGameTool(claims({ chatId: refChat }), call('openmotion_game_get', {}, r2)) as any;
+    assert.equal(read.revision, r2);
+    for (const name of ['openmotion_game_set_status', 'openmotion_game_update_meta', 'openmotion_game_publish', 'openmotion_game_capture_cover']) {
+      await assert.rejects(tools.callGameTool(claims({ chatId: refChat }), call(name, { status: 'ready' }, r2)),
+        status(403, 'project_read_only'), name);
+    }
+    const noTable = createCloudGameTools({ storeFor, shelf: shelf.client, projects: undefined, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir });
+    await assert.rejects(noTable.callGameTool(claims(), call('openmotion_game_get', {}, r2)), status(503, 'projects_unavailable'));
+  });
+
+  test("each game reads its own Shelf project's revision from X-Shelf-Revisions", async () => {
+    const byProject = { [projectId]: r2, 'p-other': r3 };
+    const got = await tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r3), revisions: { byProject, single: r3 } }) as any;
+    assert.equal(got.revision, r2, 'the per-project revision wins over the single one');
+    await assert.rejects(
+      tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r2), revisions: { byProject: { 'p-other': r3 } } }),
+      status(400, 'shelf_revision_required'),
+    );
+    // With a per-project map, a game missing from it never borrows the single revision, which may be another project's.
+    await assert.rejects(
+      tools.callGameTool(claims(), { ...call('openmotion_game_get', {}, r2), revisions: { byProject: { 'p-other': r3 }, single: r2 } }),
+      status(400, 'shelf_revision_required'),
+    );
+  });
+
+  test('create makes a game, records it for the conversation as writable and returns where it is mounted', async () => {
+    const mounts: Array<{ chatId: string; turnId: string; projectId: string; shelfProjectId?: string; access: string }> = [];
+    let failMount = true;
+    const creator = createCloudGameTools({
+      storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir,
+      mountProject: async (_owner, turn, project): Promise<PilotProjectMount> => {
+        mounts.push({ chatId: turn.chatId, turnId: turn.turnId, ...project });
+        if (failMount) throw new PilotSessionError('pilot_unavailable', 'Pilot is restarting.');
+        return { name: project.projectId, shelfProjectId: project.shelfProjectId!, path: `/workspace/projects/${project.projectId}/`, writable: true };
+      },
+    });
+    const chatId = 'chat-that-creates';
+    const create = { action: 'create' as const, requestId: 'req-create', fields: { prompt: 'Pop balloons for points', title: 'Balloon Pop' } };
+
+    // The mount fails: the game and its record stay, and repeating the call mounts the same game.
+    await assert.rejects(creator.createGame(claims({ chatId }), create), status(503, 'pilot_unavailable'));
+    const [recorded] = await projects.forOwner(OWNER).list(chatId);
+    assert.equal(recorded?.access, 'rw');
+    failMount = false;
+    const created = await creator.createGame(claims({ chatId }), create);
+    assert.equal(created.projectId, recorded.projectId);
+    assert.equal(created.title, 'Balloon Pop');
+    assert.deepEqual(created.mount, { path: `/workspace/projects/${created.projectId}/`, writable: true });
+    assert.equal((await projects.forOwner(OWNER).list(chatId)).length, 1);
+    assert.deepEqual(mounts.map(mount => [mount.chatId, mount.projectId, mount.access]), [[chatId, created.projectId, 'rw'], [chatId, created.projectId, 'rw']]);
+    const games = gameProjectsFor((await storeFor(OWNER)).directory);
+    assert.equal(mounts[1].shelfProjectId, await games.getShelfBinding(created.projectId));
+
+    // The same request ID in another conversation makes another game.
+    const elsewhere = await creator.createGame(claims({ chatId: 'another-chat' }), create);
+    assert.notEqual(elsewhere.projectId, created.projectId);
+
+    // The new game is the conversation's own: its tools may write it.
+    const ready = await creator.callGameTool(claims({ chatId }), gameCall(created.projectId, 'openmotion_game_set_status', { status: 'ready' }, 'r1')) as any;
+    assert.equal(ready.status, 'ready');
+  });
+
+  test('duplicate copies a game the conversation has mounted, even read-only, into a writable game', async () => {
+    const creator = createCloudGameTools({
+      storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir,
+      mountProject: async (_owner, _turn, project) =>
+        ({ name: project.projectId, shelfProjectId: project.shelfProjectId!, path: `/workspace/projects/${project.projectId}/`, writable: true }),
+    });
+    const chatId = 'chat-that-copies';
+    const duplicate = { action: 'duplicate' as const, requestId: 'req-copy', sourceGameId: gameId };
+    await assert.rejects(creator.createGame(claims({ chatId }), duplicate), status(403, 'project_not_mounted'));
+    await projects.forOwner(OWNER).add(chatId, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'ro' });
+    const copy = await creator.createGame(claims({ chatId }), duplicate);
+    assert.notEqual(copy.projectId, gameId);
+    assert.deepEqual((await projects.forOwner(OWNER).list(chatId)).map(item => [item.projectId, item.access]), [[gameId, 'ro'], [copy.projectId, 'rw']]);
+    assert.equal((await creator.createGame(claims({ chatId }), duplicate)).projectId, copy.projectId, 'the same request returns the same copy');
+
+    const noTable = createCloudGameTools({ storeFor, shelf: shelf.client, projects: undefined });
+    await assert.rejects(noTable.createGame(claims({ chatId }), duplicate), status(503, 'projects_unavailable'));
   });
 
   // Runs last: it commits revisions after r3.
   test('capture_cover makes the screenshot the Agent saved in the revision the cover, without a browser', async () => {
     const games = gameProjectsFor((await storeFor(OWNER)).directory);
     const coverOf = async () => JSON.parse(await readFile(path.join(games.root, gameId, 'game.json'), 'utf8')).cover;
-    const capture = (revision: string) => tools.callGameTool(claims(), { name: 'openmotion_game_capture_cover', args: { id: gameId }, revision });
+    const capture = (revision: string) => tools.callGameTool(claims(), call('openmotion_game_capture_cover', { id: gameId }, revision));
     const before = await coverOf();
 
     await assert.rejects(capture(r2), status(404, 'GAME_COVER_NOT_FOUND'));
@@ -353,6 +500,16 @@ describe('cloud game tools', () => {
     const blank = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': solidPng(1280, 720) });
     await assert.rejects(capture(blank), status(422, 'GAME_BLANK_SCREEN'));
     assert.equal(await coverOf(), before, 'a rejected cover leaves the game unchanged');
+
+    // The cover is checked at the revision the call names, not at a later one (OPEND-6489).
+    const pinnedTooSmall = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(320, 180) });
+    shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(1280, 720) });
+    await assert.rejects(capture(pinnedTooSmall), status(400, 'GAME_COVER_INVALID'));
+    assert.equal(await coverOf(), before);
+    const pinnedGood = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(1280, 720) });
+    shelf.commit(projectId, { 'index.html': playableHtml });
+    const pinned = await capture(pinnedGood) as { cover: string };
+    assert.equal(pinned.cover, 'assets/cover.png');
 
     const saved = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'assets/cover.png': pngHeader(1280, 720) });
     const commits = shelf.commits();

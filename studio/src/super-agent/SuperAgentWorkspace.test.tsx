@@ -5175,7 +5175,7 @@ it('copies a cloud trial and sends AI hero drawing as the copy conversation\'s f
   expect(chat.artifacts[0].projectId).toBe(copy.id);
 });
 
-it('creates one Shelf game before opening its Pilot conversation for a blank-template brief', async () => {
+it('sends a blank-template brief to the cloud Agent without creating a game first (OPEND-6489)', async () => {
   setCachedCloudDisklessMode(true);
   setCloudAuthHint('authenticated');
   onTestFinished(() => { setCloudAuthHint(null); setCachedCloudDisklessMode(null); });
@@ -5221,12 +5221,14 @@ it('creates one Shelf game before opening its Pilot conversation for a blank-tem
   expect(send.disabled, send.outerHTML).toBe(false);
   await act(async () => send.click());
   await flush();
-  expect(calls.map(call => call.operation)).toEqual(['game', 'chat', 'turn']);
-  const [game, conversation, turn] = calls.map(call => call.body);
-  expect(game.requestId).toMatch(/^og-first:/);
-  expect([conversation.requestId, turn.requestId]).toEqual([game.requestId, game.requestId]);
+  // The cloud Agent creates the game itself, so Studio makes no game before the turn.
+  expect(calls.map(call => call.operation)).toEqual(['chat', 'turn']);
+  const [conversation, turn] = calls.map(call => call.body);
+  expect(conversation.requestId).toMatch(/^og-first:/);
+  expect(turn.requestId).toBe(conversation.requestId);
   expect(conversation.intent).toBe('game');
-  expect(turn.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ id: gameId, kind: 'game-project' })]));
+  expect(turn.text).toContain('Build a space racer');
+  expect(turn.attachments ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project' })]));
 });
 
 it('keeps the selected publication and composer remix options through a failed cloud copy', async () => {

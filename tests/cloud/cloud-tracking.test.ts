@@ -1331,6 +1331,7 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
             }
             return { ok: true, id: pilotGameId };
           },
+          createGame: async () => ({ studio: 'game', projectId: pilotGameId }),
         },
       },
       { cloudTracking: tracker },
@@ -1374,7 +1375,6 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
       pilotTurn: {
         turnId: 'turn-1',
         chatId: 'chat-1',
-        gameId: pilotGameId,
       },
     };
 
@@ -1483,14 +1483,14 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     const pilotSetStatus = await dispatcher.dispatch(
       'opendesign_project_write',
       { studio: 'game', action: 'set_status', projectId: pilotGameId, status: 'ready' },
-      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevision: 'rev-1' },
+      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevisions: { single: 'rev-1' } },
     );
     assert.notEqual(pilotSetStatus.isError, true);
 
     const pilotValidate = await dispatcher.dispatch(
       'opendesign_verify',
       { studio: 'game', verifier: 'validate', projectId: pilotGameId },
-      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevision: 'rev-1' },
+      { auth: pilotAuth, supportsMcpAppsUi: false, shelfRevisions: { single: 'rev-1' } },
     );
     assert.notEqual(pilotValidate.isError, true);
 

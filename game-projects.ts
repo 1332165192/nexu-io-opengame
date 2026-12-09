@@ -4374,7 +4374,11 @@ server.listen(port, '127.0.0.1', () => {
       throw error;
     } finally { if (!keepRecovery) await rm(staging, { recursive: true, force: true }); }
   }
-  async updateMeta(id: string, patch: GameMetaPatch) { return this.mutate(async () => {
+  /**
+   * `coverBytes` are the cover's bytes the caller already read, for example at a pinned Shelf revision; without them
+   * the cover is read from the game's current files.
+   */
+  async updateMeta(id: string, patch: GameMetaPatch, options: { coverBytes?: Buffer } = {}) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true);
     const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd','ads'];
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !allowedKeys.includes(key))) throw new GameError('Invalid metadata fields');
@@ -4423,8 +4427,8 @@ server.listen(port, '127.0.0.1', () => {
     if (Object.hasOwn(patch,'cover')) {
       const cover = cleanGamePath(patch.cover);
       if (/[?#]/.test(cover) || !/\.(?:png|jpe?g|webp|avif|gif|svg|ico)$/i.test(cover)) throw new GameError('cover must be a project-relative image path');
-      const file = await this.staticFile(id, cover);
-      assertGameCoverSize(gameCoverDimensions(file.data,path.extname(cover)), nextOrientation);
+      const data = options.coverBytes ?? (await this.staticFile(id, cover)).data;
+      assertGameCoverSize(gameCoverDimensions(data,path.extname(cover)), nextOrientation);
       changes.cover = cover;
     } else if (Object.hasOwn(changes, 'orientation') && changes.orientation !== (game.orientation ?? 'landscape') && game.cover) {
       if (!(await storedCoverMatchesOrientation(game.cover, nextOrientation, async name => (await this.staticFile(id, name)).data))) {

@@ -78,8 +78,9 @@ it('retains loaded and failed game covers while appending a delayed hosted page'
 });
 
 it.each([
-  { browseGameNews: true, gameStudio: true, expectedTab: 'News' },
-  { browseGameNews: false, gameStudio: true, expectedTab: 'News' },
+  // The news tab is labelled Community since the Community filter merged into it (#631).
+  { browseGameNews: true, gameStudio: true, expectedTab: 'Community' },
+  { browseGameNews: false, gameStudio: true, expectedTab: 'Community' },
   { browseGameNews: true, gameStudio: false, expectedTab: 'Templates' },
 ])('opens $expectedTab and scrolls to the requested game news', async ({ browseGameNews, gameStudio, expectedTab }) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
