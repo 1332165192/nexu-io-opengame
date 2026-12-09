@@ -4,7 +4,7 @@ import { Popover } from '@base-ui/react/popover';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../../../packages/design-system/react/RemixIcons';
 import {
-  designRoutes, designScenarios, findDesignScenario,
+  designPreviewHref, designScenarios, findDesignScenario,
   type DesignEditorApp, type DesignProject, type DesignScenarioId,
 } from '../../../shared/design-project';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -107,7 +107,7 @@ const DesignProjectGrid = memo(function DesignProjectGrid({
     return (
       <article key={project.id} className="om-design-card">
         <ScaledPreviewThumb
-          src={designRoutes.raw(project.id, project.entry)}
+          src={designPreviewHref(project, project.entry)}
           title={project.title}
           badge={scen ? t(scen.label) : project.scenario}
         />

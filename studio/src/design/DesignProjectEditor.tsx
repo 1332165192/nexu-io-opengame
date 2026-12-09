@@ -6,8 +6,8 @@ import type { BrowserConsoleEntry } from '../../../shared/browser';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { RemixIcon } from '../../../packages/design-system/react/RemixIcons';
 import {
-  designCommentsPrompt, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
-  type DesignComment, type DesignCommentAnchor, type DesignExportFormat, type DesignViewportId,
+  designCommentsPrompt, designPreviewHref, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
+  type DesignComment, type DesignCommentAnchor, type DesignExportFormat, type DesignProjectDetail, type DesignViewportId,
 } from '../../../shared/design-project';
 import type { ReviewAnnotation, ReviewPoint } from '../../../shared/review-comments';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -870,7 +870,7 @@ export function DesignProjectEditor({
     if (!project) return;
     const popup = window.open('', 'om-design-presenter', 'width=1200,height=760');
     if (!popup) { showToast(t('Pop-up blocked by browser'), 'error', 'feedback'); return; }
-    const rawUrl = new URL(designRoutes.raw(project.id, activeFile || project.entry), window.location.origin);
+    const rawUrl = new URL(designPreviewHref(project, activeFile || project.entry), window.location.origin);
     rawUrl.searchParams.set('omBridge', bridgeToken);
     const total = Math.max(1, slideCount || deckSlides.length);
     popup.document.write(buildPresenterPopupHtml(project.title, rawUrl.href, speakerNotes, total, bridgeToken));
@@ -885,8 +885,14 @@ export function DesignProjectEditor({
     ? previewVersion.entry ?? previewVersion.files.find(file => file.path === project?.entry)?.path
       ?? previewVersion.files.find(file => /\.html?$/i.test(file.path))?.path
     : activeFile;
-  const baseRawPreviewUrl = project
-    ? `${designRoutes.raw(project.id, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
+  // A cloud preview address carries a token that rotates when the project reloads; a frame keeps the address it
+  // opened with until it reloads for its own reasons, so a token refresh never restarts the page being viewed.
+  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? ''}:${activeFile}:${reloadNonce}` : '';
+  const framePreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
+  if (framePreview.current.identity !== frameIdentity) framePreview.current = { identity: frameIdentity, project };
+  const previewProject = framePreview.current.project ?? project;
+  const baseRawPreviewUrl = project && previewProject
+    ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
     : '';
   const rawPreviewUrl = (embedded || previewVersion) && baseRawPreviewUrl
     ? `${baseRawPreviewUrl}&omBridge=${encodeURIComponent(bridgeToken)}`
@@ -1235,8 +1241,8 @@ export function DesignProjectEditor({
   const baseHref = useMemo(() => {
     if (!project) return '';
     const relDir = activeFile.includes('/') ? activeFile.slice(0, activeFile.lastIndexOf('/') + 1) : '';
-    return new URL(designRoutes.raw(project.id, relDir), window.location.origin).href;
-  }, [project, activeFile]);
+    return new URL(designPreviewHref(previewProject ?? project, relDir), window.location.origin).href;
+  }, [project, previewProject, activeFile]);
   const srcDocValue = useMemo(() => (useSrcDoc ? buildBridgeSrcDoc(fileContent, baseHref, bridgeToken, false) : undefined), [useSrcDoc, fileContent, baseHref, bridgeToken]);
 
   if (loading && !project) {
@@ -2006,7 +2012,7 @@ export function DesignProjectEditor({
                     key={`${project.id}:${previewFile}:${previewVersion?.id ?? project.revision}:${reloadNonce}`}
                     title={project.title}
                     className="om-design-iframe"
-                    sandbox={embedded
+                    sandbox={embedded && !project.previewBase
                       ? 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads'
                       : 'allow-scripts allow-forms allow-modals allow-popups allow-downloads'}
                     src={useSrcDoc || awaitingSrcDoc ? undefined : rawPreviewUrl}

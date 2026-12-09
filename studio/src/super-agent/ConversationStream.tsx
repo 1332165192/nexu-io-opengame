@@ -3,7 +3,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { PILOT_AGENT_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
-import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
+import { designPreviewHref, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
 import { isReadyBuiltInTemplate, type GameCard } from '../../../shared/game-contract';
 import type { GatewayStatus, Model } from '../../../shared/gateway';
@@ -2061,7 +2061,7 @@ export function ConversationStream({
               scenario: project.scenario,
               entry: project.entry,
               revision: project.revision,
-              url: `${designRoutes.raw(project.id, project.entry)}?rev=${encodeURIComponent(project.revision || '')}`,
+              url: `${designPreviewHref(project, project.entry)}?rev=${encodeURIComponent(project.revision || '')}`,
             };
             outgoingAttachments = [
               ...cappedAttachments,

@@ -3638,7 +3638,8 @@ export function ArtifactBrowserPane({
     : undefined;
   const externalHref = activeArtifact
     ? activeArtifact.kind === 'design-project' && activeArtifact.projectId
-      ? designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
+      // The artifact's own address: in the cloud it is on the isolated preview origin.
+      ? activeArtifact.url ?? designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
       : activeArtifact.kind === 'game-project'
         ? activeArtifact.projectId
           ? gameTrialPath(activeArtifact.projectId, isGameTrial ? trialPin : undefined)
