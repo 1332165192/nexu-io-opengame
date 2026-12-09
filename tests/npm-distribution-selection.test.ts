@@ -179,3 +179,13 @@ test('all distribution profiles include the dual-track Choice Card shared runtim
     assert.deepEqual(await distributionFiles(profile, file => required.includes(file)), [...required].sort());
   }
 });
+
+test('design system verification audit ships in all distribution profiles', async () => {
+  const required = ['design-projects.ts', 'shared/design-system-audit.ts'];
+  for (const profile of ['phase1', 'legacy', 'opendesign']) {
+    assert.deepEqual(
+      await distributionFiles(profile, file => required.includes(file)),
+      [...required].sort(),
+    );
+  }
+});
