@@ -78,7 +78,11 @@
 .om-home-model-label small { font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
 .om-home-model-label > span { display: inline-flex; align-items: center; gap: 6px; font-size: 17px; }
 
-/* Template shelves on home: more cards per screen than inside a studio */
+/* Template shelves on home: match HomeLanding's 24px side margins for seamless full-width alignment */
+.om-explore[data-home-landing="true"] > .om-discovery-page {
+  width: 100%;
+  padding-inline: var(--motion-space-24);
+}
 .om-home-templates > .om-explore-shelf + .om-explore-shelf { margin-top: 40px; }
 .om-explore .om-home-templates .om-explore-grid-preview, .om-explore .om-home-templates .om-explore-feed { --feed-columns: 5; }
 @media (max-width: 1280px) { .om-explore .om-home-templates .om-explore-grid-preview, .om-explore .om-home-templates .om-explore-feed { --feed-columns: 4; } }
