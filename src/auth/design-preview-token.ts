@@ -1,3 +1,4 @@
+import { DESIGN_PREVIEW_TOKEN_PREFIX } from '../../shared/design-project.ts';
 import { signSignedTokenEnvelope, verifySignedTokenEnvelope, type SignedTokenEnvelopeFormat } from './signed-token-envelope.ts';
 
 /**
@@ -6,7 +7,8 @@ import { signSignedTokenEnvelope, verifySignedTokenEnvelope, type SignedTokenEnv
  * A token covers every file and version of that project, so a deck's relative assets load under the same path.
  */
 export const DESIGN_PREVIEW_TOKEN_TYPE = 'om_design_preview' as const;
-export const DESIGN_PREVIEW_TOKEN_PREFIX = 'om_dpt_' as const;
+// Shared with Studio, which reads a token's lifetime to renew open previews before it ends.
+export { DESIGN_PREVIEW_TOKEN_PREFIX } from '../../shared/design-project.ts';
 /** An editor keeps a preview open for a working session; Studio reloads the project, and so the token, before it ends. */
 export const DESIGN_PREVIEW_TOKEN_TTL_SEC = 3600;
 

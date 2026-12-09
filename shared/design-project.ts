@@ -167,6 +167,41 @@ export const designRoutes = {
 export const designPreviewHref = (project: Pick<DesignProject, 'id' | 'previewBase'>, filePath = '') =>
   project.previewBase ? `${project.previewBase}${filePath}` : designRoutes.raw(project.id, filePath);
 
+/** The prefix of a signed cloud design preview token; `src/auth/design-preview-token.ts` signs with it. */
+export const DESIGN_PREVIEW_TOKEN_PREFIX = 'om_dpt_' as const;
+
+/** How long before its signed token ends Studio moves an open cloud preview, or a list of them, to newer addresses. */
+export const DESIGN_PREVIEW_RENEW_MARGIN_MS = 5 * 60_000;
+
+/**
+ * How long the token in a cloud preview address (`.../~t/om_dpt_<claims>.<signature>/`) lasts from when it was signed,
+ * in milliseconds; null for a local address or a token whose claims cannot be read. Only the token's own `iat` and `exp`
+ * are compared, so a viewer's clock that differs from the service's does not matter.
+ */
+export function designPreviewLifetimeMs(previewBase: string | undefined): number | null {
+  const segment = previewBase?.match(/\/~t\/([^/?#]+)\//)?.[1];
+  if (!segment) return null;
+  try {
+    const token = decodeURIComponent(segment);
+    if (!token.startsWith(DESIGN_PREVIEW_TOKEN_PREFIX)) return null;
+    const payload = token.slice(DESIGN_PREVIEW_TOKEN_PREFIX.length).split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(payload + '='.repeat((4 - (payload.length % 4)) % 4))) as { iat?: unknown; exp?: unknown };
+    if (typeof claims.iat !== 'number' || typeof claims.exp !== 'number' || !(claims.exp > claims.iat)) return null;
+    return (claims.exp - claims.iat) * 1000;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How long after Studio received a cloud preview address it should move to a newer one: shortly before the token
+ * ends, measured on the viewer's own clock from when the address arrived. Null when the address never needs renewing.
+ */
+export function designPreviewRenewAfterMs(previewBase: string | undefined): number | null {
+  const lifetime = designPreviewLifetimeMs(previewBase);
+  return lifetime === null ? null : Math.max(lifetime - DESIGN_PREVIEW_RENEW_MARGIN_MS, 60_000);
+}
+
 /** Studio editor deep link. Design projects never use the Motion #project/ hash. */
 export const designEditorHref = (projectId: string) => `/design/projects/${encodeURIComponent(projectId)}`;
 

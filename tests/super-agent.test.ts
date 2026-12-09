@@ -2000,6 +2000,11 @@ test('shared preview-bridge injects safely under strict CSP on Design/Game previ
     ),
     `/motion-api/design/raw/${designPid}/slides/cover.html?version=v1`,
   );
+  // Without a configured isolated origin, a token-bearing design path still drops both the token and the preview origin.
+  assert.equal(
+    sanitizePreviewPageUrl(`https://preview.opengame.test/motion-api/design/raw/${designPid}/~t/om_dpt_abc.def-/index.html`),
+    `/motion-api/design/raw/${designPid}/index.html`,
+  );
   assert.equal(
     sanitizePreviewBridgeText(
       `Error at https://preview.opengame.test/motion-api/design/raw/${designPid}/~t/om_dpt_abc.def-/app.js:3:9 (token om_dpt_aaa.bbb-)`,

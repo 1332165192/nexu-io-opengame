@@ -6,7 +6,7 @@ import type { BrowserConsoleEntry } from '../../../shared/browser';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { RemixIcon } from '../../../packages/design-system/react/RemixIcons';
 import {
-  designCommentsPrompt, designPreviewHref, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
+  designCommentsPrompt, designPreviewHref, designPreviewRenewAfterMs, designProjectPrompt, designRoutes, designViewports, findDesignScenario,
   type DesignComment, type DesignCommentAnchor, type DesignExportFormat, type DesignProjectDetail, type DesignViewportId,
 } from '../../../shared/design-project';
 import type { ReviewAnnotation, ReviewPoint } from '../../../shared/review-comments';
@@ -344,6 +344,8 @@ export function DesignProjectEditor({
   const [rotated, setRotated] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // Counts renewals of the open frame's signed cloud preview address (see framePreview below).
+  const [frameRenewals, setFrameRenewals] = useState(0);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const previewVersion = previewVersionId === currentVersionId ? undefined : versions.find(version => version.id === previewVersionId);
 
@@ -888,10 +890,14 @@ export function DesignProjectEditor({
   // A cloud preview address carries a token that rotates when the project reloads; a frame keeps the address it
   // opened with until it reloads for its own reasons (another file, the version viewed or a new revision of the
   // current one, or Reload), so a token refresh alone never restarts the page being viewed, and a frame that does
-  // reload takes the newest token.
-  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? project.revision}:${activeFile}:${reloadNonce}` : '';
+  // reload takes the newest token. Shortly before the frame's own token ends, it renews: the project reloads and the
+  // frame takes the newest address, so the page's later asset and fetch requests keep working.
+  const frameIdentity = project ? `${project.id}:${previewFile}:${previewVersion?.id ?? project.revision}:${activeFile}:${reloadNonce}:${frameRenewals}` : '';
   const framePreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
   if (framePreview.current.identity !== frameIdentity) framePreview.current = { identity: frameIdentity, project };
+  // When this editor received each project, and so its preview address, on the viewer's own clock.
+  const projectReceivedAt = useRef(new WeakMap<DesignProjectDetail, number>());
+  if (project && !projectReceivedAt.current.has(project)) projectReceivedAt.current.set(project, Date.now());
   const previewProject = framePreview.current.project ?? project;
   const baseRawPreviewUrl = project && previewProject
     ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
@@ -901,6 +907,30 @@ export function DesignProjectEditor({
   const chatPreviewUrl = project
     ? `${designRoutes.raw(project.id, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}` : ''}`
     : '';
+  const frameProject = framePreview.current.project;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const renewedFrom = useRef<DesignProjectDetail | null>(null);
+  useEffect(() => {
+    const renewAfter = designPreviewRenewAfterMs(frameProject?.previewBase);
+    if (!frameProject || renewAfter === null) return undefined;
+    const due = (projectReceivedAt.current.get(frameProject) ?? Date.now()) + renewAfter - Date.now();
+    // A renewal that brought no newer address (the reload failed) tries again a minute later rather than at once.
+    const delay = renewedFrom.current === frameProject ? Math.max(due, 60_000) : Math.max(due, 0);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      renewedFrom.current = frameProject;
+      void refreshRef.current().finally(() => {
+        if (!cancelled) setFrameRenewals(count => count + 1);
+      });
+    }, delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // Each project reload (`project`) checks the time again: a timer can fall behind the wall clock while the computer
+    // sleeps, and a page that wakes with an ended token renews at once.
+  }, [frameProject, frameRenewals, project]);
   const rawPreviewUrl = (embedded || previewVersion) && baseRawPreviewUrl
     ? `${baseRawPreviewUrl}&omBridge=${encodeURIComponent(bridgeToken)}`
     : baseRawPreviewUrl;
