@@ -1487,12 +1487,40 @@ export type UploadMeta = {
   mimeType: string;
   sizeBytes: number;
   filePath: string;
+  /** Conversation ID that owns this upload once scoped at upload time or first claimed by a turn. */
+  chatId?: string;
   shelf?: { projectId: string; path: string };
   /** The library asset an uploaded image, audio or video file was added as. */
   assetId?: string;
   versionId?: string;
   modality?: LibraryAsset['modality'];
 };
+
+const UPLOAD_PREVIEW_URL_RE = /\/super-agent\/uploads\/([0-9a-f-]{36})(?:[?#]|$)/i;
+const UPLOAD_FILE_PATH_RE = /(?:^|[\\/])super-agent[\\/]uploads[\\/]([0-9a-f-]{36})(?:[\\/]|$)/i;
+
+function extractUploadAttachmentIds(attachment: SuperAgentResourceAttachment | undefined): string[] {
+  if (!attachment || typeof attachment !== 'object') return [];
+  const ids = new Set<string>();
+  if (attachment.rootKey === 'upload' && isSuperAgentId(attachment.id)) {
+    ids.add(attachment.id.toLowerCase());
+  }
+  if (typeof attachment.previewUrl === 'string') {
+    let decodedUrl = attachment.previewUrl;
+    try { decodedUrl = decodeURIComponent(attachment.previewUrl); } catch { /* keep raw */ }
+    const match = UPLOAD_PREVIEW_URL_RE.exec(decodedUrl);
+    if (match && isSuperAgentId(match[1])) {
+      ids.add(match[1].toLowerCase());
+    }
+  }
+  if (typeof attachment.filePath === 'string') {
+    const match = UPLOAD_FILE_PATH_RE.exec(attachment.filePath);
+    if (match && isSuperAgentId(match[1])) {
+      ids.add(match[1].toLowerCase());
+    }
+  }
+  return [...ids];
+}
 
 /**
  * The path an uploaded file keeps: its path inside the picked or dropped folder, or its name. Empty and `.`
@@ -3855,17 +3883,23 @@ export class SuperAgentConversations {
 
   /**
    * Saves a file the user attached to a conversation. `rawPath` is the file's path inside the folder the user
-   * picked or dropped, so files with the same name in different folders stay apart.
+   * picked or dropped, so files with the same name in different folders stay apart. When `chatId` is supplied,
+   * the upload is bound to that conversation so late completions cannot be attached to another chat.
    */
   async saveUploadedFile(
     rawName: string,
     buffer: Buffer,
     providedMime?: string,
     rawPath?: string,
+    chatId?: string,
   ): Promise<SuperAgentResourceAttachment> {
     if (!buffer.length) throw new Error('Uploaded file cannot be empty');
     if (buffer.length > 50 * 1024 * 1024) {
       throw new Error('Uploaded file exceeds 50 MB limit');
+    }
+    const scopedChatId = typeof chatId === 'string' && chatId.trim() ? chatId.trim().toLowerCase() : undefined;
+    if (scopedChatId && !isSuperAgentId(scopedChatId)) {
+      throw new Error('Invalid conversation ID');
     }
     const base = path.basename(String(rawName || '').replace(/\\/g, '/').replace(/[\x00-\x1f]/g, '')).trim();
     const safeName = (base || 'uploaded-file.txt').slice(0, 180);
@@ -3883,6 +3917,7 @@ export class SuperAgentConversations {
       mimeType,
       sizeBytes: buffer.length,
       filePath: location.filePath ?? '',
+      ...(scopedChatId ? { chatId: scopedChatId } : {}),
       ...imported,
       ...(location.shelf ? { shelf: location.shelf } : {}),
     };
@@ -4483,6 +4518,61 @@ export class SuperAgentConversations {
     };
   }
 
+  /**
+   * Pure read-only check that every uploaded attachment referenced by a turn belongs to `chatId`
+   * or is still an unbound draft upload (OPEND-6430). Returns unbound uploads to claim only after
+   * the target conversation is confirmed and the turn/queue write is accepted.
+   */
+  private async validateUploadAttachmentsForChat(
+    chatId: string,
+    attachments?: readonly SuperAgentResourceAttachment[],
+  ): Promise<UploadMeta[]> {
+    if (!attachments?.length) return [];
+    const normalizedChatId = chatId.toLowerCase();
+    const unboundToClaim = new Map<string, UploadMeta>();
+    for (const att of attachments) {
+      for (const uploadId of extractUploadAttachmentIds(att)) {
+        const meta = await this.uploadMeta(uploadId);
+        if (!meta) continue;
+        if (meta.chatId && meta.chatId.toLowerCase() !== normalizedChatId) {
+          throw new CloudTurnError(
+            409,
+            'ATTACHMENT_CHAT_MISMATCH',
+            'An uploaded file belongs to another conversation. Remove it and upload it here again.',
+          );
+        }
+        if (!meta.chatId) {
+          unboundToClaim.set(uploadId, meta);
+        }
+      }
+    }
+    return [...unboundToClaim.values()];
+  }
+
+  /** Claims previously unbound draft uploads for `chatId` after verifying no concurrent chat claimed them first. */
+  private async claimUnboundUploads(chatId: string, unbound: readonly UploadMeta[]): Promise<void> {
+    if (!unbound.length) return;
+    const normalizedChatId = chatId.toLowerCase();
+    const latestToSave: UploadMeta[] = [];
+    for (const candidate of unbound) {
+      const latest = await this.uploadMeta(candidate.id);
+      if (!latest) continue;
+      if (latest.chatId && latest.chatId.toLowerCase() !== normalizedChatId) {
+        throw new CloudTurnError(
+          409,
+          'ATTACHMENT_CHAT_MISMATCH',
+          'An uploaded file belongs to another conversation. Remove it and upload it here again.',
+        );
+      }
+      if (!latest.chatId) {
+        latestToSave.push(latest);
+      }
+    }
+    for (const meta of latestToSave) {
+      await this.stores.uploads.save({ ...meta, chatId: normalizedChatId } as unknown as StoredUpload);
+    }
+  }
+
   async start(
     id: string,
     input: SuperAgentTurnInput,
@@ -4490,6 +4580,8 @@ export class SuperAgentConversations {
     internalOptions?: { consumeQueuedId?: string },
   ): Promise<SuperAgentChat> {
     const sanitizedContextTags = validateTurnInput(input);
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    const unboundUploads = await this.validateUploadAttachmentsForChat(id, input.attachments);
     const requestHash = assetHash(input);
     const existing = this.active.get(id);
     if (existing) {
@@ -4616,7 +4708,7 @@ export class SuperAgentConversations {
       let pilotAttachmentList: PilotTurnDeps['attachments'];
       if (deploymentMode() === 'cloud') {
         // Check the attachments before anything runs: one the cloud Agent cannot get fails the send (OPEND-6095).
-        const preparedAttachments = await preparePilotAttachments(input.attachments, this.pilotAttachmentSources());
+        const preparedAttachments = await preparePilotAttachments(input.attachments, this.pilotAttachmentSources(id));
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
@@ -4790,6 +4882,7 @@ export class SuperAgentConversations {
       // Preparing the turn may have outlasted the hold taken at the start; another process that took it over since
       // runs the conversation, so this turn does not start. Checked before the turn exists, so nothing is left running.
       if (!(await this.turns.hold(id, holdToken))) throw new Error(TURN_HELD_ELSEWHERE);
+      await this.claimUnboundUploads(id, unboundUploads);
       const activeAgentDef = localAgents.find(a => a.id === chat.engine) ?? localAgents[0];
       const startedAt = Date.now();
       const active = this.newActiveTurn(chat, {
@@ -5013,6 +5106,7 @@ export class SuperAgentConversations {
     const sanitizedSegments = sanitizePromptSegments(input.segments);
     const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
     if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    const unboundUploads = await this.validateUploadAttachmentsForChat(id, sanitizedAttachments);
     if (!this.cluster) await this.assertNotOwnedExternally(id);
     const nextQueuedId = randomUUID();
     let recordedQueued = false;
@@ -5053,7 +5147,14 @@ export class SuperAgentConversations {
         if (pilotAccess) this.queuedPilot.set(item.id, { chatId: id, access: pilotAccess });
         chat.queuedMessages = [...(chat.queuedMessages ?? []), item];
       });
-      if (!recordedQueued) {
+      if (recordedQueued) {
+        try {
+          await this.claimUnboundUploads(id, unboundUploads);
+        } catch (claimError) {
+          await this.removeQueuedMessage(id, nextQueuedId).catch(() => {});
+          throw claimError;
+        }
+      } else {
         this.queuedPilot.delete(nextQueuedId);
         if (pilotAccess?.sessionKey && this.cluster) {
           void this.cluster.deleteQueuedSession(id, nextQueuedId).catch(() => {});
@@ -5077,7 +5178,17 @@ export class SuperAgentConversations {
     const hasContextTags = Array.isArray(patch.contextTags);
     const sanitizedContextTags = validateTurnInput(patch, { requireRequestId: false });
     if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    const unboundUploads = patch.attachments !== undefined
+      ? await this.validateUploadAttachmentsForChat(id, sanitizeSuperAgentAttachments(patch.attachments))
+      : [];
     if (!this.cluster) await this.assertNotOwnedExternally(id);
+    if (unboundUploads.length) {
+      const current = await this.get(id);
+      if (!current.queuedMessages?.some(entry => entry.id === queueId)) {
+        throw new Error('Queued message is no longer pending');
+      }
+      await this.claimUnboundUploads(id, unboundUploads);
+    }
     return this.changeChat(id, chat => {
       const item = chat.queuedMessages?.find(entry => entry.id === queueId);
       if (!item) throw new Error('Queued message is no longer pending');
@@ -6368,11 +6479,19 @@ export class SuperAgentConversations {
   }
 
   /** What a cloud turn's attachment list is checked against: this workspace's uploads, screenshots and games. */
-  private pilotAttachmentSources(): PilotAttachmentSources {
+  private pilotAttachmentSources(chatId: string): PilotAttachmentSources {
+    const normalizedChatId = chatId.toLowerCase();
     return {
       upload: async id => {
         const meta = await this.uploadMeta(id);
         if (!meta) return null;
+        if (meta.chatId && meta.chatId.toLowerCase() !== normalizedChatId) {
+          throw new CloudTurnError(
+            409,
+            'ATTACHMENT_CHAT_MISMATCH',
+            'An uploaded file belongs to another conversation. Remove it and upload it here again.',
+          );
+        }
         // An upload kept on the data disk (saved before Shelf was configured) has no Shelf location to hand over.
         const store = this.uploadStore(meta);
         const located = meta.shelf ? await (store as ShelfAttachmentStore).find(uploadFile(meta), uploadLocation(meta)) : null;

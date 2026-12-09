@@ -16,7 +16,9 @@ import {
   preparePilotAttachments,
   type PilotAttachmentSources,
 } from '../gateway/cloud/pilot/attachments.ts';
+import { createPilotClient } from '../gateway/cloud/pilot/client.ts';
 import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
+import { createPilotSessions } from '../gateway/cloud/pilot/sessions.ts';
 import { loadLibrarySkills, loadSkillCards } from '../shared/library-skill-catalog.ts';
 import { ATTACHMENT_MESSAGES, attachmentProjectRequestId, shelfAttachmentStore } from '../gateway/cloud/shelf/attachments.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
@@ -525,3 +527,94 @@ test('a Skills page technique card without a library SKILL.md hands the Agent it
     ...(card.repository ? { repository: card.repository } : {}),
   }]);
 });
+
+test('uploads enforce conversation ownership across start, enqueueMessage, and updateQueuedMessage (OPEND-6430)', () => fixture(async store => {
+  const saved = { ...process.env };
+  const shelf = fakeShelf();
+  const pilot = startPilot();
+  await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+  setGameShelfForTesting(shelf.client);
+  let service: SuperAgentConversations | undefined;
+  try {
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
+    process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+    process.env.PILOT_TICKET = 'test-ticket';
+    const client = createPilotClient(process.env)!;
+    service = new SuperAgentConversations(store, {
+      pilotSessions: createPilotSessions({
+        workspaceDir: store.directory,
+        persist: async () => {},
+        client: () => client,
+      }),
+    });
+    const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); } } as any;
+
+    const chatG1 = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+    const chatG2 = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+
+    // Invalid chatId is rejected at upload time.
+    await assert.rejects(
+      service.saveUploadedFile('bad.txt', Buffer.from('x'), 'text/plain', undefined, '../bad'),
+      /Invalid conversation ID/,
+    );
+
+    // Upload explicitly scoped to G1 cannot be attached to G2 via start, queue, or queue edit.
+    const g1Upload = await service.saveUploadedFile(
+      'g1-only.txt',
+      Buffer.from('belongs to G1'),
+      'text/plain',
+      'g1-only.txt',
+      chatG1.id,
+    );
+    const isMismatch = (error: unknown) =>
+      error instanceof CloudTurnError && error.status === 409 && error.code === 'ATTACHMENT_CHAT_MISMATCH';
+
+    await assert.rejects(
+      service.start(chatG2.id, { requestId: 'req-g2-start', text: 'Use G1 file', attachments: [g1Upload] }, runtime),
+      isMismatch,
+    );
+    await assert.rejects(
+      service.enqueueMessage(chatG2.id, { requestId: 'req-g2-queue', text: 'Queue G1 file', attachments: [g1Upload] }),
+      isMismatch,
+    );
+
+    // Queue a valid message in G2, then verify patching it to attach G1's upload is rejected.
+    const queuedInG2 = await service.enqueueMessage(chatG2.id, { requestId: 'req-g2-valid', text: 'Valid queued message' });
+    const queuedId = queuedInG2.queuedMessages?.[0]?.id;
+    assert.ok(queuedId);
+    await assert.rejects(
+      service.updateQueuedMessage(chatG2.id, queuedId!, { text: 'Hijack G1 upload', attachments: [g1Upload] }),
+      isMismatch,
+    );
+    assert.equal(pilot.received.length, 0, 'mismatched upload never reaches Pilot');
+
+    // G1 itself can use its own upload cleanly.
+    await service.start(chatG1.id, { requestId: 'req-g1-ok', text: 'Use my G1 file', attachments: [g1Upload] }, runtime);
+    assert.equal((await service.waitForChat(chatG1.id)).state, 'idle');
+    assert.equal(pilot.received.length, 1);
+
+    // An unbound draft upload is NOT claimed if a start fails (e.g. nonexistent conversation ID).
+    const draftUpload = await service.saveUploadedFile('draft.txt', Buffer.from('draft notes'), 'text/plain');
+    await assert.rejects(
+      service.start('00000000-0000-4000-8000-000000000404', { requestId: 'req-missing-chat', text: 'Missing chat', attachments: [draftUpload] }, runtime),
+      /CONVERSATION_NOT_FOUND/,
+    );
+    assert.equal((await service.uploadMeta(draftUpload.id))?.chatId, undefined, 'failed start must not claim unbound upload');
+
+    // Once accepted by G1, the draft upload is claimed and then blocked from G2.
+    await service.start(chatG1.id, { requestId: 'req-g1-claim', text: 'Claim draft upload', attachments: [draftUpload] }, runtime);
+    assert.equal((await service.waitForChat(chatG1.id)).state, 'idle');
+    assert.equal((await service.uploadMeta(draftUpload.id))?.chatId, chatG1.id);
+
+    await assert.rejects(
+      service.start(chatG2.id, { requestId: 'req-g2-reuse-draft', text: 'Reuse claimed draft', attachments: [draftUpload] }, runtime),
+      isMismatch,
+    );
+  } finally {
+    await service?.close();
+    process.env = saved;
+    setGameShelfForTesting(undefined);
+    pilot.server.closeAllConnections?.();
+    await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
