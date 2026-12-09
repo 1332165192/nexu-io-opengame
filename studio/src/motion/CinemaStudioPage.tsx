@@ -26,9 +26,9 @@ function CinemaHeroVideo({ src, poster }: { src: string; poster: string }) {
   useEffect(() => {
     const video = ref.current;
     if (!video || failed) return;
-    void video.play().catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
+    void video.play?.()?.catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
     return () => {
-      video.pause();
+      video.pause?.();
     };
   }, [src, failed]);
   if (failed) return null;
@@ -61,9 +61,9 @@ function CinemaCardPreviewVideo({ src, poster }: { src: string; poster: string }
   useEffect(() => {
     const video = ref.current;
     if (!video || failed) return;
-    void video.play().catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
+    void video.play?.()?.catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
     return () => {
-      video.pause();
+      video.pause?.();
     };
   }, [src, failed]);
   if (failed) return null;
