@@ -160,6 +160,7 @@ import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { createPgPilotTurnStores, PROCESS_TURN_HOLDER } from '../services/agent-turns.ts';
 import { createPgConversationStores } from '../services/agent-conversations.ts';
+import { createPgChatProjectStores } from '../services/agent-chat-projects.ts';
 import {
   createRedisSuperAgentCluster,
   type SuperAgentClusterEventBus,
@@ -244,6 +245,11 @@ import {
   type McpSessionStore,
 } from '../mcp/index.ts';
 import { createAccountRoutes } from '../routes/account.ts';
+/** The cloud game calls of a Pilot turn, as the MCP dispatcher makes them; kept here so the strict cloud type check
+ * does not follow the bridge into `gateway/`. */
+type PilotGamesPort = NonNullable<McpDomainPorts['pilotGames']>;
+type CloudGameToolCall = Parameters<PilotGamesPort['callGameTool']>[1];
+type CloudGameCreateCall = Parameters<PilotGamesPort['createGame']>[1];
 import { createArchivesRouter } from '../routes/archives.ts';
 import { createAssetRoutes } from '../routes/assets.ts';
 import { createCatalogRoutes } from '../routes/catalog.ts';
@@ -497,8 +503,15 @@ interface CloudBridge {
   stopPilotSession(sessionKey: string): Promise<void>;
   /** True while the Pilot turn the token names is still running for that chat and game; 503 while shutting down. */
   isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
-  /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
-  callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
+  /** Stops the Pilot turn the token names while it still runs; the conversation shows `reason`. */
+  stopPilotTurn(claims: PilotTurnClaims, reason: string): Promise<void>;
+  /**
+   * Runs one game tool against the Shelf revision Pilot committed, for a game the conversation's project table mounts.
+   * Throws an Error with numeric `status` on failure.
+   */
+  callGameTool(claims: PilotTurnClaims, call: CloudGameToolCall): Promise<unknown>;
+  /** Creates or copies a game for the turn's conversation and mounts it into its Pilot session (OPEND-6489). */
+  createGame(claims: PilotTurnClaims, call: CloudGameCreateCall): Promise<unknown>;
   close(): Promise<void>;
 }
 /** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
@@ -518,6 +531,7 @@ interface CloudBridgeModule {
     pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
     turns?: PilotTurnStores;
+    pilotWriteAccess?: (owner: CloudDataOwner) => Promise<boolean>;
     cluster?: SuperAgentCluster;
     motionCatalog?: {
       skill(id: string): Promise<{ title: string; technique?: string; repository?: string } | null>;
@@ -678,6 +692,15 @@ export function loadCloudBridge(config: Pick<AppConfig,
           }
         : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
+      ...(authStore
+        ? {
+            // A cloud Agent session of someone below editor mounts every project read-only (OPEND-6489).
+            pilotWriteAccess: async (owner: CloudDataOwner) => {
+              const membership = await authStore.findMembership(owner.workspaceId, owner.userId);
+              return Boolean(membership && hasMinRole(membership, 'editor'));
+            },
+          }
+        : {}),
       ...(db
         ? {
             turns: createPgPilotTurnStores(db, {
@@ -692,6 +715,8 @@ export function loadCloudBridge(config: Pick<AppConfig,
             games: createPgGameStores(db),
             // Used with Shelf only, where the trailer video is kept.
             trailers: createPgGameTrailerStores(db),
+            // Which projects each conversation may read or write; game tools of a Pilot turn check it (OPEND-6489).
+            projects: createPgChatProjectStores(db),
           }
         : {}),
       motionCatalog: motionAttachmentCatalog(() => cloudMotionCatalog),
@@ -2762,8 +2787,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
             (await loadCloudBridge(config, authStore)).importGameProp(owner, gameId, catalogId, palette),
           customizeGame: async (owner, args) => (await loadCloudBridge(config, authStore)).customizeGame(owner, args),
           pilotGames: {
-            callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
+            callGameTool: async (claims: PilotTurnClaims, call: CloudGameToolCall) =>
               (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
+            createGame: async (claims: PilotTurnClaims, call: CloudGameCreateCall) =>
+              (await loadCloudBridge(config, authStore)).createGame(claims, call),
           },
         }
       : {}) },
@@ -2863,7 +2890,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     requireBearerOnDevMcp: deps.requireBearerOnDevMcp,
     // Pilot turn tokens need the cloud bridge to confirm the turn is running; without it they are rejected.
     ...(isCloudBridgeEnabled(config)
-      ? { isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config, authStore)).isPilotTurnActive(claims) }
+      ? {
+          isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config, authStore)).isPilotTurnActive(claims),
+          stopPilotTurn: async (claims: PilotTurnClaims, reason: string) => (await loadCloudBridge(config, authStore)).stopPilotTurn(claims, reason),
+        }
       : {}),
   };
   const authMiddleware = createAuthMiddleware(authDeps);

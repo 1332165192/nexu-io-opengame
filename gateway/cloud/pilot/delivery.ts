@@ -1,7 +1,9 @@
 /**
  * Decides whether a completed Pilot turn delivered a playable game (OPEND-6092).
  *
- * A changed Shelf file list with a game page identifies an immutable playable delivery.
+ * A changed Shelf file list with a game page identifies an immutable playable delivery. When Pilot reported the
+ * revision it committed for the game's project at the end of the turn, that revision is read rather than the
+ * latest one, which may already hold someone else's later change (OPEND-6489).
  */
 import { createHash } from 'node:crypto';
 import { listShelfFilesAt, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
@@ -55,6 +57,8 @@ type PilotDeliveryInput = {
   indexLibrary?: LibraryIndexer;
   /** Immutable version of a changed, playable project after recording its delivery. */
   onDelivered?: (revision: string) => void;
+  /** The revision Pilot committed for the game's Shelf project this turn; the latest one when absent. */
+  revision?: string;
 };
 
 async function recordLatestDelivery(input: PilotDeliveryInput) {
@@ -72,7 +76,7 @@ async function recordLatestDelivery(input: PilotDeliveryInput) {
   let files: ShelfFileEntry[];
   let revision: string;
   try {
-    ({ files, revision } = await listShelfFilesAt(shelf, project.projectId, input.signal));
+    ({ files, revision } = await listShelfFilesAt(shelf, project.projectId, input.signal, input.revision));
     if (!revision?.trim()) return 'unreadable';
   } catch (error) {
     log('Could not list the game files in Shelf', { gameId, projectId: project.projectId, error: (error as Error)?.message });

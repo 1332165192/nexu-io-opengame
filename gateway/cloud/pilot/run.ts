@@ -16,8 +16,8 @@
  * recorded event cursor (`resumePilotTurn`). An input the conversation no longer follows is cancelled before
  * the next one is sent.
  *
- * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, its game if any, and
- * this input's request ID: an access token Pilot hands to the Agent's MCP connection, which lasts as long as the
+ * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, the conversation and
+ * this input's request ID; which games they reach is decided by the conversation's project table (OPEND-6489): an access token Pilot hands to the Agent's MCP connection, which lasts as long as the
  * turn's grant (OPEND-6432), and a refresh token Pilot can still exchange for new ones. OpenGame accepts them only
  * while this input is the conversation's active input, and revokes them once the input is cleared.
  */
@@ -36,7 +36,18 @@ import {
   trackPilotSseStream,
   type PilotSseOutcome,
 } from '../../../src/observability/metrics.ts';
-import { buildPilotInput, pilotPublishInstructions, publishTurnAttachment, stripNul, type PilotGame } from './input.ts';
+import {
+  buildPilotInput,
+  conversationEntryMode,
+  formatTurnContext,
+  pilotPublishInstructions,
+  publishTurnAttachment,
+  stripNul,
+  turnOptions,
+  type PilotContextProject,
+  type PilotGame,
+} from './input.ts';
+import { TURN_CONTEXT_MAX_REFERENCES } from '../../../shared/agent-turn-context.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
@@ -140,8 +151,11 @@ export type PilotTurnDeps = {
 export type PilotTurnInput = { requestId: string; text: string };
 
 export type PilotTurnOutcome =
-  /** The turn completed; `game` is the game the turn worked on, for the delivery check. */
-  | { state: 'idle'; game?: PilotSessionGame }
+  /**
+   * The turn completed; `game` is the game the turn worked on and `revisions` the Shelf revision Pilot committed
+   * for each mounted project at the end of the turn, by Shelf project, for the delivery check.
+   */
+  | { state: 'idle'; game?: PilotSessionGame; revisions?: Readonly<Record<string, string>> }
   | { state: 'failed'; error: string }
   /** Pilot cancelled the input after the turn's owner asked to stop it. */
   | { state: 'cancelled' }
@@ -361,6 +375,17 @@ type SendResult =
 type FinalInput = Awaited<ReturnType<PilotInputClient['waitForInput']>>;
 
 /**
+ * The revisions a completed input reports in `pilot-sdk` 0.6, by Shelf project (OPEND-6526): Pilot commits every
+ * mount before it ends the input. Absent from `pilot-sdk` 0.5 and ignored when malformed.
+ */
+function finalRevisions(final: FinalInput): Record<string, string> | undefined {
+  const value = (final as { revisions?: unknown }).revisions;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '');
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/**
  * Where this turn's events start: nowhere for a new session, after the recorded cursor for a session that has
  * one, and after the last settled event for an older session that never recorded one. `undefined` means the
  * start could not be found, so the turn is followed without showing progress rather than replaying old events.
@@ -578,7 +603,10 @@ async function followToEnd(input: {
     return { state: 'unreachable' };
   }
   await clearActiveInput(record.requestId);
-  if (final.state === 'completed') return { state: 'idle', ...(input.game ? { game: input.game } : {}) };
+  if (final.state === 'completed') {
+    const revisions = finalRevisions(final);
+    return { state: 'idle', ...(input.game ? { game: input.game } : {}), ...(revisions ? { revisions } : {}) };
+  }
   if (final.state === 'cancelled' && record.stopRequested) return { state: 'cancelled' };
   log('Pilot did not complete the input', { chatId: chat.id, requestId: record.requestId, state: final.state, reason: final.reason });
   return {
@@ -619,31 +647,21 @@ export async function runPilotTurn(
   };
 
   /**
-   * The OpenGame MCP tokens for this input, naming the session's game when it has one; none when they cannot be
-   * issued. A session without a game gets them too, for the Motion tools (OPEND-6350).
+   * The OpenGame MCP tokens for this input; none when they cannot be issued. A conversation without a game gets
+   * them too, to create one and for the Motion tools (OPEND-6350).
    * Issued once per turn: a resent input carries the same tokens, since Pilot keeps the first copy it accepted.
    */
-  let issued: { gameId: string | undefined; tokens: Promise<PilotTurnTokens | undefined> } | undefined;
-  const mcpTokens = (gameId: string | undefined): Promise<PilotTurnTokens | undefined> => {
+  let issued: Promise<PilotTurnTokens | undefined> | undefined;
+  const mcpTokens = (): Promise<PilotTurnTokens | undefined> => {
     const access = deps.turnToken;
     if (!access) return Promise.resolve(undefined);
-    if (!issued || issued.gameId !== gameId) {
-      const claims = {
-        workspaceId: access.workspaceId,
-        userId: access.userId,
-        ...(gameId ? { gameId } : {}),
-        chatId: chat.id,
-        turnId: requestId,
-      };
-      issued = {
-        gameId,
-        tokens: access.issuer.issue(claims).catch(() => {
-          log('Could not issue the Pilot turn tokens; sending without OpenGame MCP access', { chatId: chat.id, requestId });
-          return undefined;
-        }),
-      };
-    }
-    return issued.tokens;
+    issued ??= access.issuer
+      .issue({ workspaceId: access.workspaceId, userId: access.userId, chatId: chat.id, turnId: requestId })
+      .catch(() => {
+        log('Could not issue the Pilot turn tokens; sending without OpenGame MCP access', { chatId: chat.id, requestId });
+        return undefined;
+      });
+    return issued;
   };
 
   /**
@@ -658,7 +676,7 @@ export async function runPilotTurn(
     attachments: readonly AttachmentRef[],
   ): Promise<SendResult> => {
     const { sessionId } = session;
-    const tokens = await mcpTokens(session.game?.gameId);
+    const tokens = await mcpTokens();
     const options: SendInputOptions = {
       ...(attachments.length ? { attachments } : {}),
       ...(tokens
@@ -735,6 +753,29 @@ export async function runPilotTurn(
       }
     }
 
+    // The turn context lists the active game first, then the conversation's most recently added other projects.
+    const turnContext = async (current: PilotSession): Promise<string> => {
+      const activeId = current.game?.gameId;
+      const activeRecord = activeId
+        ? current.projects.find(item => item.studio === 'game' && item.projectId === activeId)
+          ?? { studio: 'game' as const, projectId: activeId, ...(current.game?.shelfProjectId ? { shelfProjectId: current.game.shelfProjectId } : {}), access: 'rw' as const, addedAt: 0 }
+        : undefined;
+      const others = current.projects
+        .filter(item => !(item.studio === 'game' && item.projectId === activeId))
+        .reverse()
+        .slice(0, TURN_CONTEXT_MAX_REFERENCES);
+      const listed: PilotContextProject[] = await Promise.all(others.map(async record => {
+        const card = record.studio === 'game' ? await deps.readGame(record.projectId).catch(() => undefined) : undefined;
+        return card ? { record, game: card } : { record };
+      }));
+      return formatTurnContext(
+        conversationEntryMode(chat),
+        activeRecord ? { record: activeRecord, ...(game ? { game } : {}) } : undefined,
+        listed,
+        turnOptions(turn),
+      );
+    };
+
     // Step 2: the input. Attachments go into the session's project first, where Pilot reads them.
     const publish = publishTurnAttachment(turn);
     const buildInput = async (current: PilotSession): Promise<{ text: string; attachments: AttachmentRef[] }> => {
@@ -744,7 +785,7 @@ export async function runPilotTurn(
         text: input.text,
         attachments: handed?.text,
         publishInstructions,
-        game,
+        turnContext: await turnContext(current),
         summary: current.fresh ? await sessions.sessionSummary(turn) : '',
       });
       return { text, attachments: handed?.attachments ?? [] };

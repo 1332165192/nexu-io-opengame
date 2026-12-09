@@ -1774,18 +1774,25 @@ export function ConversationStream({
       const selectedGameTemplate = pickedGameTemplate && !pickedGameTemplate.multiplayer && !isExternalEmbedRemixBlocked(pickedGameTemplate.id)
         ? pickedGameTemplate
         : null;
-      // Pilot needs a Shelf project on its first turn. Local agents can answer a blank-template
-      // brief directly and materialize a game when the conversation calls for one.
+      // Only a local template copy is made before the first turn in the cloud: the cloud Agent creates every other
+      // game itself, with the composer's options in its turn context. Local agents also scaffold community remixes.
       const isLocalTemplateRemix = Boolean(selectedGameTemplate && !selectedGameTemplate.external);
+      // A new game's first send keeps one request ID across retries and sign-in, so it starts one conversation.
+      let gameFirstSendId: string | undefined;
+      if (canScaffoldGame) {
+        const firstSendKey = JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]);
+        if (submittedBrief?.text === snapText.trim()) firstSendRef.current = { key: firstSendKey, id: submittedBrief.requestId };
+        gameFirstSendId = firstSendRequestId(firstSendRef, firstSendKey);
+      }
       if (
         canScaffoldGame
-        && (getCachedCloudDisklessMode() || (selectedGameTemplate && (engineReadyForScaffold || isLocalTemplateRemix)))
+        && (getCachedCloudDisklessMode()
+          ? isLocalTemplateRemix
+          : selectedGameTemplate && (engineReadyForScaffold || isLocalTemplateRemix))
         && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))
       ) {
         const selectedTemplate = selectedGameTemplate;
-        const firstSendKey = JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]);
-        if (submittedBrief?.text === snapText.trim()) firstSendRef.current = { key: firstSendKey, id: submittedBrief.requestId };
-        const firstSendId = firstSendRequestId(firstSendRef, firstSendKey);
+        const firstSendId = gameFirstSendId!;
         const pendingGameText = getCachedCloudDisklessMode() ? snapText.trim() || (selectedTemplate
           ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) }) : gameBrief) : '';
         if (pendingGameText) {
@@ -1972,7 +1979,7 @@ export function ConversationStream({
             onError(error instanceof Error ? error.message : t('Could not remix template'));
             return;
           }
-          // The cloud has no prompt-only fallback: the game must exist before the Agent can work on it.
+          // In the cloud only a template copy reaches here; report its failure rather than sending without the copy.
           if (getCachedCloudDisklessMode()) {
             onError(t('The game could not be created: {reason}', { reason: error instanceof Error && error.message ? error.message : String(error) }));
             return;
@@ -2011,7 +2018,16 @@ export function ConversationStream({
         .filter(Boolean)
         .join('\n')
         || (hasBrowserAnnotation ? t('Update the page based on the attached browser preview annotations.') : '');
-      const rawBody = snapText.trim() || annotationSummary || (activeMode?.id === 'game' ? gameBrief : '') || prefix;
+      // A community game is never copied: in the cloud its remix brief goes to the Agent with the user's message.
+      const communityRemix = canScaffoldGame && getCachedCloudDisklessMode() && selectedGameTemplate?.external
+        ? communityRemixPrompt(selectedGameTemplate)
+        : '';
+      const cloudGameFirstSendId = getCachedCloudDisklessMode() ? gameFirstSendId : undefined;
+      const rawBody = [snapText.trim(), communityRemix].filter(Boolean).join('\n\n')
+        || annotationSummary || (activeMode?.id === 'game' ? gameBrief : '') || prefix;
+      const bodySegments = outgoingSegments && communityRemix
+        ? [...outgoingSegments, { type: 'text' as const, text: `\n\n${communityRemix}` }]
+        : outgoingSegments;
       let outgoingAttachments = cappedAttachments;
       let scaffoldNote = '';
       let initialArtifact: Partial<SuperAgentArtifact> | undefined;
@@ -2082,6 +2098,8 @@ export function ConversationStream({
         !editingQueuedId
         && !chat?.messages.length
         && engineReadyForScaffold
+        // The cloud Agent creates the Motion project from the attached template itself.
+        && !getCachedCloudDisklessMode()
         && ((activeMode?.id === 'motion' && activeModeOptions.motionEngine !== 'video-model')
           || (activeMode?.id === 'media' && activeModeOptions.mediaSubMode === 'motion'))
         && selectedMotionTemplate
@@ -2153,7 +2171,7 @@ export function ConversationStream({
         const targetQueuedId = editingQueuedId;
         const patch = {
           text: rawBody,
-          ...(outgoingSegments ? { segments: outgoingSegments } : { segments: [] }),
+          ...(bodySegments ? { segments: bodySegments } : { segments: [] }),
           attachments: outgoingAttachments,
           contextTags: contextTags ?? [],
           hiddenInstructions: hiddenInstructions ?? '',
@@ -2175,7 +2193,7 @@ export function ConversationStream({
         setPendingSubmission({
           id: `optimistic-${Date.now()}`,
           text: rawBody,
-          ...(outgoingSegments ? { segments: outgoingSegments } : {}),
+          ...(bodySegments ? { segments: bodySegments } : {}),
           attachments: outgoingAttachments,
           contextTags,
           startedAt: Date.now(),
@@ -2185,7 +2203,7 @@ export function ConversationStream({
       clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
       try {
         const ok = await onSend(rawBody, {
-          ...(outgoingSegments ? { segments: outgoingSegments } : {}),
+          ...(bodySegments ? { segments: bodySegments } : {}),
           overrideAttachments: outgoingAttachments,
           ...(hiddenInstructions ? { hiddenInstructions } : {}),
           ...(contextTags?.length ? { contextTags } : {}),
@@ -2195,9 +2213,12 @@ export function ConversationStream({
             : {}),
           ...(initialArtifact ? { initialArtifact } : {}),
           ...(effectiveFollowUp ? { followUpBehavior: effectiveFollowUp } : {}),
+          ...(cloudGameFirstSendId ? { requestId: cloudGameFirstSendId } : {}),
         });
         if (!ok) {
           restoreComposerDraft(draftSnapshot);
+        } else if (cloudGameFirstSendId) {
+          firstSendRef.current = null;
         }
       } finally {
         if (isImmediateTurn) {
