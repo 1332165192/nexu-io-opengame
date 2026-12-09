@@ -644,14 +644,6 @@ let cloudBridgeTracking: CloudTrackingHandle | undefined;
 
 
 /**
- * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
- * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
- * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
- * picked up without waiting for a request (OPEND-6259). With the database, turn holds, Pilot grants, conversations,
- * Agent preferences, upload records and, with Shelf, game metadata are kept in PostgreSQL so every replica sees them
- * (OPEND-6399). The first call decides.
- */
-/**
  * The isolated preview origin, when it is a host of its own: project previews, game play and cloud Design Studio files
  * are served there, away from the session cookie. Null when it is unset or the app's own host.
  */
@@ -668,6 +660,14 @@ export function cloudDesignStudioEnabled(config: Pick<AppConfig, 'APP_PUBLIC_ORI
   return hasDb && Boolean(gameShelf()) && Boolean(isolatedPreviewOrigin(config));
 }
 
+/**
+ * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
+ * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
+ * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
+ * picked up without waiting for a request (OPEND-6259). With the database, turn holds, Pilot grants, conversations,
+ * Agent preferences, upload records and, with Shelf, game metadata are kept in PostgreSQL so every replica sees them
+ * (OPEND-6399). The first call decides.
+ */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
   | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
@@ -4085,13 +4085,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (!owner) return next();
     const url = new URL(c.req.url);
     const match = DESIGN_PREVIEW_PATH_RE.exec(url.pathname)!;
+    let filePath: string;
+    try {
+      filePath = decodeURIComponent(match[3]);
+    } catch {
+      return c.json({ code: 'NOT_FOUND', error: 'Design file not found.' }, 404);
+    }
     try {
       const bridge = await loadCloudBridge(config, authStore, authCache);
-      const { body, headers } = await bridge.previewDesignFile(owner, decodeURIComponent(match[1]), decodeURIComponent(match[3]), url.searchParams);
+      const { body, headers } = await bridge.previewDesignFile(owner, decodeURIComponent(match[1]), filePath, url.searchParams);
       return new Response(c.req.method === 'HEAD' ? null : new Uint8Array(body), { status: 200, headers });
     } catch (error) {
       const status = Number((error as { status?: unknown }).status);
       if (status >= 400 && status < 500) return c.json({ code: 'NOT_FOUND', error: 'Design file not found.' }, 404);
+      // Storage that is unavailable for now, or an old version whose files are gone, keeps its own status.
+      if (status === 501 || status === 503) {
+        return c.json({ code: status === 503 ? 'SERVICE_UNAVAILABLE' : 'UNSUPPORTED', error: (error as Error).message }, status);
+      }
       throw error;
     }
   });

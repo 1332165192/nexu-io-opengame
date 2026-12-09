@@ -449,6 +449,11 @@ export async function createCloudBridge(
         res.writeHead(400, { 'Content-Type': 'application/json' }).end('{"code":"INVALID_WORKSPACE"}');
         return;
       }
+      // Without its PostgreSQL and Shelf stores, design projects would land on this replica's own disk.
+      if (!designStores && /^\/(?:motion|cloud)-api\/design(?:\/|$)/.test(req.url ?? '')) {
+        res.writeHead(501, { 'Content-Type': 'application/json' }).end('{"code":"FEATURE_DEFERRED_P2"}');
+        return;
+      }
       const trimmedTrackingUserId = typeof trackingUserId === 'string' ? trackingUserId.trim() : '';
       if (trimmedTrackingUserId) {
         trackingUserIds.set(cloudDataKey(owner), trimmedTrackingUserId);
