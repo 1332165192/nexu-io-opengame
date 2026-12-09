@@ -3041,6 +3041,24 @@ video.om-step-output-art {
     transparent 74%
   );
 }
+.om-assets-page[data-image-dock="true"] .om-assets-main > .om-assets-heading {
+  margin-bottom: var(--motion-space-8);
+}
+.om-assets-page[data-image-dock="true"] .om-canvas-ideas[data-curated="true"] {
+  gap: clamp(var(--motion-space-10), 1.6vh, var(--motion-space-16));
+  padding: 0 var(--motion-space-12) var(--motion-space-16);
+  margin-block: 0 auto;
+}
+.om-assets-page[data-image-dock="true"] .om-canvas-head {
+  gap: var(--motion-space-6);
+}
+.om-assets-page[data-image-dock="true"] .om-canvas-deck[data-curated="true"] {
+  height: clamp(216px, min(28vw, 30vh), 312px);
+}
+[data-motion-studio] .om-assets-page[data-image-dock="true"] .om-canvas-card {
+  width: clamp(168px, min(19vw, 22vh), 240px);
+  height: clamp(202px, min(24vw, 27vh), 290px);
+}
 .om-assets-page[data-image-dock="true"] .om-scene-comparison {
   inline-size: min(100%, 440px);
   padding-block: var(--motion-space-4) var(--motion-space-12);
