@@ -347,9 +347,10 @@ async function restorePublication(environment: string, root: string, publication
       if (!mainUrl) return markUnavailable(listed);
       const channel = new URL('.', prismCatalogUrl(environment, resourceId));
       const response = await fetch(versionMainUrl(channel, mainUrl).href, { redirect: 'error', signal: AbortSignal.timeout(catalogTimeoutMs) });
-      if (response.status === 404 || response.status === 410) {
+      if (response.status !== 200) {
         await response.body?.cancel();
-        return markUnavailable(listed);
+        if (response.status === 404 || response.status === 410) return markUnavailable(listed);
+        throw new Error(`Prism version file returned HTTP ${response.status}`);
       }
       const publication = parsePublication(await boundedMediaBody(response, 16 * 1024 * 1024), environment);
       if (publication.pub.publicationId !== publicationId) return markUnavailable(listed);
