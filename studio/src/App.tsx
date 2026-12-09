@@ -371,6 +371,7 @@ export function StudioApp({ readOnlyPreview = false, readOnlyPreviewReason, reso
     forceReloadSdkSession: sdkHandle.forceReload,
     handleTimelineElementsDelete: timelineEditing.handleTimelineElementsDelete,
     readOnlyPreview,
+    onFileConflict: externalFileChanges.reportConflict,
   });
   const domEditSession = useStableHandlers(domEditSessionResult, projectId);
   domEditSelectionBridgeRef.current = domEditSession.domEditSelection;

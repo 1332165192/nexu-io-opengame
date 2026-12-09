@@ -8,6 +8,7 @@ import { FONT_EXT, isMediaFile } from "../utils/mediaTypes";
 import { type ImportedFontAsset, type FontImportInput } from "../components/editor/fontAssets";
 import { findTagByTarget, type PatchTarget } from "../utils/sourcePatcher";
 import { StudioFileConflictError } from "../utils/studioSaveDiagnostics";
+import { confirmedSource, forgetSource } from "../utils/confirmedTextSources";
 import { serializeStudioFileMutation } from "../utils/studioFileMutationCoordinator";
 import { useFileTree } from "./useFileTree";
 import { useEditorSave, type EditorSaveHandle } from "./useEditorSave";
@@ -168,6 +169,18 @@ export function useFileManager({
   const overwriteExternalConflict = useCallback(
     async (conflict: StudioFileConflictError) => {
       await serializeStudioFileMutation(writeProjectFile, conflict.filePath, async () => {
+        const pid = projectIdRef.current;
+        fileVersions.set(conflict.filePath, conflict.currentVersion);
+        if (pid) {
+          const known = confirmedSource(pid, conflict.filePath);
+          const matchesKnown =
+            known != null &&
+            (conflict.currentContent != null
+              ? known.content === conflict.currentContent &&
+                (conflict.currentVersion == null || known.version === conflict.currentVersion)
+              : conflict.currentVersion != null && known.version === conflict.currentVersion);
+          if (!matchesKnown) forgetSource(pid, conflict.filePath);
+        }
         if (conflict.currentContent != null) {
           await writeProjectFile(
             conflict.filePath,
@@ -175,7 +188,6 @@ export function useFileManager({
             conflict.currentContent,
           );
         } else {
-          fileVersions.set(conflict.filePath, conflict.currentVersion);
           await writeProjectFile(conflict.filePath, conflict.attemptedContent);
         }
       });

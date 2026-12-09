@@ -56,7 +56,7 @@ export async function saveOrderedTimeline(
   const projections = transforms.map(({ path, apply, shownVersion }) => {
     const captured = displayedSource(project, path);
     const projected = Promise.all([captured, inputs]).then(async ([base, sources]) => {
-      checkBase(project, path, base, shownVersion, base.content);
+      checkBase(project, path, base, shownVersion, '');
       return {path, before: base.content, after: await apply(base.content, sources), version: base.version};
     });
     return stageFileProjection(project, path, captured, projected, onSaved);
@@ -72,7 +72,7 @@ export async function saveOrderedTimeline(
       const observed = await reads;
       const guards = await Promise.all(observed.map(async file => {
         const current = drafts.get(file.path) ?? await readStudioEditSource(project, file.path);
-        checkBase(project, file.path, current, file.version, file.content, file.content);
+        checkBase(project, file.path, current, file.version, '', file.content);
         return { path: file.path, before: current.content, after: current.content, version: current.version };
       }));
       const changedInput = guards.some((file, i) => file.before !== observed[i]!.content);

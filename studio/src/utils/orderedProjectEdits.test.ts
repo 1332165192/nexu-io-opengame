@@ -360,4 +360,35 @@ describe('editable media dependencies', () => {
     expect(place!.dependencies?.[svgPath]).toEqual({after:write!.id});
     expect(api.request.mock.calls.some(([url]) => String(url).endsWith('?view=metadata'))).toBe(false);
   });
+
+  it('preserves the local text draft in StudioFileConflictError when a peer advances the base revision before submit', async () => {
+    const project = 'conflict-text-draft', path = 'index.html';
+    const baseHtml = '<main><h1 id="title" data-hf-id="title">Original</h1></main>';
+    const cloudHtml = '<main><h1 id="title" data-hf-id="title">Cloud B</h1></main>';
+    observe(project, path, baseHtml, 'v1');
+    observe(project, path, cloudHtml, 'v2');
+    const post = vi.fn();
+    vi.stubGlobal('fetch', post);
+    let caught: unknown;
+    try {
+      await tryStudioCommandPatches(
+        project,
+        [{
+          kind: 'editElements',
+          compositionPath: path,
+          patches: [{ target: { hfId: 'title' }, operations: [{ type: 'rich-text', property: '', value: 'Local A' }] }],
+        }],
+        { [path]: 'v1' },
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(StudioFileConflictError);
+    const conflict = caught as StudioFileConflictError;
+    expect(conflict.filePath).toBe(path);
+    expect(conflict.currentVersion).toBe('v2');
+    expect(conflict.currentContent).toContain('Cloud B');
+    expect(conflict.attemptedContent).toContain('Local A');
+    expect(post).not.toHaveBeenCalled();
+  });
 });
