@@ -945,10 +945,6 @@ export function DesignProjectEditor({
   const projectReceivedAt = useRef(new WeakMap<DesignProjectDetail, number>());
   if (project && !projectReceivedAt.current.has(project)) projectReceivedAt.current.set(project, Date.now());
   const previewProject = framePreview.current.project ?? project;
-  // Comment cards keep their page address until the files change, so a token refresh does not reload every card.
-  const commentPreviewIdentity = project ? `${project.id}:${project.revision}` : '';
-  const commentPreview = useRef<{ identity: string; project: DesignProjectDetail | null }>({ identity: '', project: null });
-  if (commentPreview.current.identity !== commentPreviewIdentity) commentPreview.current = { identity: commentPreviewIdentity, project };
   const baseRawPreviewUrl = project && previewProject
     ? `${designPreviewHref(previewProject, previewFile || project.entry)}${previewVersion ? `?version=${encodeURIComponent(previewVersion.id)}&r=${reloadNonce}` : `?r=${reloadNonce}`}`
     : '';
@@ -1997,7 +1993,7 @@ export function DesignProjectEditor({
                           annotation={annotation}
                           viewport={viewport}
                           imageUrl={(targetBox || annotation) && !project.previewBase ? designRoutes.commentPreview(project.id, comment.id) : undefined}
-                          page={(targetBox || annotation) ? commentPreviewPage(commentPreview.current.project ?? project, comment.anchor) : undefined}
+                          page={(targetBox || annotation) ? commentPreviewPage(project, comment.anchor) : undefined}
                           onImageLoaded={legacyDeckComment ? () => void resolveCommentSlide(comment.id) : undefined}
                         />
                         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>{comment.text}</p>
