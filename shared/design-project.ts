@@ -89,6 +89,11 @@ export type DesignProject = {
   createdAt: number; updatedAt: number; trashedAt: number | null;
   /** Current content identity. */
   revision: string; versionId: string | null; versionLabel: string | null;
+  /**
+   * Where the project's files are previewed, ending in `/`, when that is not `designRoutes.raw`: the cloud serves
+   * them from the isolated preview origin with a signed, project-scoped token in the path (OPEND-6489).
+   */
+  previewBase?: string;
 };
 export type DesignFile = { path: string; size: number; sha256: string; kind: 'html' | 'css' | 'js' | 'json' | 'markdown' | 'text' | 'image' | 'font' | 'media' | 'other' };
 export type DesignProjectDetail = DesignProject & { files: DesignFile[]; path: string; previewUrl: string; editorUrl: string; openComments: number };
@@ -99,6 +104,8 @@ export type DesignVersion = {
   summary: string | null; prompt: string | null; restoredFrom: string | null;
   entry?: string;
   files: { path: string; sha256: string; size: number }[];
+  /** The storage revision the version was saved at, when its files are read back by revision (Shelf in the cloud). */
+  revision?: string;
 };
 
 /** Annotation on a rendered HTML page. Pixel boxes are relative to the viewport at capture time. */
@@ -155,6 +162,10 @@ export const designRoutes = {
   editors: `${DESIGN_API}/editors`,                               // GET DesignEditorApp[]
   events: (id: string) => `${DESIGN_API}/projects/${id}/state`,   // GET {revision, versionId, openComments} for cheap polling
 } as const;
+
+/** Where Studio loads a project file for preview: the isolated preview origin in the cloud, the raw route otherwise. */
+export const designPreviewHref = (project: Pick<DesignProject, 'id' | 'previewBase'>, filePath = '') =>
+  project.previewBase ? `${project.previewBase}${filePath}` : designRoutes.raw(project.id, filePath);
 
 /** Studio editor deep link. Design projects never use the Motion #project/ hash. */
 export const designEditorHref = (projectId: string) => `/design/projects/${encodeURIComponent(projectId)}`;
