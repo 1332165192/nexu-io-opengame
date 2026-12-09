@@ -4,8 +4,9 @@
  * so its files are read back from Shelf by revision and nothing is copied aside.
  */
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import type { DesignFileStore, StoredDesignProject } from '../../../src/contracts/design-store.ts';
-import { DesignError, designFile, isDesignProjectPath } from '../../../design-projects.ts';
+import { DesignError, designFile, isDesignProjectPath, type DesignAssetReader } from '../../../design-projects.ts';
 import { listShelfFilesAt, loadShelfSdk, type ShelfClient } from './client.ts';
 
 /** The Shelf create request ID of a design project: one Shelf project per design project, however often it is retried. */
@@ -84,5 +85,44 @@ export function shelfDesignFiles(options: { client: ShelfClient; ownerKey: strin
     remove: async () => {},
 
     directory: () => undefined,
+  };
+}
+
+/** A library version's file in Shelf, as the asset library hands it out; null when there is no such version. */
+type LibraryVersionFileOf = (assetId: string, versionId: string) => Promise<{
+  filename: string;
+  sizeBytes: number;
+  shelf: { projectId: string; path: string; revision: string };
+} | null>;
+
+/**
+ * Reads library assets placed in a cloud design from the person's library in Shelf (OPEND-6489). The bytes are read
+ * only when the import asks, after it checked the version's size and type.
+ */
+export function shelfDesignAssets(options: { client: ShelfClient; versionFile: LibraryVersionFileOf }): DesignAssetReader {
+  const unavailable = (error: unknown): unknown => {
+    if (error instanceof DesignError) return error;
+    if ((error as { status?: unknown }).status === 404) return new DesignError('NOT_FOUND', 'Workspace asset not found');
+    return new DesignError('UNSUPPORTED', 'The asset library is unavailable; try again', 503);
+  };
+  return async ({ assetId, versionId }) => {
+    const file = await options.versionFile(assetId, versionId).catch((error: unknown) => { throw unavailable(error); });
+    if (!file) return null;
+    return {
+      name: path.parse(file.filename).name,
+      versionId,
+      filename: file.filename,
+      sizeBytes: file.sizeBytes,
+      async read() {
+        try {
+          const read = await options.client.read({ projectId: file.shelf.projectId, path: file.shelf.path, revision: file.shelf.revision });
+          if (read.status !== 'ok') throw new DesignError('NOT_FOUND', 'Workspace asset not found');
+          return Buffer.from(read.body);
+        } catch (error) {
+          if (error instanceof loadShelfSdk().ShelfError && error.code === 'not_found') throw new DesignError('NOT_FOUND', 'Workspace asset not found');
+          throw unavailable(error);
+        }
+      },
+    };
   };
 }

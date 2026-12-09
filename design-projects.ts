@@ -1467,12 +1467,16 @@ function diskDesignExports(root: string): DesignExportStore {
   };
 }
 
-/** A version of a workspace asset to place in a design project, with its bytes. */
+/**
+ * A version of a workspace asset to place in a design project: its file's name and size, and its bytes, read only
+ * once the import has checked the size and type; null when the version does not exist.
+ */
 export type DesignAssetReader = (ref: { assetId: string; versionId: string }) => Promise<{
   name: string;
   versionId: string;
   filename: string;
-  body: Buffer;
+  sizeBytes: number;
+  read(): Promise<Buffer>;
 } | null>;
 
 export class DesignProjects {
@@ -1530,6 +1534,14 @@ export class DesignProjects {
   /** Reads a workspace asset with its bytes, where the cloud provides a reader; undefined on the desktop. */
   get assetReader(): DesignAssetReader | undefined {
     return this.readAsset;
+  }
+
+  /**
+   * Whether exports made in the editor are kept as well as downloaded. The cloud keeps them in the project's exports,
+   * where the Agent reaches them (OPEND-6489); the desktop's download is already a file on the person's computer.
+   */
+  get keepsEditorExports(): boolean {
+    return !this.local;
   }
 
   /** Refuses work that needs the person's own computer, which the cloud API cannot do. */
@@ -1748,7 +1760,8 @@ export class DesignProjects {
       const source = await this.stored(pid, { trashed: false });
       const files = await this.readAll(source, (await this.files.snapshot(source)).files);
       const now = Date.now();
-      const { shelfProjectId: _shelfProjectId, ...record } = source;
+      // The copy gets Shelf projects of its own: its files now, its exports with its first export.
+      const { shelfProjectId: _shelfProjectId, exportsShelfProjectId: _exportsShelfProjectId, ...record } = source;
       const stored = await this.addProject({
         ...record,
         id: uuidForRequest(`og-design:duplicate:${pid}`, input.requestId),
@@ -3619,9 +3632,20 @@ const THUMB_PERF_SCRIPT = `<style data-om-thumb-style>html:not([data-om-thumb-pl
 
 const THUMB_READY_SCRIPT = `<script data-om-thumb-ready>window.addEventListener('load',function(){window.parent.postMessage({type:'om:thumb-ready'},'*');},{once:true});</script>`;
 
-function injectThumbPerfGuard(buf: Buffer, notifyReady = false): Buffer {
+/** Scrolls a thumbnail page to where a comment was made once it has laid out, before its frame reports the load. */
+const thumbScrollScript = (y: number) =>
+  `<script data-om-thumb-scroll>window.addEventListener('load',function(){window.scrollTo({top:${y},left:0,behavior:'instant'});},{once:true});</script>`;
+
+/** The vertical scroll a thumbnail asks for with `scrollY`; undefined when absent or not a whole number of pixels. */
+function thumbScrollY(params: URLSearchParams): number | undefined {
+  const raw = params.get('scrollY');
+  if (raw === null || !/^\d{1,7}$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
+function injectThumbPerfGuard(buf: Buffer, notifyReady = false, scrollY?: number): Buffer {
   const html = buf.toString('utf8');
-  const scripts = THUMB_PERF_SCRIPT + (notifyReady ? THUMB_READY_SCRIPT : '');
+  const scripts = THUMB_PERF_SCRIPT + (notifyReady ? THUMB_READY_SCRIPT : '') + (scrollY ? thumbScrollScript(scrollY) : '');
   const injected = /<head\b[^>]*>/i.test(html)
     ? html.replace(/<head\b[^>]*>/i, m => `${m}\n${scripts}`)
     : `${scripts}\n${html}`;
@@ -3678,28 +3702,44 @@ async function importResolvedAsset(
   if (!input.expectedRevision || !input.assetId || !input.versionId) {
     throw new DesignError('INVALID_ARGUMENT', 'expectedRevision, assetId and versionId are required');
   }
-  const readAsset = service.assetReader;
-  if (readAsset) {
-    // The cloud reads the asset's bytes from the person's library in Shelf (OPEND-6489).
-    const asset = await readAsset({ assetId: input.assetId, versionId: input.versionId });
-    if (!asset) throw new DesignError('NOT_FOUND', 'Workspace asset not found');
-    const ext = path.extname(asset.filename).toLowerCase();
-    return service.importBinaryFile(projectId, {
-      requestId: input.requestId,
-      expectedRevision: input.expectedRevision,
-      sourcePath: asset.filename,
-      bytes: asset.body,
-      path: input.path ?? `assets/${slugifyAssetName(asset.name || 'asset')}-${asset.versionId.slice(0, 8)}${ext}`,
-      name: asset.name,
-      versionId: asset.versionId,
-      summary: input.summary ?? `Imported asset ${asset.name}`,
-      source: input.source,
-    }, origin);
+  const asset = service.assetReader
+    ? await readLibraryAsset(service.assetReader, input)
+    : await resolveLocalAsset(resolveAsset, input);
+  const ext = path.extname(asset.filename).toLowerCase();
+  return service.importBinaryFile(projectId, {
+    requestId: input.requestId,
+    expectedRevision: input.expectedRevision,
+    sourcePath: asset.filename,
+    bytes: asset.bytes,
+    expectedSha256: asset.sha256,
+    path: input.path ?? `assets/${slugifyAssetName(asset.name || 'asset')}-${asset.versionId.slice(0, 8)}${ext}`,
+    name: asset.name,
+    versionId: asset.versionId,
+    summary: input.summary ?? `Imported asset ${asset.name}`,
+    source: input.source,
+  }, origin);
+}
+
+type ImportedAsset = { name: string; versionId: string; filename: string; bytes?: Buffer; sha256?: string };
+
+/** The cloud reads the asset's bytes from the person's library in Shelf (OPEND-6489), after checking size and type. */
+async function readLibraryAsset(readAsset: DesignAssetReader, ref: { assetId: string; versionId: string }): Promise<ImportedAsset> {
+  const asset = await readAsset({ assetId: ref.assetId, versionId: ref.versionId });
+  if (!asset) throw new DesignError('NOT_FOUND', 'Workspace asset not found');
+  const ext = path.extname(asset.filename).slice(1).toLowerCase();
+  if (!BINARY_IMPORT_EXTS.has(ext)) throw new DesignError('INVALID_ARGUMENT', `Unsupported binary asset extension: .${ext || 'none'}`);
+  if (asset.sizeBytes > MAX_IMPORT_FILE_BYTES) {
+    throw new DesignError('INVALID_ARGUMENT', `Binary asset exceeds ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB limit`);
   }
+  return { name: asset.name, versionId: asset.versionId, filename: asset.filename, bytes: await asset.read() };
+}
+
+/** The desktop resolves the asset to its local file, which the import reads and checks against its hash. */
+async function resolveLocalAsset(resolveAsset: DesignAssetResolver | undefined, ref: { assetId: string; versionId: string }): Promise<ImportedAsset> {
   if (!resolveAsset) throw new DesignError('UNSUPPORTED', 'Workspace asset import is not available in this context');
   let resolved;
   try {
-    resolved = await resolveAsset({ assetId: input.assetId, versionId: input.versionId });
+    resolved = await resolveAsset({ assetId: ref.assetId, versionId: ref.versionId });
   } catch (error) {
     const message = (error as Error)?.message ?? 'Workspace asset not found';
     if (/ASSET_NOT_FOUND|ASSET_VERSION_UNAVAILABLE/i.test(message)) {
@@ -3707,20 +3747,12 @@ async function importResolvedAsset(
     }
     throw error;
   }
-  const ext = path.extname(resolved.filename).toLowerCase();
-  const slug = slugifyAssetName(resolved.asset.name || resolved.version.name || 'asset');
-  const defaultPath = `assets/${slug}-${resolved.version.id.slice(0, 8)}${ext}`;
-  return service.importBinaryFile(projectId, {
-    requestId: input.requestId,
-    expectedRevision: input.expectedRevision,
-    sourcePath: resolved.filename,
-    expectedSha256: resolved.version.sha256,
-    path: input.path ?? defaultPath,
-    name: resolved.asset.name,
+  return {
+    name: resolved.asset.name || resolved.version.name || 'asset',
     versionId: resolved.version.id,
-    summary: input.summary ?? `Imported asset ${resolved.asset.name}`,
-    source: input.source,
-  }, origin);
+    filename: resolved.filename,
+    sha256: resolved.version.sha256,
+  };
 }
 
 /** Response headers of a project file served for preview: HTML runs sandboxed, with an opaque origin. */
@@ -3735,10 +3767,13 @@ export function designPreviewHeaders(mime: string, cacheControl: string): Record
   };
 }
 
-/** A project file as previewed: thumbnails get the performance guard and editor frames the preview bridge, both HTML only. */
+/**
+ * A project file as previewed: thumbnails get the performance guard, scrolled by `scrollY` where a comment card asks,
+ * and editor frames the preview bridge, both HTML only.
+ */
 export function designPreviewBody(body: Buffer, mime: string, params: URLSearchParams): Buffer {
   if (!mime.startsWith('text/html')) return body;
-  if (params.get('thumb') === '1') return injectThumbPerfGuard(body);
+  if (params.get('thumb') === '1') return injectThumbPerfGuard(body, false, thumbScrollY(params));
   const bridgeToken = params.get('omBridge');
   return isValidPreviewBridgeToken(bridgeToken) ? injectPreviewBridgeHtml(body, bridgeToken, true) : body;
 }
@@ -3969,8 +4004,14 @@ export async function designHttp(
     if (exportMatch && req.method === 'POST') {
       const body = await input(req, 32 * 1024);
       const result = await service.exportProject(exportMatch[1], body ?? {});
+      const kept = service.keepsEditorExports
+        ? await service.saveExportRecord(exportMatch[1], result, {
+          format: body?.format, versionId: body?.versionId, projectRevision: result.projectRevision, filePath: body?.filePath,
+        })
+        : null;
       res.writeHead(200, {
         'Content-Type': result.mime,
+        ...(kept ? { 'X-OpenMotion-Export-Id': kept.exportId } : {}),
         'Content-Disposition': attachmentDisposition(result.filename),
         'Content-Length': result.data.length,
         ...(result.blockedExternalResourceCount ? {
