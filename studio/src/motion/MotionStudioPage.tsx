@@ -8,8 +8,10 @@ import { MotionTemplateShelf } from './MotionTemplateShelf';
 import { reportCreativeClick } from './exploreTracking';
 import { BackToExploreButton } from './BackToExploreButton';
 import { motionStudioCover } from './skillCatalog';
+import { useSkillPreview } from './useSkillPreview';
 import { StudioPromptBox } from './HomePromptBox';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
+import { releaseMediaElement } from '../utils/releaseMediaElement';
 import './homeLanding.css';
 
 /** Common motion jobs; each prefills a ready brief into a new Motion chat. */
@@ -30,41 +32,54 @@ const MOTION_HINTS = [
   'Kinetic typography for my podcast quote',
 ];
 
-function MotionHeroVideo({ src, poster }: { src: string; poster: string }) {
+function MotionHeroVideo({ src, poster, active }: { src: string; poster: string; active: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [ready, setReady] = useState(false);
+  const [readySrc, setReadySrc] = useState<string>();
   const [failed, setFailed] = useState(false);
+  const playableSrc = useSkillPreview(src, active && !failed, setFailed);
 
   useEffect(() => {
-    setReady(false);
+    setReadySrc(undefined);
     setFailed(false);
   }, [src]);
 
   useEffect(() => {
     const video = ref.current;
-    if (!video || failed) return;
-    void video.play().catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
-    return () => {
-      video.pause();
-    };
-  }, [src, failed]);
+    if (!video || !playableSrc || failed) return;
+    // Restore src when an <Activity> or StrictMode cycle re-attaches after releaseMediaElement().
+    if (video.getAttribute('src') !== playableSrc) {
+      setReadySrc(undefined);
+      video.setAttribute('src', playableSrc);
+    }
+    return () => releaseMediaElement(video);
+  }, [playableSrc, failed]);
 
-  if (failed) return null;
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !playableSrc || failed) return;
+    if (active) {
+      void video.play().catch(() => { /* Static poster remains visible when autoplay is blocked. */ });
+    } else {
+      video.pause();
+    }
+  }, [active, playableSrc, failed]);
+
+  if (!playableSrc || failed) return null;
   return (
     <video
       ref={ref}
       className="om-motion-hero-video"
-      data-ready={ready || undefined}
-      src={src}
+      data-ready={readySrc === playableSrc || undefined}
+      src={playableSrc}
       poster={poster}
       muted
       loop
       playsInline
-      autoPlay
+      autoPlay={active}
       preload="auto"
       aria-hidden="true"
-      onCanPlay={() => setReady(true)}
-      onPlaying={() => setReady(true)}
+      onCanPlay={() => setReadySrc(playableSrc)}
+      onPlaying={() => setReadySrc(playableSrc)}
       onError={() => setFailed(true)}
     />
   );
@@ -101,6 +116,7 @@ export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackT
         <MotionHeroVideo
           src={motionStudioCover.video}
           poster={motionStudioCover.poster ?? ''}
+          active={active}
         />
       )}
       <div className="om-motion-hero-inner">
