@@ -48,6 +48,7 @@ import {
   type PilotGame,
 } from './input.ts';
 import { TURN_CONTEXT_MAX_REFERENCES } from '../../../shared/agent-turn-context.ts';
+import type { ChatProjectRecord } from '../../../src/contracts/agent-chat-projects.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
@@ -122,6 +123,8 @@ export type PilotTurnDeps = {
   sessions: PilotSessions;
   /** Reads the game's metadata; throws when the game does not exist. */
   readGame(gameId: string): Promise<PilotGame>;
+  /** Optional metadata lookup for mounted projects (design scenario, title, status, or reference ownership). */
+  readProjectMeta?: (record: ChatProjectRecord) => Promise<Omit<PilotContextProject, 'record'> | undefined>;
   /** Writes the conversation record to disk and resolves once it is durable. */
   persist(): Promise<unknown>;
   /** Aborted when the user stops the turn or the conversation closes. */
@@ -756,24 +759,62 @@ export async function runPilotTurn(
       }
     }
 
-    // The turn context lists the active game first, then the conversation's most recently added other projects.
+    // Hints carried on conversation artifacts or user message attachments (e.g. Design Studio scenario and title).
+    const chatProjectHint = (record: ChatProjectRecord): Omit<PilotContextProject, 'record'> => {
+      const artifactKind = record.studio === 'design' ? 'design-project' : record.studio === 'motion' ? 'motion-project' : 'game-project';
+      const artifact = chat.artifacts.findLast(item =>
+        item.kind === artifactKind && (item.projectId === record.projectId || item.id === `${record.studio}:${record.projectId}` || item.id === record.projectId));
+      const attachment = chat.messages.flatMap(message => message.attachments ?? [])
+        .findLast(item => item.kind === artifactKind && item.id === record.projectId);
+      const title = artifact?.title || attachment?.title;
+      const scenario = artifact?.scenario || attachment?.scenario;
+      return {
+        ...(title ? { title } : {}),
+        ...(scenario ? { scenario } : {}),
+      };
+    };
+
+    const describeProject = async (record: ChatProjectRecord, preloadedGame?: PilotGame | null): Promise<PilotContextProject> => {
+      const card = preloadedGame !== undefined
+        ? (preloadedGame ?? undefined)
+        : (record.studio === 'game' ? await deps.readGame(record.projectId).catch(() => undefined) : undefined);
+      const hint = chatProjectHint(record);
+      const extra = await deps.readProjectMeta?.(record).catch(() => undefined);
+      return {
+        record,
+        ...hint,
+        ...(card ? { game: card } : {}),
+        ...(extra ?? {}),
+      };
+    };
+
+    // The turn context lists the active project first, then the conversation's most recently added other projects.
     const turnContext = async (current: PilotSession): Promise<string> => {
       const activeId = current.game?.gameId;
-      const activeRecord = activeId
+      let activeRecord: ChatProjectRecord | undefined = activeId
         ? current.projects.find(item => item.studio === 'game' && item.projectId === activeId)
           ?? { studio: 'game' as const, projectId: activeId, ...(current.game?.shelfProjectId ? { shelfProjectId: current.game.shelfProjectId } : {}), access: 'rw' as const, addedAt: 0 }
         : undefined;
+      if (!activeRecord && chat.activeArtifactId) {
+        const activeArtifact = chat.artifacts.find(item => item.id === chat.activeArtifactId);
+        const activeStudio = activeArtifact?.kind === 'design-project' ? 'design' : activeArtifact?.kind === 'motion-project' ? 'motion' : undefined;
+        if (activeStudio && activeArtifact?.projectId) {
+          activeRecord = current.projects.find(item => item.studio === activeStudio && item.projectId === activeArtifact.projectId && item.access === 'rw');
+        }
+      }
       const others = current.projects
-        .filter(item => !(item.studio === 'game' && item.projectId === activeId))
+        .filter(item => !(activeRecord && item.studio === activeRecord.studio && item.projectId === activeRecord.projectId))
         .reverse()
         .slice(0, TURN_CONTEXT_MAX_REFERENCES);
-      const listed: PilotContextProject[] = await Promise.all(others.map(async record => {
-        const card = record.studio === 'game' ? await deps.readGame(record.projectId).catch(() => undefined) : undefined;
-        return card ? { record, game: card } : { record };
-      }));
+      const [activeContext, listed] = await Promise.all([
+        activeRecord
+          ? describeProject(activeRecord, activeRecord.studio === 'game' && activeRecord.projectId === activeId ? game : undefined)
+          : Promise.resolve(undefined),
+        Promise.all(others.map(record => describeProject(record))),
+      ]);
       return formatTurnContext(
         conversationEntryMode(chat),
-        activeRecord ? { record: activeRecord, ...(game ? { game } : {}) } : undefined,
+        activeContext,
         listed,
         turnOptions(turn),
       );

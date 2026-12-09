@@ -15,8 +15,11 @@
  *   Shelf-backed sessions must attest their project before each turn. Timeouts and unavailability
  *   preserve the current session because a new session loses the conversation's context.
  * - A new session's first input carries a local summary of the earlier conversation (`sessionSummary`).
- * - A session gets OpenGame's game Skills package from Prism and OpenGame's cloud MCP endpoint, where the Agent
- *   calls the game tools with the per-turn token `run.ts` sends (OPEND-6188).
+ * - A session gets OpenDesign's generalized System Prompt + 8-Skill package from Prism (`skills: { resourceId, version }`)
+ *   and OpenGame's cloud MCP endpoint, where the Agent calls the `opendesign_*` tools with the per-turn token `run.ts`
+ *   sends (OPEND-6188). `createSession` passes `buildPilotInstructions()` as a safe fallback for unpinned environments,
+ *   older skill-only Prism versions, and zero-downtime rolling deploys; Pilot overrides it whenever the pinned Prism
+ *   version carries `instructions.content`.
  *
  * Sending the turn's input belongs to OPEND-5966, which calls these functions. Functions throw
  * `PilotSessionError` with a `code` the caller maps to a message.
@@ -52,7 +55,7 @@ export interface PilotTurn {
 
 export type PilotSessionGame = { gameId: string; shelfProjectId?: string };
 
-/** OpenGame's game Skills package in Prism, pinned to one version per environment. */
+/** OpenDesign's generalized System Prompt + Skills package in Prism, pinned to one version per environment. */
 export type PilotSkills = SessionSkillsConfig;
 
 /** The Prism resource of OpenGame's Skills package, unless `APP_PILOT_SKILLS_RESOURCE_ID` names another. */
@@ -165,8 +168,10 @@ export type PilotSessionsDeps = {
    * `workspaceDir`; without one, projects are mounted as the project table records them.
    */
   canWrite?: () => Promise<boolean>;
-  /** OpenGame's Skills package for new sessions; a different version starts a new session. */
+  /** OpenDesign's Prism Skills package (L1+L2+L3) for new sessions; changing the version starts a new session. */
   skills?: PilotSkills;
+  /** Runtime environment used to evaluate feature flags such as `pilotAllowEvalSkillOverride`; defaults to `runtimeEnv`. */
+  env?: RuntimeEnv;
   /** OpenGame's cloud MCP endpoint for new sessions. */
   mcpUrl?: string;
   log?: (message: string, detail: Record<string, unknown>) => void;
@@ -326,6 +331,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
   const deadlineMs = deps.deadlineMs ?? PILOT_SESSION_DEADLINE_MS;
   const projectStore = deps.projects ?? chatProjectStoreFor(deps.workspaceDir);
   const canWrite = deps.canWrite ?? pilotWriteAccessFor(deps.workspaceDir);
+  const env = deps.env ?? runtimeEnv;
 
   function requireClient(): PilotSessionsClient {
     const client = getClient();
@@ -409,9 +415,11 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
     const { chat } = turn;
     const client = requireClient();
     const model = sessionModel(chat);
+    // Passed as fallback instructions when no Prism package is bound or an older version omits `instructions`;
+    // Pilot replaces this with `pkg.instructions.content` whenever the pinned Prism version provides it.
     const instructions = buildPilotInstructions();
     const mounts = projects.flatMap(project => mountOf(project) ?? []);
-    const skills = effectivePilotSkills(deps.skills, chat);
+    const skills = effectivePilotSkills(deps.skills, chat, env);
     const previous = chat.remote?.session;
     const resend = reason === 'retry'
       && previous?.pendingRequestId !== undefined
@@ -486,7 +494,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         }
         // Pilot could not fetch the pinned Skills package and has no cached copy; retrying later can succeed.
         if (code === 'skill_publication_unavailable') {
-          throw new PilotSessionError('skills_unavailable', 'The cloud Agent could not load the game Skills.', { cause: error });
+          throw new PilotSessionError('skills_unavailable', 'The cloud Agent could not load the Skills.', { cause: error });
         }
         if (code === 'workspace_forbidden') {
           throw new PilotSessionError('no_workspace_access', 'This account cannot use the cloud Agent in this workspace.', { cause: error });
@@ -519,7 +527,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       const { chat } = turn;
       const game = await turnGame(turn);
       const projects = await conversationProjects(turn, game);
-      const skills = effectivePilotSkills(deps.skills, chat);
+      const skills = effectivePilotSkills(deps.skills, chat, env);
       const current = chat.remote?.session;
       // A project mounted with other access (the person lost or regained write access) needs a new session.
       if (

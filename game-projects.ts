@@ -66,7 +66,8 @@ import { zip } from './scripts/zip.mjs';
 import { classifyOriginalRemakeReport } from './shared/game-audit-summary.ts';
 import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameSelfTestInstructions, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, normalizeGameplayScreenshots, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSelfTestReport, type GameSelfTestVerification, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { playableFilesDigest } from './gateway/cloud/pilot/delivery.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { GAME_RECEIPT_CONFLICT, GAME_SAVE_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from './src/contracts/game-store.ts';
@@ -2153,7 +2154,89 @@ export async function startGameBrowserPage(
 }
 
 type TemplateBrief = Pick<GameCard, 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
-type StoredGame = GameCard & { originSurface?: 'studio' | 'external_mcp'; sidebarHidden?: boolean; rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string; selfTestVerification?: { checkId: string; passed: boolean } };
+type LocalSelfTestGate = { checkId: string; passed: boolean };
+type StoredGame = GameCard & {
+  originSurface?: 'studio' | 'external_mcp';
+  sidebarHidden?: boolean;
+  rawPrompt?: string;
+  kit?: 'coop-3d' | 'arcade-2d' | 'starter';
+  pristineTemplateCopy?: boolean;
+  metadataEdited?: boolean;
+  templateBrief?: TemplateBrief;
+  shelfRemixReceiptKey?: string;
+  shelfFiles?: string;
+  createRequest?: string;
+  localSelfTestGate?: LocalSelfTestGate;
+};
+
+function isStoredSelfTestVerification(value: unknown): value is GameSelfTestVerification {
+  return Boolean(value && typeof value === 'object' && 'outcome' in value && typeof (value as GameSelfTestVerification).outcome === 'string');
+}
+
+function localSelfTestGateOf(game: StoredGame): LocalSelfTestGate | undefined {
+  if (game.localSelfTestGate) return game.localSelfTestGate;
+  const raw = game.selfTestVerification as unknown;
+  if (raw && typeof raw === 'object' && 'checkId' in raw) return raw as LocalSelfTestGate;
+  return undefined;
+}
+
+export function validateSelfTestReportInput(raw: unknown): {
+  outcome: 'verified' | 'unverified_env';
+  checks: { name: string; pass: boolean; detail?: string }[];
+  screenshots: string[];
+  hasExplicitScreenshotList: boolean;
+  reason?: string;
+} {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new GameError('selfTestReport must be an object', 400, 'INVALID_ARGUMENT', false);
+  }
+  const report = raw as Record<string, unknown>;
+  const outcome = report.outcome;
+  if (outcome !== 'verified' && outcome !== 'unverified_env') {
+    throw new GameError('selfTestReport.outcome must be "verified" or "unverified_env"', 400, 'INVALID_ARGUMENT', false);
+  }
+  const rawChecks = report.checks ?? [];
+  if (!Array.isArray(rawChecks) || rawChecks.length > 50) {
+    throw new GameError('selfTestReport.checks must be an array of at most 50 checks', 400, 'INVALID_ARGUMENT', false);
+  }
+  const checks = rawChecks.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new GameError('Each selfTestReport check must be a { name, pass, detail? } object', 400, 'INVALID_ARGUMENT', false);
+    }
+    const entry = item as Record<string, unknown>;
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!name || name.length > 120 || typeof entry.pass !== 'boolean') {
+      throw new GameError('Each selfTestReport check requires a non-empty name and boolean pass', 400, 'INVALID_ARGUMENT', false);
+    }
+    const detail = typeof entry.detail === 'string' && entry.detail.trim() ? entry.detail.trim().slice(0, 1000) : undefined;
+    return { name, pass: entry.pass, ...(detail ? { detail } : {}) };
+  });
+  if (outcome === 'verified') {
+    if (checks.length === 0) {
+      throw new GameError('Verified selfTestReport requires at least one named passing check from window.__omGame.runSelfTests()', 422, 'GAME_SELF_TEST_FAILED', false);
+    }
+    const failed = checks.filter(check => !check.pass);
+    if (failed.length > 0) {
+      throw new GameError(`Self-test checks failed: ${failed.map(item => item.name).join(', ')}`, 422, 'GAME_SELF_TEST_FAILED', false);
+    }
+  }
+  const reason = typeof report.reason === 'string' && report.reason.trim() ? report.reason.trim().slice(0, 1000) : undefined;
+  if (outcome === 'unverified_env' && !reason) {
+    throw new GameError('selfTestReport.reason is required when outcome is "unverified_env"', 400, 'INVALID_ARGUMENT', false);
+  }
+  let screenshots: string[];
+  try {
+    screenshots = normalizeGameplayScreenshots(
+      report.screenshotPaths as readonly unknown[] | undefined,
+      report.screenshotPath,
+      { strict: true },
+    );
+  } catch (error) {
+    throw new GameError(error instanceof Error ? error.message : 'Invalid selfTestReport screenshot path', 400, 'INVALID_ARGUMENT', false);
+  }
+  const hasExplicitScreenshotList = Array.isArray(report.screenshotPaths) || (typeof report.screenshotPath === 'string' && report.screenshotPath.trim() !== '');
+  return { outcome, checks, screenshots, hasExplicitScreenshotList, ...(reason ? { reason } : {}) };
+}
 export type ShelfRemixWriter = (input: { requestId: string; title: string; files: ReadonlyMap<string, Buffer> }) => Promise<{ projectId: string; revision: string }>;
 type ShelfFileReader = (projectId: string, path: string, revision?: string) => Promise<Buffer>;
 type ShelfFileList = { revision: string; files: Array<{ path: string; bytes: number }> };
@@ -2272,12 +2355,12 @@ export function diskGameStore(root: string): GameStore {
 }
 
 function assertGameSelfTestsPassed(game: StoredGame) {
-  if (game.selfTestVerification?.passed === false) {
+  if (localSelfTestGateOf(game)?.passed === false) {
     throw new GameError('Pass playtest with requireSelfTests=true on the changed game before delivering it. Fix any failed checks and rerun playtest.', 409, 'GAME_SELF_TEST_FAILED', false);
   }
 }
 
-type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'> & { ads?: GameAdsManifest | null };
+type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'> & { ads?: GameAdsManifest | null; gameplayScreenshots?: string[] | null };
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
 function syncLocalizedTitles(game: StoredGame) {
@@ -2335,12 +2418,16 @@ async function galleryCard(metadata: StoredGame, dir: string, id: string, source
   const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
   const urls = gameCardUrls(id, api, metadata.cover, cleanGamePath, templatePublicationId);
   const shelfProjectId = await verifyShelf?.(metadata);
-  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, selfTestVerification: _selfTestVerification, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, deliveredShelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, localSelfTestGate: _localSelfTestGate, selfTestVerification: rawSelfTest, gameplayScreenshots: rawScreenshots, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, deliveredShelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
   const editableKind = shelfProjectId ? stored.editableKind : await detectGameEditableKindFromDir(dir);
+  const gameplayScreenshots = Array.isArray(rawScreenshots) ? normalizeGameplayScreenshots(rawScreenshots) : [];
+  const selfTestVerification = source === 'mine' && isStoredSelfTestVerification(rawSelfTest) ? rawSelfTest : undefined;
   return { ...stored, editableKind: editableKind ?? stored.editableKind ?? 'source', id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
     ...(source === 'mine' && shelfProjectId && shelfRevision ? { shelfProjectId, shelfRevision } : {}), remixOf: stored.remixOf ?? null,
     ...(source === 'mine' && shelfProjectId && deliveredShelfRevision ? { deliveredShelfRevision } : {}),
+    ...(gameplayScreenshots.length ? { gameplayScreenshots } : {}),
+    ...(selfTestVerification ? { selfTestVerification } : {}),
     ...urls, reaction: 0, favorite: false };
 }
 
@@ -2982,37 +3069,63 @@ export class GameProjects {
     return await this.games.read(id) as StoredGame | null;
   }
   /** The Shelf project of a workspace game; undefined for games whose files are in the game folder. */
-  async shelfProject(id: string): Promise<{ projectId: string; filesDigest?: string } | undefined> {
+  async shelfProject(id: string): Promise<{ projectId: string; filesDigest?: string; cover?: string; gameplayScreenshots?: string[] } | undefined> {
     const { resolvedId } = await this.locateCard(id, true);
     const stored = await this.storedGame(resolvedId);
     const projectId = await this.verifiedShelfProjectId(id, stored);
-    return projectId ? { projectId, ...(stored.shelfFiles ? { filesDigest: stored.shelfFiles } : {}) } : undefined;
+    const screenshots = Array.isArray(stored.gameplayScreenshots) ? normalizeGameplayScreenshots(stored.gameplayScreenshots) : [];
+    return projectId
+      ? {
+          projectId,
+          ...(stored.shelfFiles ? { filesDigest: stored.shelfFiles } : {}),
+          ...(stored.cover ? { cover: stored.cover } : {}),
+          ...(screenshots.length ? { gameplayScreenshots: screenshots } : {}),
+        }
+      : undefined;
   }
   /** Shelf revisions are opaque. Serialize the latest listing and its write across workers for this game. */
   async withShelfDeliveryLock<T>(id: string, check: () => Promise<T>): Promise<T> {
     await this.ensureStorage();
     return this.games.withDeliveryLock(idPart(id), check);
   }
-  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> { return this.mutate(async () => {
+  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean, revision: string, playableDigest?: string): Promise<GameCard | undefined> { return this.mutate(async () => {
     // Recording a delivery is not the user's change: when another replica saved the game meanwhile, read it again.
-    try { return await this.recordShelfDeliveryOnce(id, filesDigest, playable, revision); }
+    try { return await this.recordShelfDeliveryOnce(id, filesDigest, playable, revision, playableDigest); }
     catch (error) {
       if ((error as GameError)?.code !== GAME_SAVE_CONFLICT) throw error;
-      return this.recordShelfDeliveryOnce(id, filesDigest, playable, revision);
+      return this.recordShelfDeliveryOnce(id, filesDigest, playable, revision, playableDigest);
     }
   }); }
-  private async recordShelfDeliveryOnce(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> {
+  private async recordShelfDeliveryOnce(id: string, filesDigest: string, playable: boolean, revision: string, playableDigest?: string): Promise<GameCard | undefined> {
     const { resolvedId } = await this.locateCard(id, true);
     const stored = await this.storedGame(resolvedId);
     if (!await this.verifiedShelfProjectId(id, stored)) throw new GameError('Game has no Shelf project', 409);
     if (stored.shelfFiles === filesDigest) return;
     if (playable && revision === stored.shelfRevision && (stored.status === 'draft' || stored.status === 'building')) return;
     stored.shelfFiles = filesDigest;
+    const now = new Date().toISOString();
     if (playable) {
       stored.deliveredShelfRevision = revision;
       if (stored.status !== 'published') stored.status = 'ready';
+      if (playableDigest && isStoredSelfTestVerification(stored.selfTestVerification)) {
+        if (stored.selfTestVerification.playableSourceDigest !== playableDigest && stored.selfTestVerification.outcome !== 'exempt') {
+          stored.selfTestVerification = {
+            playableSourceDigest: playableDigest,
+            shelfRevision: revision,
+            outcome: 'unverified_missing',
+            updatedAt: now,
+          };
+        }
+      } else if (playableDigest && !stored.selfTestVerification && !stored.pristineTemplateCopy) {
+        stored.selfTestVerification = {
+          playableSourceDigest: playableDigest,
+          shelfRevision: revision,
+          outcome: 'unverified_missing',
+          updatedAt: now,
+        };
+      }
     }
-    stored.updatedAt = new Date().toISOString();
+    stored.updatedAt = now;
     await this.save(id, stored);
     return this.get(id);
   }
@@ -3457,6 +3570,9 @@ export class GameProjects {
     delete game.shelfProjectId;
     delete game.shelfRevision;
     delete game.deliveredShelfRevision;
+    delete game.gameplayScreenshots;
+    delete game.selfTestVerification;
+    delete game.localSelfTestGate;
     if (overrides.cleanScaffold) {
       game.remixOf = null;
       delete game.templateBrief;
@@ -4310,8 +4426,12 @@ server.listen(port, '127.0.0.1', () => {
       })
       || removals.some(removal => !nonPlayableAuxiliaryPath.test(removal.rel) && !isGameTuningFilePath(removal.rel));
     if (title === undefined && modifiesPlayableSource) {
-      if (options.requireSelfTests || stored.selfTestVerification) {
-        stored.selfTestVerification = { checkId: randomUUID(), passed: false };
+      if (options.requireSelfTests || localSelfTestGateOf(stored)) {
+        stored.localSelfTestGate = { checkId: randomUUID(), passed: false };
+        if (stored.selfTestVerification && 'checkId' in (stored.selfTestVerification as object)) delete stored.selfTestVerification;
+      }
+      if (isStoredSelfTestVerification(stored.selfTestVerification) && stored.selfTestVerification.outcome !== 'exempt') {
+        stored.selfTestVerification = { ...stored.selfTestVerification, outcome: 'unverified_missing', updatedAt: stored.updatedAt };
       }
       delete stored.pristineTemplateCopy;
       delete stored.editableKind;
@@ -4380,7 +4500,7 @@ server.listen(port, '127.0.0.1', () => {
    */
   async updateMeta(id: string, patch: GameMetaPatch, options: { coverBytes?: Buffer } = {}) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true);
-    const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd','ads'];
+    const allowedKeys = ['title','description','controls','cover','gameplayScreenshots','i18n','genre','style','setting','orientation','playableAd','ads'];
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !allowedKeys.includes(key))) throw new GameError('Invalid metadata fields');
     const text = (key: string, value: unknown) => {
       const limit = key === 'title' ? 200 : key === 'controls' ? 4000 : 20000;
@@ -4419,6 +4539,21 @@ server.listen(port, '127.0.0.1', () => {
         } catch (error) {
           throw new GameError(error instanceof Error ? error.message : 'Invalid metadata ads');
         }
+      }
+    }
+    let clearGameplayScreenshots = false;
+    if (Object.hasOwn(patch, 'gameplayScreenshots')) {
+      if (patch.gameplayScreenshots === null) {
+        clearGameplayScreenshots = true;
+      } else {
+        let normalizedShots: string[];
+        try {
+          normalizedShots = normalizeGameplayScreenshots(patch.gameplayScreenshots, undefined, { strict: true });
+        } catch (error) {
+          throw new GameError(error instanceof Error ? error.message : 'Invalid metadata gameplayScreenshots');
+        }
+        if (normalizedShots.length === 0) clearGameplayScreenshots = true;
+        else changes.gameplayScreenshots = normalizedShots;
       }
     }
     const game = await this.storedGame(id);
@@ -4464,6 +4599,7 @@ server.listen(port, '127.0.0.1', () => {
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
     if (clearAds) delete game.ads;
+    if (clearGameplayScreenshots) delete game.gameplayScreenshots;
     if (clearMismatchedCover) game.cover = null;
     if (formatChanged) {
       game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
@@ -4476,7 +4612,50 @@ server.listen(port, '127.0.0.1', () => {
     game.updatedAt = new Date().toISOString();
     await this.save(id, game); return this.get(id);
   }); }
-  async validate(id: string) {
+  async recordSelfTestReport(
+    id: string,
+    rawReport: GameSelfTestReport | unknown,
+    options: { playableSourceDigest?: string; shelfRevision?: string } = {},
+  ): Promise<GameCard> {
+    const parsed = validateSelfTestReportInput(rawReport);
+    return this.mutate(async () => {
+      const { dir, resolvedId } = await this.locate(id, true);
+      const game = await this.storedGame(resolvedId);
+      const screenshots = parsed.hasExplicitScreenshotList
+        ? parsed.screenshots
+        : (Array.isArray(game.gameplayScreenshots) ? normalizeGameplayScreenshots(game.gameplayScreenshots) : []);
+      let playableDigest = options.playableSourceDigest;
+      if (!playableDigest) {
+        const localFiles = await inventory(dir);
+        const entries = await Promise.all(localFiles.map(async file => {
+          const data = await readFile(await safeFile(dir, file.path)).catch(() => Buffer.alloc(0));
+          return { path: file.path, size: file.bytes, etag: createHash('sha256').update(data).digest('hex') };
+        }));
+        playableDigest = playableFilesDigest(entries, { cover: game.cover, gameplayScreenshots: screenshots });
+      }
+      const now = new Date().toISOString();
+      game.selfTestVerification = {
+        playableSourceDigest: playableDigest,
+        shelfRevision: options.shelfRevision ?? game.deliveredShelfRevision ?? game.shelfRevision ?? 'local',
+        outcome: parsed.outcome,
+        ...(parsed.reason ? { reason: parsed.reason } : {}),
+        updatedAt: now,
+      };
+      if (parsed.hasExplicitScreenshotList) {
+        if (screenshots.length) game.gameplayScreenshots = screenshots;
+        else delete game.gameplayScreenshots;
+      }
+      const gate = localSelfTestGateOf(game);
+      if (gate && parsed.outcome === 'verified') {
+        game.localSelfTestGate = { ...gate, passed: true };
+      }
+      game.updatedAt = now;
+      await this.save(id, game);
+      return this.get(id);
+    });
+  }
+  async validate(id: string, options: { selfTestReport?: GameSelfTestReport } = {}) {
+    if (options.selfTestReport !== undefined) validateSelfTestReportInput(options.selfTestReport);
     const game = await this.get(id), diagnostics: { path: string; message: string; code?: string; line?: number; fix?: string }[] = [], warnings: string[] = [];
     const { dir } = await this.locate(id);
     // Playable ads may name app-store destinations for a user-initiated CTA.
@@ -4633,7 +4812,7 @@ server.listen(port, '127.0.0.1', () => {
         diagnostics.push({ path: 'design/contract.json', message: `Invalid JSON in design/contract.json: ${(error as Error).message}` });
       }
     }
-    return {
+    const reportResult = {
       id,
       passed: diagnostics.length === 0,
       hasLogicModule: logicInfo.hasLogicModule,
@@ -4642,6 +4821,15 @@ server.listen(port, '127.0.0.1', () => {
       ...(playableBudget ? { playableBudget } : {}),
       ...(revisionContract ? { revisionContract } : {}),
     };
+    if (options.selfTestReport !== undefined) {
+      const updated = await this.recordSelfTestReport(id, options.selfTestReport);
+      return {
+        ...reportResult,
+        ...(updated.selfTestVerification ? { selfTestVerification: updated.selfTestVerification } : {}),
+        ...(updated.gameplayScreenshots ? { gameplayScreenshots: updated.gameplayScreenshots } : {}),
+      };
+    }
+    return reportResult;
   }
   async status(id: string, status: unknown) { return this.mutate(async () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
@@ -4976,9 +5164,10 @@ server.listen(port, '127.0.0.1', () => {
     const started = options.requireSelfTests && current.source === 'mine' ? await this.mutate(async () => {
       const { resolvedId } = await this.locate(id, true);
       const game = await this.storedGame(resolvedId);
-      if (!game.selfTestVerification) return null;
+      if (!localSelfTestGateOf(game)) return null;
       const checkId = randomUUID();
-      game.selfTestVerification = { checkId, passed: false };
+      game.localSelfTestGate = { checkId, passed: false };
+      if (game.selfTestVerification && 'checkId' in (game.selfTestVerification as object)) delete game.selfTestVerification;
       await this.save(id, game);
       return { checkId, revision: game.updatedAt };
     }) : null;
@@ -4987,10 +5176,10 @@ server.listen(port, '127.0.0.1', () => {
     if (started) await this.mutate(async () => {
       const { resolvedId } = await this.locate(id, true);
       const game = await this.storedGame(resolvedId);
-      if (game.selfTestVerification?.checkId !== started.checkId || game.updatedAt !== started.revision) {
+      if (localSelfTestGateOf(game)?.checkId !== started.checkId || game.updatedAt !== started.revision) {
         throw new GameError('The game changed or a newer playtest started. Pass playtest with requireSelfTests=true on the latest version.', 409, 'GAME_SELF_TEST_FAILED', false);
       }
-      game.selfTestVerification.passed = true;
+      game.localSelfTestGate = { checkId: started.checkId, passed: true };
       await this.save(id, game);
     });
     return result;
@@ -6006,7 +6195,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
     case 'simulate': return service.simulate(args.id,args);
     case 'playtest': return service.playtest(args.id,args);
     case 'update_meta': { const { id, ...patch } = args; return service.updateMeta(id,patch); }
-    case 'validate': return service.validate(args.id);
+    case 'validate': return service.validate(args.id, args.selfTestReport !== undefined ? { selfTestReport: args.selfTestReport } : undefined);
     case 'compliance_audit': return service.complianceAuditReport(args.id, args);
     case 'set_status':
       if (args.status === 'building') assertSinglePlayerAuthoring((await service.get(args.id)).multiplayer);

@@ -26,14 +26,16 @@ import path from 'node:path';
 import type { PilotShelfRevisions, PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import type { ChatProjectRecord, ChatProjectStores } from '../../src/contracts/agent-chat-projects.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
-import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
+import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, validateSelfTestReportInput, type GameProjects } from '../../game-projects.ts';
 import { projectMountPath } from '../../shared/agent-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import type { GameSelfTestReport } from '../../shared/game-contract.ts';
 import { remixStateCustomization } from '../../shared/game-remix-inject.ts';
 import type { WorkspaceStore } from '../../workspace.ts';
 import { superAgentConversations } from '../super-agent.ts';
+import { playableFilesDigest } from './pilot/delivery.ts';
 import { PilotSessionError, type PilotProjectMount } from './pilot/sessions.ts';
-import { loadShelfSdk, type ShelfClient } from './shelf/client.ts';
+import { listShelfFilesAt, loadShelfSdk, type ShelfClient } from './shelf/client.ts';
 
 export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_get',
@@ -245,6 +247,64 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
     }
   }
 
+  /** Validates and records a self-test report and 1–3 gameplay screenshots against the pinned Shelf revision. */
+  async function recordCloudSelfTest(
+    games: GameProjects,
+    location: GameFileLocation,
+    revision: string,
+    rawReport: unknown,
+  ) {
+    const parsed = validateSelfTestReportInput(rawReport);
+    let shelfListing;
+    try {
+      shelfListing = await listShelfFilesAt(shelf!, location.shelfProjectId!, undefined, revision);
+    } catch (error) {
+      throw shelfFailure(error, revision);
+    }
+    const present = new Set(shelfListing.files.map(file => file.path));
+    for (const shot of parsed.screenshots) {
+      if (!present.has(shot)) {
+        throw fail(
+          `No ${shot} in this revision. Save gameplay screenshots under ${projectMountPath(location.id, 'rw')}assets/ before reporting them.`,
+          404,
+          'GAME_SCREENSHOT_NOT_FOUND',
+        );
+      }
+      if (shot.toLowerCase().endsWith('.png')) {
+        let bytes: Buffer;
+        try {
+          bytes = await bundles!.read(location, shot, revision);
+        } catch (error) {
+          throw shelfFailure(error, revision);
+        }
+        const frame = analyzePngFrame(bytes);
+        if (frame?.isBlank) {
+          throw fail(
+            `${shot} is blank/monochrome (${(frame.dominantRatio * 100).toFixed(2)}% uniform ${frame.dominantColor}). Capture screenshots after the game draws its scene.`,
+            422,
+            'GAME_BLANK_SCREEN',
+          );
+        }
+      }
+    }
+    const stored = await games.readMetadata(location.id);
+    const effectiveShots = parsed.hasExplicitScreenshotList
+      ? parsed.screenshots
+      : (Array.isArray(stored.gameplayScreenshots) ? stored.gameplayScreenshots : []);
+    const playableDigest = playableFilesDigest(shelfListing.files, {
+      cover: typeof stored.cover === 'string' ? stored.cover : undefined,
+      gameplayScreenshots: effectiveShots,
+    });
+    const updated = await games.recordSelfTestReport(location.id, rawReport as GameSelfTestReport, {
+      playableSourceDigest: playableDigest,
+      shelfRevision: revision,
+    });
+    return {
+      ...(updated.selfTestVerification ? { selfTestVerification: updated.selfTestVerification } : {}),
+      ...(updated.gameplayScreenshots ? { gameplayScreenshots: updated.gameplayScreenshots } : {}),
+    };
+  }
+
   return {
     async isPilotTurnActive(claims) {
       const owner = ownerOf(claims);
@@ -368,7 +428,15 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       try {
         switch (tool) {
           case 'compliance_audit': return { ...await snapshot.service.complianceAuditReport(gameId, args as Parameters<GameProjects['complianceAuditReport']>[1]), revision };
-          case 'validate': return { ...await snapshot.service.validate(gameId), revision };
+          case 'validate': {
+            if (call.args.selfTestReport !== undefined) validateSelfTestReportInput(call.args.selfTestReport);
+            const validation = await snapshot.service.validate(gameId);
+            if (call.args.selfTestReport !== undefined) {
+              const recorded = await recordCloudSelfTest(games, location, revision, call.args.selfTestReport);
+              return { ...validation, ...recorded, revision };
+            }
+            return { ...validation, revision };
+          }
           default: return { ...await games.publish(gameId, snapshot.service), revision };
         }
       } finally {

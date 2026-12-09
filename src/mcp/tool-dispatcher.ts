@@ -6,15 +6,26 @@ import { randomUUID } from 'node:crypto';
 import { installMotionComponent, listMotionComponents, type MotionComponentFiles } from '../services/motion-component-registry.ts';
 import { readFile } from 'node:fs/promises';
 import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-library.ts';
-import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
 import type { externalGameTools } from '../../shared/external-game-mcp.ts';
 import { requireExternalGameAccess, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
-import { pilotGameCreation, pilotGameOperation, type PilotGameCreation } from './pilot-game-kernel.ts';
+import {
+  assertNotSandboxMountedFileTool,
+  pilotGameCreation,
+  pilotGameOperation,
+  pilotTurnToolsByName,
+  type PilotGameCreation,
+} from './pilot-game-kernel.ts';
+import {
+  dispatchCloudCatalog,
+  handleDesignCatalog,
+  normalizeCloudCatalogArgs,
+  normalizeMotionKernelArgs,
+  preparePilotMotionOperation,
+} from './pilot-motion-kernel.ts';
 import { gameToolAnnotations } from '../../shared/game-tools.ts';
-import { PILOT_TURN_MOTION_TOOL_NAMES } from './pilot-turn-tools.ts';
 import {
   finalVideoTool,
   validateInput,
@@ -180,29 +191,6 @@ function requireToolScopes(auth: AuthContext, scopes: readonly PatScope[]): void
   }
 }
 
-function handleStaticDesignCatalog(args: Record<string, unknown>): Record<string, unknown> {
-  const action = String(args.action ?? 'list_scenarios');
-  if (action === 'list_scenarios') {
-    return {
-      scenarios: designScenarios,
-      cloudMode: 'p1_readonly',
-      note: 'Design Studio project authoring is deferred to P2; static scenario discovery is available.',
-    };
-  }
-  if (action === 'list_templates' || action === 'list_skills' || action === 'list_design_systems') {
-    return {
-      items: [],
-      total: 0,
-      cloudMode: 'p1_readonly',
-      note: 'Design Studio catalog entries beyond scenarios are deferred to P2.',
-    };
-  }
-  throw new CloudError('NOT_FOUND', `Design catalog entry not found for action '${action}'`, {
-    status: 404,
-    applied: false,
-  });
-}
-
 function cloudCodeForStatus(status: number): CloudErrorCode {
   switch (status) {
     case 401: return 'UNAUTHORIZED';
@@ -354,6 +342,7 @@ export class McpToolDispatcher {
           tool: name,
           outcome: outcome === 'failure' ? 'error' : 'ok',
           durationSeconds: elapsedSecondsSince(startNs),
+          knownTool: pilotTurnToolsByName.has(name),
         });
       }
       if (!this.cloudTracking || ctx.skipMcpToolTracking) return;
@@ -378,9 +367,69 @@ export class McpToolDispatcher {
 
     const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
     try {
-      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed. Its Motion
-      // tools (OPEND-6350) take the ordinary path below.
-      if (pilotTurn && !PILOT_TURN_MOTION_TOOL_NAMES.has(name)) {
+      // Cloud Pilot turns run strictly against the unified OpenDesign Kernel v2 surface (`opendesign_*`):
+      // Game operations run against the Shelf revision Pilot committed (OPEND-6188/OPEND-6489), Motion operations
+      // run against workspace project/export services, and Catalog queries serve read-only Motion/Design/Game catalogs.
+      if (pilotTurn) {
+        const pilotToolDef = pilotTurnToolsByName.get(name);
+        if (!pilotToolDef) {
+          throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${rawToolName}`, {
+            status: 404,
+            applied: false,
+          });
+        }
+
+        if (name === 'opendesign_catalog') {
+          const catalogInput = normalizeCloudCatalogArgs(argsObj) as Record<string, unknown>;
+          validateInput(pilotToolDef.inputSchema, catalogInput);
+          requireToolScopes(ctx.auth, ['projects:read']);
+          accepted = true;
+          const rawResult = await dispatchCloudCatalog(ctx.auth, this.ports, catalogInput);
+          const result = publicToolResult(rawResult) as Record<string, unknown>;
+          emitToolFinished('success', { result });
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+          };
+        }
+
+        assertNotSandboxMountedFileTool(name, argsObj);
+        if (name === 'opendesign_file_read' || name === 'opendesign_file_write') {
+          validateInput(pilotToolDef.inputSchema, normalizeMotionKernelArgs(name, argsObj));
+        }
+
+        if (argsObj.studio === 'motion' && name !== 'opendesign_publish') {
+          const motionInput = normalizeMotionKernelArgs(name, argsObj) as Record<string, unknown>;
+          validateInput(pilotToolDef.inputSchema, motionInput);
+          const prepared = preparePilotMotionOperation(name, motionInput);
+          requireToolScopes(ctx.auth, prepared.scopes);
+          if (
+            prepared.write
+            && (!hasMinRole(ctx.auth, 'editor') || (ctx.auth.effectiveWriteAccess !== undefined && ctx.auth.effectiveWriteAccess !== 'writable'))
+          ) {
+            throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+          }
+          accepted = true;
+          const rawResult = await prepared.execute(ctx.auth, this.ports, ctx.boundSessionId);
+          if (
+            typeof rawResult.projectId === 'string'
+            && typeof rawResult.sessionId === 'string'
+            && ctx.onBindSelection
+          ) {
+            await ctx.onBindSelection({
+              projectId: rawResult.projectId,
+              sessionId: rawResult.sessionId,
+            });
+          }
+          const replayed = typeof rawResult.replayed === 'boolean' ? rawResult.replayed : undefined;
+          const result = publicToolResult(rawResult) as Record<string, unknown>;
+          emitToolFinished('success', { replayed, result });
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+          };
+        }
+
         const claims = { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn };
         // The Agent creates or copies games itself; the new game joins the conversation's projects (OPEND-6489).
         const creation = pilotGameCreation(name, argsObj);
@@ -678,7 +727,7 @@ export class McpToolDispatcher {
       }
       case 'openmotion_design_catalog': {
         requireToolScopes(auth, ['projects:read']);
-        return handleStaticDesignCatalog(args);
+        return handleDesignCatalog(args);
       }
 
       case 'openmotion_get_project': {

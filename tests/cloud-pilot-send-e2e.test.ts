@@ -199,7 +199,7 @@ test('cloud turn: the message reaches Pilot once, with the turn context, after t
       ['s-1', `og-turn:${chat.id}:req-2`],
     ]);
     assert.ok(pilot.received[1].text.startsWith('Add a boss wave\n\n<opendesign_turn_context>'));
-    assert.doesNotMatch(pilot.received[1].text, /openmotion-compacted-history/);
+    assert.doesNotMatch(pilot.received[1].text, /opendesign_compacted_history|openmotion-compacted-history/);
     assert.deepEqual(second.remote?.cursor, { sessionId: 's-1', value: '2' });
     assert.deepEqual(second.messages.filter(item => item.role === 'assistant' && item.text.startsWith('Pilot finished ')).map(item => item.text),
       pilot.received.map(item => `Pilot finished ${item.requestId}`));

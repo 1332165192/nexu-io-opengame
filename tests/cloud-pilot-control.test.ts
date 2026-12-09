@@ -1542,14 +1542,15 @@ function publishTurn(target: SuperAgentResourceAttachment['publishTarget'], acti
 }
 
 for (const [target, guide, manual] of [
-  ['crazygames', 'crazygames-publish', 'Developer Portal'], ['xiaohongshu', 'xiaohongshu-minitool-publish', 'Builder Hub'],
-  ['openpaas', 'openpaas-runtime3-port', 'HelloPinK'], ['playgama', 'playgama-publish', 'Playgama QA Tool'],
+  ['crazygames', 'crazygames', 'Developer Portal'], ['xiaohongshu', 'xiaohongshu-minitool', 'Builder Hub'],
+  ['openpaas', 'openpaas-runtime3', 'HelloPinK'], ['playgama', 'playgama', 'Playgama QA Tool'],
 ] as const) {
   test(`Pilot receives server-owned ${target} repair guidance for the selected game and revision`, async () => {
     const { pilot, send } = publishTurn(target, 'fix');
     const pending = send();
     await until(() => pilot.inputs.has(sendId), 'Pilot received the repair');
-    assert.ok(pilot.texts[0].includes(`references/${guide}.md`));
+    assert.ok(pilot.texts[0].includes(`Use the publish Skill reference references/${guide}.md`));
+    assert.match(pilot.texts[0], /<opendesign_publish_context>\n[^]*\n<\/opendesign_publish_context>/);
     assert.ok(pilot.texts[0].includes(manual));
     assert.match(pilot.texts[0], /space-game\/play\/\?revision=17/);
     assert.match(pilot.texts[0], /Studio flagged these checks: Entry/);

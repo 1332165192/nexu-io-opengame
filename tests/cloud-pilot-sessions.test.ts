@@ -505,9 +505,9 @@ describe('Pilot session management', () => {
     const text = buildPilotInstructions();
     assert.match(text, /own generation tool/);
     assert.match(text, /opendesign_verify/);
-    assert.match(text, /studio="game" and the projectId of the game you work on/);
+    assert.match(text, /explicit `studio` \(`"game"`, `"design"`, or `"motion"`\) and `projectId`/);
     assert.match(text, /mounted directory/);
-    assert.doesNotMatch(text, /openmotion_(?:game|assets|media)_|opendesign_file_write/);
+    assert.doesNotMatch(text, /openmotion_[a-z0-9_]+|opendesign_file_write/i);
     assert.match(text, /Web Audio/);
   });
 
@@ -575,6 +575,42 @@ describe('Pilot session management', () => {
     const unpinned = createPilotSessions(sessionDeps(first));
     assert.equal((await unpinned.ensureSession(userTurn(first.chat, 'm4', 'Again'))).sessionId, 'session-3');
     assert.equal(first.chat.remote?.session?.skillsVersion, undefined);
+  });
+
+  it('applies per-conversation evalSkillsVersion A/B overrides while passing buildPilotInstructions fallback', async () => {
+    const allowEnv = new RuntimeEnv({ APP_PILOT_ALLOW_EVAL_SKILL_OVERRIDE: 'true' });
+    const denyEnv = new RuntimeEnv({});
+    const baseSkills = { resourceId: 'prism-res-1', version: '2.0.0-stable' };
+    const fixture = setup({ skills: baseSkills, env: allowEnv });
+    fixture.chat.remote = { evalSkillsVersion: '2.1.0-cand1' };
+
+    const first = await fixture.sessions.ensureSession(userTurn(fixture.chat, 'm1', 'Make a deck', 'game-a'));
+    assert.equal(first.sessionId, 'session-1');
+    assert.equal(first.fresh, true);
+    assert.deepEqual(fixture.pilot.calls[0].config.skills, { resourceId: 'prism-res-1', version: '2.1.0-cand1' });
+    assert.equal(fixture.pilot.calls[0].config.instructions, buildPilotInstructions());
+    assert.equal(fixture.chat.remote?.session?.skillsVersion, '2.1.0-cand1');
+
+    // Reuses the session while the effective evalSkillsVersion remains unchanged
+    const second = await fixture.sessions.ensureSession(userTurn(fixture.chat, 'm2', 'Refine slide 2'));
+    assert.equal(second.sessionId, 'session-1');
+    assert.equal(second.fresh, false);
+
+    // Switching evalSkillsVersion starts an upgraded session atomically
+    fixture.chat.remote.evalSkillsVersion = '2.1.0-cand2';
+    const switched = await fixture.sessions.ensureSession(userTurn(fixture.chat, 'm3', 'Compare candidate 2'));
+    assert.equal(switched.sessionId, 'session-2');
+    assert.equal(switched.fresh, true);
+    assert.deepEqual(fixture.pilot.calls[1].config.skills, { resourceId: 'prism-res-1', version: '2.1.0-cand2' });
+    assert.equal(fixture.chat.remote?.session?.skillsVersion, '2.1.0-cand2');
+    assert.equal(fixture.logs.at(-1)!.detail.reason, 'upgraded');
+
+    // When override flag is off, falls back to base APP_PILOT_SKILLS_VERSION and upgrades session accordingly
+    const locked = createPilotSessions({ ...sessionDeps(fixture), skills: baseSkills, env: denyEnv });
+    const reverted = await locked.ensureSession(userTurn(fixture.chat, 'm4', 'Back to stable'));
+    assert.equal(reverted.sessionId, 'session-3');
+    assert.deepEqual(fixture.pilot.calls[2].config.skills, baseSkills);
+    assert.equal(fixture.chat.remote?.session?.skillsVersion, '2.0.0-stable');
   });
 
   it('starts a new session when the instructions version changes', async () => {
