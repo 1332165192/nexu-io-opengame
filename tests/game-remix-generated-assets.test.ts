@@ -118,3 +118,16 @@ test('files outside assets/ are still refused', async () => {
   await assert.rejects(applyRemixSelection(spec, { themeId: 'ai-x', images: { scene: 'index.png' } }, copyFiles({ 'index.png': png(6) }).io),
     (error: Error & { status?: number }) => error.status === 400 && /Unknown remix image/.test(error.message));
 });
+
+test('a template hero picked after a drawn hero uses the template picture, not the drawing written over it', async () => {
+  const skinned: GameRemixSpec = { ...spec, skins: [...spec.skins, { id: 'night', name: 'Night', thumb: 'assets/thumb.png', hero: 'assets/hero-night.png' }] };
+  const { files, io } = copyFiles({ 'assets/hero-night.png': png(11), 'assets/remix/hero-cat.png': png(4) });
+  const drawn = await applyRemixSelection(skinned, { hero: 'assets/remix/hero-cat.png' }, io);
+  // The drawing replaced the template's own hero file.
+  assert.deepEqual(files.get('assets/hero.png'), png(4));
+  // The original skin's hero is picked for the night skin: its file still holds the drawing at this point.
+  const night = await applyRemixSelection(skinned, { skinId: 'night', hero: 'assets/hero.png' }, io, drawn);
+  assert.equal(night?.hero, 'assets/hero.png');
+  assert.deepEqual(files.get('assets/hero-night.png'), png(2));
+  assert.deepEqual(files.get('assets/hero.png'), png(2));
+});
