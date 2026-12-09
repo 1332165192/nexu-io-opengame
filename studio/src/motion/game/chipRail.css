@@ -76,21 +76,28 @@
   outline-offset: 2px;
 }
 
-.om-chip-rail-arrows {
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--motion-space-6);
-}
-
 :root .om-chip-rail-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   width: var(--motion-control);
   height: var(--motion-control);
-  border: 1px solid color-mix(in srgb, var(--motion-text) 14%, transparent);
-  border-radius: var(--motion-radius-full);
-  color: var(--motion-text);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: transparent;
+  color: var(--motion-muted);
+  transition: color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-:root .om-chip-rail-arrow:disabled {
-  opacity: 0.35;
-  cursor: default;
+:root .om-chip-rail-arrow svg {
+  display: block;
+}
+
+:root .om-chip-rail-arrow:hover {
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  color: var(--motion-text);
 }

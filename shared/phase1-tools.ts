@@ -78,6 +78,7 @@ export const phase1McpCapabilities = {
   protocol: 1,
   tools: phase1Tools.map(tool => tool.name),
   kernelVersion: 2,
+  webPublishApproval: 1,
   kernelTools: [...OPENDESIGN_KERNEL_TOOLS.map(tool => tool.name), opendesignAutomationTool.name],
 };
 

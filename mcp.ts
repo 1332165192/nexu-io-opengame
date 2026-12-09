@@ -1,8 +1,16 @@
+import { publishApprovalMcpResult, publishApprovalRetry } from './shared/mcp-publish-approval.ts';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { normalizeInlineResult } from './shared/inline-video-result.js';
 import { inlineVideoUri, legacyInlineVideoUri } from './shared/inline-video.ts';
 import { publicToolName, legacyToolName, publicToolResult } from './shared/public-names.mjs';
 import { assetReadToolResult } from './shared/asset-library.ts';
+import {
+  buildVisualVerifyToolResult,
+  extractDegradedVisualErrorFields,
+  isVisualVerifyTool,
+} from './shared/visual-verification.ts';
 import { createInterface } from 'node:readline';
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server';
 import { readFileSync, statSync } from 'node:fs';
@@ -11,6 +19,7 @@ import { WorkspaceStore } from './workspace.ts';
 import { ensureService, VERSION } from './preview.ts';
 import { tools, callTool } from './mcp-tools.ts';
 export { tools, callTool } from './mcp-tools.ts';
+import { resolveSpatialTaskTimeoutMs } from './gateway/opendesign-3d.ts';
 import { createToolRegistry, releaseProfile } from './shared/mcp-registry.ts';
 import { phase1Tools, finalVideoTool, validateInput, normalizeToolInput, phase1TransportTool } from './shared/phase1-tools.ts';
 import { workflowResources, readWorkflowResource, workflowEntryGuide } from './shared/workflow.ts';
@@ -57,6 +66,133 @@ import {
   type SourceUpdateApplyResult,
   type SourceUpdateCheckResult,
 } from './shared/source-update.ts';
+
+const MIN_PHASE1_BRIDGE_TIMEOUT_MS = 900_000;
+const PHASE1_BRIDGE_HEADROOM_MS = 120_000;
+
+/**
+ * Resolve the stdio MCP -> local backend HTTP bridge timeout.
+ * Always exceeds the backend's 3D/World spatial pipeline timeout so structured server errors
+ * reach the MCP caller instead of being preempted by a premature local client timeout.
+ */
+export function resolvePhase1BridgeTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const spatialTimeoutMs = Math.max(
+    resolveSpatialTaskTimeoutMs(env, undefined, '3d'),
+    resolveSpatialTaskTimeoutMs(env, undefined, 'world'),
+  );
+  return Math.max(MIN_PHASE1_BRIDGE_TIMEOUT_MS, spatialTimeoutMs + PHASE1_BRIDGE_HEADROOM_MS);
+}
+
+function extractStableRequestId(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined;
+  const raw = (args as { requestId?: unknown }).requestId;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+/**
+ * Post a JSON payload to the local backend `/motion-api/phase1/call` bridge via Node's native
+ * `http`/`https` client instead of global `fetch`, avoiding undici's implicit 300s `headersTimeout`
+ * that otherwise drops long-running sync tools (e.g. 3D/World generation or exports) with a bare
+ * `"fetch failed"` error before the backend replies.
+ */
+export async function postLocalPhase1Call(
+  origin: string,
+  headers: Record<string, string>,
+  payload: Record<string, unknown>,
+  options: { timeoutMs?: number; requestId?: string } = {},
+): Promise<{ ok: boolean; status: number; body: any }> {
+  const target = new URL('/motion-api/phase1/call', origin);
+  const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+    ? Math.floor(options.timeoutMs)
+    : resolvePhase1BridgeTimeoutMs();
+  const requestId = typeof options.requestId === 'string' && options.requestId.trim() ? options.requestId.trim() : undefined;
+  const bodyBuffer = Buffer.from(JSON.stringify(payload), 'utf8');
+  const transport = target.protocol === 'https:' ? httpsRequest : httpRequest;
+
+  const makeBridgeError = (reason: string, timedOut: boolean) => {
+    const resumeHint = requestId
+      ? ` Retry with the exact same requestId ("${requestId}") and identical inputs to check or resume the in-progress work without duplicate billing.`
+      : ' Check the backend status before retrying non-idempotent work.';
+    const detail = timedOut
+      ? `Local backend bridge timed out after ${Math.max(1, Math.round(timeoutMs / 1000))}s while waiting for /motion-api/phase1/call.`
+      : `Local backend bridge connection interrupted while waiting for /motion-api/phase1/call (${reason}).`;
+    return Object.assign(new Error(`REQUEST_STATE_UNKNOWN: ${detail}${resumeHint}`), {
+      code: 'REQUEST_STATE_UNKNOWN' as const,
+      ...(requestId ? { retrySafe: true, retryable: true } : {}),
+    });
+  };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timedOut = false;
+    const finishResolve = (value: { ok: boolean; status: number; body: any }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const finishReject = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
+
+    const req = transport(target, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+        'Content-Length': String(bodyBuffer.length),
+      },
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+      });
+      res.on('error', err => {
+        finishReject(makeBridgeError(err.message || 'response stream error', timedOut));
+      });
+      res.on('aborted', () => {
+        finishReject(makeBridgeError('response aborted', timedOut));
+      });
+      res.on('end', () => {
+        if (!res.complete) {
+          finishReject(makeBridgeError('incomplete response', timedOut));
+          return;
+        }
+        const status = res.statusCode ?? 500;
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed: any;
+        try {
+          parsed = text ? JSON.parse(text) : {};
+        } catch {
+          parsed = { error: text.trim() || `Local backend returned HTTP ${status}` };
+        }
+        finishResolve({ ok: status >= 200 && status < 300, status, body: parsed });
+      });
+    });
+
+    req.setTimeout(0);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const timeoutError = makeBridgeError('timeout', true);
+      req.destroy(timeoutError);
+      finishReject(timeoutError);
+    }, timeoutMs);
+    timer.unref?.();
+
+    req.on('error', err => {
+      if (timedOut) {
+        finishReject(makeBridgeError('timeout', true));
+        return;
+      }
+      finishReject(makeBridgeError(err.message || 'connection error', false));
+    });
+
+    req.end(bodyBuffer);
+  });
+}
 
 export function mcpRegistry(profile = releaseProfile) {
   if (profile === 'opendesign') {
@@ -149,7 +285,8 @@ export type McpRpcOptions = {
   kernelMode?: 'legacy' | 'v2';
   canListTool?: (tool: McpScopedTool) => boolean;
   authorizeToolCall?: (tool: McpScopedTool, args: unknown) => void;
-  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface }) => Promise<any>;
+  readOnly?: boolean;
+  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface; readOnly?: boolean }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
 
@@ -353,7 +490,7 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
     ...(mode === 'v2' ? { instructions: kernelInstructions() } : legacyInstructions ? { instructions: legacyInstructions } : {}),
   };
   let scheduledModernInitUpdate = false;
-  return sdk.createModernMcpServer(discovery, (message, capabilities) => {
+  return sdk.createModernMcpServer(discovery, async (message, capabilities) => {
     if (!scheduledModernInitUpdate && managed && !options.autoUpdate && (!options.callPhase1 || options.transport === 'http')) {
       scheduledModernInitUpdate = true;
       const restartBackend = !options.callPhase1 && options.transport !== 'http';
@@ -372,12 +509,52 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
       || (message.method === 'resources/read' && typeof message.params?.uri === 'string'
         && message.params.uri.startsWith(templatePresentationUriPrefix));
     configureClient(clientState, releaseRegistry.profile, capabilities, needsPresentation ? clientState : undefined);
-    return rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
+    const params = message.params;
+    const args = params?.arguments as Record<string, unknown> | undefined;
+    const name = typeof rawName === 'string' ? publicToolName(rawName) : undefined;
+    const container = name === 'opendesign_publish' && args?.target === 'cloud_web' ? 'params'
+      : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name ?? '') && args?.action === 'web_publish' ? 'webPublish' : undefined;
+    if (message.method === 'tools/call' && params && args && (container || name === 'openmotion_design_project')) {
+      const retry = publishApprovalRetry(params);
+      if (retry?.cancelled) {
+        return { result: { isError: true, content: [{ type: 'text', text: 'Publication approval was cancelled.' }] } };
+      }
+      if (retry?.approvalId) {
+        const nested = container ? args[container] as Record<string, unknown> | undefined : undefined;
+        if (!container || nested === undefined || (nested && typeof nested === 'object' && !Array.isArray(nested))) {
+          params.arguments = container
+            ? { ...args, [container]: { ...nested, approvalId: retry.approvalId } }
+            : { ...args, approvalId: retry.approvalId };
+        }
+      }
+    }
+    const reply = await rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
+    if (reply && 'result' in reply) {
+      const value = (reply.result as { structuredContent?: unknown })?.structuredContent;
+      const approval = publishApprovalMcpResult(value, capabilities);
+      if (approval) return { ...reply, result: approval };
+    }
+    return reply;
   });
 }
 
 function withPlayableUrl(value: any, origin: string | undefined) {
   return normalizePlayableUrls(value, origin);
+}
+
+export function requirePublishApprovalSupport(service: { mcp?: { webPublishApproval?: number } }, name: string, args: Record<string, any>) {
+  const cloudWeb = name === 'opendesign_publish' && args.target === 'cloud_web';
+  const action = cloudWeb ? args.action ?? args.params?.subAction ?? args.params?.action ?? args.params?.command ?? 'publish'
+    : name === 'openmotion_design_project' ? args.action
+    : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && args.action === 'web_publish'
+      ? args.webPublish?.command : undefined;
+  const automation = name === 'opendesign_automation'
+    || (['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && ['trigger', 'batch'].includes(args.action));
+  if ((automation || ['deploy', 'publish', 'unpublish'].includes(action)) && service.mcp?.webPublishApproval !== 1) {
+    throw Object.assign(new Error('EDITOR_RUNTIME_INCOMPATIBLE: Restart Studio on a backend that supports web publish approvals.'), {
+      code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false,
+    });
+  }
 }
 
 async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnType<typeof mcpRegistry>, connection?: { selection: Selection }, host: HostContext = unknownHost, trackingContext?: string, clientState?: McpClientState, options?: McpRpcOptions) {
@@ -507,9 +684,18 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
+          raw = await options.callPhase1({
+            name: transportName,
+            arguments: transportArgs,
+            trackingHost: host,
+            trackingContext,
+            channel: mcpChannel,
+            callerSurface,
+            ...(options.readOnly ? { readOnly: true } : {}),
+          });
         } else {
           const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
           const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const negotiatedName = phase1TransportTool(service, transportName);
@@ -519,13 +705,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
               { code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false },
             );
           }
-          const response = await fetch(origin + '/motion-api/phase1/call', {
-            method: 'POST',
-            headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }),
-            signal: AbortSignal.timeout(600_000),
-          });
-          raw = await response.json();
+          const response = await postLocalPhase1Call(
+            origin,
+            await editorHeaders(store, origin),
+            { name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface },
+            { requestId: extractStableRequestId(transportArgs) },
+          );
+          raw = response.body;
           responseOk = response.ok;
         }
         if (!responseOk) {
@@ -543,9 +729,18 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
             ...(raw?.retrySafe !== undefined ? { retrySafe: raw.retrySafe } : {}),
             ...(typeof raw?.retryable === 'boolean' ? { retryable: raw.retryable } : {}),
             ...(typeof raw?.retryAfterMs === 'number' ? { retryAfterMs: raw.retryAfterMs } : {}),
+            ...(raw?.visualVerification === 'degraded'
+              ? {
+                  visualVerification: raw.visualVerification,
+                  visualVerificationReason: raw.visualVerificationReason,
+                  visualReview: raw.visualReview,
+                }
+              : {}),
             ...(raw?.applied === false ? { applied: false } : {}),
           });
         }
+        const approval = publishApprovalMcpResult(raw, undefined);
+        if (approval) return result(approval);
         const normalized = isFinalVideo ? normalizeInlineResult(raw) : undefined;
         const tracking = await trackingFor(store);
         const enveloped = applyProtocolEnvelope(normalized?.structuredContent ?? raw, {
@@ -580,6 +775,17 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ? { ...visible, runtimeUpdate }
           : visible;
         const _inlineMedia = normalized?._meta?.inlineVideo ?? enveloped.inlineMedia;
+        if (isVisualVerifyTool(rawName, args)) {
+          const visual = await buildVisualVerifyToolResult(output, {
+            mode: 'inline_image',
+            allowedRoots: [store.directory],
+          });
+          return result({
+            content: visual.mcpContent,
+            structuredContent: visual.structuredContent,
+            ...(_inlineMedia ? { _meta: { inlineVideo: _inlineMedia } } : {}),
+          });
+        }
         return result({
           content: [{ type: 'text', text: JSON.stringify(output) }],
           structuredContent: output,
@@ -632,16 +838,32 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
+          raw = await options.callPhase1({
+            name: transportName,
+            arguments: transportArgs,
+            trackingHost: host,
+            trackingContext,
+            channel: mcpChannel,
+            callerSurface,
+            ...(options.readOnly ? { readOnly: true } : {}),
+          });
         } else {
-          const service = await ensureService(store, undefined, transportName), origin = new URL(service.previewUrl).origin;
+          const service = await ensureService(store, undefined, transportName);
+          requirePublishApprovalSupport(service, transportName, transportArgs);
+          const origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
-          const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
-              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }), signal: AbortSignal.timeout(600_000) });
-          raw = await response.json();
+          const response = await postLocalPhase1Call(
+            origin,
+            await editorHeaders(store, origin),
+            { name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
+              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface },
+            { requestId: extractStableRequestId(transportArgs) },
+          );
+          raw = response.body;
           responseOk = response.ok;
         }
+        const approval = responseOk && publishApprovalMcpResult(raw, undefined);
+        if (approval) return result(approval);
         const normalized = responseOk && transportName === 'openmotion_get_project' && transportArgs.workId ? normalizeInlineResult(raw) : undefined;
         const resultValue = publicToolResult(normalized?.structuredContent ?? raw);
         const value = responseOk && transportName.startsWith('openmotion_game_') ? withPlayableUrl(resultValue, previewOrigin) : resultValue;
@@ -656,6 +878,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ...(value.retrySafe !== undefined ? { retrySafe: value.retrySafe } : {}),
           ...(typeof value.retryable === 'boolean' ? { retryable: value.retryable } : {}),
           ...(typeof value.retryAfterMs === 'number' ? { retryAfterMs: value.retryAfterMs } : {}),
+          ...(value?.visualVerification === 'degraded'
+            ? {
+                visualVerification: value.visualVerification,
+                visualVerificationReason: value.visualVerificationReason,
+                visualReview: value.visualReview,
+              }
+            : {}),
           ...(value.applied === false ? { applied: false } : {}),
         });
         if (finalVideo && (!value.inlineWork?.playable || value.inlineWork.state !== 'completed' || !normalized?._meta?.inlineVideo?.video))
@@ -672,6 +901,17 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         }
         const output = runtimeUpdate ? { ...visible, runtimeUpdate } : visible;
         const _inlineMedia = normalized?._meta?.inlineVideo ?? legacyMedia;
+        if (isVisualVerifyTool(name, args)) {
+          const visual = await buildVisualVerifyToolResult(output, {
+            mode: 'inline_image',
+            allowedRoots: [store.directory],
+          });
+          return result({
+            content: visual.mcpContent,
+            structuredContent: visual.structuredContent,
+            ...(_inlineMedia ? { _meta: { inlineVideo: _inlineMedia } } : {}),
+          });
+        }
         return result({ content: [{ type: 'text', text: JSON.stringify(output) }], structuredContent: output,
           ...(_inlineMedia ? { _meta: { inlineVideo: _inlineMedia } } : {}) });
       }
@@ -706,10 +946,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
       const retryable = (error as { retryable?: boolean })?.retryable;
       const retryAfterMs = (error as { retryAfterMs?: number })?.retryAfterMs;
+      const degradedVisual = extractDegradedVisualErrorFields(error);
       return result({ isError: true, content: [{ type: 'text', text: errorMessage }], structuredContent: {
         ...(settingsHandoff ? { settingsHandoff } : {}),
         ...(codexRecovery ? { codexRecovery } : {}),
+        ...(degradedVisual ?? {}),
         error: { code, message: errorMessage,
+          ...(degradedVisual ?? {}),
           ...(availableAnimations ? { availableAnimations } : {}),
           ...(expectedSchema ? { expectedSchema } : {}),
           ...(requiredLockFields ? { requiredLockFields } : {}),

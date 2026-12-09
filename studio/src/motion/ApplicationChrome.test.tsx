@@ -10,7 +10,8 @@ import { SOURCE_UPDATE_COMMAND, SourceUpdateNotice } from './SourceUpdateNotice'
 import { gatewayRequest } from './gatewayClient';
 
 vi.mock('./WorkspaceFrame', () => ({ useWorkspaceChrome: () => ({ openHome: vi.fn(), openLibrary: vi.fn(), switchingDisabled: false, navigationCollapsed: false }) }));
-vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account: null }), AccountSettings: () => null }));
+const accountMock = vi.hoisted(() => ({ account: null as unknown }));
+vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account: accountMock.account, refresh: async () => {} }), AccountSettings: () => null }));
 vi.mock('./ModelSwitcher', () => ({ ModelSwitcher: () => null }));
 vi.mock('./GitHubLink', () => ({ GitHubLink: () => null }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: vi.fn(async () => ({ version: 'test' })) }));
@@ -24,6 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanupMounted();
+  accountMock.account = null;
   delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.themePreference;
 });
@@ -446,4 +448,32 @@ it('polls while a background source update is applying and transitions to restar
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([
+  ['free', 'Free plan', true],
+  ['plus', 'Plus plan', true],
+  ['max', 'Max plan', false],
+  ['go_max', 'Go_max plan', false],
+  ['go max', 'Go max plan', false],
+  ['go_plus', 'Go_plus plan', true],
+])('keeps the header avatar bare on the %s plan and offers an upgrade in the menu only below the top plan', async (plan, label, upgrade) => {
+  accountMock.account = { state: 'signed-in', plan, user: { name: 'hui' } };
+  const openSettings = vi.fn();
+  mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={openSettings} /></I18nProvider>);
+  await settle();
+  expect(document.querySelector('.om-account-trigger')?.textContent).toBe('h');
+  await click(document.querySelector('[aria-label="Account menu"]'));
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain(label);
+  const item = document.querySelector('.om-account-upgrade');
+  expect(item !== null).toBe(upgrade);
+  if (item) { await click(item); expect(openSettings).toHaveBeenCalledWith('subscription'); }
+});
+
+it('offers no upgrade while billing is unavailable', async () => {
+  accountMock.account = { state: 'signed-in', plan: 'free', billingUnavailable: true, user: { name: 'hui' } };
+  mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
+  await settle();
+  await click(document.querySelector('[aria-label="Account menu"]'));
+  expect(document.querySelector('.om-account-upgrade')).toBeNull();
 });

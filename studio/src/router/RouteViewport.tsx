@@ -583,13 +583,13 @@ export function RouteViewport({
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
             isGameStudioRoute={gameStudioActive}
-            onChangeRequestedMode={mode => {
+            onChangeRequestedMode={(mode, designModule) => {
               navigatePage(
                 {
                   superAgent: true,
                   superAgentChat: gameStudioActive ? null : page.superAgentChat,
                   superAgentMode: mode,
-                  superAgentDesignModule: mode === 'design' ? page.superAgentDesignModule ?? null : null,
+                  superAgentDesignModule: mode === 'design' ? (designModule ?? page.superAgentDesignModule ?? null) : null,
                   templates: false,
                 },
                 !gameStudioActive && mode === null,
@@ -615,6 +615,9 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
+            onOpenMotionEditor={() => void openMotionEditor('first')}
+            motionEditorDisabled={motionEditorDisabled}
+            onStartMotionScenario={() => openScenario('motion-full-chain', undefined, true)}
             externalGameRemixSeed={externalGameRemixSeed}
             externalSelectionSeed={externalSelectionSeed}
             onOpenAsset={(assetId, assetVersion) => navigatePage(
@@ -630,6 +633,7 @@ export function RouteViewport({
             onOpenMcp={() => openMcp(undefined, undefined, true)}
             // "Play while you wait" opens a community game on the game templates page.
             onPlayCommunityGame={openGameStudioDetail}
+            onOpenGameStudio={openGameStudioDetail}
           />
         </RouteSurface>
       </KeepAliveSlot>

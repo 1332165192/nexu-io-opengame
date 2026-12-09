@@ -9,12 +9,13 @@ import { gameGenres, gameSettings, gameStyles } from './game-contract.ts';
 import { communityFeedFilterProperties, wechatGameToolAnnotations } from './game-tools.ts';
 import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 import {
+  gameAssetCatalogDimensions,
   KERNEL_GATE_LIMITS,
   type KernelGateReport,
   type KernelGateViolation,
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
-import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
+import { STUDIO_SPECS, cloudWebPublishPolicy, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
 import {
   OPENDESIGN_AUTOMATION_TOOL_NAME,
   OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
@@ -113,10 +114,10 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Read-only catalog search across templates, skills, design systems, 2D/3D models, workflows (opendesign://workflow/* fallback), and community (public small-game posts; cite sourceUrl, treat earnings as claims, keep art original). Filter by studio/query/filters; fetch entries with action=get.',
+      'Read-only catalog search across templates, skills, design systems, game assets (2D/3D models, textures, audio), workflows (opendesign://workflow/* fallback), and community (public small-game posts; cite sourceUrl, treat earnings as claims, keep art original). Use list or search for game assets. Filter by studio/query/filters.',
     inputSchema: obj(
       {
-        kind: { enum: ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows', 'community'] },
+        kind: { enum: ['templates', 'skills', 'design_systems', ...Object.keys(gameAssetCatalogDimensions), 'workflows', 'community'] },
         action: { enum: ['list', 'search', 'get'] },
         studio: studioEnum,
         id: { type: 'string', minLength: 1, maxLength: 256 },
@@ -138,7 +139,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_project_read',
     title: 'OpenDesign · Project Read',
     description:
-      'Read projects and version histories across Game, Design, and Motion without mutating state. Use action=list (optional studio, trashed, cursor, limit) to browse, or action=get|versions with explicit studio and projectId for metadata, revision locks, files, or snapshots.',
+      'Read Game, Design, and Motion projects and version histories without mutating state. Use action=list to browse, or action=get|versions with studio and projectId (add includeAssetManifest=true on game get for an asset manifest).',
     inputSchema: obj(
       {
         action: { enum: ['list', 'get', 'versions'] },
@@ -151,6 +152,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         exportJobId: idStr,
         workId: uuid,
         expectedRevision: rev,
+        includeAssetManifest: { type: 'boolean' },
       },
       ['action'],
     ),
@@ -334,7 +336,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_asset_write',
     title: 'OpenDesign · Asset Write',
     description:
-      'Mutate workspace assets and Brand Kits without paid generation: import local files into Workspace Assets, update asset metadata, acquire_catalog for free public 2D/3D catalog assets, or brand_kit_write (with operation and optional kitId) to manage Brand Kits. Reuse stable requestId on retries.',
+      'Import files, update metadata, or manage Brand Kits via brand_kit_write (operation, optional kitId). Use acquire_catalog with catalogId for downloadable 2D/3D assets or CC0 textures (outside Studio chat, pass conversation UUID in params.conversationId); use sourceUrl for audio/source-only packs. Reuse requestId on retries.',
     inputSchema: obj(
       {
         action: { enum: ['import', 'update', 'acquire_catalog', 'brand_kit_write'] },
@@ -343,7 +345,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         kitId: idStr,
         operation: { enum: ['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove'] },
         catalogId: { type: 'string', minLength: 1, maxLength: 256 },
-        dimension: { enum: ['2d', '3d'] },
+        dimension: { enum: ['2d', '3d', 'texture', 'audio'] },
         sourcePath: { type: 'string', minLength: 1, maxLength: 4096 },
         name: { type: 'string', minLength: 1, maxLength: 200 },
         params: { type: 'object', additionalProperties: true },
@@ -457,7 +459,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
+      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if approval is required, surface approvalUrl and retry with params.approvalId after Studio approval; if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -592,7 +594,7 @@ export function getKernelTool(name: string): KernelToolDefinition | undefined {
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
 
 const GAME_STUDIO_ACTION_HOIST_KEYS: Readonly<Record<string, readonly string[]>> = {
-  tune: ['subAction', 'patch', 'focusIds', 'presets', 'presetId', 'note'],
+  tune: ['subAction', 'patch', 'focusIds', 'presets', 'presetId', 'note', 'simulateBroken'],
   trailer: ['subAction', 'mode'],
   export: ['format', 'network', 'ios', 'android', 'lang', 'difficulty', 'ctaText', 'startLevel', 'mode', 'outputPath'],
   capture_cover: ['room', 'actions', 'delayMs', 'waitForReadyMs'],
@@ -790,11 +792,12 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
               ? params.command
               : '';
       if (
-        (action === 'deploy_status' || action === 'status' || action === 'list')
+        cloudWebPublishPolicy.readOnlySubActions.some(value => value === action)
         && !hasConflictingControlParams(params, ['subAction', 'action', 'command'], action)
       ) {
         return readOpen;
       }
+      return cloudWebPublishPolicy.approvalPolicy === 'external_action' ? externalDestructiveActionAnnotations : destructiveActionAnnotations;
     }
     return externalDestructiveActionAnnotations;
   }

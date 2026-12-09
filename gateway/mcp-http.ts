@@ -60,6 +60,7 @@ export type McpPhase1Invoker = (payload: {
   trackingContext?: string;
   channel?: 'mcp_stdio' | 'mcp_http';
   callerSurface?: McpCallerSurface;
+  readOnly?: boolean;
 }) => Promise<any>;
 
 function sha256Hex(value: string): string {
@@ -90,7 +91,7 @@ function isLocalPublicOrigin(origin: string | undefined): boolean {
   }
 }
 
-function isDirectLoopback(req: IncomingMessage): boolean {
+export function isDirectLoopback(req: IncomingMessage): boolean {
   // Forwarding headers can require authentication, but can never grant local trust.
   return isLoopbackAddress(req.socket.remoteAddress)
     && isLoopbackAddress(req.socket.localAddress)
@@ -482,6 +483,7 @@ export class McpHttpGateway {
         }
       },
       transport: 'http',
+      ...(auth.scope === 'read' ? { readOnly: true } : {}),
       ...(callerSurface ? { callerSurface } : {}),
       previewOrigin: options.previewOrigin,
       callPhase1: options.invokePhase1,

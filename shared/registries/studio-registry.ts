@@ -5,7 +5,13 @@
 import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
 import { canvasPresets } from '../composition-canvas.ts';
-import type { StudioOperationSpec, StudioSpec } from './types.ts';
+import type { StudioApprovalPolicy, StudioOperationSpec, StudioSpec } from './types.ts';
+import { webPublishReadOnlySubActions } from '../web-publish.ts';
+
+export const cloudWebPublishPolicy = {
+  approvalPolicy: 'external_action' satisfies StudioApprovalPolicy,
+  readOnlySubActions: webPublishReadOnlySubActions,
+} as const;
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], additionalProperties = false) => ({
   type: 'object',
@@ -190,12 +196,14 @@ const gameStudioSpec: StudioSpec = {
     },
     tune: {
       id: 'tune',
-      summary: 'Inspect or live-tune tuning.json feel parameters without reloading preview (get, apply_draft, propose_presets, commit, reset).',
+      summary: 'Live-tune tuning.json or check Remix presets and replay guard results (mechanic, mechanic_verify).',
       readOnly: false,
       schemaMode: 'on_demand',
-      readOnlySubActions: ['get'],
+      readOnlySubActions: ['get', 'mechanic', 'mechanic_verify'],
       inputSchema: obj({
-        subAction: { enum: ['get', 'apply_draft', 'propose_presets', 'commit', 'reset'] },
+        subAction: { enum: ['get', 'apply_draft', 'propose_presets', 'commit', 'reset', 'mechanic', 'mechanic_verify'] },
+        params: { type: 'object', additionalProperties: { type: 'number' } },
+        simulateBroken: { type: 'boolean' },
         patch: { type: 'object', additionalProperties: true },
         focusIds: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 64 } },
         presets: { type: 'object', additionalProperties: true },

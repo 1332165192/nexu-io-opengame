@@ -2,13 +2,14 @@ import { gameHttp, attachGameRooms, gameProjectsFor } from './game-projects.ts';
 import { startLocalGamePreview } from './gateway/local-game-preview.ts';
 import type { ExportFailure } from './tracking/tool-fields.ts';
 import { normalizeMcpCallerSurface, toolFailureFields } from './tracking/tool-fields.ts';
+import { extractDegradedVisualErrorFields } from './shared/visual-verification.ts';
 import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
 import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
-import { mcpHttpFor } from './gateway/mcp-http.ts';
+import { isDirectLoopback, mcpHttpFor } from './gateway/mcp-http.ts';
 import { contentBatchesFor } from './gateway/content-batch.ts';
 import { triggersFor } from './gateway/triggers.ts';
 import { wechatMinigameFor } from './gateway/wechat-minigame.ts';
@@ -110,9 +111,13 @@ import { brandKitsFor } from './gateway/brand-kits.ts';
 import { AssetLibrary } from './gateway/asset-library.ts';
 import { scenarioHttp } from './gateway/scenario-http.ts';
 import { designExportSandboxWarning, designHttp } from './design-projects.ts';
+import { localPublishApprovals, localPublishIdentity } from './gateway/publish-approval.ts';
+import { confirmPublishInDesktop, matchesPublishOperator } from './gateway/publish-approval-host.ts';
+import { publishApprovalId, publishApprovalPath } from './shared/publish-approval.ts';
+import { isPublishApprovalSubmission, publishApprovalPage, publishApprovalPageHeaders } from './shared/publish-approval-page.ts';
 
 const sharedStore = new WorkspaceStore();
-export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; startupCommit?: string; lastActivityAt?: number; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; mcpManagementToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
+export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; startupCommit?: string; lastActivityAt?: number; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; mcpManagementToken?: string; publishApprovalCredential?: string; confirmPublish?: typeof confirmPublishInDesktop; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
 const service: Service = {};
 const working = new Set<string>();
 const runningExports = new Map<string, AbortController>();
@@ -408,7 +413,7 @@ async function invokePhase1WithTracking(
   store: WorkspaceStore,
   context: Service,
   originUrl: string,
-  data: { name: string; arguments?: any; trackingHost?: unknown; trackingContext?: string; channel?: unknown; callerSurface?: unknown },
+  data: { name: string; arguments?: any; trackingHost?: unknown; trackingContext?: string; channel?: unknown; callerSurface?: unknown; readOnly?: boolean },
   emitUpgradeLinkResult = true,
 ) {
   if (!context.runtimeRoot) throw new Error('RUNTIME_NOT_READY');
@@ -419,6 +424,9 @@ async function invokePhase1WithTracking(
   const mcpChannel: 'mcp_stdio' | 'mcp_http' = data.channel === 'mcp_http' ? 'mcp_http' : 'mcp_stdio';
   const callerSurface = normalizeMcpCallerSurface(data.callerSurface)
     ?? (channel === 'gui' || host.mcp_client_name === 'openmotion_super_agent' ? 'studio_super_agent' : 'external_mcp');
+  const trackingContext = typeof data.trackingContext === 'string' && data.trackingContext.trim()
+    ? data.trackingContext.trim()
+    : undefined;
   let result;
   try {
     result = isKernelToolName(data.name)
@@ -428,6 +436,8 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(data.readOnly === true ? { readOnly: true } : {}),
+          ...(trackingContext ? { trackingContext } : {}),
         })
       : await phase1.call(data.name, data.arguments ?? {}, host, {
           attributeEntry: Object.hasOwn(data, 'trackingHost'),
@@ -435,6 +445,8 @@ async function invokePhase1WithTracking(
           mcpChannel,
           callerSurface,
           emitUpgradeLinkResult,
+          ...(data.readOnly === true ? { readOnly: true } : {}),
+          ...(trackingContext ? { trackingContext } : {}),
         });
   } finally {
     touchServerActivity(context);
@@ -572,6 +584,7 @@ async function legacyCreation(store: WorkspaceStore, context: Service, origin: s
 function ensurePhase1(store: WorkspaceStore, context: Service, origin: string) {
   const authority = store.workspaceStore ?? store;
   const runtimeRoot = context.runtimeRoot ?? pluginRoot;
+  webPublishFor(authority.directory, gatewayFor(authority, context.tracking).account);
   return (context.phase1 ??= new Phase1Service(authority, runtimeRoot, {
     origin: () => origin,
     nativeUrl: () => context.studio?.alive() ? context.studio.url : undefined,
@@ -646,6 +659,47 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         invokePhase1: payload => invokePhase1WithTracking(store, context, originUrl, payload),
       });
       return;
+    }
+    if (rawPath.startsWith(publishApprovalPath + '/')) {
+      const id = rawPath.slice(publishApprovalPath.length + 1);
+      const respond = (status: number, state: Parameters<typeof publishApprovalPage>[0], record?: Parameters<typeof publishApprovalPage>[1]) => {
+        res.writeHead(status, publishApprovalPageHeaders);
+        res.end(publishApprovalPage(state, record, Boolean(context.publishApprovalCredential)));
+      };
+      if ((!isDirectLoopback(req) && !context.publishApprovalCredential) || !publishApprovalId.test(id) || req.headers.authorization || !['GET', 'POST'].includes(req.method ?? '')) {
+        return respond(404, 'unavailable');
+      }
+      const authority = store.workspaceStore ?? store;
+      const publishService = webPublishFor(authority.directory, gatewayFor(authority, context.tracking).account);
+      const identity = await localPublishIdentity(publishService);
+      if (!identity) return respond(401, 'signed_out');
+      const record = await localPublishApprovals.read(id, identity);
+      if (!record) return respond(404, 'unavailable');
+      if (req.method === 'GET') return respond(200, record.approved ? 'approved' : 'pending', record);
+      if (record.approved) return respond(409, 'unavailable');
+      const submission = {
+        origin: req.headers.origin,
+        site: String(req.headers['sec-fetch-site'] ?? ''),
+        mode: String(req.headers['sec-fetch-mode'] ?? ''),
+        destination: String(req.headers['sec-fetch-dest'] ?? ''),
+        activation: String(req.headers['sec-fetch-user'] ?? ''),
+      };
+      if (!isPublishApprovalSubmission(submission, originUrl) && !isPublishApprovalSubmission(submission, publicOrigin)) return respond(403, 'unavailable');
+      const body = await readRawBody(req, 1024).catch(() => null);
+      if (body === null) return respond(400, 'unavailable');
+      const form = new URLSearchParams(body);
+      const decision = form.get('decision');
+      if (decision !== 'approve' && decision !== 'decline') return respond(400, 'unavailable');
+      if (decision === 'approve') {
+        const operator = matchesPublishOperator(form.get('operatorCredential'), context.publishApprovalCredential);
+        const native = !context.publishApprovalCredential && isDirectLoopback(req)
+          && await (context.confirmPublish ?? confirmPublishInDesktop)(record);
+        if (!operator && !native) return respond(403, 'unavailable');
+      }
+      const currentIdentity = await localPublishIdentity(publishService);
+      if (currentIdentity?.user !== identity.user || currentIdentity.workspace !== identity.workspace) return respond(409, 'unavailable');
+      if (!await localPublishApprovals.decide(id, identity, decision === 'approve')) return respond(409, 'unavailable');
+      return respond(200, decision === 'approve' ? 'approved' : 'declined');
     }
     const isBridgeDaemonRoute =
       /^\/(?:motion|design)-api\/agent-runtimes\/bridge\/(?:register|heartbeat|stream|events|tool-call)$/.test(rawPath)
@@ -1020,7 +1074,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         res.end(png);
         return;
       }
-      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor')));
+      if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor'), url.searchParams.get('locale')));
       if (req.method === 'POST' && ['/api/model-catalog/open', '/api/model-catalog/acquire'].includes(url.pathname)) {
         const data = await input(req, 8192);
         const conversations = superAgentConversations(store, context.tracking);
@@ -1577,6 +1631,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const { error_code, invalid_field, validation_rule } = toolFailureFields(error);
         const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
         const codexRecovery = (error as { codexRecovery?: unknown })?.codexRecovery;
+        const degradedVisual = extractDegradedVisualErrorFields(error);
         const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
         const expectedSchema = (error as { expectedSchema?: unknown })?.expectedSchema;
         const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
@@ -1615,6 +1670,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           ...(codexRecovery ? { codexRecovery } : {}),
+          ...(degradedVisual ?? {}),
           applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|ASSET_MEDIA_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
       }
     }
@@ -2117,7 +2173,7 @@ export function bindHost(environment: NodeJS.ProcessEnv = process.env) {
   return value;
 }
 
-export async function startServer(store = sharedStore, port = Number(process.env.PORT || 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: process.env.MOTION_HEADLESS !== '1' }) {
+export async function startServer(store = sharedStore, port = Number(process.env.PORT || 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; confirmPublish?: typeof confirmPublishInDesktop; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: process.env.MOTION_HEADLESS !== '1' }) {
   // Resolve the address before any child process starts, so an invalid value leaves no editor running.
   const host = bindHost();
   const sandboxWarning = designExportSandboxWarning();
@@ -2130,6 +2186,18 @@ export async function startServer(store = sharedStore, port = Number(process.env
     : undefined;
   if (mcpManagementToken !== undefined && !/^[a-f0-9]{64}$/.test(mcpManagementToken)) {
     throw new Error('The MCP management credential file must contain 64 lowercase hexadecimal characters');
+  }
+  const approvalCredentialFile = process.env.MOTION_PUBLISH_APPROVAL_TOKEN_FILE?.trim();
+  const publishApprovalCredential = approvalCredentialFile
+    ? (await readFile(approvalCredentialFile, 'utf8').catch(() => {
+      throw new Error('Cannot read the publication approval credential file');
+    })).trim()
+    : undefined;
+  if (publishApprovalCredential !== undefined && !/^[a-f0-9]{64}$/.test(publishApprovalCredential)) {
+    throw new Error('The publication approval credential file must contain 64 lowercase hexadecimal characters');
+  }
+  if (publishApprovalCredential && [mcpManagementToken, options.editorToken].includes(publishApprovalCredential)) {
+    throw new Error('Use a distinct publication approval credential');
   }
   await access(path.join(pluginRoot, 'studio/build/index.html')).catch(() => { throw new Error('编辑器尚未构建，请先运行 npm run build:studio。'); });
   const runtimeRoot = await ensureRuntime(store.directory, false);
@@ -2145,7 +2213,9 @@ export async function startServer(store = sharedStore, port = Number(process.env
     startupCommit: resolveFullAppCommit({ rootDir: pluginRoot }),
     studioPort: !port || port === 65535 ? 4174 : port + 1,
     editorToken: options.editorToken,
+    confirmPublish: options.confirmPublish,
     mcpManagementToken,
+    publishApprovalCredential,
     tracking,
   };
   const ffmpegPromise = resolveEffectiveMediaBinaries(pluginRoot)
