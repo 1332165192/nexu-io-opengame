@@ -8,14 +8,33 @@ function invalid(message: string): never {
   throw Object.assign(new Error(message), { status: 400 });
 }
 
-function imageBytes(value: string) {
-  const data = /^data:image\/(?:jpeg|png|webp);base64,([a-zA-Z0-9+/]+={0,2})$/.exec(value)?.[1];
-  if (!data || data.length > 4 * 1024 * 1024) invalid('Invalid remix image');
-  const bytes = Buffer.from(data, 'base64');
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+/** A picture the Agent generated into the copy's own files (Pilot `generate_media` writes under `assets/`). */
+const generatedImage = /^assets\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:png|webp|jpe?g)$/i;
+
+function checkedImage(bytes: Buffer) {
   if (!bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
       !bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')) &&
       !(bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP')) invalid('Invalid remix image format');
   return bytes;
+}
+
+function imageBytes(value: string) {
+  const data = /^data:image\/(?:jpeg|png|webp);base64,([a-zA-Z0-9+/]+={0,2})$/.exec(value)?.[1];
+  if (!data || data.length > MAX_IMAGE_BYTES) invalid('Invalid remix image');
+  return checkedImage(Buffer.from(data, 'base64'));
+}
+
+async function generatedImageBytes(path: string, files: RemixFiles) {
+  let bytes: Buffer;
+  try {
+    bytes = await files.read(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error as { status?: number }).status === 404) invalid('Unknown remix image ' + path);
+    throw error;
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) invalid('Remix image is larger than 4 MiB: ' + path);
+  return checkedImage(bytes);
 }
 
 export function remixSelectionInput(raw: unknown): GameCustomization {
@@ -72,9 +91,14 @@ export function obsoleteRemixAssetPaths(previous?: GameRemixState, next?: GameRe
   return managedAssets(previous).filter(src => !kept.has(src));
 }
 
+/**
+ * Stores a picture under remix-assets/ by content: an upload (data URL) or a picture the Agent generated into the
+ * copy's assets/. Template pictures and the copy's current remix pictures are referenced as they are.
+ */
 async function materialize(value: string, files: RemixFiles, retained?: string, presets: string[] = []) {
-  if (value.startsWith('data:')) {
-    const bytes = imageBytes(value);
+  const generated = value !== retained && !presets.includes(value) && generatedImage.test(value);
+  if (value.startsWith('data:') || generated) {
+    const bytes = generated ? await generatedImageBytes(value, files) : imageBytes(value);
     const ext = bytes[0] === 0x89 ? 'png' : bytes[0] === 0xff ? 'jpg' : 'webp';
     const name = 'remix-assets/' + digest(bytes) + '.' + ext;
     if (name !== retained) await files.write(name, bytes);
