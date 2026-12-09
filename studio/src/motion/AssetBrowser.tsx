@@ -278,9 +278,9 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
         <>
           <div className="om-picker-segment" role="group" aria-label={t('Source')}>
             {([
-              { value: 'all', label: 'All' },
-              { value: 'generated', label: 'Generated' },
-              { value: 'upload', label: 'Uploaded' },
+              { value: 'all', label: 'All', context: undefined },
+              { value: 'generated', label: 'Generated', context: 'asset picker' },
+              { value: 'upload', label: 'Uploaded', context: undefined },
             ] as const).map(item => (
               <Button
                 variant="plain"
@@ -290,7 +290,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
                 aria-pressed={source === item.value}
                 onClick={() => setSource(item.value)}
               >
-                {t(item.label)}
+                {item.context ? t(item.label, undefined, item.context) : t(item.label)}
               </Button>
             ))}
           </div>
